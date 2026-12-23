@@ -102,6 +102,8 @@ struct Track {
   std::uint64_t key = 0;
   std::uint64_t parent_key = 0;
   std::uint32_t step = 0;
+  /// For a new track in a `BranchResult` only: its index among the children of its parent's step.
+  std::uint32_t child = 0;
   /// A primary's place in the run, unique in the run: the caller numbers them.
   std::uint64_t serial = 0;
   /// The caller's own mark (a Geant4 track id, a primary's index), carried unread and handed to the
@@ -212,15 +214,23 @@ struct Branch {
   int n = 0;                   ///< tracks written to the caller's array
 };
 
-/// What came of a branch. The tracks not followed to their end go back into the table with their
-/// state (`Track::has_state`); none is the usual answer. Deposits are the caller's to score unless
-/// they are listed as hits.
+/// What came of a branch, whenever it is known: the event's count holds for a branch until its last
+/// result, so the answer may come after any time and after other events have come and gone.
+///
+/// `back` is any tracks at all: those taken, unfinished and with their state (`Track::has_state`), and new
+/// ones made on the way. THERE MAY BE MORE OF THEM THAN WERE TAKEN - a track stepped by Geant4 through a
+/// volume the device leaves alone hands back itself and every secondary it made there. A new one leaves
+/// `key` 0 and sets `parent_key`, `step` (the parent's step it was born in) and `child` (its place among that
+/// step's children), from which its key is derived. None at all is the answer of a branch that
+/// ended on the host.
 struct BranchResult {
   std::uint64_t id = 0;
   const Track* back = nullptr;
   int n_back = 0;
   const Hit* hits = nullptr;
   int n_hits = 0;
+  /// False: more of this branch follows in another call with the same `id`.
+  bool last = true;
 };
 
 /// Why a track left the engine without ending in it.
@@ -410,6 +420,13 @@ struct Order {
 };
 
 /// What a consumer is waiting for; anything not asked for is not reported.
+///
+/// WHAT IS REPORTED CAN BE HAD: after `kWork` a `take` of `work` or a `take_branch` of `event` finds
+/// something, unless another consumer was quicker. So with an `event` named, `kHostTrack` is reported for a
+/// track of THAT event only, because only that event's thread would take it; reporting another
+/// event's would have the caller ask, be told `kNothing`, and spin. With `event` kNoEvent any event's
+/// host track is reported. Reactions are never narrowed by `event`: any thread may run any of them,
+/// and must (C2).
 struct WaitFor {
   std::uint32_t work = 0;      ///< a mask of `bit(Work)`
   bool room = false;           ///< room for a submission or an event
@@ -477,8 +494,12 @@ class Service {
   /// give. The event's count keeps holding for them until `give_branch`.
   virtual Answer take_branch(Consumer c, EventSlot event, bool last_only, Track* out, int max,
                              Branch* b) = 0;
-  /// Ends a branch. Never "no room": the seats its tracks left are kept for `n_back` of them; more
-  /// than were taken are seated as room appears, before anything new is admitted.
+  /// Returns a branch, or with `last` false a part of it. Up to `kMaxProducts` tracks in one call are never
+  /// refused, however full the table is and however many were taken: `take_branch` reserved the room
+  /// for them (C4), and they are seated before anything new is admitted. A return larger than that is
+  /// split; a further part is told `kNoRoomNow` while the one before it is still waiting for seats, and
+  /// is then still the caller's: `wait` for `room`. The event cannot complete before the part marked
+  /// `last` has been taken and its tracks have ended.
   virtual Answer give_branch(Consumer c, const BranchResult& r) = 0;
 
   // ---- waiting
