@@ -54,21 +54,21 @@ namespace g4gpu {
 /// in the direction of too many scatters. `hadronic/process.cuh::integral_xs_rejects` is the
 /// same mechanism for the hadronic processes.
 ///
-/// The one thing this does NOT reproduce is Geant4's CACHING of `preStepLambda`:
-/// `ComputeIntegralLambda`'s fEmIncreasing branch keeps a lambda computed at up to 1/0.8 of the
-/// current energy until the energy has fallen by 20%, so Geant4's `preStepLambda` can be larger
-/// than the true pre-step value and its rejection correspondingly harder. Both give the same
-/// net rate `lx`; what differs is the number of uniforms consumed, and this port re-draws every
-/// interaction length every step anyway (see `had::decay_in_flight_length`'s header for why
-/// that is the same distribution and not an approximation).
+/// For a muon, a hadron and its antiparticle the pre-step value is Geant4's cached one since P52
+/// (`em/hadron_lambda.cuh`), which matters: the type says the cross section rises with energy and it
+/// falls, so the cached value is BELOW the true one and no rejection can make that up. An e+- above
+/// 100 MeV still draws with the model at the step's own energy.
 ///
 /// @param xs_at_step_start the cross section the step's interaction length was drawn with,
 ///        1/mm - `preStepLambda`.
+/// @param xs_post `lx`, where the caller reads it from the process's lambda table (P52: a muon or a
+///        hadron, `em::HadronLambdaTables::coul_post`). Negative: the model at the energy now.
 template <typename real_t, typename Rng, typename Emitter>
 __host__ __device__ __noinline__ void coulomb_apply(const Scene<real_t>& s, TrackState<real_t>& p,
                                      ParticleType type, int mat, real_t xs_at_step_start,
                                      Rng& rng, Emitter& em, real_t& edep,
-                                     StepReport<real_t>& rep) {
+                                     StepReport<real_t>& rep,
+                                     real_t xs_post = real_t(-1)) {
   const data::Material<real_t>& mm = s.materials[mat];
   // One value, used as `cutEnergy` in SetupTarget and as the recoil threshold: in 11.1.1 they
   // are literally the same cuts vector, the PROTON's, because the process declares
@@ -76,7 +76,9 @@ __host__ __device__ __noinline__ void coulomb_apply(const Scene<real_t>& s, Trac
   const real_t cut = em::coulomb_secondary_cut(s.range_cut);
 
   const real_t xs_now =
-      em::coulomb_xs_per_volume(mm, type, p.ekin, cut, real_t(-1), real_t(-1));
+      (xs_post >= real_t(0))
+          ? xs_post
+          : em::coulomb_xs_per_volume(mm, type, p.ekin, cut, real_t(-1), real_t(-1));
   // Geant4's own test, including its direction at equality.
   if (xs_at_step_start * rng.uniform() >= xs_now) { return; }
 
@@ -1641,6 +1643,21 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     const real_t d_boundary =
         geom::step_to_boundary(s.geometry, p.volume, p.pos, p.dir, next_volume);
 
+    // ---- P52 (docs/RISK.md V1041): THE INTEGRAL APPROACH, `em/hadron_lambda.cuh`. With the tables
+    // uploaded, every charged competitor below is drawn with Geant4's `preStepLambda`: the
+    // ionisation, CoulombScat and the muon's two radiative processes from their lambda tables,
+    // hadElastic and the inelastic from their cross sections, each at the energy the process last
+    // computed one at - which the track carries (`TrackState::mfp_*`) - and each is thinned at the
+    // step's end against the value there. Null, or the half a study switch turned off, is the
+    // model at this step's own energy. The draws are the same, in the same order.
+    const em::HadronLambdaTables<real_t>* const hlt = s.hadron_lambda;
+    const bool em_int = (hlt != nullptr) && hlt->em_on;
+    const bool had_int = (hlt != nullptr) && hlt->hadronic_on;
+    const int ioni_row = em::hadron_ioni_row(type);
+    const int peak_row = em::hadron_peak_row(type);
+    const em::XsShape had_shape = static_cast<em::XsShape>(static_cast<int>(
+        had::hadronic_shape_of(type)));
+
     // Discrete delta-ray production competes with the boundary and the step limits.
     //
     // A REAL ION'S DELTA RAYS (P26b; until then refused by name on every step, V200/V248).
@@ -1660,12 +1677,14 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     real_t delta_xs = real_t(0);
     if (h.is_real_ion()) {
       if (h.spin_known) {
-        delta_xs = em::ion_delta_xs(mm, h, p.ekin, cut, real_t(1e30));
+        delta_xs = em_int ? hlt->ioni_pre(mm, h, ioni_row, mat, p.ekin, p.mfp_ioni())
+                          : em::ion_delta_xs(mm, h, p.ekin, cut, real_t(1e30));
       } else if (em::hadron_max_secondary_energy(pd, p.ekin) > cut) {
         had::book_refusal<real_t>(had.books, had::HadronicRefusal::kIonDeltaRay, p.ekin);
       }
     } else {
-      delta_xs = em::hadron_delta_xs(mm, type, p.ekin, cut, real_t(1e30));
+      delta_xs = em_int ? hlt->ioni_pre(mm, h, ioni_row, mat, p.ekin, p.mfp_ioni())
+                        : em::hadron_delta_xs(mm, type, p.ekin, cut, real_t(1e30));
     }
     const real_t d_delta = (delta_xs > real_t(0)) ? -log(rng.uniform()) / delta_xs
                                                   : geom::kInfinity<real_t>();
@@ -1716,11 +1735,14 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     //
     // CONDITIONAL, like the decay draw above and for the same reason: a species or an energy
     // that has no process must consume no uniform, or every existing number for it moves.
-    const bool has_coul = s.processes.coulomb_scattering && em::has_coulomb_scattering(kt)
+    const bool coul_on = s.processes.coulomb_scattering && em::has_coulomb_scattering(kt);
+    const bool has_coul = coul_on && !em_int
                           && p.ekin >= em::coulomb_table_min_energy<real_t>(type, pd.mass,
                                                                            mm.inv_a23);
     const real_t coul_xs =
-        has_coul ? em::coulomb_xs_per_volume(mm, type, p.ekin,
+        (coul_on && em_int)
+            ? hlt->coul_pre(em::hadron_coul_row(kt), mat, p.ekin, p.mfp_coulomb())
+        : has_coul ? em::coulomb_xs_per_volume(mm, type, p.ekin,
                                              em::coulomb_secondary_cut(s.range_cut),
                                              real_t(-1), real_t(-1))
                  : real_t(0);
@@ -1758,9 +1780,14 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // uniforms are equal with probability zero; the selection order is not worth a branch in
     // the one kernel whose ptxas this project has fought hardest (V195, V202).
     hadronic::xs::MaterialXs<real_t> el_mxs{};
+    const real_t e_elastic =
+        (had_int && had.hadron_elastic)
+            ? em::hadronic_integral_energy<real_t>(hlt->elastic, had_shape, peak_row, mat, p.ekin,
+                                                   p.mfp_elastic())
+            : p.ekin;
     const real_t el_xs =
         had.hadron_elastic
-            ? had::elastic_xs_per_volume<real_t>(had.elastic, mm, type, p.ekin, el_mxs, h.z,
+            ? had::elastic_xs_per_volume<real_t>(had.elastic, mm, type, e_elastic, el_mxs, h.z,
                                                  h.a)
             : real_t(0);
     const real_t d_elastic = (el_xs > real_t(0)) ? -log(rng.uniform()) / el_xs
@@ -1775,7 +1802,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // handing it to the interaction kernel would select a target by the pre-step energy's
     // cross sections for every species whose `fXSType` is not `fHadNoIntegral` - which is every
     // charged hadron here. `had::run_inelastic` builds its own, at the energy the step ended
-    // with, and `xs_at_step_start` below is the only number that travels.
+    // with, and the rejection against the cross section drawn with is the stepper's own, below.
     //
     // Conditional on the flag and on the species, so a run with inelastic switched off and
     // every species QBBC gives no inelastic process - the muons, pi0 and the antiproton, whose
@@ -1805,9 +1832,14 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     real_t inel_xs = real_t(0);
     const bool inelastic_on =
         had.hadron_inelastic && (had.ion_inelastic || !had::is_ion_inelastic_species(kt));
+    const real_t e_inelastic =
+        (had_int && inelastic_on)
+            ? em::hadronic_integral_energy<real_t>(hlt->inelastic, had_shape, peak_row, mat, p.ekin,
+                                                   p.mfp_inelastic())
+            : p.ekin;
     const real_t d_inelastic =
         inelastic_on
-            ? had::inelastic_length<real_t>(had.inelastic, mm, type, p.ekin, h.z, h.a, rng,
+            ? had::inelastic_length<real_t>(had.inelastic, mm, type, e_inelastic, h.z, h.a, rng,
                                             inel_xs)
             : geom::kInfinity<real_t>();
 
@@ -1841,12 +1873,16 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // the sub-cut losses are 4e-10 MeV/mm and 0 - and until P46 neither was drawn: at 10 GeV in
     // water Geant4's tape puts 0.13% of the trapezoid's dose in their showers. The cuts are the
     // processes' SECONDARY particles': the photon's for the brem, the POSITRON's for the pair.
-    // The rate is the model at the pre-step energy, the convention every discrete EM process in
-    // this stepper follows (docs/RISK.md V78); each length is drawn only where its cross section
-    // is non-zero - above 100 MeV and 850 MeV - so a muon below those consumes the uniforms it
-    // did before. `is_muon` folds in the other kernels and the lines vanish.
+    // The rate is the process's lambda table since P52 - one vector for both muons, linear between
+    // its nodes, a zero at its first (`em/hadron_lambda.cuh`) - and it rises with energy in every
+    // material, so its value here is the majorant and nothing is carried. Each length is drawn
+    // only where its cross section is non-zero - above 100 MeV and 850 MeV - so a muon below
+    // those consumes the uniforms it did before. `is_muon` folds in the other kernels and the lines vanish.
     real_t mubrem_xs = real_t(0), mupair_xs = real_t(0);
-    if (is_muon) {
+    if (is_muon && em_int) {
+      mubrem_xs = hlt->lam(hlt->mu_brem[mat], p.ekin);
+      mupair_xs = hlt->lam(hlt->mu_pair[mat], p.ekin);
+    } else if (is_muon) {
       em::mu_radiative_xs<real_t>(mm, type, p.ekin, mm.cut_gamma, mm.cut_positron, mubrem_xs,
                                   mupair_xs);
     }
@@ -2239,6 +2275,13 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
       // em::kMscAtBoundary. The field stays dead for a WentzelVI species, whose step limit
       // carries nothing between steps.
       if (urban_msc) { p.msc_tlimit = em::kMscAtBoundary<real_t>(); }
+      // P52: the integral approach's energies survive a boundary into the same material and no
+      // other - Geant4 compares the couple (EM) or the material (hadronic), not the volume.
+      if (hlt != nullptr
+          && (p.volume == geom::kOutsideWorld
+              || geom::material_at(s.geometry, p.volume, p.pos) != mat)) {
+        p.forget_mfp_energies(!urban_msc);
+      }
     }
     traj.add(pos_before, p.pos, type, p.event, p.rng_key);
 
@@ -2262,7 +2305,17 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
       }
     }
 
-    if (emits_delta && p.ekin > real_t(0)) {
+    // P52: G4VEnergyLossProcess::PostStepDoIt's first two acts - forget the cached value, then keep
+    // the interaction with probability lambda(E_post)/preStepLambda.
+    bool delta_accepted = true;
+    if (emits_delta && em_int) {
+      p.mfp_ioni() = real_t(0);
+      delta_accepted =
+          p.ekin > real_t(0)
+          && em::integral_accept(
+              delta_xs, hlt->ioni_post(mm, h, ioni_row, mat, p.ekin, ekin_pre_step), rng);
+    }
+    if (emits_delta && p.ekin > real_t(0) && delta_accepted) {
       // A real ion reaches here only with `h.spin_known` (its rate is zero otherwise).
       const auto d = h.is_real_ion() ? em::sample_ion_delta<real_t>(h, p.ekin, cut, p.dir, rng)
                                      : em::sample_hadron_delta<real_t>(type, p.ekin, cut, p.dir,
@@ -2283,7 +2336,12 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // SampleSecondaries. Every secondary is pushed - G4VEnergyLossProcess applies no cut to them
     // (ApplyCuts is false), and a pair's electron or positron may be below the cut - in
     // Geant4's push order, the brem's photon, the pair's electron then positron.
-    if (mu_radiates && p.ekin > real_t(0)) {
+    if (mu_radiates && p.ekin > real_t(0)
+        && (!em_int
+            || em::integral_accept(emits_mu_pair ? mupair_xs : mubrem_xs,
+                                   hlt->lam(emits_mu_pair ? hlt->mu_pair[mat] : hlt->mu_brem[mat],
+                                            p.ekin),
+                                   rng))) {
       const em::MuRadFinalState<real_t> fs = em::mu_radiative_sample<real_t>(
           s.hadron_range->mu_pair, mm, emits_mu_pair, p.ekin, pd.mass, mm.cut_gamma,
           mm.cut_positron, p.dir, rng);
@@ -2301,7 +2359,9 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
 
     // ---- G4CoulombScattering::PostStepDoIt, on the POST-step state. See coulomb_apply.
     if (coulomb_scatters && p.ekin > real_t(0)) {
-      coulomb_apply(s, p, type, mat, coul_xs, rng, em, edep, rep);
+      if (em_int) { p.mfp_coulomb() = real_t(0); }
+      coulomb_apply(s, p, type, mat, coul_xs, rng, em, edep, rep,
+                    em_int ? hlt->coul_post(em::hadron_coul_row(kt), mat, p.ekin) : real_t(-1));
     }
 
     // ---- G4HadronElasticProcess::PostStepDoIt, on the POST-step state.
@@ -2309,9 +2369,11 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // After the continuous loss and the scattering, for the reason the decay branch gives: the
     // order is every AlongStepDoIt, then the one PostStepDoIt that won, so the elastic scatter
     // sees the energy and direction the step left the hadron with. The cross section it is
-    // rejected against is the one the interaction length was drawn with - `el_xs`, at the
-    // PRE-step energy - and `elastic_apply` recomputes it at this energy for the integral
-    // approach, which for a pion or a proton is a real rejection (`fHadTwoPeaks`).
+    // rejected against is the one the interaction length was drawn with - `el_xs`, at the energy
+    // `hadronic_integral_energy` chose - and `elastic_apply` recomputes it at this energy for the
+    // integral approach, which for a pion or a proton is a real rejection (`fHadTwoPeaks`).
+    if (scatters_elastic && had_int) { p.mfp_elastic() = real_t(0); }
+    if (interacts_inelastic && had_int) { p.mfp_inelastic() = real_t(-1); }
     if (scatters_elastic && p.ekin > real_t(0)) {
       // P25: the nuclide for `ionElastic`, as above. The recoil below is pushed with
       // `push_nucleus`, so an ion's elastic recoil off hydrogen is a PROTON track and off
@@ -2369,13 +2431,17 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // model has run would report zero for every inelastic step in the run. One step, one hook
     // call, with the right count on it - which is what makes the queue entry carry eleven
     // pre-step scalars it would otherwise not need.
-    if (interacts_inelastic && p.ekin > real_t(0)) {
+    // P52 (docs/RISK.md V1040): ONLY AN ACCEPTED INTERACTION IS QUEUED. PostStepDoIt's first act is
+    // the integral approach's rejection, and it is here; a rejected candidate has limited the step
+    // and nothing else, and the track goes on below like one whose elastic scatter was rejected.
+    if (interacts_inelastic && p.ekin > real_t(0)
+        && had::inelastic_accept<real_t>(had.inelastic, mm, type, p.ekin, h.z, h.a, inel_xs, rng)) {
       // ---- `G4EnergyRangeManager::GetHadronicInteraction`, HERE AND NOT IN THE INTERACTION
       // KERNEL, and that is a deliberate reordering of two independent draws.
       //
       // Geant4's order inside `PostStepDoIt` is: the integral-approach rejection, then
-      // `SampleZandA`, then the model choice. The port's is: the model choice (here, at the end
-      // of the step), then the rejection and the target draw (in the interaction kernel, on its
+      // `SampleZandA`, then the model choice. The port's is: the rejection and the model choice
+      // (here, at the end of the step), then the target draw (in the interaction kernel, on its
       // own RNG purpose). The reason is that the model decides WHICH KERNEL runs the entry -
       // ptxas cannot compile four of them into one (`InteractionBucket`'s own comment) - so the
       // bucket has to be known at enqueue.
@@ -2383,10 +2449,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
       // WHAT IT COSTS IS NOTHING, and the reason is Philox's shape rather than an argument
       // about small effects. Each step opens a fresh counter-based stream on
       // `(rng_key, step, purpose)`, so a uniform drawn at the END of a step cannot move any
-      // draw earlier in it and cannot reach the next step at all. The one observable difference
-      // is that a model uniform is now drawn even when the integral rejection will later
-      // discard the interaction, where Geant4 would not have drawn one - a wasted draw on a
-      // stream nothing else reads, not a bias.
+      // draw earlier in it and cannot reach the next step at all.
       //
       // The model choice itself is `choose_inelastic_model`, which needs the energy, the baryon
       // number and one uniform - no cross-section table and no model code, which is what lets
@@ -2401,7 +2464,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
                  pos_before, dir_pre_step, volume_pre_step,
                  (p.volume >= 0) ? s.geometry.volumes[p.volume].score_index : -1,
                  static_cast<unsigned int>(em.child_count), em.last_secondary, rep.status,
-                 inel_xs, had::bucket_of_model(model), model);
+                 /*xs_at_step_start: rejected above*/ real_t(0), had::bucket_of_model(model), model);
       if (!ok) {
         // TWO DIFFERENT FAILURES AND THEY GET DIFFERENT NAMES, which is what a ledger is for.
         // No model in range is `G4EnergyRangeManager` finding nothing, or more than two

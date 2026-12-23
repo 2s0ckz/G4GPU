@@ -317,8 +317,12 @@ __device__ __forceinline__ void run_interaction_entry(
   // `step_neutral` cleared it before queuing; it is written again here as constants so that the
   // two fields copied out of `q.track` are dead in this kernel and cost it no registers - the
   // primary's species is a runtime value here, so `TrackBuffer::append` cannot fold its test.
+  // P52 (docs/RISK.md V1041): a surviving CHARGED hadron keeps the energies its processes last
+  // computed a cross section at in these two fields (`TrackState::mfp_inelastic`, `mfp_elastic`), and
+  // <= 0 is Geant4's DBL_MAX, "none": this process's PostStepDoIt clears its own. The neutron does
+  // not read `ngp_prev_step` after a count of -1, so zero serves both.
   p.ngp_left = real_t(-1);
-  p.ngp_prev_step = srep.true_length;
+  p.ngp_prev_step = real_t(0);
   if (edep != real_t(0) && q.score_slot >= 0) {
     atomicAdd(&score[static_cast<size_t>(q.score_slot) * batch + p.event],
               static_cast<double>(edep));

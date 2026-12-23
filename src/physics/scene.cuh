@@ -10,6 +10,7 @@
 #include "data/rayleigh_data.cuh"
 #include "geometry/navigator.cuh"
 #include "physics/em/electron_processes.cuh"
+#include "physics/em/hadron_lambda.cuh"  // P52
 #include "physics/em/hadron_range.cuh"
 #include "physics/em/lepton_lambda.cuh"  // P44
 #include "physics/em/urban_msc.cuh"
@@ -81,6 +82,10 @@ struct Scene {
   /// still compiles - and leaves it null, which is the pre-P44 arithmetic (the models at the
   /// pre-step energy, no rejection). `G4GPU_EM_INTEGRAL=0` is the engine's way to ask for that.
   const em::LeptonLambdaTables<real_t>* lepton_lambda = nullptr;
+  /// P52 (docs/RISK.md V1041): the same for the muons, the charged hadrons and the ions, with the
+  /// hadronic processes' cross-section peaks (`em/hadron_lambda.cuh`). Null is every rate at the
+  /// step's own energy; `G4GPU_HADRON_INTEGRAL=0` asks for it. Last and defaulted, as above.
+  const em::HadronLambdaTables<real_t>* hadron_lambda = nullptr;
 };
 
 /// Fraction of the residual range a lepton may travel in one step. This is Geant4's
