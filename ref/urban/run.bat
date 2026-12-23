@@ -1,7 +1,6 @@
 @echo off
-rem Prints the e+- Urban transport mean free path of the seven sweep materials:
-rem
-rem   ref\urban\run.bat > urban_transport.csv
+rem Writes ref\oracle\urban_transport.csv, the e+- Urban transport mean free path of the seven sweep materials, and
+rem beside it exit_angle.csv, the angles at which 14 MeV e+- leave 1.1 mm of lead (docs/RISK.md V922; 2 minutes).
 rem
 rem The G4*DATA set ref\b1neutron\run.bat exports, and SERIAL for the reason it gives.
 setlocal
@@ -26,3 +25,9 @@ set "RAW=%~dp0..\..\out\urbanbuild\raw.txt"
 "%~dp0..\..\out\urbanbuild\Release\urban_transport.exe" > "%RAW%" || exit /b 1
 > "%OUT%" echo row,material,particle,energy_MeV,lambda_mm
 findstr /b "row," "%RAW%" >> "%OUT%"
+
+set "RAW2=%~dp0..\..\out\urbanbuild\raw2.txt"
+"%~dp0..\..\out\urbanbuild\Release\exit_angle.exe" 1000000 9220001 > "%RAW2%" || exit /b 1
+for %%F in ("%OUT%") do set "OUT2=%%~dpFexit_angle.csv"
+> "%OUT2%" echo row,particle,events,through,back,sum_cos,sum_cos2,sum_E,sum_E2,40 bins of the cosine from 0 to 1
+findstr /b "row," "%RAW2%" >> "%OUT2%"

@@ -23028,6 +23028,31 @@ leaves the far face, its secondaries discarded. The reference is Geant4 11.1.1's
 3. If the new table fails, the fix is not taken as shown right by the length alone: the cause has to be found.
 4. Prediction: e+ 0.71 against 0.68, about 80 standard deviations at this size; e- moves by under 0.005.
 
+**THE ANSWER: THE FIX IS RIGHT.** `tests/lepton_exit.cuh`, 1,000,000 of each particle a side; the port's step function run
+on the processor, from the same headers (the run on the card is recorded below when it is done). Port / Geant4, in brackets the standard deviations of the
+difference:
+
+| | through the slab | mean cosine | chi-square of 39 |
+|---|---|---|---|
+| e+, new table | 0.92595 / 0.92510 (+2.3) | 0.77988 / 0.78042 (-1.4) | 42.1 (+0.4) |
+| e-, new table | 0.91837 / 0.91799 (+1.0) | 0.74521 / 0.74503 (+0.4) | 29.3 (-1.1) |
+| e+, OLD table | 0.92223 / 0.92510 (**-7.6**) | 0.77204 / 0.78042 (**-20.9**) | 452.9 (**+16.8**) |
+| e-, OLD table | 0.91844 / 0.91799 (+1.2) | 0.74530 / 0.74503 (+0.6) | 29.6 (-1.1) |
+
+Six of six within 3.5 with the new table; the old one misses the e+ mean by 21, and nothing else in the headers
+differs. The prediction of the size was wrong, though: 0.0078 in the mean cosine, not 0.03 (0.71 and 0.68 were 0.78 and
+0.77). It came from one length for the
+whole band, 13 to 10 MeV, without the steps and the straggling; which of the two made it too large was not worked out.
+
+**What a larger run adds** (4,000,000 / 8,000,000, other seeds): the mean cosines agree to 0.0001 (+0.4 and
++0.1), and two small differences stand out that are not this table's: +0.0003 and +0.0005 of the leptons more go through (2.1
+and 3.1) and they leave with 5 and 3 keV less (3.1 and 1.8), 0.1% of what they lose. Not explained.
+
+**A trap for the next test that makes its own lead.** `data::add_material` leaves Sternheimer's tabulated
+density-effect numbers to its caller and fits them otherwise. Without them the collision loss in lead is 2.7% high at 10 MeV,
+and the first run of this test read an exit energy 11 standard deviations low. With them the port's dE/dx and
+range in lead are Geant4's to 8e-6. The engine takes them from the NIST list and was never wrong.
+
 **Fixed by P64: V1122.** Any two seeds are independent from there on.
 
 ### V1120: the NaN dose was Geant4's own 0/0, which Geant4's G4DynamicParticle turns into a hadron at rest and the port's FTF emitter did not (P64)

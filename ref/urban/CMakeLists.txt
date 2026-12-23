@@ -8,3 +8,7 @@ include(${Geant4_USE_FILE})
 
 add_executable(urban_transport urban_transport.cc)
 target_link_libraries(urban_transport ${Geant4_LIBRARIES})
+
+# The angle a 14 MeV e+- leaves 1.1 mm of lead at (docs/RISK.md V922).
+add_executable(exit_angle exit_angle.cc)
+target_link_libraries(exit_angle ${Geant4_LIBRARIES})

@@ -48,6 +48,8 @@
 //     step. Which model answers at the boundary is `tests/test_electron_hi.cu`'s question and
 //     whether it is dispatched at all is `em::kWentzelLeptonMscWired` - TRUE since P14d, so the
 //     column this block prints is the WentzelVI one and the numbers above are both recorded.
+//  6. The angle at which a 14 MeV e+ and e- leave 1.1 mm of lead, against Geant4 11.1.1: the one place where the
+//     Urban table before docs/RISK.md V922 was 25% wrong, and what decides that change.
 //  5. A 20 MeV e- and e+ through 4 m of `G4_Galactic`, which is the world every depth-dose
 //     harness in this repository fires its beam through. Blocks 1-4 all run in water, where the
 //     range is centimetres and every arithmetic in the continuous loss is well conditioned; the
@@ -64,6 +66,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "core/rng.cuh"
@@ -76,6 +79,7 @@
 #include "physics/scene.cuh"
 #include "physics/stepper.cuh"
 #include "render/trajectory.cuh"
+#include "lepton_exit.cuh"
 
 using real_t = double;
 using namespace g4gpu;
@@ -188,6 +192,13 @@ __global__ void Follow(Scene<real_t> scene, bool is_positron, real_t ekin0, int 
   b.secondary = em.secondary;
   b.secondary_gamma = em.secondary_gamma;
   out[i] = b;
+}
+
+/// Block 6: tests/lepton_exit.cuh's passage through a lead slab, one track a thread.
+__global__ void PassSlab(Scene<real_t> scene, bool is_positron, int n, unsigned int key0,
+                         lepton_exit::Exit* out, EmitterBooks books) {
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < n) { out[i] = lepton_exit::follow(scene, is_positron, key0 + static_cast<unsigned int>(i), books); }
 }
 
 struct Totals {
@@ -639,6 +650,64 @@ int main() {
     cudaFree(d_vwv);
     delete h_vurban;
     delete h_vwv;
+  }
+
+  // ============================== 6. through a lead slab, docs/RISK V922: the criterion is there
+  std::printf("\n-- 6. 14 MeV leptons through 1.1 mm of G4_Pb, port / Geant4 11.1.1 (standard deviations) --\n");
+  {
+    namespace le = lepton_exit;
+    const char* env = std::getenv("G4GPU_ORACLE");
+    const std::string path = std::string(env != nullptr ? env : "ref/oracle") + "/exit_angle.csv";
+    const char* sb_env = std::getenv("G4GPU_SB_DIR");
+    le::Set set;
+    le::Sums ref[2];
+    if (!le::read_reference(path, ref)) {
+      fail("cannot read %s - run ref/urban/run.bat", path.c_str());
+    } else if (!set.build(sb_env != nullptr ? sb_env
+                                            : "D:/Documents/Geant4/Windows/geant4-v11.1.1-install/share/"
+                                              "Geant4/data/G4EMLOW8.2/brem_SB")) {
+      fail("the tables of lead were not built");
+    } else {
+      const auto up = [](const auto& host) {
+        std::remove_cv_t<std::remove_reference_t<decltype(host)>>* d = nullptr;
+        if (cudaMalloc(&d, sizeof host) != cudaSuccess) { std::exit(1); }
+        cudaMemcpy(d, &host, sizeof host, cudaMemcpyHostToDevice);
+        return d;
+      };
+      Scene<real_t> slab{};
+      slab.geometry = geom::Geometry<real_t>{&(*up(set.vols))[0], 2, 0};
+      slab.materials = up(*set.table)->m;
+      slab.range_table = up(*set.rt);
+      slab.brems = up(*set.bt);
+      slab.sb = up(*set.sb);
+      slab.msc = up(*set.urban);
+      slab.wv_lepton = up(*set.wv);
+      slab.lepton_lambda = up(*set.lambda);
+      slab.range_cut = real_t(0.7);
+      constexpr int kBatch = 1 << 17, kBatches = 8;
+      le::Exit* d_exit = nullptr;
+      cudaMalloc(&d_exit, sizeof(le::Exit) * kBatch);
+      std::vector<le::Exit> exits(kBatch);
+      for (int p = 1; p >= 0; --p) {
+        le::Sums sums;
+        for (int b = 0; b < kBatches; ++b) {
+          PassSlab<<<kBatch / 64, 64>>>(slab, p == 1, kBatch, 0x92200000u + unsigned(b) * kBatch, d_exit,
+                                        books);
+          if (cudaDeviceSynchronize() != cudaSuccess) {
+            fail("slab kernel: %s", cudaGetErrorString(cudaGetLastError()));
+            break;
+          }
+          cudaMemcpy(exits.data(), d_exit, sizeof(le::Exit) * kBatch, cudaMemcpyDeviceToHost);
+          for (const le::Exit& x : exits) { le::add(sums, x); }
+        }
+        if (sums.n != static_cast<long long>(kBatch) * kBatches || sums.through == 0) {
+          fail("%s: %lld tracks followed, %lld through", p ? "e+" : "e-", sums.n, sums.through);
+          continue;
+        }
+        const int bad = le::compare(p ? "e+" : "e-", sums, ref[p]);
+        if (bad != 0) { fail("%s: %d of 3 numbers are more than 3.5 standard deviations off", p ? "e+" : "e-", bad); }
+      }
+    }
   }
 
   cudaFree(d_vols);
