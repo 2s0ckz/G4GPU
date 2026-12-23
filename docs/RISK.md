@@ -23158,3 +23158,120 @@ independent runs: README, V66, V96, V223, V225, P26's gate, docs/B1_SWEEP.md, do
 say what a change did on those showers; their "+/-" over five seeds is not one over five independent
 samples. P27's reruns on 20261121 and V360's on multiples of 16777216 share nothing with the default
 seed and stand.
+
+### V1080: P58 - why hadrons leave too much dose in lead: two faults in how an interaction ends, found by comparing one interaction at a time; no cross section is a cause
+
+`ref/reaction` (Geant4 11.1.1, QBBC) and `tests/tool_reaction_tape.cu` (the port's host build of the
+same functions the GPU runs) take one case file - projectile, energy, target, count - and write per
+secondary species the multiplicity, the kinetic energy and their squares; `tools/compare_reaction.pl`
+puts them side by side in sigmas. No transport, no geometry. Kinds: I in flight through the process, R
+at rest, P and C the bare `G4CascadeInterface` with PreCompound or cascade de-excitation on one isotope.
+
+**Excluded.** Inelastic, elastic and capture cross sections, 17 projectiles x 20 elements x 91
+energies from 1e-4 to 1e5 MeV: equal to 1.4e-15 relative (a corrupted value is caught, the fitted scale
+is lead's atom density). So no rate is wrong in lead; the integral approach is P52's and moves Geant4's
+own kaon- 1 GeV lead row by +0.26%, kaon+ by +0.03% (P52's switch).
+**Found.** V1081 (kaons and hyperons), V1082 (every projectile), then V1083 to V1086, smaller.
+**After.** Every case compared agrees: Pb, U, Au, W, Ag, Fe (n 10 and 300 MeV, K- 1 GeV, d 1 GeV/n,
+alpha 100 MeV/n), H to Ca (n 5, 10, 20 MeV), p and pi- 2.5 GeV, the hyperons at 300 MeV, and K-, Sigma-,
+pi- and mu- at rest.
+
+### V1081: kaons and hyperons were de-excited by PreCompound; QBBC's own instance for them uses Bertini's evaporators
+
+`G4HadronInelasticQBBC` calls `usePreCompoundDeexcitation()` on the p/n and the pion instance.
+`G4HadronicBuilder::BuildFTFP_BERT` makes the kaons' and hyperons' and never does.
+`bert::qbbc_bertini_range` has said so since P10 (V118); `run_arm_bertini` passed `kPreCompound` for every
+species and its comment said all three instances call it. Natural lead, 20,000 a side, per interaction:
+
+| | Geant4 | before | after |
+|---|--:|--:|--:|
+| K- 1 GeV, heavy fragments | 1.024 | 1.419 (+87 s) | inside 3 s |
+| ... their energy, MeV | 3.57 | 39.5 | inside 3 s |
+| ... gammas / neutrons | 3.41 / 19.17 | 6.71 / 16.95 | inside 3 s |
+| K+ 1 GeV, heavy fragments, energy | 1.032, 3.48 | 1.206 (+50 s), 20.0 | inside 3 s |
+| K- 300 MeV, heavy fragments, energy | 1.017, 2.19 | 1.182 (+53 s), 17.2 | inside 3 s |
+
+PreCompound's handler fissions the hot lead residual. The fault is not lead's alone: on oxygen a 100 MeV
+kaon+ made 0.375 alphas where Geant4 makes 0.173 (+50 s), and a 1 GeV omega- on calcium 0.286 against
+0.182 (+27 s); both agree now. **It is not the cause of those two dose rows**: put into Geant4 it moves
+kaon+ 100 MeV at water's face by +0.01 +- 0.09% (the row is +0.31) and omega- 1 GeV in bone by
++0.10 +- 0.15% (+0.51). V1087. test_inelastic_transport 5: with the old line K-,
+K+ and lambda fail.
+
+### V1082: an excited residual's excitation was paid out as kinetic energy at the interaction - the cause every projectile shares
+
+Geant4 leaves a level that lives longer than `fMaxLifeTime` = 1 ns in the nucleus: the residual is
+`GetIon(Z, A, E*)`, whose PDG mass INCLUDES E*. `G4HadronicProcess::FillResult` puts a secondary within
+1 keV of its shell and compares with that definition's mass, so it does nothing. The port carried the
+excited mass and compared with the GROUND state's, so the step turned E* into the residual's kinetic
+energy, deposited where it stood. `HadSecondary::definition_mass` now carries the definition's mass
+(still 80 bytes). Lead's isotopes have many such levels. Kinetic energy of the heavy residual, MeV per
+interaction on lead:
+
+| | Geant4 | before | after |
+|---|--:|--:|--:|
+| n 10 MeV | 0.0541 | 0.4817 (+53 s) | 0.0543 |
+| n 20 MeV | 0.1189 | 0.8084 (+66 s) | 0.1190 |
+| n 50 MeV | 0.3257 | 1.3784 (+102 s) | 0.3414 (+1.5 s) |
+| n 300 MeV | 3.089 | 4.046 (+5.9 s) | 2.969 (-0.8 s) |
+| pi- 300 MeV | 2.492 | 3.470 (+6.5 s) | 2.628 (+0.9 s) |
+| p 300 MeV | 4.531 | 5.310 (+3.8 s) | 4.586 |
+
+**Bone's 10 MeV neutron is the same fault, in calcium**: 0.93 MeV an interaction there at 10 MeV (Ca
+0.80 at 5 MeV, 0.23 at 20; Mg 0.06 to 0.21; H, C, N, O, P, S none), which is why water agreed. Aluminium:
+0.002 at 10 MeV, 0.077 at 20. test_inelastic_transport 5b fails without it on the neutron, the triton
+and the 10 GeV proton.
+
+### V1083: at rest Geant4 takes no mass-shell step, and the port did
+
+`G4HadronStoppingProcess::AtRestDoIt` never calls `FillResult`. Only the Fritiof arm (anti-baryons)
+handed the port secondaries the step could move. The at-rest path now sets each one's reference mass to
+its own mass.
+
+### V1084: Bertini at rest accepted events that Geant4 throws away and draws again
+
+`G4CascadeCheckBalance`'s RELATIVE limits read 0 when the difference is under tolerance and 1 when the
+initial value is zero, so a capture at rest, whose initial momentum is zero, must balance to the ABSOLUTE
+tolerance (1e-6 GeV); the port divided by a floor and passed 2 keV/c. K- at rest on Pb208: neutrons 10.05
+against 10.38 (+6.5 s), pi0 0.4227 against 0.3989 (-4.2 s); W184 conversion electrons 0.727 against 1.045
+(+27 s). After: K- on Pb, W and Ag, Sigma-, pi- and mu- on Pb agree, 20,000 to 40,000 each on new seeds.
+
+### V1085: Bertini's refused interactions were Geant4's ordinary outcome, and none is refused now (P57)
+
+Every "bert::apply_yourself refused by name" of the sweep is one test, `kNegativePath`: a cascade
+particle whose next partner's path came out negative. Geant4 does not stop there:
+`G4NucleiModel::generateParticleFate` warns, drops the particle, and the residual is what the nucleons still
+missing leave, so its energy goes to the recoil. The port killed the track and deposited its energy
+where it stood. It was 0.2 to 0.4% of K- under 300 MeV in lead, 0.35% of sigma+, 0.16% of omega-, 0.02%
+of K- in oxygen, up to 1 in 10,000 of nucleons and pions. Now 0 of 3,570,000 interactions (17 beams on H, C, O,
+Al, Ca, Fe and Pb208) and 0 of 480,000 captures at rest.
+
+### V1086: above 20 MeV the target isotope was drawn by abundance alone
+
+`SelectIsotope` weighs abundance by `IsoCrossSection` at every energy; the 20 MeV limit is inside
+`IsoCrossSection`, which answers element x A / aeff above it. `InelasticXsFn::abundance_only` had an
+energy test of its own. The weights differ by A within one element, except at exactly 20 MeV, where a
+neutron on hydrogen reacts with deuterium in Geant4 and reacted with protium in the port. Small.
+
+### V1087: the two faults put into Geant4 predict each lead row's excess; written before the fixed engine was built
+
+`ref/b1mat` has two switches. `/B1/fault/residual` sums the excitation of the long-lived residuals born in
+the scoring trapezoid, an observer that leaves the dose alone: that sum is V1082's extra dose, in the same
+events. `/B1/fault/kaonPreco` gives the kaons' and hyperons' Bertini PreCompound (V1081) and stops unless
+it reached all ten particles. Both need the MT run manager; in serial mode the user actions are built before
+the macro is read and the switches do nothing. `docs/sweep/p58/predict.pl` makes `predictions.txt`.
+
+| lead, 30 hadron rows | P59's port against Geant4 | left after both faults, predicted |
+|---|--:|--:|
+| 300 MeV | +0.79 +- 0.08% | +0.14 +- 0.11 |
+| 1 GeV | +1.90 +- 0.13% | +0.24 +- 0.18 |
+| 10 GeV | +1.00 +- 0.29% | +0.66 +- 0.29 |
+
+kaon- 1 GeV +6.33% seen, 6.1 +- 0.7 from the faults; kaon+ 1 GeV +4.33, 4.2 +- 0.6; kaon- 300 MeV +4.06,
+4.2 +- 0.5; neutron 300 MeV +2.63, 2.42 +- 0.03; bone's 10 MeV neutron +1.07, 0.97 +- 0.02.
+**Pass rule for the reruns, set before them**: each row inside 3 sigma, each energy's weighted mean inside 2
+of zero, on new seeds.
+**Not explained by these**: 10 GeV's remainder (2.2 sigma; the reactions on lead at 10 GeV agree, 11 beams,
+and a 3.5 sigma difference in the neutron's went away on new seeds with 60,000 events a side), omega- in
+bone and kaon+ in water.
+`G4GPU_TEST_P58=kaon|levels|both` switches the faults back on in the port, for attribution only.
