@@ -1775,7 +1775,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // handing it to the interaction kernel would select a target by the pre-step energy's
     // cross sections for every species whose `fXSType` is not `fHadNoIntegral` - which is every
     // charged hadron here. `had::run_inelastic` builds its own, at the energy the step ended
-    // with, and `xs_at_step_start` below is the only number that travels.
+    // with, and the rejection against the cross section drawn with is the stepper's own, below.
     //
     // Conditional on the flag and on the species, so a run with inelastic switched off and
     // every species QBBC gives no inelastic process - the muons, pi0 and the antiproton, whose
@@ -2369,13 +2369,17 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // model has run would report zero for every inelastic step in the run. One step, one hook
     // call, with the right count on it - which is what makes the queue entry carry eleven
     // pre-step scalars it would otherwise not need.
-    if (interacts_inelastic && p.ekin > real_t(0)) {
+    // P52 (docs/RISK.md V1040): ONLY AN ACCEPTED INTERACTION IS QUEUED. PostStepDoIt's first act is
+    // the integral approach's rejection, and it is here; a rejected candidate has limited the step
+    // and nothing else, and the track goes on below like one whose elastic scatter was rejected.
+    if (interacts_inelastic && p.ekin > real_t(0)
+        && had::inelastic_accept<real_t>(had.inelastic, mm, type, p.ekin, h.z, h.a, inel_xs, rng)) {
       // ---- `G4EnergyRangeManager::GetHadronicInteraction`, HERE AND NOT IN THE INTERACTION
       // KERNEL, and that is a deliberate reordering of two independent draws.
       //
       // Geant4's order inside `PostStepDoIt` is: the integral-approach rejection, then
-      // `SampleZandA`, then the model choice. The port's is: the model choice (here, at the end
-      // of the step), then the rejection and the target draw (in the interaction kernel, on its
+      // `SampleZandA`, then the model choice. The port's is: the rejection and the model choice
+      // (here, at the end of the step), then the target draw (in the interaction kernel, on its
       // own RNG purpose). The reason is that the model decides WHICH KERNEL runs the entry -
       // ptxas cannot compile four of them into one (`InteractionBucket`'s own comment) - so the
       // bucket has to be known at enqueue.
@@ -2383,10 +2387,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
       // WHAT IT COSTS IS NOTHING, and the reason is Philox's shape rather than an argument
       // about small effects. Each step opens a fresh counter-based stream on
       // `(rng_key, step, purpose)`, so a uniform drawn at the END of a step cannot move any
-      // draw earlier in it and cannot reach the next step at all. The one observable difference
-      // is that a model uniform is now drawn even when the integral rejection will later
-      // discard the interaction, where Geant4 would not have drawn one - a wasted draw on a
-      // stream nothing else reads, not a bias.
+      // draw earlier in it and cannot reach the next step at all.
       //
       // The model choice itself is `choose_inelastic_model`, which needs the energy, the baryon
       // number and one uniform - no cross-section table and no model code, which is what lets
@@ -2401,7 +2402,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
                  pos_before, dir_pre_step, volume_pre_step,
                  (p.volume >= 0) ? s.geometry.volumes[p.volume].score_index : -1,
                  static_cast<unsigned int>(em.child_count), em.last_secondary, rep.status,
-                 inel_xs, had::bucket_of_model(model), model);
+                 /*xs_at_step_start: rejected above*/ real_t(0), had::bucket_of_model(model), model);
       if (!ok) {
         // TWO DIFFERENT FAILURES AND THEY GET DIFFERENT NAMES, which is what a ledger is for.
         // No model in range is `G4EnergyRangeManager` finding nothing, or more than two

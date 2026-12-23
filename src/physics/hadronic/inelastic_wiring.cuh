@@ -743,4 +743,27 @@ __host__ __device__ inline hp::HadXsType inelastic_xs_type(const hxs::Projectile
       pj.pdg, pj.charge, pj.mass, hp::xs_type_atomic_number(pj.baryon_number), false, true);
 }
 
+/// The integral-approach rejection at the top of `G4HadronicProcess::PostStepDoIt`, for the
+/// STEPPER (P52, docs/RISK.md V1040): true when the interaction happens. @p ekin is the energy at
+/// the END of the step and @p xs_at_step_start the cross section the length was drawn with,
+/// Geant4's `theLastCrossSection`. One uniform, and only for a type that is not `fHadNoIntegral`.
+///
+/// Here and not in the interaction kernel since P52, so that the queue holds accepted interactions
+/// only. The entry carries `xs_at_step_start = 0`, against which `run_inelastic`'s own test
+/// `xs_now < 0*u` rejects nothing; that kernel still evaluates the cross section at this energy,
+/// because `SampleZandA` draws the element from its partial sums.
+///
+/// `__noinline__` for `inelastic_length`'s reason: the partial sums stay out of the kernel's frame.
+template <typename real_t, typename Rng>
+__host__ __device__ __noinline__ bool inelastic_accept(const InelasticTables<real_t>& t,
+                                                       const data::Material<real_t>& mat,
+                                                       ParticleType type, real_t ekin, int z, int a,
+                                                       real_t xs_at_step_start, Rng& rng) {
+  const hp::HadXsType xt = inelastic_xs_type<real_t>(inelastic_projectile<real_t>(type, z, a));
+  if (xt == hp::HadXsType::kNoIntegral) { return true; }
+  hxs::MaterialXs<real_t> mxs{};
+  const real_t xs_now = inelastic_xs_per_volume<real_t>(t, mat, type, ekin, z, a, mxs);
+  return !hp::integral_xs_rejects<real_t>(xt, xs_now, xs_at_step_start, rng);
+}
+
 }  // namespace g4gpu::had
