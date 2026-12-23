@@ -6925,6 +6925,9 @@ is in the seventh:
 | 4 | 427.28796 | 427.28824 | +0.00028 | 26,050,353 -> 26,050,418 |
 | **mean of five** | **426.74723** | **426.74687** | **-0.00036 +/- 0.00053** | |
 
+*(P64, V1122: the default seed and seeds 1..4 ran the same showers from other start points, so the
+mean's +/- above is not that of five independent runs.)*
+
 **It stays on.** The largest single-seed movement is 0.0023 pGy - 0.0026 of the 0.87 pGy that
 run's own rms gives it, and 0.00054% of the dose - and the mean of five is -0.00036 +/- 0.00053
 pGy, which is consistent with zero at 0.7 standard errors. The port's agreement with Geant4
@@ -8063,6 +8066,9 @@ B1's 6 MeV gamma gate at 2,000,000 events, five seeds, the same tree with one so
 | 3 | 427.548 | 427.485 | -0.063 | 25,974,297 -> 26,039,317 |
 | 4 | 427.347 | 427.287 | -0.060 | 25,985,464 -> 26,050,907 |
 | **mean of five** | **426.8172** | **426.7462** | **-0.0710 +/- 0.0045** | |
+
+*(P64, V1122: the default seed and seeds 1..4 ran the same showers from other start points, so the
+mean's +/- above is not that of five independent runs.)*
 
 Against Geant4's 427.385 +/- 0.87 the gate's own seed reads **1.24145 sigma** after and 1.17179
 before. So this IS resolved - every seed moves the same way and the spread of the five changes is
@@ -14235,6 +14241,9 @@ exactly, and the two runs at one seed are a PAIR:
 | 3 | 427.526 | 427.535 | +0.009 | +2,030 |
 | 4 | 427.511 | 427.510 | -0.001 | -959 |
 
+*(P64, V1122: the default seed and seeds 1..4 ran the same showers from other start points, so the
+mean's +/- above is not that of five independent runs.)*
+
 **The gate moved by -0.0038 +/- 0.0044 pGy** (-0.0009%), against its own statistical 0.868 pGy:
 1.1765 sigma from Geant4 at the default seed before, 1.1914 after.
 
@@ -14507,6 +14516,8 @@ unchanged, on V223's build. At the five paired seeds the gate moved by +0.154, +
 a sixth of the gate's own sigma, and towards Geant4, whose reference the five seeds sit 0.58 pGy
 under on average. The EM fractions read as tables as well would add their own share, not measured
 here; at the gate's 6 MeV P7 and P8 are within 0.03% of the models' shares in all four materials.
+*(P64, V1122: those five seeds ran the same showers from other start points; the +/- is not that of
+five independent pairs.)*
 
 ### V226: the strange and heavy species QBBC builds, measured - 65 of them, and what each of this port's entry points accepted before P23b and accepts now
 
@@ -15818,6 +15829,9 @@ method), one build, the tables read against `G4GPU_GAMMA_GENERAL_TABLES=0` - pai
 | 2 | 426.944 | 427.261 | +0.317 |
 | 3 | 427.535 | 427.657 | +0.122 |
 | 4 | 427.510 | 427.590 | +0.080 |
+
+*(P64, V1122: the default seed and seeds 1..4 ran the same showers from other start points, so the
+mean's +/- above is not that of five independent runs.)*
 
 **+0.140 +/- 0.045 pGy, +0.033%**, towards Geant4's 427.385 +/- 0.870 (default seed 1.1915 sigma
 before, 1.1045 after) - V225's scratch read of the totals alone was +0.153 +/- 0.013, so the
@@ -22888,3 +22902,59 @@ Binary, capture, de-excitation, PreCompound and decay already had the `> 0` bran
 `tests/test_ftf_zero_product.cu` keeps all of it on the arithmetic itself: the emitter on made-up
 momenta, Geant4's five events, the uniform forced at every draw of ordinary events, and the process.
 With the old emitter 8 of its 13 checks fail. It uses no run seed, so it outlives V1122's keys.
+
+### V1122: the seed is the generator's own key now, so two seeds share no shower; every event's key was `seed ^ position` (P64, fixes V363)
+
+**The change** (`src/core/rng.cuh`). Philox4x32 takes a 128-bit counter and a 64-bit key. The key was a
+constant and the seed was XORed into a counter word, the primary's track key, where it permutes the
+events. The seed is now in the key (`run_key_of`): Philox is a different permutation of the counters
+for every key, which is what the key is for. The primary's track key is its position alone. **The
+default seed 0xF00D maps to the key words that were the constant, and its track keys are unchanged, so
+every stream recorded with it is the same to the bit**: by construction and in `test_seeds`; the gate's own runs are not repeated yet. Every other seed gives new showers.
+
+**Two more ways the streams repeated, closed with it.**
+- `/random/setSeeds a b` used `a` alone. Two runs with (1, 5) and (1, 6) were the same run. `b` is the
+  second key word now, for the device and for the host engine; 0, or no second number, is what
+  one number always was. A number that does not fit 32 bits is refused rather than cut.
+  **A run recorded with two numbers does not come back**: P27's `20261121 27` and P59's
+  `285212672 9001` were the first number alone.
+- The position is 32 bits, so a process that passed 2^32 = 4.3e9 primaries (some 15 minutes of the
+  photon gate) started its own showers over. The part above 32 bits goes into the key; a window ends
+  where it changes.
+
+A second `/run/beamOn` in one process was right already: the position carries on.
+
+**Every generator made from a track.** `transport_run_impl.cuh`: the gamma, lepton, hadron, neutral and
+strange steps; `transport_run_int_impl.cuh`: the interaction and the EM-extra drains;
+`flat_drain_kernels.cuh`: the claim, whose generator the flat cascade then carries; and
+`nucleus_factory.cuh`'s four streams, whose requests take the run key from the cascade's generator.
+All read `Scene::run_key`. `tests/test_seeds.cu` reads the sources for one that does not, because such a site
+would draw the default seed's numbers under every seed and no dose would show it. `b1_gpu_sched` has one
+fixed seed and no option for another, so it cannot collide with itself; it is unchanged.
+
+**Tests.** `tests/test_seeds.cu`, host: 100 pairs of seeds (consecutive, one bit apart, random, second
+number only), a million events each, the first 128 bits every event draws compared as sets: **no shared
+event in 100 pairs** (with the seed taken out of the key again: all 100,000,000 shared, and the 2^32 check fails). The old key in the same count: seeds 1 and 2 share 100.0%, 61453 and 12345 98.3%.
+`tests/test_seed_spread.cu`, through the engine: a gun that draws nothing, seeds 1 to 20 at 100,000 events.
+On the engine of before P64 it FAILS as it should: all twenty seeds give 0.934095694 MeV per event, chi2 0.00 on 19
+(-9.1 sigma), where one run's own error is 0.005958. **On this engine it has not been run yet.**
+
+**What is left: two tracks of ONE run can share a key.** A secondary's key is a 32-bit hash of its parent's
+key, step and child index. Counted on 2e7 keys (4e6 primaries, four children each): 14,935 pairs. For a run of N tracks the chance that a
+given track shares its key with another is about N / 2^32: 2.3% at 1e8 tracks, 21% at 1e9. The two then
+draw the same numbers wherever their step counts and purposes coincide. Every track's own distribution stays
+exact, so no mean is biased; what suffers is the independence that the error bar assumes, and only between
+tracks of different events that also meet the same physics at the same step, so the variance is off by
+at most that fraction and in practice (a guess, not measured) far less. A 64-bit key would cost 4 bytes on
+each side of the pool per slot (236 bytes today, +1.7%) and one more word in every secondary's hash. There is a
+cheaper way that costs no memory: the event's position in Philox's second key word, so that a key can
+only be shared inside one event. Both move every digit of the default seed. Neither is done here.
+
+**The B1 gate on independent seeds.** Not run yet.
+
+**The record.** Places that read a spread or a mean over `/random/setSeeds 1..4` beside the default as
+independent runs: README, V66, V96, V223, V225, P26's gate, docs/B1_SWEEP.md, docs/PORTED.md 2.x (the
+`tsmall` decision) and docs/RESULT.md. Each has a note. The paired before-and-after numbers there still
+say what a change did on those showers; their "+/-" over five seeds is not one over five independent
+samples. P27's reruns on 20261121 and V360's on multiples of 16777216 share nothing with the default
+seed and stand.

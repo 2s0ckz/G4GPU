@@ -166,8 +166,8 @@ inline constexpr int kPendingCap = 16384;
 /// is not a cost worth designing around.
 /// Where in the seed's random stream a batch starts: the run's own offset plus the batch's.
 ///
-/// Wraps at 2^32, which is 4.3e9 primaries into a process's life and is the same wrap the key
-/// arithmetic has always had. Folded into one function because a repair pass has to use the
+/// Wraps at 2^32, which is 4.3e9 primaries into a process's life: `BeamOn` ends a window there and
+/// puts what is above into the run key (`run_key_of`, P64). Folded into one function because a repair pass has to use the
 /// same base as the attempt it repairs - re-transporting an event with a different key would
 /// give it a different shower, and the dose would depend on whether a batch had to be
 /// repaired.
@@ -180,8 +180,7 @@ template <typename real_t>
 __global__ void seed_from_primaries(TrackBuffer<real_t> pool,
                                     geom::Geometry<real_t> geometry,
                                     const Primary<real_t>* prim, int n, unsigned int key_base,
-                                    unsigned int seed, const int* only = nullptr,
-                                    int first = 0) {
+                                    const int* only = nullptr, int first = 0) {
   const int t = blockIdx.x * blockDim.x + threadIdx.x;
   if (t >= n) { return; }
   // `only` names the events to seed, for a repair pass that transports just the events
@@ -206,9 +205,11 @@ __global__ void seed_from_primaries(TrackBuffer<real_t> pool,
     return;
   }
 
-  // The per-track RNG key comes from the run's seed and the primary's position in the random
-  // stream, so the shower a primary produces is reproducible for a given seed even though the
-  // primary itself was generated on the host from Geant4's engine.
+  // The per-track RNG key is the primary's position in the run's random stream, so the shower a
+  // primary produces is reproducible for a given seed even though the primary itself was generated
+  // on the host from Geant4's engine. THE SEED IS NOT IN IT (P64, docs/RISK.md V1122): it was,
+  // as `seed ^ position`, and two seeds that differed in low bits ran the same showers. It is the
+  // generator's own key, `scene.run_key`, which `BeamOn` sets.
   //
   // key_base is a position in the WHOLE stream, not in this batch and not in this run. Two
   // things fold into it and both were bugs before they were folded in:
@@ -229,7 +230,7 @@ __global__ void seed_from_primaries(TrackBuffer<real_t> pool,
   // Note `event[slot] = i` below: the SCORING index stays batch-local, because it indexes the
   // per-event score array. Only the key is global. Conflating the two is what made the first
   // of those two bugs invisible.
-  const unsigned int key = seed ^ (key_base + static_cast<unsigned int>(i));
+  const unsigned int key = primary_rng_key(key_base + static_cast<unsigned int>(i));
   buf->x[slot] = p.pos.x;   buf->y[slot] = p.pos.y;   buf->z[slot] = p.pos.z;
   buf->dx[slot] = p.dir.x;  buf->dy[slot] = p.dir.y;  buf->dz[slot] = p.dir.z;
   buf->ekin[slot] = p.ekin;
@@ -1693,7 +1694,7 @@ struct LoopProfile {
 
 template <typename real_t, typename StepHook>
 RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<real_t>* primaries,
-                                         unsigned int seed,
+                                         unsigned long long seed,
                                          std::vector<double>& score_sum,
                                          std::vector<double>& score_sum_sq,
                                          vis::TrajectoryBuffer traj, EventSink* sink,
@@ -2251,7 +2252,15 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
       // `n_first` how many of them are seeded at its first iteration. Without a window wider
       // than the batch (one batch, refill off, or no memory for one) the two are equal and this
       // is the batch loop it was, a retry's halving included.
-      const int n_batch = std::min((win_cap > batch_) ? win_cap : try_batch, n_events - base);
+      //
+      // P64 (V1122): the seed goes into the generators' own key, with the part of the position
+      // that the primary's 32-bit track key cannot hold; so a window ends where that part changes.
+      const unsigned long long at =
+          static_cast<unsigned long long>(stream_pos) + static_cast<unsigned long long>(base);
+      const unsigned long long to_wrap = 0x100000000ull - (at & 0xffffffffull);
+      const int n_batch = static_cast<int>(std::min<unsigned long long>(
+          to_wrap, std::min((win_cap > batch_) ? win_cap : try_batch, n_events - base)));
+      scene_.run_key = run_key_of(seed, at);
       const int n_first = std::min(try_batch, n_batch);
       G4GPU_CUDA_CHECK(cudaMemset(d_win_score, 0, sizeof(double) * n_scorers_ * stride));
       // Zeroed with the scores and for the same reason: it is indexed by the BATCH-local event
@@ -2283,8 +2292,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
         std::exit(3);
       }
       seed_from_primaries<real_t><<<(n_first + threads_ - 1) / threads_, threads_>>>(
-          tracks_[cur].view, geom_, d_win_prim, n_first, key_base_for(stream_pos, base),
-          seed);
+          tracks_[cur].view, geom_, d_win_prim, n_first, key_base_for(stream_pos, base));
       G4GPU_CUDA_CHECK(cudaGetLastError());
       int next = n_first;    // the window's next unseeded event
       int last_seed = 0;     // the iteration the youngest track's event was seeded in
@@ -2322,8 +2330,8 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
         if (next < n_batch && n_live < try_batch) {
           const int k = std::min(n_batch - next, try_batch - n_live);
           seed_from_primaries<real_t><<<(k + threads_ - 1) / threads_, threads_>>>(
-              tracks_[cur].view, geom_, d_win_prim, k, key_base_for(stream_pos, base), seed,
-              nullptr, next);
+              tracks_[cur].view, geom_, d_win_prim, k, key_base_for(stream_pos, base), nullptr,
+              next);
           G4GPU_CUDA_CHECK(cudaGetLastError());
           prof.launch();
           next += k;
@@ -2493,7 +2501,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
           tracks_[cur].reset();
           seed_from_primaries<real_t><<<(n_repair + threads_ - 1) / threads_, threads_>>>(
               tracks_[cur].view, geom_, d_win_prim, n_repair,
-              key_base_for(stream_pos, base), seed, d_dropped_);
+              key_base_for(stream_pos, base), d_dropped_);
           last_seed = iteration;  // the repaired events start their tracks afresh
           G4GPU_CUDA_CHECK(cudaGetLastError());
           continue;  // drain again, this time carrying only the repaired events

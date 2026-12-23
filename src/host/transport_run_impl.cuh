@@ -142,7 +142,7 @@ __global__ void run_step_gamma(Scene<real_t> scene, TrackBuffer<real_t> in, cons
   }
 
   StepReport<real_t> srep;
-  Philox<real_t> rng(p.rng_key, p.step, 0u);
+  Philox<real_t> rng(p.rng_key, p.step, 0u, scene.run_key);
   // kSpecies is here rather than below the emitter because the emitter needs the mass: a
   // secondary is born at the POST-step point's time, which is `parent_time + length/velocity`
   // on the PRE-step velocity, and push() computes it from parent_velocity. See
@@ -265,7 +265,7 @@ __global__ void run_step_lepton(Scene<real_t> scene, TrackBuffer<real_t> in, con
   }
 
   StepReport<real_t> srep;
-  Philox<real_t> rng(p.rng_key, p.step, 0x5A5Au);
+  Philox<real_t> rng(p.rng_key, p.step, 0x5A5Au, scene.run_key);
   // See run_step_gamma: the emitter needs the species' mass, for the POST-step birth time.
   constexpr ParticleType kSpecies =
       kIsPositron ? ParticleType::kPositron : ParticleType::kElectron;
@@ -391,7 +391,7 @@ __global__ void run_step_hadron(Scene<real_t> scene, TrackBuffer<real_t> in, con
   // A third purpose value, so a hadron's stream is independent of the gamma and lepton streams
   // a track of the same key would have drawn.
   StepReport<real_t> srep;
-  Philox<real_t> rng(p.rng_key, p.step, 0xB19Du);
+  Philox<real_t> rng(p.rng_key, p.step, 0xB19Du, scene.run_key);
   // See run_step_gamma: the emitter needs the species' mass, for the POST-step birth time.
   constexpr ParticleType kSpecies = kType;
   // ...AND FOR `kGenericIon` THE SPECIES' MASS IS NOT THE TRACK'S. `particle_def(kGenericIon)`
@@ -534,7 +534,7 @@ __global__ void run_step_neutral(Scene<real_t> scene, TrackBuffer<real_t> in, co
   // A fourth purpose value, so a neutral hadron's stream is independent of the gamma, lepton
   // and charged-hadron streams a track of the same key would have drawn.
   StepReport<real_t> srep;
-  Philox<real_t> rng(p.rng_key, p.step, 0x4E7Au);
+  Philox<real_t> rng(p.rng_key, p.step, 0x4E7Au, scene.run_key);
   // See run_step_gamma: the emitter needs the species' mass, for the POST-step birth time.
   constexpr ParticleType kSpecies = kType;
   BufferEmitter<real_t> em{out, p.pos, p.volume, p.event, p.rng_key, p.step,
@@ -657,7 +657,7 @@ __global__ void run_step_strange(Scene<real_t> scene, TrackBuffer<real_t> in, co
   }
 
   StepReport<real_t> srep;
-  Philox<real_t> rng(p.rng_key, p.step, kCharged ? 0xB19Du : 0x4E7Au);
+  Philox<real_t> rng(p.rng_key, p.step, kCharged ? 0xB19Du : 0x4E7Au, scene.run_key);
   const ParticleType species = p.species;
   const real_t track_mass = particle_def<real_t>(species).mass;
   BufferEmitter<real_t> em{out, p.pos, p.volume, p.event, p.rng_key, p.step,

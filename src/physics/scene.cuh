@@ -4,6 +4,7 @@
 // The scheduler is the only transport loop now, so this header holds the shared description
 // of the world and nothing else.
 #pragma once
+#include "core/rng.cuh"  // RunKey
 #include "data/brems_data.cuh"
 #include "data/materials.cuh"
 #include "data/photoelectric_data.cuh"
@@ -81,6 +82,10 @@ struct Scene {
   /// still compiles - and leaves it null, which is the pre-P44 arithmetic (the models at the
   /// pre-step energy, no rejection). `G4GPU_EM_INTEGRAL=0` is the engine's way to ask for that.
   const em::LeptonLambdaTables<real_t>* lepton_lambda = nullptr;
+  /// P64 (docs/RISK.md V1122): the run's seed, as the key words of every generator made from a
+  /// track. Here because the Scene is the one argument every stepping and interaction kernel
+  /// takes; `BeamOn` sets it. Defaulted for the same reason as the pointer above.
+  RunKey run_key{};
 };
 
 /// Fraction of the residual range a lepton may travel in one step. This is Geant4's

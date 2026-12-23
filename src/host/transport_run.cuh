@@ -371,14 +371,16 @@ class TransportEngine {
   /// Source description instead, which was faster and closed the set of possible primaries to
   /// whatever distributions the gun offered - a Gaussian beam spot could not be written.
   ///
-  /// @p seed keys the per-track RNG, so a given seed reproduces a run's showers.
+  /// @p seed keys the per-track RNG, so a given seed reproduces a run's showers, and two different
+  /// seeds are independent runs (docs/RISK.md V1122). Its low word is the first number of
+  /// `/random/setSeeds`, its high word the second.
   /// A non-empty @p traj captures trajectory segments for the first `traj.max_event` events.
   /// A non-null @p sink is called once per event with that event's scores.
   /// @param stream_pos where in the seed's random stream this run's first primary sits. Zero
   ///        replays the start of the stream, which is what a freshly started process wants;
   ///        G4RunManager advances it by one per primary so that a second BeamOn in the same
   ///        process is an independent sample rather than a repeat of the first.
-  RunStats BeamOn(int n_events, const Primary<real_t>* primaries, unsigned int seed,
+  RunStats BeamOn(int n_events, const Primary<real_t>* primaries, unsigned long long seed,
                   std::vector<double>& score_sum, std::vector<double>& score_sum_sq,
                   vis::TrajectoryBuffer traj = vis::TrajectoryBuffer{},
                   EventSink* sink = nullptr, long long stream_pos = 0);
