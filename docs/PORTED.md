@@ -949,7 +949,8 @@ carries - `urban_step_limit` freezes it at the first step and after each boundar
 Geant4 holds its member, and one recomputed at the sampling site would be a different number
 wherever the branch fires. Decided by the gate and not by preference: five seeds of B1's
 2,000,000-event run with one `constexpr` different move the dose by at most **0.0023 pGy**, and
-by **-0.00036 +/- 0.00053 pGy** on the mean of the five, against a per-run uncertainty of 0.87 -
+by **-0.00036 +/- 0.00053 pGy** on the mean of the five (which shared their showers, RISK V1122),
+against a per-run uncertainty of 0.87 -
 so 1.25138 sigma from Geant4 becomes **1.25195**, the shipped gate reads **425.847 pGy +/-
 0.86768**, and the stage-1 alpha row is **12,316.4 +/- 12.9790 nGy** to every printed digit
 either way. The kernel costs nothing for it: 3024 bytes of stack frame, 84/32 spill, 255

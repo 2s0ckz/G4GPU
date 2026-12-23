@@ -94,12 +94,13 @@ enum FactoryPhase : unsigned {
 /// | phase). `key_hi` must stay below 2^24 so that no two (key_hi, lane) pairs share a word, and
 /// `tag` below 2^12. P39 (docs/RISK.md V321) adds the tag - which nucleus of a cascade this is,
 /// and whether it is the projectile or the target - so that a cascade keyed (key_lo, key_hi)
-/// gets a different nucleus for every try; tag 0 is P38's stream, word for word.
+/// gets a different nucleus for every try; tag 0 is P38's stream, word for word. P64 (V1122): under
+/// the run key of the cascade's own generator, or every seed would build the default seed's nuclei.
 __host__ __device__ inline Philox<double> factory_stream(unsigned key_lo, unsigned key_hi,
-                                                        int lane, unsigned phase,
-                                                        unsigned tag = 0u) {
+                                                        int lane, unsigned phase, unsigned tag,
+                                                        RunKey run) {
   return Philox<double>(key_lo, (key_hi << 8) | static_cast<unsigned>(lane & 0xff),
-                        0x50380000u | ((tag & 0xfffu) << 4) | phase);
+                        0x50380000u | ((tag & 0xfffu) << 4) | phase, run);
 }
 
 /// The largest tag `factory_stream` keeps apart.
@@ -220,6 +221,7 @@ struct FactoryNucleus {
   unsigned key_lo = 0;
   unsigned key_hi = 0;
   unsigned tag = 0;
+  RunKey run{};
   double distance_scale = 1.0;
   bic::Nucleon* nucleons = nullptr;   ///< [a]
   bic::NucleusReport* report = nullptr;
@@ -249,7 +251,7 @@ __device__ inline void factory_build(const FactoryNucleus& job, FactoryShared<kW
 
   // ---- 1. ChooseNucleons
   if (live) {
-    Philox<double> rt = factory_stream(key_lo, job.key_hi, lane, kFactoryTypes, tag);
+    Philox<double> rt = factory_stream(key_lo, job.key_hi, lane, kFactoryTypes, tag, job.run);
     const double prob_proton = static_cast<double>(z) / static_cast<double>(a);
     sh.type_draw[lane] = (rt.uniform() < prob_proton) ? bic::kProton : bic::kNeutron;
   }
@@ -285,7 +287,7 @@ __device__ inline void factory_build(const FactoryNucleus& job, FactoryShared<kW
   const int my_type = live ? sh.type[lane] : bic::kNucleonNone;
 
   // ---- 2. ChoosePositions, the wavefront
-  Philox<double> rp = factory_stream(key_lo, job.key_hi, lane, kFactoryPositions, tag);
+  Philox<double> rp = factory_stream(key_lo, job.key_hi, lane, kFactoryPositions, tag, job.run);
   const bool c12 = (a == 12);
   const double max_r = nuc.nuclear_radius(0.001);
   const double barrier = nuc.coulomb_barrier();
@@ -386,7 +388,7 @@ __device__ inline void factory_build(const FactoryNucleus& job, FactoryShared<kW
     // The random rotation (`rotateZ(2 pi U)`, `rotateY(acos(2U - 1))`), then CenterNucleons -
     // both as `bic::choose_positions_c12` and `bic::nucleus_init` write them, on lane 0.
     if (lane == 0) {
-      Philox<double> rr = factory_stream(key_lo, job.key_hi, 0, kFactoryRotation, tag);
+      Philox<double> rr = factory_stream(key_lo, job.key_hi, 0, kFactoryRotation, tag, job.run);
       const double phi = g4gpu::units::twopi<double>() * rr.uniform();
       const double theta = std::acos(2.0 * rr.uniform() - 1.0);
       sh.rot[0] = std::cos(phi);
@@ -412,7 +414,7 @@ __device__ inline void factory_build(const FactoryNucleus& job, FactoryShared<kW
   deex::Vec3d* momentum = job.momentum;
   double* fermi_p = job.fermi_p;
   if (live) {
-    Philox<double> rm = factory_stream(key_lo, job.key_hi, lane, kFactoryMomenta, tag);
+    Philox<double> rm = factory_stream(key_lo, job.key_hi, lane, kFactoryMomenta, tag, job.run);
     const deex::Vec3d pos = nucleons[lane].position;
     const double dens = nuc.density.density(pos);
     double pf = nuc.fermi.fermi_momentum(dens);
@@ -509,6 +511,7 @@ struct FactoryRequest {
   unsigned key_lo = 0;
   unsigned key_hi = 0;
   unsigned tag = 0;
+  RunKey run{};
 };
 
 /// Where a set-up writes its requests: two lists by block width, `count[0]` and `count[1]`
@@ -552,6 +555,7 @@ __global__ void __launch_bounds__(kW) nucleus_factory_list_kernel(const FactoryR
     job.key_lo = r.key_lo;
     job.key_hi = r.key_hi;
     job.tag = r.tag;
+    job.run = r.run;
     job.nucleons = r.nucleons;
     job.report = r.report;
     job.momentum = reinterpret_cast<deex::Vec3d*>(raw_mom);

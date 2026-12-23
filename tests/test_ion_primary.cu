@@ -383,7 +383,6 @@ int main() {
   const real_t kEkin = 12000;  // MeV: /gun/energy is the TOTAL kinetic energy, 1 GeV/n
   constexpr int kPer = 150;
   const Vec3<real_t> kPos{0, 0, 0}, kDir{0, 0, 1};
-  const unsigned int kSeed = 0xF00Du;
 
   TrackBuffer<real_t> pool_p{}, pool_s{};
   if (allocate_track_buffer(pool_p, kPer) != cudaSuccess
@@ -404,8 +403,7 @@ int main() {
     cudaMemset(pool_p.count, 0, sizeof(int));
     cudaMemset(pool_p.overflow, 0, sizeof(int));
     cudaMemcpy(d_prim, prims.data(), sizeof(Primary<real_t>) * kPer, cudaMemcpyHostToDevice);
-    host::seed_from_primaries<real_t><<<(kPer + 63) / 64, 64>>>(pool_p, g, d_prim, kPer, 0u,
-                                                                kSeed);
+    host::seed_from_primaries<real_t><<<(kPer + 63) / 64, 64>>>(pool_p, g, d_prim, kPer, 0u);
     Gather<<<(kPer + 63) / 64, 64>>>(pool_p, kPer, d_ts);
     out.assign(kPer, TrackState<real_t>{});
     cudaMemcpy(out.data(), d_ts, sizeof(TrackState<real_t>) * kPer, cudaMemcpyDeviceToHost);

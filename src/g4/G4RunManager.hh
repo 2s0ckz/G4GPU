@@ -185,12 +185,18 @@ class G4RunManager {
   /// Both, because half of it is worse than neither. Reseeding the showers and not the
   /// primaries gives a run that repeats one and not the other, which is neither a repeat nor
   /// an independent sample, and nothing in the output says which.
-  void SetRandomSeed(unsigned int s) {
-    seed_ = s;
+  void SetRandomSeed(unsigned int s) { SetRandomSeeds(s, 0u); }
+  /// `/random/setSeeds s1 s2`. Both numbers count (P64, docs/RISK.md V1122): each is one key word
+  /// of the device generator, so runs with different pairs share no shower, whatever the numbers
+  /// are - 1 and 2 are as good as any. A second number of 0 is the same as none.
+  void SetRandomSeeds(unsigned int s1, unsigned int s2) {
+    seed_ = s1;
+    seed2_ = s2;
     stream_pos_ = 0;
-    G4Random::setTheSeed(static_cast<long>(s));
+    G4Random::setBothSeeds(static_cast<long>(s1), s2);
   }
   unsigned int GetRandomSeed() const { return seed_; }
+  unsigned int GetSecondRandomSeed() const { return seed2_; }
   /// How far into the seed's stream the next run will start. Advances by one per primary.
   /// Exposed so a test can assert that it moved, which is the observable behind "two runs in
   /// one process are not the same run".
@@ -492,6 +498,7 @@ class G4RunManager {
   G4int verbose_ = 0;
   G4int print_progress_ = 0;
   unsigned int seed_ = 0xF00Du;
+  unsigned int seed2_ = 0u;
   /// Where the next run starts in the seed's random stream, in primaries.
   ///
   /// Zero at construction, so a process that runs N events gets the same N events every time
@@ -687,7 +694,8 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
   // a second BeamOn in one process an independent sample rather than a repeat: the device
   // streams carry on from where the last run left them, exactly as CLHEP's engine does for the
   // primaries on the host. See the note on stream_pos_.
-  stats = engine_->BeamOn(static_cast<int>(primaries_.size()), primaries_.data(), seed_, sums,
+  stats = engine_->BeamOn(static_cast<int>(primaries_.size()), primaries_.data(),
+                         (static_cast<unsigned long long>(seed2_) << 32) | seed_, sums,
                          sums_sq, traj, sink.get(), stream_pos_);
   stream_pos_ += static_cast<long long>(primaries_.size());
   const std::vector<double>& v = engine_->voxel_scores();

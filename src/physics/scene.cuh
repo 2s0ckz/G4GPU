@@ -4,6 +4,7 @@
 // The scheduler is the only transport loop now, so this header holds the shared description
 // of the world and nothing else.
 #pragma once
+#include "core/rng.cuh"  // RunKey
 #include "data/brems_data.cuh"
 #include "data/materials.cuh"
 #include "data/photoelectric_data.cuh"
@@ -86,6 +87,10 @@ struct Scene {
   /// hadronic processes' cross-section peaks (`em/hadron_lambda.cuh`). Null is every rate at the
   /// step's own energy; `G4GPU_HADRON_INTEGRAL=0` asks for it. Last and defaulted, as above.
   const em::HadronLambdaTables<real_t>* hadron_lambda = nullptr;
+  /// P64 (docs/RISK.md V1122): the run's seed, as the key words of every generator made from a
+  /// track. Here because the Scene is the one argument every stepping and interaction kernel
+  /// takes; `BeamOn` sets it. Defaulted for the same reason as the pointer above.
+  RunKey run_key{};
 };
 
 /// Fraction of the residual range a lepton may travel in one step. This is Geant4's

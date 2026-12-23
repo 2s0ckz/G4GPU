@@ -6925,6 +6925,9 @@ is in the seventh:
 | 4 | 427.28796 | 427.28824 | +0.00028 | 26,050,353 -> 26,050,418 |
 | **mean of five** | **426.74723** | **426.74687** | **-0.00036 +/- 0.00053** | |
 
+*(P64, V1122: the default seed and seeds 1..4 ran the same showers from other start points, so the
+mean's +/- above is not that of five independent runs.)*
+
 **It stays on.** The largest single-seed movement is 0.0023 pGy - 0.0026 of the 0.87 pGy that
 run's own rms gives it, and 0.00054% of the dose - and the mean of five is -0.00036 +/- 0.00053
 pGy, which is consistent with zero at 0.7 standard errors. The port's agreement with Geant4
@@ -8065,6 +8068,9 @@ B1's 6 MeV gamma gate at 2,000,000 events, five seeds, the same tree with one so
 | 3 | 427.548 | 427.485 | -0.063 | 25,974,297 -> 26,039,317 |
 | 4 | 427.347 | 427.287 | -0.060 | 25,985,464 -> 26,050,907 |
 | **mean of five** | **426.8172** | **426.7462** | **-0.0710 +/- 0.0045** | |
+
+*(P64, V1122: the default seed and seeds 1..4 ran the same showers from other start points, so the
+mean's +/- above is not that of five independent runs.)*
 
 Against Geant4's 427.385 +/- 0.87 the gate's own seed reads **1.24145 sigma** after and 1.17179
 before. So this IS resolved - every seed moves the same way and the spread of the five changes is
@@ -14237,6 +14243,9 @@ exactly, and the two runs at one seed are a PAIR:
 | 3 | 427.526 | 427.535 | +0.009 | +2,030 |
 | 4 | 427.511 | 427.510 | -0.001 | -959 |
 
+*(P64, V1122: the default seed and seeds 1..4 ran the same showers from other start points, so the
+mean's +/- above is not that of five independent runs.)*
+
 **The gate moved by -0.0038 +/- 0.0044 pGy** (-0.0009%), against its own statistical 0.868 pGy:
 1.1765 sigma from Geant4 at the default seed before, 1.1914 after.
 
@@ -14509,6 +14518,8 @@ unchanged, on V223's build. At the five paired seeds the gate moved by +0.154, +
 a sixth of the gate's own sigma, and towards Geant4, whose reference the five seeds sit 0.58 pGy
 under on average. The EM fractions read as tables as well would add their own share, not measured
 here; at the gate's 6 MeV P7 and P8 are within 0.03% of the models' shares in all four materials.
+*(P64, V1122: those five seeds ran the same showers from other start points; the +/- is not that of
+five independent pairs.)*
 
 ### V226: the strange and heavy species QBBC builds, measured - 65 of them, and what each of this port's entry points accepted before P23b and accepts now
 
@@ -15820,6 +15831,9 @@ method), one build, the tables read against `G4GPU_GAMMA_GENERAL_TABLES=0` - pai
 | 2 | 426.944 | 427.261 | +0.317 |
 | 3 | 427.535 | 427.657 | +0.122 |
 | 4 | 427.510 | 427.590 | +0.080 |
+
+*(P64, V1122: the default seed and seeds 1..4 ran the same showers from other start points, so the
+mean's +/- above is not that of five independent runs.)*
 
 **+0.140 +/- 0.045 pGy, +0.033%**, towards Geant4's 427.385 +/- 0.870 (default seed 1.1915 sigma
 before, 1.1045 after) - V225's scratch read of the totals alone was +0.153 +/- 0.013, so the
@@ -23013,3 +23027,134 @@ leaves the far face, its secondaries discarded. The reference is Geant4 11.1.1's
    test cannot decide the fix, whatever the new table does.
 3. If the new table fails, the fix is not taken as shown right by the length alone: the cause has to be found.
 4. Prediction: e+ 0.71 against 0.68, about 80 standard deviations at this size; e- moves by under 0.005.
+
+**Fixed by P64: V1122.** Any two seeds are independent from there on.
+
+### V1120: the NaN dose was Geant4's own 0/0, which Geant4's G4DynamicParticle turns into a hadron at rest and the port's FTF emitter did not (P64)
+
+V360's anti_xi0 event (1 GeV in water) printed "-nan(ind) picoGy" with exit code 0.
+
+**Where the first non-finite number is made.** The step tap on the Titan V reproduced the dose; its steps
+name an anti_neutron of 578.439 MeV that annihilates on O16 (key 0423f71d, step 0), and the interaction
+replayed on the host gives the device's final state digit for digit. In `G4FTFAnnihilation`'s
+three-string channel the first try drew r2 = 0.99999999406281859, sin^2(pi/2 r2) rounds to 1, the third
+light-cone fraction is 0, and `if (Product == 0.0) continue;` runs. In a do-while `continue` goes to the
+CONDITION, `sqrt(Alfa) + sqrt(Beta) > SqrtS`, and on the first pass both are 0: the loop is left with
+the zero fraction and the quark's Pz is 0/0. The two-string channel has the same line. It needs a
+uniform within about 7e-9 of 1 (an estimate: some 30 of Philox's 2^32 values) on a first try.
+
+**Geant4 has the same lines** (G4FTFAnnihilation.cc:331 and :718, unchanged in 11.4.2). `ref/ftfnan`
+hands 11.1.1's own FTFP that Philox stream: from five offsets both codes use the same number of draws and
+give the same secondaries to ten digits, except that where the port had four NaN hadrons Geant4 has four
+hadrons AT REST along +x. `G4TheoFSGenerator` builds them with `G4DynamicParticle(def, E, p)`, which
+asks `if (pModule2 > 0.0)`; that is false for a NaN, and the other branch sets zero kinetic energy.
+
+**The fix is that constructor.** `ftf_emit_tracks` wrote `E - m_PDG` and a direction of its own; it now
+calls `capture::set_four_momentum`, the transcription every other emitter already used. What Geant4's
+process does next was in the port already: four hadrons at rest leave the event short by 2.4 GeV,
+`G4HadronicProcess::CheckResult` (1 GeV and 2%) rejects it and the interaction is sampled again. So the
+event is no longer a NaN and no longer unphysical, and nothing was skipped by the port's own choice.
+
+**What moves elsewhere.** 3,600 FTFP events over nine projectiles and targets, before and after: the same
+draws, the same 67,752 secondaries, and 17,936 kinetic energies changed, the largest by 1.2e-4 MeV on
+19 GeV: the dynamical mass sqrt(E^2 - p^2) where the PDG mass stood, as Geant4 has it. No secondary
+is off-shell enough for CheckResult to act on.
+
+**The same pattern elsewhere, by reading.** All 26 `continue`s inside a do-while: only these two land on a condition
+that does not know of the failure. Every acos and asin, and the square roots of a difference: guarded, or
+bounded away from the edge by the smallest uniform (2^-33), or the same expression as Geant4's behind the
+same constructor (the muon decay's sine; FTF's `GaussianPt` on a pz^2 that rounds below zero). Bertini,
+Binary, capture, de-excitation, PreCompound and decay already had the `> 0` branch.
+
+`tests/test_ftf_zero_product.cu` keeps all of it on the arithmetic itself: the emitter on made-up
+momenta, Geant4's five events, the uniform forced at every draw of ordinary events, and the process.
+With the old emitter 8 of its 13 checks fail. It uses no run seed, so it outlives V1122's keys.
+
+### V1121: a run that makes a number that is not finite ends with an error that names the event, and prints no dose (P64)
+
+V360's NaN dose left the program with exit code 0. No code between the kernels and the user looked: a
+score of NaN is added to the sum and printed, and `NaN > 0` being false, B1's rms printed as 0.
+
+**Where it looks now** (`src/host/nonfinite.cuh`), before anything is added to a sum or shown to a user
+action:
+- **every track written into the pool** - a primary when it is seeded, a secondary at birth, a survivor
+  after each step - in the kernel, `TrackBuffer::append`: one sum over position, direction, energy and
+  time, one comparison. The first one's event, species, energy, step, key and creator are kept. This is
+  the check that sees a NaN born OUTSIDE every scoring volume, where the dose stays finite and is short
+  of the shower;
+- **every event's score of every scorer, and its neutrino energy**, on the host when a window closes;
+- **the run's own sums**: the voxel cells, the energies of refused secondaries and of refused
+  interactions, the neutron time cut's energy. These hold no event number; the message says so.
+
+The run then ends with exit code 4 (1 is a CUDA error, 2 a refused input, 3 lost tracks) and a message
+with "FATAL" in it, which the gate and the drivers already look for: what was not finite, the event's
+number in the run and its position in the stream of which seeds, so it can be run again alone. The event
+is not skipped or zeroed: leaving out the events that failed is a biased sample. `b1_gpu_sched`, which
+has its own loop, checks its events the same way.
+
+**Tests.** `tests/test_nonfinite.cu` runs itself ten times: no NaN (must finish with a dose), a user's
+generator that returns a NaN energy for event 777, and one NaN put into the pool, into two events'
+scores, the neutrino column, a voxel cell and the three ledgers. **The ten cases have not been run yet:
+the engine is being built.** The gate asks the same of `g4dose` with one event's score.
+
+The cost of the track check on the card is not measured yet.
+
+### V1122: the seed is the generator's own key now, so two seeds share no shower; every event's key was `seed ^ position` (P64, fixes V363)
+
+**The change** (`src/core/rng.cuh`). Philox4x32 takes a 128-bit counter and a 64-bit key. The key was a
+constant and the seed was XORed into a counter word, the primary's track key, where it permutes the
+events. The seed is now in the key (`run_key_of`): Philox is a different permutation of the counters for
+every key, which is what the key is for. The primary's track key is its position alone. **The default
+seed 0xF00D maps to the key words that were the constant, and its track keys are unchanged, so every
+stream recorded with it is the same to the bit**: by construction and in `test_seeds`; the gate's own
+runs are not repeated yet. Every other seed gives new showers.
+
+**Two more ways the streams repeated, closed with it.**
+- `/random/setSeeds a b` used `a` alone. Two runs with (1, 5) and (1, 6) were the same run. `b` is the
+  second key word now, for the device and for the host engine; 0, or no second number, is what one
+  number always was. A number that does not fit 32 bits is refused rather than cut. **A run recorded
+  with two numbers does not come back**: P27's `20261121 27` and P59's `285212672 9001` were the first
+  number alone.
+- The position is 32 bits, so a process that passed 2^32 = 4.3e9 primaries (some 15 minutes of the
+  photon gate) started its own showers over. The part above 32 bits goes into the key; a window ends
+  where it changes.
+
+A second `/run/beamOn` in one process was right already: the position carries on.
+
+**Every generator made from a track.** `transport_run_impl.cuh`: the gamma, lepton, hadron, neutral and
+strange steps; `transport_run_int_impl.cuh`: the interaction and the EM-extra drains;
+`flat_drain_kernels.cuh`: the claim, whose generator the flat cascade then carries; and
+`nucleus_factory.cuh`'s four streams, whose requests take the run key from the cascade's generator. All
+read `Scene::run_key`. `tests/test_seeds.cu` reads the sources for one that does not, because such a
+site would draw the default seed's numbers under every seed and no dose would show it. `b1_gpu_sched`
+has one fixed seed and no option for another, so it cannot collide with itself; it is unchanged.
+
+**Tests.** `tests/test_seeds.cu`, host: 100 pairs of seeds (consecutive, one bit apart, random, second
+number only), a million events each, the first 128 bits every event draws compared as sets: **no shared
+event in 100 pairs** (with the seed taken out of the key again: all 100,000,000 shared, and the 2^32
+check fails). The old key in the same count: seeds 1 and 2 share 100.0%, 61453 and 12345 98.3%.
+`tests/test_seed_spread.cu`, through the engine: a gun that draws nothing, seeds 1 to 20 at 100,000
+events. On the engine of before P64 it FAILS as it should: all twenty seeds give 0.934095694 MeV per
+event, chi2 0.00 on 19 (-9.1 sigma), where one run's own error is 0.005958. **On this engine it has not
+been run yet.**
+
+**What is left: two tracks of ONE run can share a key.** A secondary's key is a 32-bit hash of its
+parent's key, step and child index. Counted on 2e7 keys (4e6 primaries, four children each): 14,935
+pairs. For a run of N tracks the chance that a given track shares its key with another is about N /
+2^32: 2.3% at 1e8 tracks, 21% at 1e9. The two then draw the same numbers wherever their step counts and
+purposes coincide. Every track's own distribution stays exact, so no mean is biased; what suffers is the
+independence that the error bar assumes, and only between tracks of different events that also meet the
+same physics at the same step, so the variance is off by at most that fraction and in practice (a guess,
+not measured) far less. A 64-bit key would cost 4 bytes on each side of the pool per slot (236 bytes
+today, +1.7%) and one more word in every secondary's hash. There is a cheaper way that costs no memory:
+the event's position in Philox's second key word, so that a key can only be shared inside one event.
+Both move every digit of the default seed. Neither is done here.
+
+**The B1 gate on independent seeds.** Not run yet.
+
+**The record.** Places that read a spread or a mean over `/random/setSeeds 1..4` beside the default as
+independent runs: README, V66, V96, V223, V225, P26's gate, docs/B1_SWEEP.md, docs/PORTED.md 2.x (the
+`tsmall` decision) and docs/RESULT.md. Each has a note. The paired before-and-after numbers there still
+say what a change did on those showers; their "+/-" over five seeds is not one over five independent
+samples. P27's reruns on 20261121 and V360's on multiples of 16777216 share nothing with the default
+seed and stand.

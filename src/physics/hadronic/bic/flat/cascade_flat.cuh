@@ -389,7 +389,7 @@ __host__ __device__ inline void flat_set_key(FlatCascade<N, P, C>& c, unsigned k
 /// it (the caller samples on the lane).
 __device__ inline bool flat_push_nucleus(const npool::FactoryLists& lists, Nucleon* nucleons,
                                          NucleusReport* rep, int a, int z, unsigned key_lo,
-                                         unsigned key_hi, int tag) {
+                                         unsigned key_hi, int tag, RunKey run) {
   if (tag < 0 || static_cast<unsigned>(tag) > npool::kFactoryMaxTag) { return false; }
   npool::FactoryRequest r;
   r.nucleons = nucleons;
@@ -399,6 +399,7 @@ __device__ inline bool flat_push_nucleus(const npool::FactoryLists& lists, Nucle
   r.key_lo = key_lo;
   r.key_hi = key_hi;
   r.tag = static_cast<unsigned>(tag);
+  r.run = run;
   return npool::factory_push(lists, r);
 }
 
@@ -408,7 +409,7 @@ __device__ inline void flat_request_target(FlatCascade<N, P, C>& c,
                                            const npool::FactoryLists& lists) {
   const int tag = c.n_nuclei++;
   c.nuc_ready = flat_push_nucleus(lists, c.nucleons, &c.nuc_rep, c.ta, c.tz, c.nkey_lo,
-                                  c.nkey_hi, tag)
+                                  c.nkey_hi, tag, c.rng.run_key())
                     ? 1
                     : 0;
 }

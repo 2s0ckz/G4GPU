@@ -177,9 +177,10 @@ inline G4int G4UImanager::ApplyCommand(const G4String& command_in) {
   // keyed on (seed, position) draws the showers. Reseeding one and not the other would give a
   // run that is half a repeat, which is worse than either.
   //
-  // Geant4 takes two integers and its engines use both; here the FIRST seeds both streams and
-  // the second is accepted and ignored, because one number is what there is to set and
-  // inventing a mix of the two would make the command's effect impossible to predict.
+  // Geant4 takes two integers and its engines use both, and so does this (P64, docs/RISK.md
+  // V1122; the second was accepted and ignored before, so `1 2` and `1 3` were one run): each
+  // is one key word of the device generator, and the two together seed the host engine. A single
+  // number is the same as that number and 0. A third is not used, and the command says so.
   //
   // WHAT THIS DOES NOT DO: return you to the state the process started in. Nothing can, and
   // that is worth knowing before relying on it. A freshly started process has the host engine
@@ -190,9 +191,21 @@ inline G4int G4UImanager::ApplyCommand(const G4String& command_in) {
   // not reproduce the run it would have got without the command.
   if (head == "/random/setSeeds" || head == "/random/setSeed") {
     if (tok.size() < 2) { Echo("usage: /random/setSeeds <n> [<n>]"); return 1; }
-    const long s1 = std::atol(tok[1].c_str());
-    G4Random::setTheSeed(s1);
-    if (rm != nullptr) { rm->SetRandomSeed(static_cast<unsigned int>(s1)); }
+    // `long` has 32 bits on Windows and atol stops at its end, so two large numbers would be one
+    // seed. Each has to fit the 32-bit key word it becomes, and one that does not is refused.
+    long long s[2] = {0, 0};
+    for (std::size_t i = 0; i < 2 && i + 1 < tok.size(); ++i) {
+      s[i] = std::strtoll(tok[i + 1].c_str(), nullptr, 10);
+      if (s[i] < -2147483648LL || s[i] > 4294967295LL) {
+        Echo("/random/setSeeds: " + tok[i + 1] + " does not fit 32 bits; seeds unchanged");
+        return 1;
+      }
+    }
+    if (tok.size() > 3) { Echo("/random/setSeeds: the first two numbers are used, the rest not"); }
+    G4Random::setBothSeeds(s[0], s[1]);
+    if (rm != nullptr) {
+      rm->SetRandomSeeds(static_cast<unsigned int>(s[0]), static_cast<unsigned int>(s[1]));
+    }
     return 0;
   }
   if (head == "/random/resetEngineFrom" || head == "/random/saveThisRun"

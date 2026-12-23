@@ -170,7 +170,7 @@ __global__ void flat_claim(FlatArgs<Pol> a, Scene<double> scene,
   const had::PendingInteraction<double>& q = a.q[en.qi];
   const TrackState<double>& p = q.track;
   // The generator `run_interaction_entry` makes, from the same key.
-  Philox<double> rng(p.rng_key, p.step, had::kInteractionRngPurpose);
+  Philox<double> rng(p.rng_key, p.step, had::kInteractionRngPurpose, scene.run_key);
   const fhp::HadProjectile<double> proj = flat_projectile(q);
   const int pz = (q.species == ParticleType::kGenericIon) ? ion_z_of(p.ion_za) : 0;
   const int pa = (q.species == ParticleType::kGenericIon) ? ion_a_of(p.ion_za) : 0;

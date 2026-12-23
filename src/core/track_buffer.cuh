@@ -559,6 +559,39 @@ struct TrackState {
   }
 };
 
+/// P64 (docs/RISK.md V1121): the first track that was written with a number that is not finite, and
+/// how many there were. One a run, shared by both buffers; the engine reads it when a window closes and
+/// ends the run if `count` is not zero.
+struct NonFiniteTrack {
+  int count = 0;
+  int event = 0;  ///< batch-local, as everywhere on the device
+  int species = 0;
+  int creator_process = 0;
+  unsigned int step = 0;
+  unsigned int rng_key = 0;
+  double ekin = 0;
+};
+
+/// Is every number the transport of this track starts from finite? A NaN or an infinity in any
+/// term makes the sum one, and energies, millimetres and nanoseconds cannot overflow it.
+template <typename real_t>
+__host__ __device__ inline bool finite_track(const Vec3<real_t>& pos, const Vec3<real_t>& dir,
+                                             real_t ekin, real_t time) {
+  const real_t s = pos.x + pos.y + pos.z + dir.x + dir.y + dir.z + ekin + time;
+  return s - s == real_t(0);
+}
+
+__device__ inline void note_nonfinite(NonFiniteTrack* r, int event, int species, int creator,
+                                      unsigned int step, unsigned int rng_key, double ekin) {
+  if (atomicAdd(&r->count, 1) != 0) { return; }
+  r->event = event;
+  r->species = species;
+  r->creator_process = creator;
+  r->step = step;
+  r->rng_key = rng_key;
+  r->ekin = ekin;
+}
+
 /// Structure-of-arrays storage for one species' tracks.
 template <typename real_t>
 struct TrackBuffer {
@@ -626,6 +659,10 @@ struct TrackBuffer {
   int* dropped_count = nullptr;
   int dropped_capacity = 0;
 
+  /// Where `append` and the seeding kernel report a track whose numbers are not finite. Null
+  /// switches the check off, which is what a driver that allocates its own buffers has.
+  NonFiniteTrack* nonfinite = nullptr;
+
   __host__ __device__ void load(int i, TrackState<real_t>& t) const {
     t.species = static_cast<ParticleType>(species[i]);
     t.ion_za = ion_za[i];
@@ -674,6 +711,15 @@ struct TrackBuffer {
   }
 
   __device__ int append(const TrackState<real_t>& t) {
+    // P64: every track passes here - a secondary at birth, a survivor after each step - so a NaN
+    // is caught where it is made and not only where it deposits. A NaN born outside the scoring
+    // volumes never reaches a score, and its event is silently short.
+    if (nonfinite != nullptr
+        && !finite_track(t.pos, t.dir, t.ekin, kFullTrackState ? t.global_time : real_t(0))) {
+      note_nonfinite(nonfinite, t.event, static_cast<int>(t.species),
+                     kFullTrackState ? static_cast<int>(t.creator_process) : 0, t.step, t.rng_key,
+                     static_cast<double>(t.ekin));
+    }
     const int slot = atomicAdd(count, 1);
     if (slot >= capacity) {
       atomicAdd(overflow, 1);
