@@ -21,6 +21,7 @@
 //     kinetic energy of charged secondaries with n = 1 a call.
 //   out.csv.hist: id,group,bin,count,ke    groups n(4) p(3) gamma(5) pi+-(1) light nuclei(6) heavy(7)
 //   out.csv.res:  id,Z,A,count             the heavier fragments
+#include "G4CascadeInterface.hh"
 #include "G4Box.hh"
 #include "G4CrossSectionDataStore.hh"
 #include "G4DynamicParticle.hh"
@@ -219,10 +220,20 @@ int main(int argc, char** argv) {
       continue;
     }
     G4ParticleDefinition* p = find_particle(c.pdg);
-    G4Material* mat = G4NistManager::Instance()->FindSimpleMaterial(c.z);
+    // Kinds P and C: a bare G4CascadeInterface with the PreCompound or the cascade's own
+    // de-excitation, on the one isotope Z*1000+A. They tell the cascade from its de-excitation
+    // and a stopped projectile from a slow one, which no QBBC process lets one vary alone.
+    const bool bare = (c.kind == 'P' || c.kind == 'C');
+    static G4CascadeInterface* bare_model[2] = {nullptr, nullptr};
+    if (bare && bare_model[c.kind == 'P'] == nullptr) {
+      bare_model[c.kind == 'P'] = new G4CascadeInterface;
+      if (c.kind == 'P') { bare_model[1]->usePreCompoundDeexcitation(); }
+    }
+    G4Material* mat = G4NistManager::Instance()->FindSimpleMaterial(bare ? c.z / 1000 : c.z);
     G4HadronicProcess* proc =
-        (c.kind == 'R') ? at_rest_process(p) : find_process(p, fHadronInelastic);
-    if (p == nullptr || mat == nullptr || proc == nullptr) {
+        bare ? nullptr
+             : ((c.kind == 'R') ? at_rest_process(p) : find_process(p, fHadronInelastic));
+    if (p == nullptr || mat == nullptr || (proc == nullptr && !bare)) {
       std::printf("case %d: no particle, material or process\n", c.id);
       continue;
     }
@@ -279,11 +290,15 @@ int main(int argc, char** argv) {
       } else {
         // PostStepDoIt without the integral rejection, which would only thin the sample.
         const G4DynamicParticle* dp = track.GetDynamicParticle();
-        G4CrossSectionDataStore* ds = proc->GetCrossSectionDataStore();
-        ds->ComputeCrossSection(dp, mat);
         G4Nucleus nucleus;
-        const G4Element* elm = ds->SampleZandA(dp, mat, nucleus);
-        (void)elm;
+        const G4Element* elm = (*mat->GetElementVector())[0];
+        if (bare) {
+          nucleus.SetParameters(c.z % 1000, c.z / 1000);
+        } else {
+          G4CrossSectionDataStore* ds = proc->GetCrossSectionDataStore();
+          ds->ComputeCrossSection(dp, mat);
+          elm = ds->SampleZandA(dp, mat, nucleus);
+        }
         G4HadProjectile pro(track);
         // G4EnergyRangeManager::GetHadronicInteraction over the process's own model list
         // (G4EnergyRangeManager.cc:71-135): the energy per nucleon, one draw in an overlap.
@@ -291,9 +306,13 @@ int main(int argc, char** argv) {
         const int ab = std::abs(p->GetBaryonNumber());
         if (ab > 1) { e /= ab; }
         std::vector<G4HadronicInteraction*> in;
-        for (G4HadronicInteraction* m : proc->GetHadronicInteractionList()) {
-          if (m->GetMinEnergy(mat, elm) <= e && m->GetMaxEnergy(mat, elm) >= e) {
-            in.push_back(m);
+        if (bare) {
+          in.push_back(bare_model[c.kind == 'P']);
+        } else {
+          for (G4HadronicInteraction* m : proc->GetHadronicInteractionList()) {
+            if (m->GetMinEnergy(mat, elm) <= e && m->GetMaxEnergy(mat, elm) >= e) {
+              in.push_back(m);
+            }
           }
         }
         G4HadronicInteraction* model = in.empty() ? nullptr : in.back();

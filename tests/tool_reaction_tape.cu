@@ -28,6 +28,7 @@
 using namespace g4gpu;
 using real_t = double;
 namespace hp = g4gpu::physics::hadronic;
+namespace bert = g4gpu::physics::hadronic::bert;
 namespace hxs = g4gpu::hadronic::xs;
 namespace ftfe = g4gpu::hadronic::ftf::entry;
 namespace stop = g4gpu::physics::hadronic::stopping;
@@ -126,7 +127,8 @@ void run_share(const Case& c, unsigned seed, int slot_index, int n_threads, cons
     t = particle_type_of_pdg(c.pdg);
     if (t == ParticleType::kNumTypes) { return; }
   }
-  const data::Material<real_t> mat = element(c.z);
+  const bool bare = (c.kind == 'P' || c.kind == 'C');  // the bare cascade on the isotope Z*1000+A
+  const data::Material<real_t> mat = element(bare ? c.z / 1000 : c.z);
   had::InteractionSlot<real_t>& slot = pool.slots[static_cast<std::size_t>(slot_index)];
   hp::HadProjectile<real_t> proj;
   proj.pdg = c.pdg;
@@ -136,7 +138,7 @@ void run_share(const Case& c, unsigned seed, int slot_index, int n_threads, cons
   proj.kin_energy = c.t;
   proj.baryon_number = had::baryon_number_of(t, pa);
   hxs::MaterialXs<real_t> mxs{};
-  const real_t xs0 = (c.kind == 'R') ? real_t(0)
+  const real_t xs0 = (c.kind == 'R' || bare) ? real_t(0)
                                      : had::inelastic_xs_per_volume<real_t>(
                                            tb.inelastic, mat, t, c.t, pz, pa, mxs);
 
@@ -144,7 +146,24 @@ void run_share(const Case& c, unsigned seed, int slot_index, int n_threads, cons
     Philox<real_t> rng(static_cast<unsigned>(ev), seed + static_cast<unsigned>(c.id) * 7919u,
                        0x5EACu);
     had::InteractionOutcome oc;
-    if (c.kind == 'R') {
+    if (bare) {
+      const bert::ApplyResult r = bert::apply_yourself<real_t, had::kInteractionSecondaryCap>(
+          proj, hp::HadNucleus{c.z / 1000, c.z % 1000}, slot.fs,
+          (c.kind == 'P') ? bert::DeexciteChoice::kPreCompound : bert::DeexciteChoice::kCascade,
+          bert::default_cascade_params(), bert::default_interface_limits(), slot.bert_model,
+          slot.co_global, slot.co_out, slot.co_dex, slot.co_tmp, slot.epo, slot.bert_ws, lt,
+          pool.view.fermi, had::preco_workspace_of<real_t>(slot), 0, rng);
+      oc.ran = (r.refusal == bert::InterfaceRefusal::kNone && !r.would_throw);
+      if (!oc.ran) {
+        ++out.refused;
+        ++out.why[1000 * int(r.refusal) + 100 * int(r.cascader_refusal) + int(r.fate_refusal)
+                  + (r.would_throw ? 100000 : 0)];
+        continue;
+      }
+      for (int i = 0; i < slot.fs.n_secondaries; ++i) {
+        slot.pdg_mass[i] = had::definition_mass_of<real_t>(slot.fs.secondaries[i]);
+      }
+    } else if (c.kind == 'R') {
       had::CompositionScratch<real_t> sc{};
       const hp::MaterialComposition<real_t> mc = had::material_composition_of<real_t>(mat, sc);
       stop::AtRestResult ar;

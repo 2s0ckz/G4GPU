@@ -1208,6 +1208,63 @@ int main() {
   }
 
   // ============================================================================================
+  // 5c. P58: the balance test over a projectile at rest, and the particle Geant4 lets vanish
+  // ============================================================================================
+  std::printf("\n-- 5c. the cascade's balance at rest, and its negative path --\n");
+  {
+    // G4CascadeCheckBalance.hh:126-142. |dP| below 1e-6 GeV/c is 0; above it, over no initial
+    // momentum, it is 1 and fails, which is what makes G4CascadeInterface regenerate the event.
+    // docs/RISK.md V1084.
+    namespace bert = g4gpu::physics::hadronic::bert;
+    using LV = decltype(bert::CascadeBalance{}.initial);
+    using V3 = decltype(LV{}.v);
+    bert::CascadeBalance b;
+    b.relative_limit = 0.05;
+    b.absolute_limit = 0.01;
+    b.initial = LV(V3{0, 0, 0}, 194.0);
+    struct Row { double dp; double pin; bool ok; };
+    const Row rows[] = {{5e-7, 0.0, true}, {2e-6, 0.0, false}, {2e-6, 1e-3, true},
+                        {6e-4, 1e-3, false}};
+    for (const Row& r : rows) {
+      b.initial.v = V3{0, 0, r.pin};
+      b.final_lv = LV(V3{r.dp, 0, r.pin}, 194.0);
+      std::printf("   |dP| %.1e over |P| %.1e GeV/c: %s\n", r.dp, r.pin,
+                  b.okay() ? "kept" : "regenerated");
+      if (b.okay() != r.ok) {
+        fail("5c: |dP| " + std::to_string(r.dp * 1e6) + " keV/c over |P| "
+             + std::to_string(r.pin * 1e6) + " keV/c is " + (r.ok ? "kept" : "regenerated")
+             + " by Geant4's G4CascadeCheckBalance and not here");
+      }
+    }
+    // A path that comes back negative leaves no outgoing particle; the recoil takes the energy.
+    // Refused by name until P58, 0.4% of these interactions. docs/RISK.md V1085.
+    data::Material<real_t> lead{};
+    lead.n_elements = 1;
+    lead.z[0] = 82;
+    lead.n_atoms[0] = real_t(3.2989e19);
+    had::InteractionSlot<real_t>& slot = pool.slots[0];
+    hp::HadProjectile<real_t> proj;
+    proj.pdg = -321;
+    proj.charge = -1;
+    proj.mass = particle_def<real_t>(ParticleType::kKaonMinus).mass;
+    proj.kin_energy = 10;
+    long long refused = 0;
+    const int n = 3000;
+    for (int ev = 0; ev < n; ++ev) {
+      Philox<real_t> rng(static_cast<uint32_t>(ev), 59u, 0x5EACu);
+      const had::InteractionOutcome oc = had::run_inelastic<real_t, had::InelasticModel::kBertini>(
+          proj, ParticleType::kKaonMinus, lead, xs, real_t(0), slot, pool.view, 0, lt,
+          pool.view.fermi, 0, 0, rng);
+      if (oc.refusal != had::HadronicRefusal::kNumHadronicRefusals) { ++refused; }
+    }
+    std::printf("   kaon- 10 MeV on lead: %lld of %d interactions refused\n", refused, n);
+    if (refused != 0) {
+      fail("5c: " + std::to_string(refused) + " kaon- interactions on lead refused; Geant4 "
+           "finishes every one");
+    }
+  }
+
+  // ============================================================================================
   // 6. `ion_inelastic` switches the five ion names and NOTHING ELSE
   // ============================================================================================
   //
