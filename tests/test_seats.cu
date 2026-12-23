@@ -3,9 +3,17 @@
 // Every rule here is also run with itself switched off, and the run must then FAIL: a rule whose
 // removal nothing notices is either not needed or not tested.
 #include <cstdio>
+#include <cstdlib>
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <map>
 #include <string>
+#include <thread>
+#include <vector>
 
-#include "host/seats.hh"
+#include "host/seat_service.hh"
+#include "seat_toy.hh"
 
 namespace {
 int g_fails = 0;
@@ -80,10 +88,729 @@ void LedgerCloses() {
   Check(!has(text(Ledger{}, false), "SERVER FAILED"),
         "a run that did not allow them prints no such line");
 }
+// ---------------------------------------------------------------- the loop on toy showers
+
+using namespace g4gpu::seats;
+
+bool g_talk = false;  ///< one case is looked at: say where it stands
+
+struct Case {
+  toy::Physics physics;
+  toy::Sizes sizes;
+  Tuning tuning;
+  Side side = Side::kDeviceOnly;
+  int events = 6, open = 3, primaries = 3;
+  long long energy = 20000;
+  int consumers = 0;       ///< threads that would serve reactions
+  int come_and_go = 0;     ///< percent chance, each turn, that an idle one leaves or returns
+  int serve_turns = 3;     ///< turns a reaction takes on the host
+  bool hits = false;
+  ll host_hits = 1 << 20;
+  bool branches = false;   ///< the driver asks for the events' last tracks
+  std::uint64_t seed = 1;
+};
+
+/// Why a run failed, or "" when every event came out exactly as the plain recursion.
+struct Outcome_ {
+  std::string why;
+  Ledger ledger;
+  ll most_live = 0;
+};
+
+toy::Reference WalkEvent(const Case& c, int ev) {
+  toy::Reference r;
+  for (int p = 0; p < c.primaries; ++p) {
+    const std::uint64_t serial = static_cast<std::uint64_t>(ev * c.primaries + p);
+    toy::Walk(c.physics, (p % 2 == 0) ? 2112 : 22, c.energy, toy::PrimaryKey(c.seed, serial), &r);
+  }
+  return r;
+}
+
+/// A reaction as the toy's host would run it.
+void HostReacts(const Case& c, const Request& r, std::vector<Track>* out, Products* p) {
+  const toy::Reaction x = toy::React(c.physics, static_cast<long long>(r.projectile.ekin),
+                                     r.projectile.key, r.projectile.step - 1);
+  out->clear();
+  for (const toy::Kid& k : x.kids) {
+    Track t;
+    t.pdg = k.pdg;
+    t.ekin = static_cast<double>(k.e);
+    out->push_back(t);
+  }
+  p->id = r.id;
+  p->outcome = x.declined ? Outcome::kNoReaction : Outcome::kReacted;
+  p->survives = x.survives;
+  p->projectile = r.projectile;
+  p->projectile.ekin = static_cast<double>(x.e_after);
+  p->products = out->data();
+  p->n = static_cast<int>(out->size());
+  p->local_deposit = static_cast<double>(x.deposit);
+}
+
+/// A track in a volume left to the host: it comes back poorer, WITH ONE MORE than was taken.
+void HostSteps(const Track& t, std::vector<Track>* back, Hit* hit) {
+  const long long e = static_cast<long long>(t.ekin);
+  const long long half = (e - 1) / 2, rest = e - 1 - half;
+  back->clear();
+  hit->edep = 1;
+  if (rest > 0) {
+    back->push_back(t);
+    back->back().ekin = static_cast<double>(rest);
+  }
+  if (half > 0) {
+    Track n;
+    n.pdg = 22;
+    n.ekin = static_cast<double>(half);
+    n.parent_key = t.key;
+    n.step = t.step - 1;
+    n.child = 0;
+    back->push_back(n);
+  }
+}
+
+/// The whole run on one thread, turn by turn, so that it repeats exactly: the callers' side is a list of
+/// workers each of which does at most one thing a turn.
+Outcome_ RunCase(const Case& c, const Rules& rules) {
+  Outcome_ out;
+  Config config;
+  config.open_events = c.open;
+  config.scoring = c.hits ? Scoring::kHits : Scoring::kSums;
+  for (Side& s : config.side) { s = c.side; }
+  toy::ToyTable table(c.physics, c.sizes, c.tuning, c.open, c.seed);
+  table.score_hits = c.hits;
+  SeatService::Limits limits;
+  limits.hits = c.host_hits;
+  limits.primaries = 16;
+  SeatService s(table, config, c.tuning, limits, false, rules);
+
+  struct Open {
+    EventSlot slot;
+    int number, sent = 0;
+    bool told = false;
+    double hits = 0;
+  };
+  struct Worker {
+    Consumer id = -1;
+    std::vector<Request> held;
+    std::vector<Track> branch;
+    Branch b;
+    int turns = 0;
+  };
+  std::vector<Open> open;
+  std::vector<Worker> workers(static_cast<std::size_t>(std::max(1, c.consumers)));
+  const std::uint32_t mask = bit(Work::kHostTrack) | (c.consumers > 0 ? kAllReactions : 0u);
+  for (Worker& w : workers) { w.id = s.attach(mask, Order{}); }
+  int next = 0, closed = 0, idle = 0;
+  std::uint64_t dice = toy::Mix(c.seed + 99);
+  std::vector<Track> tracks;
+  std::vector<Hit> hits(16);
+  const char* why = "";
+  long long turns = 0;
+  while (closed < c.events) {
+    bool moved = s.pump();
+    if (++turns > 1000000) {
+      out.why = "endless";
+      return out;
+    }
+    if (next < c.events) {
+      EventSlot e;
+      if (s.open_event(static_cast<std::uint64_t>(next), &e) == Answer::kOk) {
+        open.push_back({e, next++});
+        moved = true;
+      }
+    }
+    for (Open& o : open) {
+      if (o.sent < c.primaries) {
+        Track t;
+        t.pdg = (o.sent % 2 == 0) ? 2112 : 22;
+        t.ekin = static_cast<double>(c.energy);
+        t.serial = static_cast<std::uint64_t>(o.number * c.primaries + o.sent);
+        int taken = 0;
+        s.submit(o.slot, &t, 1, &taken, &why);
+        o.sent += taken;
+        moved = moved || taken > 0;
+        if (o.sent == c.primaries) { s.no_more_tracks(o.slot); }
+      }
+      // Hits only every few turns, so that they pile up against the limit.
+      int got = 0;
+      if (c.hits && turns % 3 == 0) {
+        s.drain_hits(o.slot, hits.data(), static_cast<int>(hits.size()), &got);
+        for (int i = 0; i < got; ++i) { o.hits += hits[static_cast<std::size_t>(i)].edep; }
+        moved = moved || got > 0;
+      }
+    }
+    for (Worker& w : workers) {
+      dice = toy::Mix(dice);
+      if (!w.held.empty()) {
+        moved = true;
+        if (--w.turns > 0) { continue; }
+        Products p;
+        HostReacts(c, w.held.back(), &tracks, &p);
+        s.give(w.id, p);
+        w.held.pop_back();
+        w.turns = c.serve_turns;
+        continue;
+      }
+      if (w.b.n > 0) {
+        moved = true;
+        if (--w.turns > 0) { continue; }
+        if (w.b.host_only) {
+          std::vector<Hit> h(static_cast<std::size_t>(w.b.n));
+          std::vector<Track> one;
+          tracks.clear();
+          for (int i = 0; i < w.b.n; ++i) {
+            HostSteps(w.branch[static_cast<std::size_t>(i)], &one, &h[static_cast<std::size_t>(i)]);
+            tracks.insert(tracks.end(), one.begin(), one.end());
+          }
+          BranchResult r;
+          r.id = w.b.id;
+          r.hits = h.data();
+          r.n_hits = w.b.n;
+          // In two parts: the event must hold for the second.
+          r.back = tracks.data();
+          r.n_back = static_cast<int>(tracks.size()) / 2;
+          r.last = false;
+          s.give_branch(w.id, r);
+          r.n_hits = 0;
+          r.back = tracks.data() + r.n_back;
+          r.n_back = static_cast<int>(tracks.size()) - r.n_back;
+          r.last = true;
+          s.give_branch(w.id, r);
+        } else {
+          // An event's last tracks: this processor has no time for them after all and hands them back
+          // as they were, state and all.
+          BranchResult r;
+          r.id = w.b.id;
+          r.back = w.branch.data();
+          r.n_back = w.b.n;
+          s.give_branch(w.id, r);
+        }
+        w.b = Branch{};
+        continue;
+      }
+      if (w.id >= 0 && static_cast<int>(dice % 100) < c.come_and_go) {
+        s.detach(w.id);
+        w.id = -1;
+        moved = true;
+        continue;
+      }
+      if (w.id < 0) {
+        if (static_cast<int>(dice % 1000) < 10 * c.come_and_go) {
+          w.id = s.attach(mask, Order{});
+          moved = true;
+        }
+        continue;
+      }
+      Request r[2];
+      int got = 0;
+      if (s.take(w.id, r, 1 + static_cast<int>(dice >> 20 & 1), &got) == Answer::kOk) {
+        w.held.assign(r, r + got);
+        w.turns = c.serve_turns;
+        moved = true;
+        continue;
+      }
+      w.branch.resize(64);
+      EventSlot want = kNoEvent;
+      if (c.branches && !open.empty()) { want = open[(dice >> 30) % open.size()].slot; }
+      if ((c.branches ? want != kNoEvent && dice % 64 == 0 : c.physics.host_one_in > 0)
+          && s.take_branch(w.id, want, c.branches, w.branch.data(), 64, &w.b) == Answer::kOk) {
+        w.turns = c.serve_turns;
+        moved = true;
+      }
+    }
+    EventDone d;
+    if (s.event_done(kNoEvent, &d) == Answer::kOk) {
+      moved = true;
+      const auto o = std::find_if(open.begin(), open.end(),
+                                  [&](const Open& x) { return x.slot == d.event; });
+      double sums[2] = {0, 0};
+      s.scores(d.event, sums, 2);
+      int got = 0;
+      while (s.drain_hits(d.event, hits.data(), static_cast<int>(hits.size()), &got) == Answer::kOk) {
+        for (int i = 0; i < got; ++i) { o->hits += hits[static_cast<std::size_t>(i)].edep; }
+      }
+      const toy::Reference want = WalkEvent(c, o->number);
+      if (sums[0] + o->hits != static_cast<double>(want.dose)
+          || sums[1] != static_cast<double>(want.path)) {
+        char text[160];
+        std::snprintf(text, sizeof text, "dose %.0f, not %.0f; steps' sum %.0f, not %.0f",
+                      sums[0] + o->hits, static_cast<double>(want.dose), sums[1],
+                      static_cast<double>(want.path));
+        out.why = text;
+        return out;
+      }
+      s.close_event(d.event);
+      open.erase(o);
+      ++closed;
+    }
+    if (!table.fault.empty()) {
+      out.why = table.fault;
+      return out;
+    }
+    if (s.stop_reason().stop != Stop::kNone) {
+      out.why = std::string("stopped: ") + s.stop_reason().text;
+      return out;
+    }
+    idle = moved ? 0 : idle + 1;
+    if (idle > 2000) {
+      out.why = "stalled";
+      if (g_talk) {
+        std::printf("%s\n", s.loop().state().c_str());
+        for (const Worker& w : workers) {
+          std::printf("worker %d: holds %d reactions, a branch of %d\n", w.id,
+                      static_cast<int>(w.held.size()), w.b.n);
+        }
+      }
+      return out;
+    }
+  }
+  s.pump();
+  if (!table.empty()) { out.why = "the table is not empty after the last event"; }
+  if (s.finish(&out.ledger) != Answer::kOk) { out.why = "finish refused"; }
+  if (out.why.empty() && !out.ledger.closes()) {
+    out.why = "the ledger does not close\n" + ledger_text(out.ledger, config);
+  }
+  out.most_live = table.most_live_event;
+  return out;
+}
+
+/// Random runs over everything that may differ: table far smaller than one shower, narrow queues, either
+/// side or both, consumers that come and go, hits against a small buffer, tracks left to the host.
+Case RandomCase(int i) {
+  std::uint64_t h = toy::Mix(static_cast<std::uint64_t>(i) * 7919 + 5);
+  const auto pick = [&](int n) {
+    h = toy::Mix(h);
+    return static_cast<int>(h % static_cast<std::uint64_t>(n));
+  };
+  Case c;
+  c.seed = static_cast<std::uint64_t>(i) + 1;
+  const int seats[] = {12, 24, 48, 96, 400, 4000};
+  c.sizes.seats = seats[pick(6)];
+  const int queue[] = {1, 4, 32, 256};
+  c.sizes.queue = queue[pick(4)];
+  if (c.sizes.seats > 1000) { c.sizes.queue = 256; }  // else thousands of beats for a slow toy
+  c.physics.react_max = 10 + pick(50);
+  c.tuning.max_device_products = c.physics.react_max + 1;
+  c.sizes.staging = c.tuning.max_device_products * (1 + pick(3));
+  c.tuning.thin = 1 + pick(20);
+  c.tuning.launch_cap = 1000;
+  c.tuning.ready_target = 1 + pick(200);
+  c.tuning.admit_first = 1 + pick(8);
+  c.tuning.react_age = 4;
+  c.physics.wide_one_in = 20 + pick(400);
+  c.physics.wide_max = 6 + pick(60);
+  c.physics.react_one_in = 3 + pick(12);
+  c.physics.max_children = 1 + pick(3);
+  c.physics.host_one_in = pick(4) == 0 ? 10 + pick(60) : 0;
+  c.energy = 2000 + 1000 * pick(30);
+  c.side = static_cast<Side>(pick(3));
+  c.consumers = (c.side == Side::kDeviceOnly) ? 0 : 1 + pick(4);
+  c.come_and_go = (c.side == Side::kShared && pick(2) == 0) ? 1 + pick(20) : 0;
+  c.serve_turns = 1 + pick(8);
+  c.hits = pick(3) == 0;
+  if (c.hits) {
+    c.sizes.hits = 1 + pick(64);
+    c.host_hits = 1 + pick(64);
+  }
+  c.branches = c.physics.host_one_in == 0 && pick(3) == 0;
+  return c;
+}
+
+int g_runs = 240;
+
+int CountFailures(const Rules& rules, const char* name, bool print) {
+  int failed = 0;
+  std::map<std::string, int> kinds;
+  std::vector<Outcome_> all(static_cast<std::size_t>(g_runs));
+  std::atomic<int> next{0};
+  std::vector<std::thread> pool;
+  for (int k = 0; k < 6; ++k) {
+    pool.emplace_back([&] {
+      for (int i = next++; i < g_runs; i = next++) {
+        all[static_cast<std::size_t>(i)] = RunCase(RandomCase(i), rules);
+      }
+    });
+  }
+  for (std::thread& t : pool) { t.join(); }
+  for (int i = 0; i < g_runs; ++i) {
+    const Outcome_& r = all[static_cast<std::size_t>(i)];
+    if (r.why.empty()) { continue; }
+    ++failed;
+    ++kinds[r.why.substr(0, 4) == "dose" ? std::string("wrong dose") : r.why];
+    if (print && failed <= 5) { std::printf("    case %d: %s\n", i, r.why.c_str()); }
+  }
+  std::printf("  %-34s %4d of %d runs fail", name, failed, g_runs);
+  for (const auto& k : kinds) { std::printf("; %d %s", k.second, k.first.substr(0, 60).c_str()); }
+  std::printf("\n");
+  std::fflush(stdout);
+  return failed;
+}
+
+/// One event, most of whose steps end in a volume left to the host, against a table and queues of a few
+/// places, and a caller that waits for room and for nothing else: P61's hang. "" when it finished.
+std::string WaitsForRoomAlone(const Rules& rules) {
+  Case c;
+  c.physics.host_one_in = 2;
+  c.sizes.seats = 12;
+  c.sizes.queue = 2;
+  c.tuning.max_device_products = c.physics.react_max + 1;
+  c.primaries = 60;
+  c.energy = 1000;
+  Config config;
+  config.open_events = 1;
+  for (Side& s : config.side) { s = Side::kDeviceOnly; }
+  toy::ToyTable table(c.physics, c.sizes, c.tuning, 1, c.seed);
+  SeatService::Limits limits;
+  limits.primaries = 4;
+  limits.host_tracks = 4;
+  SeatService s(table, config, c.tuning, limits, false, rules);
+  const Consumer me = s.attach(bit(Work::kHostTrack), Order{});
+  EventSlot e = kNoEvent;
+  s.open_event(0, &e);
+  std::vector<Track> taken(8), one, back;
+  std::vector<Hit> hits;
+  const auto serve = [&] {
+    Branch b;
+    if (s.take_branch(me, e, false, taken.data(), 8, &b) != Answer::kOk) { return false; }
+    back.clear();
+    hits.assign(static_cast<std::size_t>(b.n), Hit{});
+    for (int i = 0; i < b.n; ++i) {
+      HostSteps(taken[static_cast<std::size_t>(i)], &one, &hits[static_cast<std::size_t>(i)]);
+      back.insert(back.end(), one.begin(), one.end());
+    }
+    BranchResult r;
+    r.id = b.id;
+    r.back = back.data();
+    r.n_back = static_cast<int>(back.size());
+    s.give_branch(me, r);
+    return true;
+  };
+  int idle = 0, sent = 0;
+  const char* why = "";
+  while (sent < c.primaries) {
+    Track t;
+    t.pdg = (sent % 2 == 0) ? 2112 : 22;
+    t.ekin = static_cast<double>(c.energy);
+    t.serial = static_cast<std::uint64_t>(sent);
+    int got = 0;
+    bool moved = s.pump();
+    if (s.submit(e, &t, 1, &got, &why) == Answer::kOk) {
+      ++sent;
+      moved = true;
+    } else {
+      WaitFor w;
+      w.room = true;
+      w.event = e;
+      w.seconds = 0;
+      if (s.wait(me, w) == Ready::kWork) { moved = serve() || moved; }
+    }
+    idle = moved ? 0 : idle + 1;
+    if (idle > 1000) { return "hangs with " + std::to_string(sent) + " tracks submitted"; }
+  }
+  s.no_more_tracks(e);
+  EventDone d;
+  for (int turns = 0; s.event_done(e, &d) != Answer::kOk; ++turns) {
+    s.pump();
+    serve();
+    if (turns > 1000000) { return "hangs after the last submission"; }
+  }
+  double sums[2];
+  s.scores(e, sums, 2);
+  return sums[1] == static_cast<double>(WalkEvent(c, 0).path) ? "" : "wrong steps";
+}
+
+/// `wait` reports what can be had: another event's host track is not this event's work.
+bool WaitNamesTheEvent(const Rules& rules) {
+  Case c;
+  c.physics.host_one_in = 1;
+  c.tuning.max_device_products = c.physics.react_max + 1;
+  Config config;
+  config.open_events = 2;
+  toy::ToyTable table(c.physics, c.sizes, c.tuning, 2, c.seed);
+  SeatService s(table, config, c.tuning, SeatService::Limits{}, false, rules);
+  EventSlot a = kNoEvent, b = kNoEvent;
+  std::thread([&] { s.open_event(0, &a); }).join();  // another thread's event
+  s.open_event(1, &b);
+  const Consumer me = s.attach(bit(Work::kHostTrack), Order{});
+  Track t;
+  t.pdg = 22;
+  t.ekin = 500;
+  int got = 0;
+  const char* why = "";
+  s.submit(a, &t, 1, &got, &why);
+  for (int i = 0; i < 10; ++i) { s.pump(); }
+  WaitFor w;
+  w.work = bit(Work::kHostTrack);
+  w.seconds = 0;
+  w.event = a;
+  const bool there = s.wait(me, w) == Ready::kWork;
+  w.event = b;
+  return there && s.wait(me, w) == Ready::kTimeout;
+}
+
+/// The only consumer attaches, lets requests be posted for it, takes none and leaves for good. The device
+/// must get them back.
+bool FinishesWithoutItsConsumer(const Rules& rules) {
+  Case c;
+  c.tuning.max_device_products = c.physics.react_max + 1;
+  c.sizes.seats = 400;
+  Config config;
+  config.open_events = 1;
+  toy::ToyTable table(c.physics, c.sizes, c.tuning, 1, c.seed);
+  SeatService s(table, config, c.tuning, SeatService::Limits{}, false, rules);
+  const Consumer me = s.attach(kAllReactions, Order{});
+  EventSlot e = kNoEvent;
+  s.open_event(0, &e);
+  const char* why = "";
+  for (int p = 0; p < c.primaries; ++p) {
+    Track t;
+    t.pdg = (p % 2 == 0) ? 2112 : 22;
+    t.ekin = static_cast<double>(c.energy);
+    t.serial = static_cast<std::uint64_t>(p);
+    int got = 0;
+    s.submit(e, &t, 1, &got, &why);
+  }
+  s.no_more_tracks(e);
+  WaitFor w;
+  w.work = kAllReactions;
+  w.seconds = 0;
+  for (int i = 0; i < 10000 && s.wait(me, w) != Ready::kWork; ++i) { s.pump(); }
+  Check(s.wait(me, w) == Ready::kWork, "requests are posted for a consumer that waits");
+  s.detach(me);
+  EventDone d;
+  for (int i = 0; i < 100000; ++i) {
+    s.pump();
+    if (s.event_done(e, &d) == Answer::kOk) {
+      double sums[2];
+      s.scores(e, sums, 2);
+      return sums[1] == static_cast<double>(WalkEvent(c, 0).path);
+    }
+  }
+  return false;
+}
+
+/// The same with real threads: `open` event threads that submit, serve and wait as the contract says, two
+/// threads that only serve, and the loop on its own thread. No turn order is given, so it repeats
+/// only in its doses.
+void Threads() {
+  Case c;
+  c.physics.host_one_in = 40;
+  c.sizes.seats = 200;
+  c.sizes.queue = 16;
+  c.tuning.max_device_products = c.physics.react_max + 1;
+  c.events = 60;
+  Config config;
+  config.open_events = 4;
+  toy::ToyTable table(c.physics, c.sizes, c.tuning, config.open_events, c.seed);
+  SeatService::Limits limits;
+  limits.primaries = 8;
+  limits.host_tracks = 16;
+  SeatService s(table, config, c.tuning, limits);
+  std::atomic<int> next{0}, wrong{0}, spins{0};
+  std::atomic<bool> over{false};
+  const auto react = [&](Consumer me) {
+    Request r;
+    int got = 0;
+    if (s.take(me, &r, 1, &got) != Answer::kOk) { return false; }
+    std::vector<Track> products;
+    Products p;
+    HostReacts(c, r, &products, &p);
+    s.give(me, p);
+    return true;
+  };
+  const auto events = [&] {
+    const Consumer me = s.attach(kAllReactions | bit(Work::kHostTrack), Order{});
+    std::vector<Track> in(32), one, back;
+    for (int ev = next++; ev < c.events; ev = next++) {
+      EventSlot e = kNoEvent;
+      while (s.open_event(static_cast<std::uint64_t>(ev), &e) == Answer::kNoRoomNow) {
+        WaitFor slot;  // the last event's slot is free once the loop has cleared it
+        slot.room = true;
+        s.wait(me, slot);
+      }
+      const auto serve = [&] {
+        Branch b;
+        if (s.take_branch(me, e, false, in.data(), 32, &b) != Answer::kOk) { return react(me); }
+        back.clear();
+        for (int i = 0; i < b.n; ++i) {
+          Hit h;
+          HostSteps(in[static_cast<std::size_t>(i)], &one, &h);
+          back.insert(back.end(), one.begin(), one.end());
+        }
+        BranchResult r;
+        r.id = b.id;
+        r.back = back.data();
+        r.n_back = static_cast<int>(back.size());
+        s.give_branch(me, r);
+        return true;
+      };
+      const char* why = "";
+      WaitFor w;
+      w.event = e;
+      w.work = kAllReactions;
+      w.room = true;
+      for (int p = 0; p < c.primaries;) {
+        Track t;
+        t.pdg = (p % 2 == 0) ? 2112 : 22;
+        t.ekin = static_cast<double>(c.energy);
+        t.serial = static_cast<std::uint64_t>(ev * c.primaries + p);
+        int got = 0;
+        s.submit(e, &t, 1, &got, &why);
+        p += got;
+        if (got == 0 && s.wait(me, w) == Ready::kWork && !serve()) { ++spins; }
+      }
+      s.no_more_tracks(e);
+      w.room = false;
+      EventDone d;
+      while (s.event_done(e, &d) == Answer::kNothing) {
+        if (s.wait(me, w) == Ready::kWork && !serve()) { ++spins; }
+      }
+      double sums[2] = {0, 0};
+      s.scores(e, sums, 2);
+      if (sums[1] != static_cast<double>(WalkEvent(c, ev).path)) { ++wrong; }
+      s.close_event(e);
+    }
+    s.detach(me);
+  };
+  const auto servers = [&] {
+    const Consumer me = s.attach(kAllReactions, Order{});
+    WaitFor w;
+    w.work = kAllReactions;
+    w.seconds = 0.01;
+    while (!over) {
+      if (s.wait(me, w) == Ready::kWork) { react(me); }
+    }
+    s.detach(me);
+  };
+  std::vector<std::thread> t;
+  for (int i = 0; i < config.open_events; ++i) { t.emplace_back(events); }
+  std::thread a(servers), b(servers);
+  for (std::thread& x : t) { x.join(); }
+  over = true;
+  a.join();
+  b.join();
+  Ledger l;
+  Check(s.finish(&l) == Answer::kOk, "finish");
+  Check(table.fault.empty(), table.fault.c_str());
+  Check(wrong == 0, "every event right with real threads");
+  Check(l.closes(), "the ledger closes with real threads");
+  std::printf("  threads: %d events, %llu reactions on the host, %llu on the device, %d waits outrun\n",
+              c.events, static_cast<unsigned long long>(l.queue[2].by_host),
+              static_cast<unsigned long long>(l.queue[2].by_device), spins.load());
+}
+
+/// The one endless thing left: a track that stands still. It is named, and the run ends.
+void Stuck() {
+  Case c;
+  c.tuning.watch_beats = 500;
+  Config config;
+  config.open_events = 1;
+  config.stuck_steps = 1000;
+  toy::ToyTable table(c.physics, c.sizes, c.tuning, 1, c.seed);
+  SeatService s(table, config, c.tuning, SeatService::Limits{}, false);
+  EventSlot e = kNoEvent;
+  s.open_event(7, &e);
+  Track t;
+  t.pdg = 99;
+  t.ekin = 5;
+  int got = 0;
+  const char* why = "";
+  s.submit(e, &t, 1, &got, &why);
+  for (int i = 0; i < 10000; ++i) { s.pump(); }
+  Check(s.stop_reason().stop == Stop::kStuckTrack && s.stop_reason().track.pdg == 99,
+        "a track that stands still is named");
+}
+
+/// Lowest energy first above half full is there for speed: the run ends without it, one captain step at a
+/// time. The same runs with and without, on tables far smaller than a shower.
+void EnergyOrder() {
+  long long launches[2] = {0, 0}, captain[2] = {0, 0};
+  for (int on = 0; on < 2; ++on) {
+    for (int i = 0; i < 12; ++i) {
+      Case c;
+      c.seed = static_cast<std::uint64_t>(i) + 1;
+      c.sizes.seats = 600;
+      c.energy = 400000;
+      c.events = 2;
+      c.physics.keep = 0.3;
+      c.physics.max_children = 3;
+      c.tuning.max_device_products = c.physics.react_max + 1;
+      Rules r;
+      r.lowest_energy_first = on == 1;
+      const Outcome_ o = RunCase(c, r);
+      Check(o.why.empty(), "either order gives the exact doses");
+      launches[on] += static_cast<long long>(o.ledger.launches);
+      captain[on] += static_cast<long long>(o.ledger.captain_steps);
+    }
+  }
+  std::printf("  highest energy first: %lld launches, %lld captain steps; lowest first when half full: "
+              "%lld and %lld\n", launches[0], captain[0], launches[1], captain[1]);
+  Check(launches[1] < launches[0], "the energy order pays");
+}
+
+void Waiting() {
+  EnergyOrder();
+  Check(FinishesWithoutItsConsumer(Rules{}), "requests nobody is left to take go back to the device");
+  Rules f;
+  f.recall_on_detach = false;
+  Check(!FinishesWithoutItsConsumer(f), "without the recall the event never ends");
+  Threads();
+  Stuck();
+  const std::string on = WaitsForRoomAlone(Rules{});
+  Check(on.empty(), ("a caller that waits for room alone finishes: " + on).c_str());
+  Rules r;
+  r.wait_tells_the_owner = false;
+  const std::string off = WaitsForRoomAlone(r);
+  std::printf("  the owner is not told of its tracks: %s\n", off.c_str());
+  Check(!off.empty(), "without being told it must hang");
+  Check(WaitNamesTheEvent(Rules{}), "a wait on an event reports that event's host tracks only");
+  r = Rules{};
+  r.wait_names_the_event = false;
+  Check(!WaitNamesTheEvent(r), "without the rule it reports another's");
+}
+
+void Rules_() {
+  Waiting();
+  Check(CountFailures(Rules{}, "all rules", true) == 0, "every run finishes with the exact dose");
+  struct Off {
+    const char* name;
+    bool Rules::*rule;
+  };
+  const Off off[] = {
+      {"no captain", &Rules::captain},
+      {"captain without its own buffer", &Rules::captain_own_buffer},
+      {"count let go at the first portion", &Rules::count_held_to_last_portion},
+      {"no room kept in the queues", &Rules::queue_room},
+      {"no room kept for hits", &Rules::hit_room},
+      {"event done before its hits", &Rules::hits_before_done},
+      {"count let go before a last part", &Rules::branch_holds_event},
+  };
+  for (const Off& o : off) {
+    Rules r;
+    r.*o.rule = false;
+    Check(CountFailures(r, o.name, false) > 0, o.name);
+  }
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  if (argc > 1) {  // one case, to look at
+    g_talk = true;
+    const Case c = RandomCase(std::atoi(argv[1]));
+    const auto t0 = std::chrono::steady_clock::now();
+    const Outcome_ r = RunCase(c, Rules{});
+    std::printf("case %s: seats %lld queue %lld staging %lld side %d energy %lld kids %d wide 1/%d of %d "
+                "react 1/%d of %d host 1/%d consumers %d hits %d branches %d\n%s\n%s%.2f s\n",
+                argv[1], c.sizes.seats, c.sizes.queue, c.sizes.staging, static_cast<int>(c.side), c.energy,
+                c.physics.max_children, c.physics.wide_one_in, c.physics.wide_max, c.physics.react_one_in,
+                c.physics.react_max, c.physics.host_one_in, c.consumers, c.hits, c.branches, r.why.c_str(),
+                ledger_text(r.ledger, Config{}).c_str(),
+                std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+    return 0;
+  }
   LedgerCloses();
+  Rules_();
   std::printf("test_seats: %s\n", g_fails == 0 ? "all passed" : "FAILED");
   return g_fails == 0 ? 0 : 1;
 }

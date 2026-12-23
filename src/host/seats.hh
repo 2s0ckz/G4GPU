@@ -21,6 +21,12 @@
 //     request, drain hits, or try again. A thread that sleeps in a loop of its own instead can hang
 //     the run (337 of 1,200 model runs did): the table may be full of tracks whose reactions only
 //     that thread would run.
+//     ONE CASE IS NOT LEFT TO THE CALLER TO REMEMBER. Tracks of an event that the device cannot step
+//     (`kHostTrack`) can be taken by that event's thread and by no other, and a table full of them has
+//     room for nothing: P61's driver hung there, waiting for room alone. So EVERY `wait` by the
+//     thread that opened an event, and every `wait` that names one, reports `kWork` for that event's
+//     host tracks, asked for or not. After `kWork`, `take` what was asked for and `take_branch` for the
+//     own event; one of the two has something.
 //
 // C3. THE SIDE IS FIXED BEFORE THE FIRST RANDOM NUMBER. A request returned by `take` belongs to the
 //     host for good and one the device has started is never offered. The two sides do not give the
@@ -64,7 +70,7 @@
 
 namespace g4gpu::seats {
 
-inline constexpr int kInterfaceVersion = 1;
+inline constexpr int kInterfaceVersion = 2;
 
 // ---------------------------------------------------------------- what travels
 
@@ -102,7 +108,9 @@ struct Track {
   std::uint64_t key = 0;
   std::uint64_t parent_key = 0;
   std::uint32_t step = 0;
-  /// For a new track in a `BranchResult` only: its index among the children of its parent's step.
+  /// For a new track in a `BranchResult`: its index among the children of its parent's step. In a
+  /// `Request`'s projectile: how many children the step that filed it has made already, so that the
+  /// products are numbered after them.
   std::uint32_t child = 0;
   /// A primary's place in the run, unique in the run: the caller numbers them.
   std::uint64_t serial = 0;
@@ -111,7 +119,7 @@ struct Track {
   std::uint64_t user = 0, parent_user = 0;
   /// Index of the volume in the standalone engine's flat scene, or -1 for "find it from the position".
   std::int32_t volume = -1;
-  /// The hybrid's geometry names a touchable by one 64-bit path number (0: find it from the position)
+  /// The hybrid's geometry names a touchable by one 64-bit path number (0: unknown, find it from `pos`)
   /// and keeps 8 bytes of navigation state between steps: the daughter just left, whether the track is
   /// leaving, the zero-step count. The scheduler carries both unread; the navigator owns their bits.
   std::uint64_t volume_path = 0;
@@ -123,6 +131,12 @@ struct Track {
   double msc_tlimit = 0, msc_tlimitmin = 0;
   double neutron_lengths_left = -1, previous_step = 0;
   std::uint32_t flags = 0;
+  /// The energies (MeV) at which up to four of the track's processes last computed their cross section, in
+  /// the engine's process order for its species. Geant4's integral approach
+  /// (G4VEnergyLossProcess, G4HadronicProcess) samples the next step with that value and not with the
+  /// present one, so it is part of the track's history and CANNOT BE RECOMPUTED: a charged hadron,
+  /// ion or muon that crosses in mid-flight takes them along. Not positive: none yet.
+  double process_energy[4] = {-1, -1, -1, -1};
 };
 
 /// The queues, one for each kind of work. A request sits in exactly one.
@@ -212,6 +226,9 @@ struct Branch {
   EventSlot event = kNoEvent;
   std::uint64_t event_user = 0;
   int n = 0;                   ///< tracks written to the caller's array
+  /// True: the device has no step for these tracks where they are (`Work::kHostTrack`); returned unstepped
+  /// they would only come back. False: ordinary tracks, which may be returned at any point.
+  bool host_only = false;
 };
 
 /// What came of a branch, whenever it is known: the event's count holds for a branch until its last
@@ -419,7 +436,8 @@ struct Order {
                                   Work::kHostTrack};
 };
 
-/// What a consumer is waiting for; anything not asked for is not reported.
+/// What a consumer is waiting for; anything not asked for is not reported, but for the host tracks of the
+/// thread's own events (C2).
 ///
 /// WHAT IS REPORTED CAN BE HAD: after `kWork` a `take` of `work` or a `take_branch` of `event` finds
 /// something, unless another consumer was quicker. So with an `event` named, `kHostTrack` is reported for a
@@ -429,9 +447,14 @@ struct Order {
 /// and must (C2).
 struct WaitFor {
   std::uint32_t work = 0;      ///< a mask of `bit(Work)`
-  bool room = false;           ///< room for a submission or an event
+  /// Room for a submission to `event`; with `event` kNoEvent, a free
+  /// slot for `open_event`.
+  bool room = false;
   EventSlot event = kNoEvent;  ///< this event's completion (and, with `kHits`, its hits)
   double seconds = 0.1;        ///< never longer than this
+  /// With `event` kNoEvent: any event's completion and any event's hits, for a thread that looks after all
+  /// of them. Otherwise kNoEvent asks for no event at all, and none is reported.
+  bool any_event = false;
 };
 
 using Consumer = int;
@@ -488,18 +511,20 @@ class Service {
 
   // ---- branches
 
-  /// Takes tracks of one event out of the table: up to `max`, all of `event` (or of an event of the
-  /// engine's choice), lowest energies first, or a `kHostTrack` one if any waits. `last_only` asks for
-  /// them only when they are ALL that is left of the event. `kNothing` when the engine has none to
-  /// give. The event's count keeps holding for them until `give_branch`.
+  /// Takes tracks out of the table, up to `max`, all of one event: `event`, or with kNoEvent one of the
+  /// engine's choice. With `last_only` false they are tracks the device will not step (`kHostTrack`) and
+  /// nothing else. With `last_only` true and an `event` named they may also be ordinary ones, and then
+  /// they are ALL that is left of the event, no more than `max`: a few long-lived tracks that a processor
+  /// ends sooner. `kNothing` when there are none NOW; the request to look is kept, and `wait` with
+  /// kHostTrack and the event reports `kWork` once there are. What was asked for so and is not fetched
+  /// goes on in the table after a while. The event's count keeps holding for them until `give_branch`.
   virtual Answer take_branch(Consumer c, EventSlot event, bool last_only, Track* out, int max,
                              Branch* b) = 0;
-  /// Returns a branch, or with `last` false a part of it. Up to `kMaxProducts` tracks in one call are never
-  /// refused, however full the table is and however many were taken: `take_branch` reserved the room
-  /// for them (C4), and they are seated before anything new is admitted. A return larger than that is
-  /// split; a further part is told `kNoRoomNow` while the one before it is still waiting for seats, and
-  /// is then still the caller's: `wait` for `room`. The event cannot complete before the part marked
-  /// `last` has been taken and its tracks have ended.
+  /// Returns a branch, or with `last` false a part of it: up to `kMaxProducts` tracks in one call, any
+  /// number of calls. NEVER "no room", however full the table is: the tracks are in the host's memory
+  /// either way, they are seated as seats come free and before anything new is admitted, and a caller
+  /// made to hold on to them could be holding the ones that would free the seats (a test run hung so).
+  /// The event cannot complete before the part marked `last` has been given and its tracks have ended.
   virtual Answer give_branch(Consumer c, const BranchResult& r) = 0;
 
   // ---- waiting
