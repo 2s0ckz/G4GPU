@@ -386,9 +386,16 @@ struct NuclearMassMeV {
 /// `CheckResult`'s off-shell test compare the model's dynamic mass against.
 ///
 /// Two branches and they are the two kinds of secondary a hadronic model emits. For a NUCLEUS
-/// (`a > 0`) it is `G4NucleiProperties::GetNuclearMass(A, Z)` with no excitation on it - the
-/// model's own `s.mass` carries `M + E*`, which is exactly the difference the shell test is
-/// looking at. For everything else it is `G4ParticleDefinition::GetPDGMass()`, from
+/// (`a > 0`) it is what the emitting model's `GetIon` call built (`definition_mass`), and
+/// `G4NucleiProperties::GetNuclearMass(A, Z)` when the model did not say. The two differ by E* for
+/// a residual the de-excitation leaves on a level longer than 1 ns (`G4DeexPrecoParameters`'
+/// fMaxLifeTime): `G4ExcitationHandler::BreakItUp` gives it `GetIon(Z, A, eexc)`, whose PDG mass
+/// already holds E*, so FillResult's test passes and E* stays with the ion. Until P58 this function
+/// answered M(Z,A) for those too and E* was turned into KINETIC energy of the fragment, deposited
+/// where the interaction was: +1.0 MeV per 300 MeV neutron or pion interaction in lead, whose
+/// residuals (Pb, Tl, Hg, Au) are full of such levels, and nothing in water. Bertini is the
+/// other case - `G4InuclNuclei::makeDefinition` always takes the ground state - and there the
+/// snap is Geant4's own. docs/RISK.md V1082. For everything else it is `G4ParticleDefinition::GetPDGMass()`, from
 /// `core/particle.cuh`'s table by PDG code; a code with no row there answers with the model's
 /// own mass, which makes the test pass rather than inventing a number, and the secondary is
 /// refused at emission a few lines later anyway.
@@ -413,7 +420,10 @@ __host__ __device__ inline bool secondary_is_nucleus(
 template <typename real_t>
 __host__ __device__ inline real_t definition_mass_of(
     const physics::hadronic::HadSecondary<real_t>& s) {
-  if (secondary_is_nucleus(s)) { return static_cast<real_t>(deex::nuclear_mass(s.a, s.z)); }
+  if (secondary_is_nucleus(s)) {
+    return (s.definition_mass > real_t(0)) ? s.definition_mass
+                                           : static_cast<real_t>(deex::nuclear_mass(s.a, s.z));
+  }
   const ParticleType t = particle_type_of_pdg(s.pdg);
   if (t == ParticleType::kNumTypes) { return s.mass; }
   return particle_def<real_t>(t).mass;
@@ -446,6 +456,7 @@ __host__ __device__ inline void copy_final_state(
     b.z = a.z;
     b.a = a.a;
     b.mass = static_cast<real_t>(a.mass);
+    b.definition_mass = static_cast<real_t>(a.definition_mass);
     b.kin_energy = static_cast<real_t>(a.kin_energy);
     b.direction = Vec3<real_t>{static_cast<real_t>(a.direction.x),
                                static_cast<real_t>(a.direction.y),
@@ -944,7 +955,13 @@ __host__ __device__ __noinline__ InteractionOutcome run_at_rest(
       proj, mat, s.fs, &s.nuclear_fs, par, lim, bs, lt, fpool, pws, nuclear_mass, ftf_invoke,
       /*emc_model_id=*/0, /*nc_model_id=*/0, /*dio_model_id=*/0, rng);
 
-  // THE DEFINITION MASSES OF THESE SECONDARIES, WHICH `fill_result` SNAPS EVERY ONE AGAINST.
+  // NO MASS-SHELL STEP AT REST. `G4HadronStoppingProcess::AtRestDoIt` overrides the base class and
+  // makes its tracks straight from the final state (`new G4Track(sec->GetParticle(), ...)`); it
+  // never calls `FillResult`. The kernel here shares `fill_result` with the in-flight arm, so each
+  // secondary is given its OWN mass to be compared with, and the step finds nothing to do. From
+  // V199 to P58 it was given the ground state's. That moves nothing on the Bertini arms (pi-, K-,
+  // Sigma-, mu-: its nuclei are ground-state ions with no excitation left); only the Fritiof arm's
+  // residuals can carry a level. docs/RISK.md V1083. The array must still be written, for V199's reason:
   //
   // `run_inelastic` fills `s.pdg_mass` inside its re-entry loop, because `check_result` needs it;
   // this function did not, and the kernel hands `slot->pdg_mass` to `fill_result` for an at-rest
@@ -958,7 +975,7 @@ __host__ __device__ __noinline__ InteractionOutcome run_at_rest(
   // the final stage was (V194), and `tests/test_inelastic_transport.cu` section 5 ran
   // `run_at_rest` without `fill_result` after it. docs/RISK.md V199.
   for (int i = 0; i < s.fs.n_secondaries; ++i) {
-    s.pdg_mass[i] = definition_mass_of<real_t>(s.fs.secondaries[i]);
+    s.pdg_mass[i] = s.fs.secondaries[i].mass;
   }
 
   out.target_z = r.z;

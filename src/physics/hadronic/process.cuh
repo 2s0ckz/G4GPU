@@ -146,12 +146,18 @@ struct HadSecondary {
   int pdg = 0;
   int z = 0;
   int a = 0;
+  int creator_model_id = -1;  ///< beside `a`, so the four ints pack and `definition_mass` is free
   real_t mass = real_t(0);
   real_t kin_energy = real_t(0);
   Vec3<real_t> direction{real_t(0), real_t(0), real_t(1)};
   real_t time = real_t(0);    ///< G4HadSecondary::GetTime, relative to the interaction
   real_t weight = real_t(1);  ///< G4HadSecondary::GetWeight
-  int creator_model_id = -1;
+  /// `GetDefinition()->GetPDGMass()` of the particle the model built, when the emitting code knows
+  /// it; 0 = not stated, the ground state. It is NOT the ground-state mass for an ION ON A LEVEL:
+  /// `G4ExcitationHandler::BreakItUp` makes a residual whose level outlives fMaxLifeTime (1 ns)
+  /// with `G4IonTable::GetIon(Z, A, eexc)`, and that definition's PDG mass is `M(Z,A) + E*`. See
+  /// `had::definition_mass_of` and docs/RISK.md V1082.
+  real_t definition_mass = real_t(0);
 
   __host__ __device__ real_t total_energy() const { return mass + kin_energy; }
   __host__ __device__ real_t momentum() const {

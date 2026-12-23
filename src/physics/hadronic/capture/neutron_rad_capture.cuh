@@ -181,6 +181,7 @@ template <typename real_t>
 __host__ __device__ inline void set_four_momentum(HadSecondary<real_t>& s,
                                                   const deex::LorentzVector& p4,
                                                   double pdg_mass) {
+  s.definition_mass = static_cast<real_t>(pdg_mass);  // what FillResult will ask the definition
   const double p2 = g4gpu::mag2(p4.v);
   if (!(p2 > 0.0)) {
     // `SetMomentumDirection(1,0,0); SetKineticEnergy(0)` - and it is +x, not +z.
