@@ -44,9 +44,12 @@
 // `ref/oracle/ion_msc_sample.csv`. See tests/test_ion_msc.cu.
 #pragma once
 #include <cmath>
+#include <vector>
+
 #include "core/rand_gauss_q.cuh"
 #include "core/units.cuh"
 #include "core/vec3.cuh"
+#include "data/g4spline.hh"
 #include "data/materials.cuh"
 #include "data/urban_msc_tables.cuh"
 
@@ -542,52 +545,62 @@ __host__ __device__ inline real_t urban_sample_cos_theta(const data::Material<re
       is_positron ? real_t(1) : real_t(-1), is_positron, t_small, rng, lambda_end, dbg);
 }
 
-/// Per-material Urban table: transport mean free path on a log energy grid, plus the
-/// coefficient cache. Geant4 also tabulates lambda rather than evaluating the parameterised
-/// cross section every step (G4VEmModel builds a lambda table at initialisation), so this is
-/// the faithful structure as well as the fast one - the alternative is ~30 transcendentals
-/// per step, which on a consumer card running FP64 at 1/32 rate dominated everything else.
-constexpr int kMscBins = 240;
+/// `G4VMscModel::xSectionTable` of the e+- Urban model, and the coefficient cache.
+///
+/// `G4LossTableBuilder::BuildTableForModel` stores E^2 times the transport cross section per
+/// volume, on the EM parameters' grid (7 nodes a decade) from MinKinEnergy to MscEnergyLimit(),
+/// and `GetTransportMeanFreePath` reads E^2 / spline. This is that table, so the mean free path is
+/// Geant4's between its nodes too: the parameterisation changes form at 10 MeV,
+/// and between the nodes on either side of it the spline is 1-2% away from it in water and 15% for e+
+/// in lead - and it is the spline that Geant4 scatters with. Same form as WentzelLeptonTable, which
+/// continues it above 100 MeV.
+constexpr int kMscBins = 43;
+constexpr double kMscEMin = 1e-4;  ///< MeV - G4EmParameters::MinKinEnergy
+constexpr double kMscEMax = 1e2;   ///< MeV - G4EmParameters::MscEnergyLimit
+constexpr int kMscBinsPerDecade = 7;
 
 template <typename real_t>
 struct UrbanTable {
-  real_t e_min, e_max, log_e_min, inv_dlog;
+  real_t e_min, e_max;  ///< MeV
   UrbanCoeffs<real_t> coeffs[data::kMaxMaterials];
-  real_t lambda[data::kMaxMaterials][2][kMscBins];  ///< [material][is_positron][bin]
+  real_t energy[kMscBins];
+  /// [is_positron][material][node], MeV^2/mm, and its second derivatives.
+  real_t e2xs[2][data::kMaxMaterials][kMscBins];
+  real_t e2xs_d2[2][data::kMaxMaterials][kMscBins];
   int n_materials;
 
-  /// Transport mean free path, mm. Log-log interpolated, as Geant4 interpolates its own.
+  /// Transport mean free path, mm: `G4VMscModel::GetTransportMeanFreePath`. A huge length where the
+  /// cross section is zero, which is Geant4's `DBL_MAX`.
   __host__ __device__ real_t lambda_at(int mat, bool pos, real_t e) const {
     const int p = pos ? 1 : 0;
-    if (e <= e_min) { return lambda[mat][p][0]; }
-    if (e >= e_max) { return lambda[mat][p][kMscBins - 1]; }
-    const real_t f = (log(e) - log_e_min) * inv_dlog;
-    int i = static_cast<int>(f);
-    if (i < 0) { i = 0; }
-    if (i > kMscBins - 2) { i = kMscBins - 2; }
-    const real_t frac = f - real_t(i);
-    const real_t a = lambda[mat][p][i], b = lambda[mat][p][i + 1];
-    // The mean free path spans several decades over the grid, so interpolate its log.
-    return (a > real_t(0) && b > real_t(0)) ? exp(log(a) * (real_t(1) - frac) + log(b) * frac)
-                                            : a * (real_t(1) - frac) + b * frac;
+    const real_t x =
+        data::spline_value<real_t>(energy, e2xs[p][mat], e2xs_d2[p][mat], kMscBins, e) / (e * e);
+    return (x > real_t(0)) ? real_t(1) / x : real_t(1e30);
   }
 };
 
 template <typename real_t>
 __host__ inline void build_urban_table(const data::Material<real_t>* mats, int n_materials,
-                                       UrbanTable<real_t>& out, real_t e_min = real_t(1e-3),
-                                       real_t e_max = real_t(100)) {
-  out.e_min = e_min;
-  out.e_max = e_max;
-  out.log_e_min = log(e_min);
-  out.inv_dlog = real_t(kMscBins - 1) / (log(e_max) - log(e_min));
+                                       UrbanTable<real_t>& out) {
+  out.e_min = real_t(kMscEMin);
+  out.e_max = real_t(kMscEMax);
   out.n_materials = n_materials;
+  std::vector<double> x(kMscBins), y(kMscBins), d2(kMscBins);
+  for (int i = 0; i < kMscBins; ++i) {
+    x[i] = kMscEMin * std::pow(10.0, double(i) / kMscBinsPerDecade);
+    out.energy[i] = static_cast<real_t>(x[i]);
+  }
   for (int m = 0; m < n_materials; ++m) {
     out.coeffs[m] = urban_coeffs(mats[m]);
     for (int p = 0; p < 2; ++p) {
       for (int i = 0; i < kMscBins; ++i) {
-        const real_t e = exp(out.log_e_min + real_t(i) / out.inv_dlog);
-        out.lambda[m][p][i] = urban_lambda(mats[m], e, p == 1);
+        y[i] = x[i] * x[i]
+               / static_cast<double>(urban_lambda(mats[m], static_cast<real_t>(x[i]), p == 1));
+      }
+      data::fill_second_derivatives(x.data(), y.data(), kMscBins, d2.data());
+      for (int i = 0; i < kMscBins; ++i) {
+        out.e2xs[p][m][i] = static_cast<real_t>(y[i]);
+        out.e2xs_d2[p][m][i] = static_cast<real_t>(d2[i]);
       }
     }
   }
