@@ -1062,7 +1062,31 @@ void Rules_() {
 
 }  // namespace
 
+/// 100,000 events of the hybrid, each with a primary numbered (event << 24) | 1: N^2 / 2^33 = 1.2 pairs share a
+/// key by chance. `low_half` is the key as it was, from the low 32 bits: only 256 of them differ.
+void PrimaryKeys(bool low_half) {
+  using g4gpu::seats::primary_key;
+  constexpr std::uint64_t kEvents = 100000;
+  std::vector<std::uint32_t> key;
+  bool old_kept = true;
+  for (std::uint64_t e = 0; e < kEvents; ++e) {
+    const std::uint64_t serial = (e << 24) | 1;
+    key.push_back(low_half ? 49u ^ static_cast<std::uint32_t>(serial) : primary_key(49u, serial));
+    old_kept = old_kept && primary_key(49u, e) == (49u ^ static_cast<std::uint32_t>(e));
+  }
+  std::sort(key.begin(), key.end());
+  const auto same = kEvents - static_cast<std::uint64_t>(std::unique(key.begin(), key.end()) - key.begin());
+  std::printf("primary keys: %llu of %llu events reuse one\n", static_cast<unsigned long long>(same),
+              static_cast<unsigned long long>(kEvents));
+  Check(same <= 10, "the primaries of different events share keys");  // 1.2 expected: beyond 10 is 1 in 10^6
+  Check(old_kept, "a serial below 2^32 changed its key");
+}
+
 int main(int argc, char** argv) {
+  if (argc > 1 && std::string(argv[1]) == "keys") {
+    PrimaryKeys(argc > 2);
+    return g_fails;
+  }
   if (argc > 3) {  // a recorded shower of one's own: <file> <events> <seats>
     Recorded(argv[1], std::atoi(argv[2]), std::atoll(argv[3]));
     return g_fails;
@@ -1090,6 +1114,7 @@ int main(int argc, char** argv) {
     return g_fails;
   }
   LedgerCloses();
+  PrimaryKeys(false);
   Rules_();
   std::printf("test_seats: %s\n", g_fails == 0 ? "all passed" : "FAILED");
   return g_fails == 0 ? 0 : 1;

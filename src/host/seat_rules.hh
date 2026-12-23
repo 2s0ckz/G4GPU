@@ -13,6 +13,21 @@
 
 namespace g4gpu::seats {
 
+/// The generator's key of a primary: from all 64 bits of its serial. The hybrid's serials are
+/// (event << 24) | track, so their low 32 bits hold 8 bits of the event number and no more: a key made of
+/// those alone repeats every shower after 256 events, and the error printed is then far too small. The high half is
+/// mixed by murmur3's fmix32, which is one to one and leaves 0 at 0: serials below 2^32 keep their old keys.
+/// 32 bits remain, so of N primaries about N^2 / 2^33 pairs share a key.
+inline std::uint32_t primary_key(std::uint32_t seed, std::uint64_t serial) {
+  std::uint32_t h = static_cast<std::uint32_t>(serial >> 32);
+  h ^= h >> 16;
+  h *= 0x85ebca6bu;
+  h ^= h >> 13;
+  h *= 0xc2b2ae35u;
+  h ^= h >> 16;
+  return seed ^ static_cast<std::uint32_t>(serial) ^ h;
+}
+
 using ll = long long;
 
 /// The stepping kernels' dispatch index, `kNumTrackSpecies` in core/track_buffer.cuh; the engine asserts

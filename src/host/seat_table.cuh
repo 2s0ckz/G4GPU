@@ -1125,7 +1125,7 @@ class SeatTable final : public seats::Table {
     } else {
       t->rng_key = (h.parent_key != 0)
                        ? child_rng_key(static_cast<unsigned int>(h.parent_key), h.step, h.child)
-                       : e_.seed ^ static_cast<unsigned int>(h.serial);
+                       : seats::primary_key(e_.seed, h.serial);
       t->step = 0u;
     }
     t->begin(t->pos, t->dir, t->ekin, h.volume, static_cast<unsigned int>(h.parent_key),
