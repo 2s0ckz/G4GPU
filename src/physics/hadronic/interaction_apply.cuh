@@ -579,8 +579,18 @@ __host__ __device__ __noinline__ bool run_arm_bertini(
     Rng& rng, InteractionOutcome& out) {
   const bert::CascadeParams par = bert::default_cascade_params();
   const bert::InterfaceLimits lim = bert::default_interface_limits();
+  // THE DE-EXCITATION IS THE SPECIES', not the model's. G4HadronInelasticQBBC.cc:139 and :144 call
+  // `usePreCompoundDeexcitation()` on the p/n and the pion instance; the third instance, which
+  // G4HadronicBuilder::BuildFTFP_BERT makes for the kaons and the hyperons, never does and keeps
+  // the constructor's `useCascadeDeexcitation()`. This arm passed kPreCompound for every species
+  // from P15 to P58. A 1 GeV kaon- on lead then left 1.42 heavy fragments an interaction where
+  // Geant4 leaves 1.02 - PreCompound's handler fissions the hot residual, Bertini's own
+  // evaporators hardly do - and 39 MeV of fragment energy against 3.6: the lead rows' kaon- 1 GeV
+  // +6.3%, kaon+ +4.3% (docs/RISK.md V359, V1081). `qbbc_bertini_range` has carried the right
+  // answer, checked against the dump, since P10 (V118); this arm did not read it.
+  const bert::DeexciteChoice deexcite = bert::qbbc_bertini_range(proj.pdg).range.deexcite;
   const bert::ApplyResult r = bert::apply_yourself<real_t, kInteractionSecondaryCap>(
-      proj, tgt, s.fs, bert::DeexciteChoice::kPreCompound, par, lim, s.bert_model, s.co_global,
+      proj, tgt, s.fs, deexcite, par, lim, s.bert_model, s.co_global,
       s.co_out, s.co_dex, s.co_tmp, s.epo, s.bert_ws, lt, fpool, pws,
       /*secondary_model_id=*/0, rng);
   // `NoInteraction` IS AN ANSWER, AND IT IS GEANT4'S. `G4CascadeInterface::ApplyYourself`
