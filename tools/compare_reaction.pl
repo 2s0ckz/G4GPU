@@ -43,6 +43,7 @@ for my $id (sort { $a <=> $b } keys %$g) {
     my @l;
     for my $i (0, 2) { my ($x,$vx) = ms($ga->{k}{$k},$i,$ga->{N}); my ($y,$vy) = ms($pb->{k}{$k},$i,$pb->{N});
       my $z = ($vx+$vy) > 0 ? ($y-$x)/sqrt($vx+$vy) : 0; push @l, [$x,$y,$z]; }
+    next if $k == 3 && $l[0][0] == 0 && $l[0][1] == 0;   # no level: E* is a 1e-8 MeV mass subtraction
     next if abs($l[0][2]) < $min && abs($l[1][2]) < $min;
     printf "  %-16s n %10.4f %10.4f %+7.1f   KE %11.4f %11.4f %+7.1f%s\n", $name{$k} // $k,
       @{$l[0]}, @{$l[1]}, (abs($l[0][2]) > 4 || abs($l[1][2]) > 4) ? '  <<' : '';

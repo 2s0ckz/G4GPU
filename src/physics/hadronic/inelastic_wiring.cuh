@@ -629,18 +629,17 @@ struct InelasticXsFn {
 
   /// `G4VCrossSectionDataSet::SelectIsotope`'s two branches, as the data set decides them.
   ///
-  /// The two G4PARTICLEXS classes answer from their isotope vectors below `elimit` = 20 MeV and
-  /// fall back to the abundance draw above it, which is exactly the shape
-  /// `G4ParticleInelasticXS::SelectIsotope` has. Everything else has no isotope data at all.
-  __host__ __device__ bool abundance_only(int /*Z*/) const {
-    if (channel != InelasticChannel::kParticleInelastic
-        && channel != InelasticChannel::kNeutronInelastic) {
-      return true;
-    }
-    return !(ekin < hxs::pxs_iso_limit<real_t>(
-                        (channel == InelasticChannel::kNeutronInelastic)
-                            ? hxs::PxsKind::kNeutronInelastic
-                            : hxs::PxsKind::kParticleInelastic));
+  /// The two G4PARTICLEXS classes draw against `abundance * IsoCrossSection` at EVERY energy, and
+  /// by abundance alone only for an element with no isotope files (`amax == amin`). There is no
+  /// 20 MeV in `SelectIsotope`: `elimit` is inside `IsoCrossSection`, which above it answers with
+  /// the element's value times `A/aeff`, so the draw above 20 MeV leans to the heavier isotopes by
+  /// A. This function had the energy test until P58 and drew by abundance alone from 20 MeV up:
+  /// deuterium half as often as Geant4 takes it, and at exactly 20 MeV, where Geant4 still reads
+  /// the isotope files, protium instead of deuterium. docs/RISK.md V1086. Everything else has no
+  /// isotope data at all.
+  __host__ __device__ bool abundance_only(int Z) const {
+    const hxs::PxsDataSet<real_t>* ds = pxs();
+    return ds == nullptr || hxs::store_abundance_only<real_t>(*ds, Z, ekin);
   }
 };
 

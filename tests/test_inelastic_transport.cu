@@ -1236,6 +1236,17 @@ int main() {
              + " by Geant4's G4CascadeCheckBalance and not here");
       }
     }
+    // SelectIsotope weighs by the isotope cross section at every energy: above 20 MeV that is A,
+    // so deuterium is drawn twice as often as its abundance. docs/RISK.md V1086.
+    for (const double e : {19.0, 20.0, 300.0}) {
+      for (const ParticleType t : {ParticleType::kNeutron, ParticleType::kProton}) {
+        const auto fn = had::inelastic_xs_fn<real_t>(xs, t, e, 0, 0);
+        if (fn.abundance_only(1) || fn.abundance_only(82)) {
+          fail("5c: " + std::string(t == ParticleType::kNeutron ? "neutron" : "proton") + " at "
+               + std::to_string(e) + " MeV draws its isotope by abundance alone");
+        }
+      }
+    }
     // A path that comes back negative leaves no outgoing particle; the recoil takes the energy.
     // Refused by name until P58, 0.4% of these interactions. docs/RISK.md V1085.
     data::Material<real_t> lead{};
