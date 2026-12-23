@@ -66,6 +66,8 @@
 
 #include "G4EmCalculator.hh"
 #include "G4HadronicParameters.hh"
+#include "G4HadronicProcess.hh"
+#include "G4ProcessManager.hh"
 #include "G4UIcmdWithABool.hh"
 #include "G4Event.hh"
 #include "G4EventManager.hh"
@@ -359,6 +361,42 @@ class GunZActionInitialization : public G4VUserActionInitialization {
   }
 };
 
+/// One line per (particle, hadronic process, material): `had_peaks,<particle>,<process>,<subtype>,
+/// <type>,<material>,e1peak,e1deep,e2peak,e2deep,e3peak,epeak`. -1 for DBL_MAX or no table.
+void PrintHadronicPeaks() {
+  const char* names[] = {"proton", "anti_proton", "pi+", "pi-", "kaon+", "kaon-", "deuteron",
+                         "triton", "He3", "alpha", "GenericIon", "anti_deuteron", "anti_triton",
+                         "anti_He3", "anti_alpha", "sigma+", "sigma-", "xi-", "omega-", "mu-",
+                         "neutron"};
+  auto num = [](G4double e) { return (e >= DBL_MAX) ? -1.0 : e; };
+  G4cout << std::setprecision(17);
+  for (const char* name : names) {
+    G4ParticleDefinition* p = G4ParticleTable::GetParticleTable()->FindParticle(name);
+    if (p == nullptr || p->GetProcessManager() == nullptr) { continue; }
+    G4ProcessVector* pv = p->GetProcessManager()->GetProcessList();
+    for (std::size_t i = 0; i < pv->size(); ++i) {
+      auto* hp = dynamic_cast<G4HadronicProcess*>((*pv)[(G4int)i]);
+      if (hp == nullptr) { continue; }
+      const G4MaterialTable* mt = G4Material::GetMaterialTable();
+      for (std::size_t m = 0; m < mt->size(); ++m) {
+        G4cout << "had_peaks," << name << "," << hp->GetProcessName() << ","
+               << hp->GetProcessSubType() << "," << (G4int)hp->CrossSectionType() << ","
+               << (*mt)[m]->GetName();
+        const auto* two = hp->TwoPeaksXS();
+        if (two != nullptr) {
+          const G4TwoPeaksHadXS* x = (*two)[m];
+          G4cout << "," << num(x->e1peak) << "," << num(x->e1deep) << "," << num(x->e2peak) << ","
+                 << num(x->e2deep) << "," << num(x->e3peak);
+        } else {
+          G4cout << ",-1,-1,-1,-1,-1";
+        }
+        const auto* one = hp->EnergyOfCrossSectionMax();
+        G4cout << "," << ((one != nullptr) ? num((*one)[m]) : -1.0) << G4endl;
+      }
+    }
+  }
+}
+
 class MaterialMessenger : public G4UImessenger {
  public:
   explicit MaterialMessenger(MaterialDetectorConstruction* det) : fDet(det) {
@@ -393,6 +431,12 @@ class MaterialMessenger : public G4UImessenger {
     fHadInt->SetParameterName("on", false);
     fHadInt->AvailableForStates(G4State_PreInit);
     fHadInt->SetToBeBroadcasted(false);
+    // P52: the cross-section type and the peaks G4HadronicProcess::BuildPhysicsTable gave each hadronic
+    // process - the oracle of tests/test_hadron_lambda.cu (after a /run/beamOn; serial).
+    fHadPeaks = new G4UIcmdWithoutParameter("/B1/had/peaks", this);
+    fHadPeaks->SetGuidance("Print CrossSectionType, TwoPeaksXS and EnergyOfCrossSectionMax.");
+    fHadPeaks->AvailableForStates(G4State_Idle);
+    fHadPeaks->SetToBeBroadcasted(false);
     fTables = new G4UIcmdWithoutParameter("/B1/tape/tables", this);
     fTables->SetGuidance("Print G4EmCalculator's muon tables (after a /run/beamOn).");
     fTables->AvailableForStates(G4State_Idle);
@@ -400,6 +444,7 @@ class MaterialMessenger : public G4UImessenger {
   }
   ~MaterialMessenger() override {
     delete fHadInt;
+    delete fHadPeaks;
     delete fTables;
     delete fTapeOn;
     delete fTapeDir;
@@ -417,6 +462,7 @@ class MaterialMessenger : public G4UImessenger {
     }
     if (cmd == fTapeOn) { gTape = true; }
     if (cmd == fTables) { PrintMuonTables(); }
+    if (cmd == fHadPeaks) { PrintHadronicPeaks(); }
     if (cmd == fHadInt) {
       const G4bool on = G4UIcmdWithABool::GetNewBoolValue(value);
       G4HadronicParameters::Instance()->SetEnableIntegralInelasticXS(on);
@@ -435,6 +481,7 @@ class MaterialMessenger : public G4UImessenger {
   G4UIcmdWithoutParameter* fTapeOn = nullptr;
   G4UIcmdWithoutParameter* fTables = nullptr;
   G4UIcmdWithABool* fHadInt = nullptr;
+  G4UIcmdWithoutParameter* fHadPeaks = nullptr;
 };
 
 }  // namespace
