@@ -1,7 +1,8 @@
-// Urban MSC. There is no Geant4 table to diff this against, so these are internal
-// consistency checks on the transcription rather than an external validation.
+// Urban MSC. The transport length is held to Geant4's own, read out of the msc process
+// (ref/urban, ref/oracle/urban_transport.csv). There is no Geant4 table of the sampled ANGLE, so
+// the rest are internal consistency checks on the transcription.
 //
-// The strong check: G4UrbanMscModel::SampleCosineTheta is *constructed* so that the sampled
+// The strong one of those: G4UrbanMscModel::SampleCosineTheta is *constructed* so that the sampled
 // <cos(theta)> equals xmeanth = exp(-tau), the transport-theory mean. It reaches that by
 // mixing a core branch (mean xmean1), a tail branch (xmean2) and an isotropic branch
 // (mean 0), with the isotropic weight 1-qprob chosen to make the total come out right.
@@ -17,6 +18,10 @@
 // them moves the sampled mean off the predicted one.
 #include <cstdio>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+#include <string>
 #include "core/rng.cuh"
 #include "data/materials.cuh"
 #include "physics/em/electron_processes.cuh"
@@ -108,6 +113,64 @@ int main() {
   // 45 comparisons, so the largest of 45 standard normals sits near 2.7 sigma on its own;
   // 5 sigma is a real-signal threshold rather than a noise threshold.
   if (worst > 5.0) { printf("  FAIL: exceeds 5 sigma\n"); ++fails; }
+
+  // ---- the table, against the length Geant4's transport uses (docs/RISK.md V80).
+  //
+  // Forty energies a decade against the table's seven, so the reference is mostly BETWEEN nodes:
+  // that is where a table of another form goes wrong, and the parameterisation's change of form at
+  // 10 MeV makes it 25% for a positron in lead. Lead is here and not only B1's four for that.
+  printf("\n== e+- transport mean free path: the port's table against Geant4's ==\n");
+  {
+    auto table = std::make_unique<data::MaterialTable<real_t>>();
+    table->count = data::kNumMaterials;
+    data::build_b1_materials<real_t>(table->m);
+    const real_t a_h = data::atomic_mass<real_t>(1), a_c = data::atomic_mass<real_t>(6);
+    const int z_pe[2] = {1, 6}, z_al[1] = {13}, z_pb[1] = {82};
+    const real_t w_pe[2] = {2 * a_h / (2 * a_h + a_c), a_c / (2 * a_h + a_c)}, one[1] = {1};
+    data::add_material<real_t>(*table, real_t(0.94), 2, z_pe, w_pe, real_t(57.4));
+    data::add_material<real_t>(*table, real_t(2.699), 1, z_al, one, real_t(166));
+    data::add_material<real_t>(*table, real_t(11.35), 1, z_pb, one, real_t(823));
+    const char* const g4[7] = {"G4_AIR", "G4_WATER", "G4_A-150_TISSUE", "G4_BONE_COMPACT_ICRU",
+                               "G4_POLYETHYLENE", "G4_Al", "G4_Pb"};
+    auto urban = std::make_unique<em::UrbanTable<real_t>>();
+    em::build_urban_table<real_t>(table->m, table->count, *urban);
+
+    const char* env = std::getenv("G4GPU_ORACLE");
+    const std::string path = std::string(env != nullptr ? env : "ref/oracle") + "/urban_transport.csv";
+    int n[7][2] = {};
+    double bad[7][2] = {}, at[7][2] = {};
+    if (FILE* f = std::fopen(path.c_str(), "r")) {
+      char line[256], name[64], particle[8];
+      double e = 0, lambda = 0;
+      while (std::fgets(line, sizeof line, f) != nullptr) {
+        if (std::sscanf(line, "row,%63[^,],%7[^,],%lf,%lf", name, particle, &e, &lambda) != 4) {
+          continue;
+        }
+        int m = 0;
+        while (m < 7 && std::strcmp(name, g4[m]) != 0) { ++m; }
+        if (m == 7) { continue; }
+        const int p = std::strcmp(particle, "e+") == 0 ? 1 : 0;
+        const double d = std::fabs(urban->lambda_at(m, p == 1, e) / lambda - 1);
+        ++n[m][p];
+        if (!(d <= bad[m][p])) { bad[m][p] = d; at[m][p] = e; }
+      }
+      std::fclose(f);
+    } else {
+      printf("  FAIL: cannot read %s - run ref/urban/run.bat\n", path.c_str());
+      ++fails;
+    }
+    for (int m = 0; m < 7; ++m) {
+      printf("  %-22s e- %3d points, worst %.2e at %8.4g MeV   e+ %3d points, worst %.2e at %8.4g MeV\n",
+             g4[m], n[m][0], bad[m][0], at[m][0], n[m][1], bad[m][1], at[m][1]);
+      for (int p = 0; p < 2; ++p) {
+        if (n[m][p] != 201 || !(bad[m][p] < 1e-9)) {
+          printf("  FAIL: %s in %s, %d of 201 points, worst %.2e, limit 1e-9\n", p ? "e+" : "e-",
+                 g4[m], n[m][p], bad[m][p]);
+          ++fails;
+        }
+      }
+    }
+  }
 
   printf("\n%s (%d failures)\n", fails ? "FAILED" : "PASSED", fails);
   return fails ? 1 : 0;

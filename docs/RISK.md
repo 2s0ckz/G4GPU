@@ -7346,6 +7346,8 @@ what is owed.
 
 ### V80: the two lepton msc tables in this port are now built to different rules
 
+**Closed by V922.**
+
 `em::UrbanTable` is 240 log-spaced points from 1 keV to 100 MeV, interpolated LINEARLY.
 Geant4's is `G4LossTableBuilder::BuildTableForModel`'s - the model's own energy window at
 `NumberOfBinsPerDecade` 7, cubic-splined. The MODEL underneath agrees to 6.7e-16 over 41,952
@@ -22848,3 +22850,44 @@ seeds", the "five seeds" of V66 and V96 and the like. A paired before-and-after 
 says what the change did on those showers, with fewer independent samples than it claims.
 **Until it is fixed:** seeds that are multiples of 16777216 with at most that many events a run, or several
 `/run/beamOn` in one process, which continue the stream. The fix and the reruns are P64's.
+
+### V922: the e+- Urban transport length is now read from Geant4's own table form; the old 240-bin table was up to 2.5% (water) and 25% (e+ in lead) off just above 10 MeV
+
+Closes V80. `em::UrbanTable` held lambda on 240 log-spaced points, interpolated log-log; Geant4 stores
+E^2 times the cross section on 43 nodes from 100 eV to 100 MeV, splined, and scatters with the
+spline. The parameterisation changes form at 10 MeV and the spline overshoots there. Against
+`G4VMscModel::GetTransportMeanFreePath` of QBBC's own msc process in 11.1.1 (`ref/urban`), 40 energies a
+decade from 1 keV to 100 MeV, `tests/test_msc.cu`:
+
+| material | old, worst e- | old, worst e+ | new, worst |
+|---|--:|--:|--:|
+| air | 1.1% | 2.8% | 2.6e-14 |
+| water | 0.9% | 2.5% | 2.6e-14 |
+| A-150 | 1.4% | 3.1% | 2.7e-14 |
+| compact bone | 1.2% | 4.2% | 2.5e-14 |
+| polyethylene | 1.5% | 2.9% | 2.8e-14 |
+| aluminium | 1.4% | 5.0% | 2.5e-14 |
+| lead | 1.5% (at 1.8 keV) | 24.7% (at 10.6 MeV) | 7.4e-15 |
+
+The old header fails all 14 rows of the test. 11.5.0 gives the same table, to the same digits.
+
+**PREDICTED BEFORE ANY DOSE WAS RUN.** The error is narrow and alternates. For e+ in lead the old length was
+short by 25% at 10.5 MeV, 11% at 12.3 and 4% at 13.2, LONG by 4-5% from 15 to 18 MeV, and within 2% elsewhere;
+a finer scan of the two tables puts new over old at 1.33 at 10.6 MeV. Summed over a positron's slowing
+from 20 to 5 MeV (the integral of ds/lambda, total stopping power taken as 14.8 MeV/cm + E/X0) the new table
+scatters 2.9% less, and 11% less from about 14 to 10 MeV. That moves the energy such a positron leaves by
+something like 0.05 mm, and the dose behind it falls off over about 20 mm: 0.2% of the part of
+the dose that comes from positrons above 10 MeV, itself perhaps a sixth. So:
+
+- e+, e- and photon beams in lead: the trapezoid's dose rises by less than 0.05%. In water: below 0.01%.
+- **That is why P59 did not see it.** Its e+ rows in lead at 300 MeV, 1 and 10 GeV carry 0.14%, 0.26%
+  and 0.36% of combined error (misses of +0.10%, +0.16%, +0.20%), and at 10 MeV and below no beam positron
+  is ever in the band. Those rows cannot test this change, and it cannot explain e- in water at 1 GeV
+  (+0.37%, +2.9 sigma): the electron's own error there was under 1%.
+- Where it must show: positrons of 14 MeV through 1.1 mm of lead leave with a mean cosine near 0.71
+  instead of 0.68, before straggling. Dose rows that move by more than 0.1% would mean the estimate
+  above, or the change, is wrong.
+
+These are estimates of an effect too small for the sweep, not measurements. `test_electron_hi` and
+`test_ion_msc` give the same output with either table, line for line. Not run: `test_lepton_transport` and
+`test_emextra_transport` (device), and any dose.
