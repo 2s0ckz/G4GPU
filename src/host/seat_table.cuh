@@ -30,16 +30,18 @@ using seats::ll;
 /// What the engine lends a table for a run: its tables, its books, its memory. All owned by the engine.
 template <typename real_t, typename StepHook>
 struct SeatEngine {
-  Scene<real_t> scene;
-  StepHook hook;
-  had::HadronicWiring<real_t> wiring;
-  EmitterBooks books;           ///< `carried_away` is a row of `stride` entries, one an event slot
+  // Braces on every member: a `TrajectoryBuffer` has no initialisers of its own, and `Serve` draws nothing
+  // and so never sets one. The step kernels then wrote segments through whatever the stack held.
+  Scene<real_t> scene{};
+  StepHook hook{};
+  had::HadronicWiring<real_t> wiring{};
+  EmitterBooks books{};         ///< `carried_away` is a row of `stride` entries, one an event slot
   double* score = nullptr;      ///< n_scorers rows of `stride`
   int stride = 0, n_scorers = 0;
   double* voxel_score = nullptr;
   int* status_warn = nullptr;
-  SecondaryArena sec;
-  vis::TrajectoryBuffer traj;
+  SecondaryArena sec{};
+  vis::TrajectoryBuffer traj{};
   const had::NeutronGeneralXs<real_t>* neutron_xs = nullptr;
   double* killed_energy = nullptr;
   int* killed_n = nullptr;
@@ -1089,7 +1091,8 @@ class SeatTable final : public seats::Table {
     t->event = event;
     if (h.key != 0) {
       t->rng_key = static_cast<unsigned int>(h.key);
-      t->step = h.step;
+      // For a newborn `step` is its PARENT's, the number its key was made from; its own steps start at 0.
+      t->step = h.has_state ? h.step : 0u;
     } else {
       t->rng_key = (h.parent_key != 0)
                        ? child_rng_key(static_cast<unsigned int>(h.parent_key), h.step, h.child)
