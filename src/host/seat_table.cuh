@@ -55,9 +55,27 @@ struct SeatEngine {
   char* arena = nullptr;
   std::size_t arena_bytes = 0;
   int threads = 128;
-  const geom::Volume<real_t>* host_volumes = nullptr;
-  int n_volumes = 0;
   unsigned int seed = 0;
+
+  /// The name of a part that is needed and was not lent, or null. Asked before the first launch: a pointer
+  /// forgotten here is an illegal access at best, and at worst a deposit that nobody misses.
+  const char* missing() const {
+    if (arena == nullptr || arena_bytes == 0) { return "the arena"; }
+    if (score == nullptr || n_scorers < 1 || stride < 1) { return "the score rows"; }
+    if (scene.geometry.volumes == nullptr || scene.geometry.n_volumes < 1) { return "the volumes"; }
+    if (wiring.emx_queue.items == nullptr || wiring.emx_queue.capacity < 1) {
+      return "the photo- and lepto-nuclear queue";
+    }
+    if (wiring.queue.items == nullptr || wiring.queue.capacity < 1) { return "the reaction queue"; }
+    if (neutron_xs == nullptr) { return "the neutron's cross sections"; }
+    if (killed_energy == nullptr || killed_n == nullptr) { return "the books of the killed neutrons"; }
+    if (status_warn == nullptr) { return "the counter of unknown track statuses"; }
+    if (traj.max_event > 0 && (traj.count == nullptr || traj.dropped == nullptr || traj.x0 == nullptr)) {
+      return "the trajectory store it asks to draw into";
+    }
+    if (threads < 1) { return "the threads a block"; }
+    return nullptr;
+  }
 };
 
 inline int seat_env(const char* name, int otherwise) {
@@ -93,6 +111,10 @@ class SeatTable final : public seats::Table {
   SeatTable(const SeatEngine<real_t, StepHook>& e, const seats::Tuning& tune, double fraction,
             int live_events)
       : e_(e), tune_(tune), keyed_(seat_env("G4GPU_SORT_KEYS", 1)) {
+    if (const char* what = e_.missing()) {
+      std::printf("\nFATAL: the seat table was not given %s.\n", what);
+      seats::leave(3);
+    }
     G4GPU_CUDA_CHECK(cudaGetDevice(&device_));
     carve(fraction, live_events);
     streams();
@@ -124,7 +146,11 @@ class SeatTable final : public seats::Table {
     captain_wiring_.queue.items = d_captain_items_ + 1;
     captain_wiring_.queue.cursor = &d_captain_->queue_cursor;
     captain_wiring_.queue.capacity = 1;
-    for (int v = 0; v < e_.n_volumes; ++v) { score_of_.push_back(e_.host_volumes[v].score_index); }
+    // From the geometry the kernels use, so that a reaction's deposit cannot meet other numbers than a step's.
+    std::vector<geom::Volume<real_t>> volumes(static_cast<std::size_t>(e_.scene.geometry.n_volumes));
+    G4GPU_CUDA_CHECK(cudaMemcpy(volumes.data(), e_.scene.geometry.volumes,
+                                sizeof(geom::Volume<real_t>) * volumes.size(), cudaMemcpyDeviceToHost));
+    for (const auto& v : volumes) { score_of_.push_back(v.score_index); }
   }
   ~SeatTable() override {
     cudaFree(d_block_);
@@ -725,6 +751,9 @@ class SeatTable final : public seats::Table {
     n_seats_ = static_cast<ll>(static_cast<double>(lo) * fraction);
     n_reserve_ = reserve;
     if (n_seats_ < 1024) { too_small(); }
+    // For the test that the captain is right: he is needed only where ordinary launches cannot be granted, and
+    // no beam we have brings a table of 1,024 seats there.
+    if (const int forced = seat_env("G4GPU_SEATS", 0)) { n_seats_ = std::clamp<ll>(forced, 8, n_seats_); }
     d_captain_list_ = take<int>(&slab, static_cast<std::size_t>(reserve + kTransfer + 1));
     d_free_ = take<int>(&slab, static_cast<std::size_t>(n_seats_));
     alloc(&table_, n_seats_ + n_reserve_, &slab);

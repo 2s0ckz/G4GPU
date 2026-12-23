@@ -4,7 +4,8 @@
 //
 //   test_seat_service [events]        G4GPU_SEATS_GRANT=1 and G4GPU_SEAT_FRACTION reach it as they reach B1
 //
-// Anti-vacuity: `-wrong` submits one event with another event's number, which must be reported.
+// Anti-vacuity: `-wrong` submits one event with another event's number, and `-parent-step` lets the newborns of
+// the third row start at the step number they carry. Both must be reported.
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -50,7 +51,8 @@ seats::Track Submitted(const Primary<double>& p, int pdg, int serial) {
 
 /// One thread: `open` events in flight, the run's events `me`, `me + of`, ...
 void Serve(seats::Service& s, const std::vector<Primary<double>>& prim, int pdg, int me, int of, int open,
-           bool hits, const std::vector<int>& scorer_of, int scorers, bool wrong, std::vector<double>* dose,
+           bool hits, int keyed, unsigned int seed, const std::vector<int>& scorer_of, int scorers, bool wrong,
+           std::vector<double>* dose,
            std::vector<int>* bad_marks) {
   const int n = static_cast<int>(prim.size());
   const seats::Consumer c = s.attach(0, seats::Order{});
@@ -64,6 +66,11 @@ void Serve(seats::Service& s, const std::vector<Primary<double>>& prim, int pdg,
       if (s.open_event(static_cast<std::uint64_t>(next), &e) != seats::Answer::kOk) { break; }
       seats::Track t = Submitted(prim[static_cast<std::size_t>(next)], pdg, next);
       if (wrong && next == 5) { t.serial = 4; }
+      if (keyed > 0) {  // the same key said outright, by a newborn that carries its parent's step number
+        t.key = seed ^ static_cast<unsigned int>(next);
+        t.step = 5;
+        t.has_state = (keyed == 2);  // what reading `step` without asking would do: must be caught
+      }
       int taken = 0;
       const char* why = "";
       seats::Answer a;
@@ -138,9 +145,15 @@ void Serve(seats::Service& s, const std::vector<Primary<double>>& prim, int pdg,
 
 int main(int argc, char** argv) {
   int n = 20000;
-  bool wrong = false;
+  bool wrong = false, parent_step = false;
   for (int i = 1; i < argc; ++i) {
-    if (std::strcmp(argv[i], "-wrong") == 0) { wrong = true; } else { n = std::atoi(argv[i]); }
+    if (std::strcmp(argv[i], "-wrong") == 0) {
+      wrong = true;
+    } else if (std::strcmp(argv[i], "-parent-step") == 0) {
+      parent_step = true;
+    } else {
+      n = std::atoi(argv[i]);
+    }
   }
   auto* rm = new G4RunManager;
   if (!scenes::Install("B1", rm)) { return 1; }
@@ -167,7 +180,9 @@ int main(int argc, char** argv) {
     Keep keep;
     std::vector<double> sum, sq;
     engine.BeamOn(n, prim.data(), kSeed, sum, sq, vis::TrajectoryBuffer{}, &keep, 0);
-    for (const bool hits : {false, true}) {
+    for (const int way : {0, 1, 2}) {
+      const bool hits = way == 1;
+      const int keyed = (way == 2) ? (parent_step ? 2 : 1) : 0;
       seats::Config c;
       c.open_events = 4096;
       c.scoring = hits ? seats::Scoring::kHits : seats::Scoring::kSums;
@@ -180,7 +195,7 @@ int main(int argc, char** argv) {
         auto service = engine.Serve(c);
         std::vector<std::thread> t;
         for (int k = 0; k < 4; ++k) {
-          t.emplace_back(Serve, std::ref(*service), std::cref(prim), b.pdg, k, 4, 1000, hits,
+          t.emplace_back(Serve, std::ref(*service), std::cref(prim), b.pdg, k, 4, 1000, hits, keyed, kSeed,
                          std::cref(scorer_of), keep.scorers, wrong, &dose, &marks);
         }
         for (std::thread& x : t) { x.join(); }
@@ -201,7 +216,7 @@ int main(int argc, char** argv) {
       const int wrong_marks = marks[0] + marks[1] + marks[2] + marks[3];
       std::printf("%-16s %s: %d events, %d with a dose, worst difference %.2g, %d beyond 1e-9 (first %d), "
                   "%d wrong marks; %llu steps, %llu redone\n",
-                  b.name, hits ? "hits" : "sums", n, hit, worst, off, first, wrong_marks,
+                  b.name, way == 2 ? "keys" : (hits ? "hits" : "sums"), n, hit, worst, off, first, wrong_marks,
                   static_cast<unsigned long long>(ledger.steps),
                   static_cast<unsigned long long>(ledger.wide_steps));
       // An empty comparison proves nothing: a good part of these events must reach the scorer.
