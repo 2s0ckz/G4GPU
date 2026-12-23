@@ -429,8 +429,12 @@ __device__ __noinline__ void flat_emit(
   ++p.step;
   p.advance(srep.true_length, q.ekin_pre, track_mass);
   p.flags &= ~kFirstStepInVolume;
+  // P52 (docs/RISK.md V1041): a surviving CHARGED hadron keeps the energies its processes last
+  // computed a cross section at in these two fields (`TrackState::mfp_inelastic`, `mfp_elastic`), and
+  // <= 0 is Geant4's DBL_MAX, "none": this process's PostStepDoIt clears its own. The neutron does
+  // not read `ngp_prev_step` after a count of -1, so zero serves both.
   p.ngp_left = real_t(-1);
-  p.ngp_prev_step = srep.true_length;
+  p.ngp_prev_step = real_t(0);
   if (edep != real_t(0) && q.score_slot >= 0) {
     atomicAdd(&score[static_cast<size_t>(q.score_slot) * batch + p.event],
               static_cast<double>(edep));
