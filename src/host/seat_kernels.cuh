@@ -18,7 +18,7 @@ static_assert(kNumTrackSpecies == seats::kStepSpecies && kSortEnergyBins == seat
 /// scan's.
 struct SeatBlock {
   int emx_cursor, queue_cursor, staged, staging_overflow, hits, hits_lost, fault, unknown;
-  int n_free, last_used, n_wide, pad;
+  int n_free, last_used, n_wide, n_new;
   int counts[kSeatBuckets];
 };
 
@@ -51,6 +51,11 @@ __global__ void seat_scan(TrackBuffer<real_t> t, int top, const geom::Volume<rea
   }
   const unsigned int u = __ballot_sync(0xffffffffu, in && !is_free);
   if (u != 0u && (threadIdx.x & 31) == 0) { atomicMax(&out->last_used, i + 31 - __clz(u)); }
+  const unsigned int b = __ballot_sync(0xffffffffu, in && !is_free && (s & kSeatNew) != 0);
+  if (b != 0u) {
+    if ((threadIdx.x & 31) == 0) { atomicAdd(&out->n_new, __popc(b)); }
+    if (in && !is_free && (s & kSeatNew) != 0) { t.species[i] = s & ~kSeatNew; }
+  }
   if (!in || is_free || (s & kSeatCaptain) != 0) { return; }
   const int sp = species_index(static_cast<ParticleType>(s & kSeatSpeciesMask));
   if (sp < 0) {
@@ -153,13 +158,6 @@ __global__ void seat_count(TrackBuffer<real_t> t, int from, int n, int by, int* 
   if (i < n) { atomicAdd(&live[t.event[from + i]], by); }
 }
 
-/// Before a redo: a step that is published leaves its seat's word as it finds it.
-template <typename real_t>
-__global__ void seat_clear_need(TrackBuffer<real_t> t, const int* list, int n) {
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < n) { t.species[list[i]] &= kSeatSpeciesMask; }
-}
-
 // ---------------------------------------------------------------- the captain
 
 template <typename real_t>
@@ -190,7 +188,8 @@ __global__ void seat_mark(TrackBuffer<real_t> t, const geom::Volume<real_t>* vol
   c->species = sp;
   c->bucket = sp * kSortKeys + sort_subkey(t, volumes, seat, keyed);
 }
-/// After the captain's step: what became of it, and its mark on its children.
+/// After the captain's step: what became of it, and its mark on it and its children. A published step has
+/// written its seat's word anew, without the mark.
 template <typename real_t>
 __global__ void seat_captain_report(TrackBuffer<real_t> t, int seat, const int* grants, int n,
                                     CaptainBlock* c) {
@@ -198,9 +197,10 @@ __global__ void seat_captain_report(TrackBuffer<real_t> t, int seat, const int* 
   const int s = t.species[seat];
   c->need = (s >= 0) ? (s >> kSeatNeedShift) & kSeatNeedMask : 0;
   c->alive = (s >= 0) ? 1 : 0;
+  if (s >= 0) { t.species[seat] = s | kSeatCaptain; }
   int born = 0;
   while (born < n && t.species[grants[born]] >= 0) {
-    t.species[grants[born]] |= kSeatCaptain;
+    t.species[grants[born]] = (t.species[grants[born]] & kSeatSpeciesMask) | kSeatCaptain;
     ++born;
   }
   c->born = born;

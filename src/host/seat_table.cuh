@@ -145,7 +145,10 @@ class SeatTable final : public seats::Table {
   ll reserve() const override { return n_reserve_; }
 
   void census(seats::Census* c) override {
-    if (!fresh_) { scan(); }
+    if (!fresh_) {
+      scan();
+      tally(0);
+    }
     c->clear();
     c->free = h_.n_free + (n_seats_ - top_);
     c->used = n_seats_ - c->free;
@@ -202,6 +205,7 @@ class SeatTable final : public seats::Table {
 
   void line_to_table(const int* reserve_seats, int n) override {
     if (n <= 0) { return; }
+    seated_ += n;
     upload(d_captain_list_, reserve_seats, n);
     seat_move<real_t><<<blocks(n), kBlock>>>(table_.view, d_captain_list_, 0, true, table_.view, grant(n), n, 0);
     G4GPU_CUDA_CHECK(cudaStreamSynchronize(0));  // the list is used again within the beat
@@ -209,6 +213,7 @@ class SeatTable final : public seats::Table {
 
   void seat_staged(ll n) override {
     if (n <= 0) { return; }
+    seated_ += n;
     staged_ -= n;
     seat_move<real_t><<<blocks(n), kBlock>>>(staging_.view, nullptr, static_cast<int>(staged_), false,
                                             table_.view, grant(n), static_cast<int>(n), 0);
@@ -216,6 +221,8 @@ class SeatTable final : public seats::Table {
   }
 
   void admit(const seats::EventSlot* event, const seats::Track* t, ll n) override {
+    seated_ += n;
+    books.submitted += static_cast<std::uint64_t>(n);
     for (ll at = 0; at < n; at += kTransfer) {
       const int m = static_cast<int>(std::min<ll>(kTransfer, n - at));
       h_states_.resize(static_cast<std::size_t>(m));
@@ -230,6 +237,8 @@ class SeatTable final : public seats::Table {
 
   /// The standalone engine's admission: the window's primaries are on the device already.
   void seed(const Primary<real_t>* prim, int first, ll n, unsigned int key_base) {
+    seated_ += n;
+    books.submitted += static_cast<std::uint64_t>(n);
     seat_seed<real_t><<<blocks(n), kBlock>>>(table_.view, grant(n), e_.scene.geometry, prim, first,
                                             static_cast<int>(n), key_base, e_.seed);
     G4GPU_CUDA_CHECK(cudaGetLastError());
@@ -263,7 +272,6 @@ class SeatTable final : public seats::Table {
     }
     placed_ += seat;
     upload(d_wide_list_, list, static_cast<int>(h_wide_list_.size()));
-    seat_clear_need<real_t><<<blocks(n), kBlock>>>(table_.view, d_wide_list_, n);
     const had::HadronicWiring<real_t> quiet = quieted(e_.wiring);
     for (const Run& r : runs) {
       SeatGrants g = seat_source();
@@ -299,6 +307,8 @@ class SeatTable final : public seats::Table {
     if (placed_ > h_.n_free) { top_ = std::min(n_seats_, top_ + placed_ - h_.n_free); }
     placed_ = 0;
     scan();
+    tally(std::min(h_.emx_cursor, e_.wiring.emx_queue.capacity)
+          + std::min(h_.queue_cursor, e_.wiring.queue.capacity));
     if (h_.fault > 0) { broken_ = "a step filed a reaction and was short of seats"; }
     if (h_.unknown > 0) { broken_ = "a track of a species no kernel steps is in the table"; }
     if (h_.staging_overflow > 0) { broken_ = "the staging buffer overflowed"; }
@@ -365,6 +375,9 @@ class SeatTable final : public seats::Table {
     seats::Ledger::Queue& b = books.queue[static_cast<int>(w)];
     b.by_device += static_cast<std::uint64_t>(n);
     b.products += static_cast<std::uint64_t>(made);
+    // A projectile that goes on is among them, as a track ended and one born.
+    books.born += static_cast<std::uint64_t>(made);
+    books.ended += static_cast<std::uint64_t>(n);
     q.resize(q.size() - static_cast<std::size_t>(n));
     *seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     return n;
@@ -421,10 +434,6 @@ class SeatTable final : public seats::Table {
     const int sp = species_index(static_cast<ParticleType>(word & kSeatSpeciesMask));
     // It has been tried before, here or as an ordinary wide step: its first attempt did the booking.
     const bool redo = ((word >> kSeatNeedShift) & kSeatNeedMask) != 0;
-    if (redo) {
-      word = (word & kSeatSpeciesMask) | kSeatCaptain;
-      G4GPU_CUDA_CHECK(cudaMemcpy(table_.view.species + seat, &word, sizeof(int), cudaMemcpyHostToDevice));
-    }
     h_captain_list_.assign(1, seat);
     h_captain_list_.insert(h_captain_list_.end(), grants, grants + n);
     upload(d_captain_list_, h_captain_list_.data(), n + 1);
@@ -447,6 +456,16 @@ class SeatTable final : public seats::Table {
     if (c.need > n) { return r; }
     r.born = c.born;
     r.alive = c.alive != 0;
+    books.born += static_cast<std::uint64_t>(c.born);
+    if (c.alive == 0) {
+      // In the reserve its end is counted here, in the table by the next scan, unless it filed.
+      const bool filed = c.emx_cursor + c.queue_cursor > 0;
+      if (seat >= n_seats_) {
+        books.ended += filed ? 0 : 1;
+      } else if (filed) {
+        --seated_;
+      }
+    }
     if (c.emx_cursor + c.queue_cursor > 0) {
       G4GPU_CUDA_CHECK(cudaMemcpy(&captain_item_, d_captain_items_ + (c.emx_cursor > 0 ? 0 : 1),
                                   sizeof captain_item_, cudaMemcpyDeviceToHost));
@@ -469,6 +488,8 @@ class SeatTable final : public seats::Table {
     seats::Ledger::Queue& b = books.queue[static_cast<int>(w)];
     ++b.by_device;
     b.products += static_cast<std::uint64_t>(c.staged);
+    books.born += static_cast<std::uint64_t>(c.staged);
+    ++books.ended;
     return c.staged;
   }
   void captain_request(seats::Request* out) override {
@@ -525,6 +546,7 @@ class SeatTable final : public seats::Table {
     });
     for (int i = 0; i < n; ++i) { from_state(h_states_[static_cast<std::size_t>(i)], &out[i]); }
     fresh_ = live_fresh_ = false;
+    seated_ -= n;
     return n;
   }
 
@@ -628,7 +650,10 @@ class SeatTable final : public seats::Table {
 
   /// Nothing anywhere in the table: a window of the standalone engine has ended.
   bool empty() {
-    if (!fresh_) { scan(); }
+    if (!fresh_) {
+      scan();
+      tally(0);
+    }
     if (h_.n_free != top_ || staged_ > 0) { return false; }
     for (const auto& q : filed_) {
       if (!q.empty()) { return false; }
@@ -876,6 +901,15 @@ class SeatTable final : public seats::Table {
     return true;
   }
 
+  /// The ledger's births and ends of a beat's steps, from what the scan found: a track that left its seat and
+  /// filed nothing has ended.
+  void tally(ll filed) {
+    const ll used = top_ - h_.n_free;
+    books.born += static_cast<std::uint64_t>(new_);
+    books.ended += static_cast<std::uint64_t>(seated_ + new_ - filed - used);
+    seated_ = used;
+    new_ = 0;
+  }
   void scan() {
     G4GPU_CUDA_CHECK(cudaMemsetAsync(&d_block_->n_free, 0, sizeof(SeatBlock) - offsetof(SeatBlock, n_free)));
     seat_scan<real_t><<<blocks(std::max<ll>(top_, 1)), kBlock>>>(table_.view, static_cast<int>(top_),
@@ -883,6 +917,7 @@ class SeatTable final : public seats::Table {
                                                                d_free_, d_wide_);
     G4GPU_CUDA_CHECK(cudaGetLastError());
     G4GPU_CUDA_CHECK(cudaMemcpy(&h_, d_block_, sizeof h_, cudaMemcpyDeviceToHost));
+    new_ += h_.n_new;
     if (d_spread_ == nullptr) {
       // Free seats above the last taken one need no list. The list is in blocks' order and not in seats', so
       // it cannot be cut: the scan is made again, once, when a quarter of it would go.
@@ -1058,6 +1093,8 @@ class SeatTable final : public seats::Table {
     h->pdg = (t.species == ParticleType::kGenericIon)
                  ? 1000000000 + 10000 * ion_z_of(t.ion_za) + 10 * ion_a_of(t.ion_za)
                  : pdg_code(t.species);
+    h->z = (t.species == ParticleType::kGenericIon) ? ion_z_of(t.ion_za) : 0;
+    h->a = (t.species == ParticleType::kGenericIon) ? ion_a_of(t.ion_za) : 0;
     h->pos[0] = t.pos.x;  h->pos[1] = t.pos.y;  h->pos[2] = t.pos.z;
     h->dir[0] = t.dir.x;  h->dir[1] = t.dir.y;  h->dir[2] = t.dir.z;
     h->ekin = t.ekin;
@@ -1127,6 +1164,7 @@ class SeatTable final : public seats::Table {
 
   DeviceTracks<real_t> table_, staging_, captain_staging_;
   ll n_seats_ = 0, n_reserve_ = 0, top_ = 0, placed_ = 0, staged_ = 0;
+  ll seated_ = 0, new_ = 0;  ///< for the ledger: tracks that should be in the ordinary seats, and born ones
   SeatBlock* d_block_ = nullptr;
   CaptainBlock* d_captain_ = nullptr;
   SeatLayout* d_layout_ = nullptr;

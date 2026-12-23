@@ -549,6 +549,8 @@ inline constexpr int kSeatSpeciesMask = 0xff;
 inline constexpr int kSeatNeedShift = 8;
 inline constexpr int kSeatNeedMask = 0xffff;
 inline constexpr int kSeatCaptain = 1 << 24;
+/// A track made by a step since the last scan of the table, which counts it for the ledger and takes the bit off.
+inline constexpr int kSeatNew = 1 << 25;
 
 /// The seats one launch may fill: item i of it owns the granted places [first + i per, first + (i + 1) per),
 /// or [offset[i], offset[i + 1]) where the items' numbers differ. Place k is `free[k]`, and past the end
@@ -1342,6 +1344,7 @@ struct BufferEmitter {
       if (slot < 0) { return slot; }
     }
     out.put(slot, t);
+    if (out.grants.on()) { out.species[slot] |= kSeatNew; }
     if (arena.entry != nullptr) {
       const int at = atomicAdd(arena.cursor, 1);
       if (at < arena.capacity) {

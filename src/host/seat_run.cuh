@@ -42,6 +42,12 @@ class SeatRun final : public seats::Outside {
       }
     }
     table_.flush_deposits();
+    table_.books.events_opened += static_cast<std::uint64_t>(n);
+    table_.books.events_closed += static_cast<std::uint64_t>(n);
+    if (!table_.books.closes()) {
+      stuck_ = "the ledger does not close: a track was lost or counted twice";
+      return false;
+    }
     return true;
   }
   std::string why() const { return stuck_.empty() ? stop_text(loop_.stop()) : stuck_; }
@@ -109,7 +115,6 @@ std::shared_ptr<seats::Service> serve_seats(SeatEngine<real_t, StepHook> e, cons
       const std::size_t bytes = TrackSlab::align_up(n * sizeof(DepositRecord<real_t>));
       e.hook.deposits = reinterpret_cast<DepositRecord<real_t>*>(e.arena);
       e.hook.deposit_capacity = static_cast<int>(n);
-      e.hook.deposits_everywhere = true;
       e.arena += bytes;
       e.arena_bytes -= bytes;
     } else {
