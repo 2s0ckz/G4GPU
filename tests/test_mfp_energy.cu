@@ -1,0 +1,271 @@
+// P52 (docs/RISK.md V1041): the energies a muon, a hadron and an ion carry for Geant4's integral
+// approach, in the four `TrackState` fields they share with other species. Host only: `step_hadron`
+// itself, on tracks walked through a water world with a water box and a bone box in it.
+//
+//  1. THE FOUR FIELDS ARE FREE. With no tables (`Scene::hadron_lambda` null) every species the
+//     hadron stepper takes is walked twice, once with the fields as a new track has them and once
+//     with a value in each that no code writes, and every step must be the same to the bit - and the
+//     value still there at the end. For an Urban species that is msc_tlimitmin and the two ngp_*;
+//     its msc_tlimit is Urban's own and is left alone. A model that read a carried tlimitmin, as
+//     Urban does for a lepton (docs/RISK.md V66), would take a different step.
+//  2. THEY HOLD WHAT GEANT4 HOLDS. With the tables, after every step each field is compared with a
+//     copy of the process's `mfpKinEnergy` kept beside it: updated from the energy the step began
+//     with, cleared when that process ended the step and when the step entered another MATERIAL -
+//     and not when it entered another volume of the same one, which the water box is there for.
+#include <cfloat>
+#include <cmath>
+#include <cstdio>
+#include <memory>
+#include <vector>
+
+#include "core/rng.cuh"
+#include "data/materials.cuh"
+#include "host/hadron_lambda_upload.cuh"
+#include "host/hadronic_upload.cuh"
+#include "physics/em/hadron_range.cuh"
+#include "physics/scene.cuh"
+#include "physics/stepper.cuh"
+
+using real_t = double;
+using namespace g4gpu;
+
+namespace {
+
+int g_fails = 0;
+
+struct CountingEmitter {
+  Vec3<real_t> pos{};
+  int volume = 0, event = 0;
+  unsigned int child_count = 0u;
+  int last_secondary = -1;
+  double sum = 0;
+  __host__ __device__ int push(ParticleType, const Vec3<real_t>& d, real_t e, int,
+                               unsigned short = 0) {
+    ++child_count;
+    sum += double(e) * (1.0 + double(d.x));
+    return 0;
+  }
+  __host__ __device__ int push_nucleus(int z, int a, const Vec3<real_t>& d, real_t e, int ev) {
+    return push(particle_type_of_nucleus(z, a), d, e, ev, ion_za_of(z, a));
+  }
+};
+
+struct Beam {
+  ParticleType type;
+  const char* name;
+  real_t ekin;
+  unsigned short za;
+};
+const Beam kBeams[] = {
+    {ParticleType::kMuonMinus, "mu-", 300}, {ParticleType::kMuonPlus, "mu+", 120},
+    {ParticleType::kPionPlus, "pi+", 200}, {ParticleType::kPionMinus, "pi-", 700},
+    {ParticleType::kKaonPlus, "K+", 1200}, {ParticleType::kKaonMinus, "K-", 400},
+    {ParticleType::kProton, "proton", 400}, {ParticleType::kAntiProton, "pbar", 300},
+    {ParticleType::kAlpha, "alpha", 2000}, {ParticleType::kDeuteron, "deuteron", 500},
+    {ParticleType::kTriton, "triton", 900}, {ParticleType::kHe3, "He3", 1500},
+    {ParticleType::kGenericIon, "C12", 6000, ion_za_of(6, 12)},
+    {ParticleType::kGenericIon, "Fe56", 40000, ion_za_of(26, 56)},
+    {ParticleType::kSigmaPlus, "sigma+", 600}, {ParticleType::kSigmaMinus, "sigma-", 600},
+    {ParticleType::kXiMinus, "xi-", 600}, {ParticleType::kOmegaMinus, "omega-", 600},
+    {ParticleType::kAntiSigmaPlus, "anti_sigma+", 600}, {ParticleType::kAntiXiMinus, "anti_xi-", 600},
+    {ParticleType::kAntiSigmaMinus, "anti_sigma-", 600},
+    {ParticleType::kAntiOmegaMinus, "anti_omega-", 600},
+    {ParticleType::kAntiDeuteron, "anti_d", 500}, {ParticleType::kAntiTriton, "anti_t", 900},
+    {ParticleType::kAntiHe3, "anti_He3", 1500}, {ParticleType::kAntiAlpha, "anti_alpha", 2000},
+};
+
+TrackState<real_t> new_track(const Beam& b, int i) {
+  TrackState<real_t> p{};
+  p.species = b.type;
+  p.pos = Vec3<real_t>{0, 0, -140};
+  p.dir = Vec3<real_t>{0, 0, 1};
+  p.ekin = b.ekin;
+  p.ion_za = b.za;
+  p.volume = 0;
+  p.event = i;
+  p.msc_tlimit = p.msc_tlimitmin = 0;
+  p.begin(p.pos, p.dir, p.ekin, 0, 0u, ProcessId::fNotDefined, 0, 1);
+  p.rng_key = 1000u + static_cast<unsigned int>(i) * 7919u;
+  p.step = 0u;
+  return p;
+}
+
+/// One of the three functions behind `em::integral_energy`, as test_hadron_lambda.cu writes them.
+double g4_update(em::XsShape s, double epeak, const em::LepTwoPeaks<double>& x, double e, double mfp) {
+  const double inv = 1.0 / 0.8;
+  auto rising = [&] { return (e * inv < mfp) ? e : mfp; };
+  auto falling = [&](double peak, double deep) {
+    return (mfp >= deep || e <= mfp) ? std::max(peak, e * 0.8) : mfp;
+  };
+  switch (s) {
+    case em::XsShape::kIncreasing: return rising();
+    case em::XsShape::kDecreasing: return (e < mfp && mfp > 1.0) ? std::max(e * 0.8, 1.0) : mfp;
+    case em::XsShape::kOnePeak:
+      return (e <= epeak) ? rising() : ((e < mfp) ? std::max(epeak, e * 0.8) : mfp);
+    case em::XsShape::kTwoPeaks:
+      if (e <= x.e1peak) { return rising(); }
+      if (e <= x.e1deep) { return falling(x.e1peak, x.e1deep); }
+      if (e <= x.e2peak) { return rising(); }
+      if (e <= x.e2deep) { return falling(x.e2peak, x.e2deep); }
+      if (e <= x.e3peak) { return rising(); }
+      return (e <= mfp) ? std::max(x.e3peak, e * 0.8) : mfp;
+    default: return mfp;
+  }
+}
+
+}  // namespace
+
+int main() {
+  data::Material<real_t> mats[data::kNumMaterials];
+  data::build_b1_materials<real_t>(mats);
+  auto hrt = std::make_unique<em::HadronRangeTable<real_t>>();
+  std::vector<real_t> cuts(data::kNumMaterials);
+  for (int i = 0; i < data::kNumMaterials; ++i) { cuts[i] = mats[i].cut_electron; }
+  static em::ShellTables<real_t> shell;
+  em::build_shell_tables(shell);
+  em::build_hadron_range_table<real_t>(mats, cuts.data(), *hrt, &shell, data::kNumMaterials);
+
+  // The water world, a water box at z = -100 +- 20 and a bone box at z = -20 +- 40.
+  geom::Volume<real_t> vols[3] = {
+      {{geom::SolidType::kBox, {200, 200, 200}},
+       geom::make_translation<real_t>({0, 0, 0}), 0, data::kWater, 0},
+      {{geom::SolidType::kBox, {150, 150, 20}},
+       geom::make_translation<real_t>({0, 0, -100}), 0, data::kWater, 0},
+      {{geom::SolidType::kBox, {150, 150, 40}},
+       geom::make_translation<real_t>({0, 0, -20}), 0, data::kBoneCompact, 0},
+  };
+  Scene<real_t> scene{};
+  scene.geometry = geom::Geometry<real_t>{vols, 3, 0};
+  scene.materials = mats;
+  scene.hadron_range = hrt.get();
+  scene.range_cut = real_t(0.7);
+
+  auto lt = std::make_unique<em::HadronLambdaTables<real_t>>();
+  if (!em::build_hadron_lambda_tables<real_t>(mats, data::kNumMaterials, real_t(0.7), *lt)
+      || !host::build_hadronic_peaks<real_t>(mats, data::kNumMaterials, *lt)) {
+    std::printf("FAIL: tables\n");
+    return 1;
+  }
+  namespace hxs = g4gpu::hadronic::xs;
+  auto bn = std::make_unique<hxs::BggNucleonTable<real_t>>();
+  auto bp = std::make_unique<hxs::BggPionTable<real_t>>();
+  hxs::bgg_build_nucleon_table<real_t>(true, *bn, true);
+  hxs::bgg_build_pion_table<real_t>(true, *bp);
+  had::HadronicWiring<real_t> had{};
+  had.elastic.bgg_nucleon = bn.get();
+  had.elastic.bgg_pion = bp.get();
+  std::vector<int> rn(static_cast<int>(had::HadronicRefusal::kNumHadronicRefusals), 0);
+  std::vector<double> re(rn.size(), 0.0);
+  had.books.count = rn.data();
+  had.books.energy = re.data();
+
+  std::printf("1. the four fields, read and written by nobody else\n");
+  const real_t kPoison = real_t(37.25);
+  for (const Beam& b : kBeams) {
+    const bool coul = em::has_coulomb_scattering(b.type);
+    long steps = 0, bad = 0;
+    for (int i = 0; i < 40; ++i) {
+      TrackState<real_t> p = new_track(b, i), q = p;
+      q.mfp_ioni() = q.mfp_elastic() = q.mfp_inelastic() = kPoison;
+      if (coul) { q.mfp_coulomb() = kPoison; }
+      for (int s = 0; s < 400; ++s) {
+        StepReport<real_t> rp, rq;
+        CountingEmitter ep, eq;
+        ep.pos = p.pos; ep.volume = p.volume; eq.pos = q.pos; eq.volume = q.volume;
+        real_t dp = 0, dq = 0;
+        Philox<real_t> gp(p.rng_key, p.step, 0xB19Du), gq(q.rng_key, q.step, 0xB19Du);
+        const bool ap = step_hadron(scene, p, b.type, had, gp, ep, dp, rp);
+        const bool aq = step_hadron(scene, q, b.type, had, gq, eq, dq, rq);
+        ++steps;
+        const bool same = ap == aq && p.ekin == q.ekin && dp == dq && p.pos.x == q.pos.x
+                          && p.pos.y == q.pos.y && p.pos.z == q.pos.z && p.dir.x == q.dir.x
+                          && rp.true_length == rq.true_length && ep.sum == eq.sum
+                          && p.msc_tlimit == (coul ? real_t(0) : q.msc_tlimit);
+        const bool kept = q.mfp_ioni() == kPoison && q.mfp_elastic() == kPoison
+                          && q.mfp_inelastic() == kPoison && (!coul || q.mfp_coulomb() == kPoison);
+        if (!same || !kept) { ++bad; }
+        if (!ap || !aq || p.volume == geom::kOutsideWorld) { break; }
+        ++p.step; ++q.step;
+      }
+    }
+    const bool ok = bad == 0 && steps > 40;
+    if (!ok) { ++g_fails; }
+    std::printf("  %s %-12s %-9s %6ld steps, %ld changed by the carried value\n", ok ? "pass" : "FAIL",
+                b.name, uses_wentzel_msc(b.type) ? "WentzelVI" : "Urban", steps, bad);
+  }
+
+  std::printf("2. the carried energies against each process's mfpKinEnergy\n");
+  scene.hadron_lambda = lt.get();
+  long same_mat = 0, other_mat = 0;
+  for (const Beam& b : kBeams) {
+    const bool coul = em::has_coulomb_scattering(b.type);
+    const em::SteppedHadron<real_t> h =
+        (b.type == ParticleType::kGenericIon)
+            ? em::stepped_ion<real_t>(ion_z_of(b.za), ion_a_of(b.za))
+            : em::stepped_hadron<real_t>(b.type);
+    const double ratio = em::hadron_mass_ratio(h);
+    const int row = em::hadron_ioni_row(b.type), pk = em::hadron_peak_row(b.type);
+    const auto sh = static_cast<em::XsShape>(static_cast<int>(had::hadronic_shape_of(b.type)));
+    const bool has_el = !is_muon(b.type) && had::elastic_channel_has_xs(had::elastic_channel(b.type));
+    const em::LepTwoPeaks<double> no{};
+    long steps = 0, bad = 0, held = 0, own = 0;
+    for (int i = 0; i < 200; ++i) {
+      TrackState<real_t> p = new_track(b, i);
+      double io = DBL_MAX, co = DBL_MAX, el = DBL_MAX;
+      for (int s = 0; s < 400; ++s) {
+        const int m0 = geom::material_at(scene.geometry, p.volume, p.pos);
+        const double e = p.ekin, io0 = io;
+        const int v0 = p.volume;
+        io = g4_update(lt->ioni_shape[row], lt->ioni_epeak[row][m0], no, e * ratio, io);
+        if (coul) { co = g4_update(em::XsShape::kIncreasing, 0, no, e, co); }
+        if (has_el && sh != em::XsShape::kNone) {
+          el = (pk >= 0) ? g4_update(lt->elastic[pk].shape, lt->elastic[pk].epeak[m0],
+                                     lt->elastic[pk].peaks[m0], e, el)
+                         : g4_update(sh, 0, no, e, el);
+        }
+        if (io == io0) { ++held; }
+        StepReport<real_t> r;
+        CountingEmitter em_;
+        em_.pos = p.pos; em_.volume = p.volume;
+        real_t d = 0;
+        Philox<real_t> g(p.rng_key, p.step, 0xB19Du);
+        const bool alive = step_hadron(scene, p, b.type, had, g, em_, d, r);
+        ++steps;
+        if (!alive || p.volume == geom::kOutsideWorld) { break; }
+        if (r.status == StepStatus::fPostStepDoItProc) {
+          if (r.process == ProcessId::fIonisation) { io = DBL_MAX; ++own; }
+          if (r.process == ProcessId::fCoulombScattering) { co = DBL_MAX; ++own; }
+          if (r.process == ProcessId::fHadronElastic) { el = DBL_MAX; ++own; }
+        }
+        if (p.volume != v0) {
+          if (geom::material_at(scene.geometry, p.volume, p.pos) != m0) {
+            io = co = el = DBL_MAX;
+            ++other_mat;
+          } else {
+            ++same_mat;
+          }
+        }
+        auto eq = [](real_t have, double want) {
+          return (want == DBL_MAX) ? !(have > real_t(0)) : (double(have) == want);
+        };
+        if (!eq(p.mfp_ioni(), io) || (coul && !eq(p.mfp_coulomb(), co)) || !eq(p.mfp_elastic(), el)) {
+          if (bad < 2) {
+            std::printf("  %s step %d: ioni %.6g (%.6g) coul %.6g (%.6g) elastic %.6g (%.6g)\n",
+                        b.name, s, double(p.mfp_ioni()), io, coul ? double(p.mfp_coulomb()) : 0.0, co,
+                        double(p.mfp_elastic()), el);
+          }
+          ++bad;
+        }
+        ++p.step;
+      }
+    }
+    const bool ok = bad == 0 && held > 0 && own > 0;
+    if (!ok) { ++g_fails; }
+    std::printf("  %s %-12s %6ld steps, %ld wrong; ionisation's value kept on %ld, cleared by a "
+                "process %ld times\n", ok ? "pass" : "FAIL", b.name, steps, bad, held, own);
+  }
+  if (same_mat < 100 || other_mat < 100) { ++g_fails; }
+  std::printf("  boundaries: %ld into the same material, %ld into another\n", same_mat, other_mat);
+  std::printf("%s: %d failures\n", g_fails == 0 ? "PASS" : "FAIL", g_fails);
+  return g_fails == 0 ? 0 : 1;
+}

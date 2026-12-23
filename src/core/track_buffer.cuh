@@ -303,6 +303,15 @@ enum TrackFlag : unsigned int {
   kGoodForTracking = 1u << 2,
 };
 
+/// The species that carry a number in `TrackState::ngp_left` or `ngp_prev_step` from step to step: the
+/// neutron its general process's count (P22), a muon, a charged hadron and an ion the energies of
+/// `mfp_elastic` and `mfp_inelastic` (P52). Written as "not a photon, electron or positron" - whose
+/// steps are the ones worth sparing the sixteen bytes - because a species missing from a list here
+/// would lose its state without a word.
+__host__ __device__ inline bool carries_step_state(ParticleType t) {
+  return t != ParticleType::kGamma && t != ParticleType::kElectron && t != ParticleType::kPositron;
+}
+
 /// One track in flight.
 ///
 /// The first block is what transport needs. The second is G4Track state - provenance, timing,
@@ -391,6 +400,38 @@ struct TrackState {
   /// charges at the CURRENT material's mean free path. Zero for a track that has not stepped
   /// (`SetInitialStep`). Written by `step_neutral` on every step the neutron survives.
   real_t ngp_prev_step = real_t(0);
+
+  // ---- P52 (docs/RISK.md V1041): `mfpKinEnergy`, THE ENERGY EACH INTEGRAL-APPROACH PROCESS LAST
+  // COMPUTED ITS CROSS SECTION AT. A muon, a hadron and an ion carry one per process from step to
+  // step (`em::integral_energy` says what for); it is all of G4VEnergyLossProcess's,
+  // G4VEmProcess's and G4HadronicProcess's cache that has to travel, and <= 0 is Geant4's DBL_MAX.
+  //
+  // FOUR NAMES OVER FOUR FIELDS THESE SPECIES DO NOT OTHERWISE USE, so the struct and the buffer
+  // are what they were. Which field is safe for whom:
+  //
+  //   mfp_ioni       msc_tlimitmin   Urban's, and only `urban_step_limit`'s fUseSafety branch - the
+  //                                  LEPTON's - writes or reads the carried value. Every Urban ion
+  //                                  and hyperon runs `urban_step_limit_heavy`, fMinimal
+  //                                  (`G4EmParameters::mscStepLimitMuHad`), where 11.1.1 never
+  //                                  recomputes tlimitmin and the port's is a constant
+  //                                  (`kTlimitMinMinimal`); WentzelVI has no such member.
+  //                                  tests/test_step_hadron.cu steps every species with this field
+  //                                  poisoned and requires the same step to the bit.
+  //   mfp_coulomb    msc_tlimit      Urban's frozen limit. Only WentzelVI species have CoulombScat.
+  //   mfp_elastic    ngp_prev_step   the neutron general process's, and
+  //   mfp_inelastic  ngp_left        no other species reads either.
+  __host__ __device__ real_t& mfp_ioni() { return msc_tlimitmin; }
+  __host__ __device__ real_t& mfp_coulomb() { return msc_tlimit; }
+  __host__ __device__ real_t& mfp_elastic() { return ngp_prev_step; }
+  __host__ __device__ real_t& mfp_inelastic() { return ngp_left; }
+  /// A step into another MATERIAL: `DefineMaterial` and `mat != currentMat` forget all of them.
+  /// @p has_coulomb is false for an Urban species, whose `msc_tlimit` is not this file's to clear.
+  __host__ __device__ void forget_mfp_energies(bool has_coulomb) {
+    mfp_ioni() = real_t(0);
+    if (has_coulomb) { mfp_coulomb() = real_t(0); }
+    mfp_elastic() = real_t(0);
+    mfp_inelastic() = real_t(-1);
+  }
 
   // ---------------------------------------------------------------- G4Track state
 
@@ -538,8 +579,8 @@ struct TrackBuffer {
   unsigned int* step;
   real_t* msc_tlimit;
   real_t* msc_tlimitmin;
-  /// P22: `TrackState::ngp_left` and `ngp_prev_step`. Read and written for a NEUTRON's slot
-  /// only - see `load` - so a slot holding anything else holds whatever its last neutron left.
+  /// P22: `TrackState::ngp_left` and `ngp_prev_step`. Not moved for a photon, an electron or a
+  /// positron - see `load` - whose slot holds whatever the last other species left.
   real_t* ngp_left;
   real_t* ngp_prev_step;
   // G4Track state; see TrackState.
@@ -597,16 +638,17 @@ struct TrackBuffer {
     t.step = step[i];
     t.msc_tlimit = msc_tlimit[i];
     t.msc_tlimitmin = msc_tlimitmin[i];
-    // P22: THE NEUTRON'S COUNT, FOR A NEUTRON ONLY. Every other species gets the values a new
-    // track starts with, which no code path of theirs reads. The test is what keeps the sixteen
-    // bytes of GLOBAL MEMORY TRAFFIC off every other species' step: a stepping kernel is
+    // P22: THE NEUTRON'S COUNT, and since P52 a muon's, hadron's or ion's `mfp_elastic` and
+    // `mfp_inelastic`. A photon, an electron and a positron get the values a new track starts with,
+    // which no code path of theirs reads (`carries_step_state`). The test is what keeps the sixteen
+    // bytes of GLOBAL MEMORY TRAFFIC off a shower's steps: a stepping kernel is
     // compiled for one species and sets `p.species` to that constant before its append, so in
-    // its main path the store below is folded away and these two loads are dead - only
-    // `run_step_neutral<kNeutron>` and a track the throttle writes through unstepped move them.
+    // its main path the store below is folded away and these two loads are dead in the photon's and
+    // the leptons' kernels.
     // What it cannot keep off is the struct's own width: a kernel hands `&p` to the step hook,
     // so `p` lives in local memory and every stepping kernel's frame grew by 32 to 48 bytes
     // with it. docs/RISK.md V231 has the numbers, kernel by kernel.
-    if (t.species == ParticleType::kNeutron) {
+    if (carries_step_state(t.species)) {
       t.ngp_left = ngp_left[i];
       t.ngp_prev_step = ngp_prev_step[i];
     } else {
@@ -654,8 +696,8 @@ struct TrackBuffer {
     step[slot] = t.step;
     msc_tlimit[slot] = t.msc_tlimit;
     msc_tlimitmin[slot] = t.msc_tlimitmin;
-    // See `load`: a neutron's slot only, so a slot is written by the species that reads it.
-    if (t.species == ParticleType::kNeutron) {
+    // See `load`: a slot is written by the species that reads it.
+    if (carries_step_state(t.species)) {
       ngp_left[slot] = t.ngp_left;
       ngp_prev_step[slot] = t.ngp_prev_step;
     }

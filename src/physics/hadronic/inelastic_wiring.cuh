@@ -743,6 +743,15 @@ __host__ __device__ inline hp::HadXsType inelastic_xs_type(const hxs::Projectile
       pj.pdg, pj.charge, pj.mass, hp::xs_type_atomic_number(pj.baryon_number), false, true);
 }
 
+/// `fXSType` of a species' hadElastic and `*Inelastic` before the peak search's fall-backs, by
+/// SPECIES: a real nucleus runs on G4GenericIon's processes, built once for G4GenericIon, so its
+/// type needs no nuclide (and no mass lookup a step). The two processes of a species always agree -
+/// BuildPhysicsTable reads the particle and not the process.
+__host__ __device__ inline hp::HadXsType hadronic_shape_of(ParticleType t) {
+  if (t == ParticleType::kGenericIon) { return hp::HadXsType::kIncreasing; }
+  return inelastic_xs_type<double>(inelastic_projectile<double>(t, 0, 0));
+}
+
 /// The integral-approach rejection at the top of `G4HadronicProcess::PostStepDoIt`, for the
 /// STEPPER (P52, docs/RISK.md V1040): true when the interaction happens. @p ekin is the energy at
 /// the END of the step and @p xs_at_step_start the cross section the length was drawn with,

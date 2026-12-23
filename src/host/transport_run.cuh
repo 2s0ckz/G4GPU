@@ -21,6 +21,7 @@
 #include "host/hadronic_upload.cuh"
 #include "host/level_upload.cuh"
 #include "host/neutron_upload.cuh"
+#include "host/hadron_lambda_upload.cuh"  // P52
 #include "host/lepton_lambda_upload.cuh"  // P44
 #include "host/pe_upload.cuh"
 // P15's interaction pool as the host sees it: declared types, sizes, a builder - and no model
@@ -585,6 +586,8 @@ class TransportEngine {
   /// P44: eIoni's and eBrem's lambda tables for the e+- integral approach; null with
   /// `G4GPU_EM_INTEGRAL=0`. See host/lepton_lambda_upload.cuh.
   em::LeptonLambdaTables<real_t>* d_lepton_lambda_ = nullptr;
+  /// P52: the muons', hadrons' and ions' tables. See host/hadron_lambda_upload.cuh.
+  em::HadronLambdaTables<real_t>* d_hadron_lambda_ = nullptr;
   /// Built only when the scene can actually see a hadron - it is 256 bins x 2 species x
   /// every material, and a photon run has no use for it. Null in Scene when not built.
   em::HadronRangeTable<real_t>* d_hrt_ = nullptr;
