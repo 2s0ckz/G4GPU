@@ -141,8 +141,8 @@ class Outside {
  public:
   virtual ~Outside() = default;
   virtual ll primaries_waiting() = 0;
-  /// Copies the next `n` primaries out (never more than `primaries_waiting` said).
-  virtual void next_primaries(ll n, std::vector<EventSlot>* e, std::vector<Track>* t) = 0;
+  /// Has the table seat the next `n` primaries (never more than `primaries_waiting` said).
+  virtual void admit(Table& t, ll n) = 0;
   /// How many consumers serve this kind now, and how many more requests they could be given.
   virtual int consumers(Work w) = 0;
   /// Never fewer than a few for each consumer; more when `ahead` says a device round is coming.
@@ -230,7 +230,7 @@ class SeatLoop {
     }
     int n_wide = 0;
     while (n_wide < c.n_wide && c.wide[n_wide].need <= free
-           && take_room(room, c.wide[n_wide].species)) {
+           && take_room(room, c.wide[n_wide].species, c.wide[n_wide].band)) {
       free -= c.wide[n_wide].need;
       ++n_wide;
     }
@@ -254,8 +254,7 @@ class SeatLoop {
     if (resign) { resign_captain(line); }
     if (seat > 0) { t_.seat_staged(seat); }
     if (admit > 0) {
-      o_.next_primaries(admit, &admit_event_, &admit_track_);
-      t_.admit(admit_event_.data(), admit_track_.data(), admit);
+      o_.admit(t_, admit);
     }
     if (n_wide > 0) {
       t_.step_wide(c.wide, n_wide);
@@ -327,18 +326,27 @@ class SeatLoop {
     return false;
   }
 
-  static bool take_room(StepRoom& r, int species) {
+  static bool take_room(StepRoom& r, int species, int band) {
     for (int k = 0; k < kNumRooms; ++k) {
-      if (((r.uses[k] >> species) & 1u) && r.free[k] <= 0) { return false; }
+      if (r.takes(k, species, band) && r.free[k] <= 0) { return false; }
     }
     for (int k = 0; k < kNumRooms; ++k) {
-      if ((r.uses[k] >> species) & 1u) { --r.free[k]; }
+      if (r.takes(k, species, band)) { --r.free[k]; }
     }
     return true;
   }
 
   /// Answers from the host into the staging buffer, in parts when it has not the room for all, and
   /// requests nobody will take back into the device's queues.
+  /// Whether a beat like this one would find its place in the queue again.
+  static bool room_for(const StepRoom& r, int k, const StepPlan& p) {
+    ll n = 0;
+    for (int sp = 0; sp < kStepSpecies; ++sp) {
+      for (int b = 0; b < kEnergyBands; ++b) { n += r.takes(k, sp, b) ? p.take[sp][b] : 0; }
+    }
+    return n <= r.free[k];
+  }
+
   void take_back() {
     recalled_.clear();
     o_.recalled(&recalled_);
@@ -537,7 +545,7 @@ class SeatLoop {
     // Nothing stepped: whatever waits is what the run waits for, so nothing is held back for company.
     const bool idle = plan.n == 0;
     const StepRoom room = t_.room();
-    const bool crowded = room.free[kRoomReactions] < plan.n || room.free[kRoomEmExtra] < plan.n;
+    const bool crowded = !room_for(room, kRoomReactions, plan) || !room_for(room, kRoomEmExtra, plan);
     QueueState q[kNumWork];
     double ratio[kNumWork] = {};
     for (int k = 0; k < kNumWork; ++k) {
@@ -630,8 +638,6 @@ class SeatLoop {
   bool moved_ = false;
   Census census_;
   ll last_admitted_ = 0;
-  std::vector<EventSlot> admit_event_;
-  std::vector<Track> admit_track_;
   std::vector<Request> requests_, recalled_;
   std::vector<Hit> hits_;
 

@@ -1,0 +1,93 @@
+// The standalone engine on the seat scheduler: a window of events goes in, and every shower of it ends, of
+// whatever size, at whatever table. docs/RISK.md V1000-V1004.
+#pragma once
+#include <string>
+
+#include "host/seat_table.cuh"
+
+namespace g4gpu::host {
+
+/// The loop's outside when there are no host threads: a window of primaries already on the device, whose
+/// events keep the score column the two-copy loop gave them.
+template <typename real_t, typename StepHook>
+class SeatRun final : public seats::Outside {
+ public:
+  explicit SeatRun(const SeatEngine<real_t, StepHook>& e)
+      : tune_(tuning()), table_(e, tune_, fraction(), 0), loop_(table_, *this, config(e.seed), tune_) {}
+
+  /// Runs `n` events to their end. False when it stopped; `why` says at what.
+  bool window(const Primary<real_t>* prim, int n, unsigned int key_base) {
+    prim_ = prim;
+    n_ = n;
+    next_ = 0;
+    key_base_ = key_base;
+    long long still = 0;
+    while (!(next_ == n_ && !loop_.captain_on() && table_.empty())) {
+      still = loop_.beat() ? 0 : still + 1;
+      if (loop_.stop().stop != seats::Stop::kNone) { return false; }
+      if (still > 4LL * tune_.react_age) {  // a reaction waits for company at most `react_age` beats
+        stuck_ = "the scheduler has work left and moves nothing: " + loop_.state();
+        return false;
+      }
+    }
+    table_.flush_deposits();
+    return true;
+  }
+  std::string why() const { return stuck_.empty() ? stop_text(loop_.stop()) : stuck_; }
+  const seats::Ledger& ledger() const { return table_.books; }
+  long long beats() const { return loop_.beats(); }
+
+  seats::ll primaries_waiting() override { return n_ - next_; }
+  void admit(seats::Table&, seats::ll n) override {
+    table_.seed(prim_, next_, n, key_base_);
+    next_ += static_cast<int>(n);
+  }
+  int consumers(seats::Work) override { return 0; }
+  int demand(seats::Work, seats::ll) override { return 0; }
+  int posted(seats::Work) override { return 0; }
+  void post(const seats::Request*, int, bool) override {}
+  void recalled(std::vector<seats::Request>* out) override { out->clear(); }
+  seats::HostResult* result() override { return nullptr; }
+  void result_done(seats::HostResult*) override {}
+  int hit_room() override { return 0; }
+  void hits(const seats::Hit*, int) override {}
+  void beat_done(seats::Table&, bool) override {}
+  void ratios(const double*) override {}
+  double host_seconds(seats::Work) override { return 0; }
+
+ private:
+  static seats::Tuning tuning() {
+    seats::Tuning t;
+    seat_grants(&t);
+    t.launch_cap = seat_env("G4GPU_SEATS_LAUNCH", static_cast<int>(t.launch_cap));
+    t.ready_target = seat_env("G4GPU_SEATS_READY", static_cast<int>(t.ready_target));
+    t.admit_first = seat_env("G4GPU_SEATS_ADMIT", static_cast<int>(t.admit_first));
+    return t;
+  }
+  static double fraction() {
+    const char* v = std::getenv("G4GPU_SEAT_FRACTION");
+    return (v != nullptr && v[0] != '\0') ? std::atof(v) : 1.0;
+  }
+  static seats::Config config(unsigned int seed) {
+    seats::Config c;
+    for (seats::Side& s : c.side) { s = seats::Side::kDeviceOnly; }
+    c.seed = seed;
+    return c;
+  }
+  static std::string stop_text(const seats::StopReport& s) { return s.text; }
+
+  seats::Tuning tune_;
+  SeatTable<real_t, StepHook> table_;
+  seats::SeatLoop loop_;
+  const Primary<real_t>* prim_ = nullptr;
+  int n_ = 0, next_ = 0;
+  unsigned int key_base_ = 0;
+  std::string stuck_;
+};
+
+// The stock engine's, in a unit of its own (host/transport_run_seats.cu).
+#ifndef G4GPU_SEATS_UNIT
+extern template class SeatRun<double, StepTap<double>>;
+#endif
+
+}  // namespace g4gpu::host

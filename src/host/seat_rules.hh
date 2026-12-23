@@ -96,6 +96,12 @@ enum RoomKind : int { kRoomReactions = 0, kRoomEmExtra, kRoomHostTracks, kRoomHi
 struct StepRoom {
   ll free[kNumRooms] = {};
   std::uint32_t uses[kNumRooms] = {};
+  /// The lowest energy band of a species in which it can use the room at all: below its threshold a photon
+  /// files no reaction, and most of a shower is below it.
+  int from_band[kNumRooms][kStepSpecies] = {};
+  bool takes(int k, int species, int band) const {
+    return ((uses[k] >> species) & 1u) != 0 && band >= from_band[k][species];
+  }
 };
 
 struct StepPlan {
@@ -132,12 +138,12 @@ inline StepPlan plan_steps(const Census& c, ll seats_free, ll seats_total, const
         p.short_of_seats = true;
       }
       for (int k = 0; k < kNumRooms; ++k) {
-        if ((room.uses[k] >> sp) & 1u) { n = std::min(n, left[k]); }
+        if (room.takes(k, sp, b)) { n = std::min(n, left[k]); }
       }
       n = std::max<ll>(n, 0);
       if (n < want) { p.all = false; }
       for (int k = 0; k < kNumRooms; ++k) {
-        if ((room.uses[k] >> sp) & 1u) { left[k] -= n; }
+        if (room.takes(k, sp, b)) { left[k] -= n; }
       }
       p.take[sp][b] = n;
       p.n += n;

@@ -17,6 +17,8 @@
 
 #include "host/transport_run_impl.cuh"
 #include "host/flat_drain.cuh"
+#include "host/seat_run.cuh"
+#include "host/track_place.cuh"
 
 namespace g4gpu::host {
 
@@ -146,6 +148,9 @@ inline constexpr int kPendingCap = 16384;
 
 // ---------------------------------------------------------------- the loop's own kernels
 //
+// The sort key and the seeding of one primary are in host/track_place.cuh, which the seat scheduler reads
+// too (P49).
+//
 // The seeding kernel and the two counting sorts moved here from transport_run_impl.cuh with the
 // method bodies (P32): only `BeamOn` launches them, they carry no physics and no hook, and they
 // are instantiated implicitly in the one unit that instantiates the engine.
@@ -206,50 +211,7 @@ __global__ void seed_from_primaries(TrackBuffer<real_t> pool,
     return;
   }
 
-  // The per-track RNG key comes from the run's seed and the primary's position in the random
-  // stream, so the shower a primary produces is reproducible for a given seed even though the
-  // primary itself was generated on the host from Geant4's engine.
-  //
-  // key_base is a position in the WHOLE stream, not in this batch and not in this run. Two
-  // things fold into it and both were bugs before they were folded in:
-  //
-  //   the batch offset   With the batch-local index every batch replayed the same set of
-  //                      streams - event 0 of the second batch drew exactly what event 0 of
-  //                      the first had - so a 2M-event run in two batches was two correlated
-  //                      halves rather than 2M independent showers. Unseen because the batch
-  //                      was a fixed 1048576 and nothing varied it; automatic sizing changed
-  //                      the batch and B1 moved from 0.019 to 0.450 sigma against Geant4.
-  //
-  //   the run offset     Without it, the second BeamOn of a process drew the same streams as
-  //                      the first. B1 still differed between the two, because its gun draws
-  //                      two host random numbers per event and the host engine carries on -
-  //                      so the primaries differed while every shower repeated. A generator
-  //                      that draws nothing repeated exactly. See G4RunManager::stream_pos_.
-  //
-  // Note `event[slot] = i` below: the SCORING index stays batch-local, because it indexes the
-  // per-event score array. Only the key is global. Conflating the two is what made the first
-  // of those two bugs invisible.
-  const unsigned int key = seed ^ (key_base + static_cast<unsigned int>(i));
-  buf->x[slot] = p.pos.x;   buf->y[slot] = p.pos.y;   buf->z[slot] = p.pos.z;
-  buf->dx[slot] = p.dir.x;  buf->dy[slot] = p.dir.y;  buf->dz[slot] = p.dir.z;
-  buf->ekin[slot] = p.ekin;
-  buf->volume[slot] = geom::locate(geometry, p.pos);
-  buf->event[slot] = i;
-  buf->species[slot] = static_cast<int>(p.particle);
-  buf->rng_key[slot] = key;
-  buf->step[slot] = 0u;
-  buf->msc_tlimit[slot] = real_t(0);
-  buf->msc_tlimitmin[slot] = real_t(0);
-
-  // The G4Track block for a primary. A primary has no parent and no creating process, which
-  // is what Geant4 reports too - GetParentID() 0 and GetCreatorProcess() null - and its clock
-  // starts at the vertex time the generator asked for rather than at zero, so a stepping
-  // action reading GetGlobalTime() sees the gun's clock.
-  //
-  // The nuclide goes in with it (P30): a `kGenericIon` primary from `/gun/ion Z A` carries
-  // `ion_za_of(Z, A)` on its record, and that one field is what makes it the same track a
-  // secondary C12 is - see seed_track_slot. Zero for every other species.
-  seed_track_slot(*buf, slot, p.pos, p.dir, p.ekin, buf->volume[slot], p.t0, p.ion_za);
+  seed_primary(*buf, slot, geometry, p, key_base, seed, i);
 }
 
 
@@ -293,29 +255,6 @@ __global__ void seed_from_primaries(TrackBuffer<real_t> pool,
 /// a track's random stream is keyed on its own key and step. The material is the volume's own
 /// (a voxel grid's cells are not looked up: that would be a navigation call per track per
 /// iteration for a sort key); a material index past `kSortMaterials - 1` shares the last.
-constexpr int kSortMaterials = 8;
-constexpr int kSortEnergyBins = 32;
-constexpr int kSortKeys = kSortMaterials * kSortEnergyBins;
-
-/// The bucket within a species: 0 when the keyed sort is off. The energy bin is
-/// `ilogb(ekin) + 10` clamped to [0, 31] - a binary decade from 1 keV (2^-10 MeV) to 2 TeV,
-/// one integer instruction rather than a logarithm.
-template <typename real_t>
-__device__ __forceinline__ int sort_subkey(const TrackBuffer<real_t>& pool,
-                                           const geom::Volume<real_t>* volumes, int i,
-                                           int keyed) {
-  if (keyed == 0) { return 0; }
-  const int v = pool.volume[i];
-  int m = (v >= 0) ? volumes[v].material : kSortMaterials - 1;
-  m = (m < 0 || m >= kSortMaterials) ? kSortMaterials - 1 : m;
-  if (keyed == 2) { return m * kSortEnergyBins; }
-  const real_t e = pool.ekin[i];
-  int eb = (e > real_t(0)) ? ilogb(e) + 10 : 0;
-  eb = eb < 0 ? 0 : (eb >= kSortEnergyBins ? kSortEnergyBins - 1 : eb);
-  if (keyed == 3) { return eb; }
-  return m * kSortEnergyBins + eb;
-}
-
 template <typename real_t>
 __global__ void count_species(TrackBuffer<real_t> pool, int n,
                               const geom::Volume<real_t>* volumes, int keyed, int* counts,
@@ -2244,6 +2183,158 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
     //
     // Nothing is accumulated until an attempt completes without dropping anything, so a failed
     // attempt contributes nothing to the totals.
+    // What every launch of this run is wired with. One place for both schedulers.
+    auto wire = [&](had::HadronicWiring<real_t>& had_wiring, EmitterBooks& books) {
+      books = EmitterBooks{d_win_carried, d_carried_n_, d_refused_, d_refused_e_};
+      // P23a's study knob: `G4GPU_STRANGE_TRACKS=0` refuses the sixteen strange species at
+      // emission as the port did before they had kernels - see `EmitterBooks::refuse_strange`.
+      if (const char* env = std::getenv("G4GPU_STRANGE_TRACKS")) {
+        books.refuse_strange = (env[0] == '0');
+      }
+      // P8's wiring, built here and passed by value into every hadronic launch. One struct
+      // rather than five arguments, and built per launch rather than at Upload so that the
+      // stage can change between two BeamOn calls in one process - which is what
+      // ref/b1hadron/stage1_compare.ps1 needs of it.
+      // `G4GPU_HADRONIC_STAGE=final` (or `stage1`) overrides the engine's default, for the
+      // same reason `G4GPU_LIVE_PER_EVENT` and `G4GPU_ION_INELASTIC` exist: `examples/B1` is
+      // Geant4's own B1 and has no UI command that reaches a setter.
+      //
+      // AND UNTIL P15 THERE WAS NOTHING IN THIS REPOSITORY THAT SELECTED `kFinal` AT ALL.
+      // The default is `kStage1`, which for a neutron means `hadElastic` and `nCapture` as two
+      // separate processes and NO inelastic - see `step_neutral`'s `has_stage1_elastic` /
+      // `has_stage1_capture`, which have no inelastic sibling. So P15's neutron inelastic
+      // sub-process, the port's largest named hole from P8d, was wired and then reachable only
+      // from `tests/test_inelastic_transport.cu`, which sets the stage itself. A deliverable
+      // no production run can reach is not a deliverable. docs/RISK.md V194.
+      //
+      // The DEFAULT is deliberately left at `kStage1` here rather than flipped: every gate in
+      // this project was measured in it, and which stage ships is a decision about all of them
+      // and not about P15. What P15 owes is that the final stage can be selected and has been
+      // measured, which is what this variable and the sweep's use of it are.
+      had::HadronicStage stage = had_stage_;
+      if (const char* env = std::getenv("G4GPU_HADRONIC_STAGE")) {
+        if (env[0] == 'f') { stage = had::HadronicStage::kFinal; }
+        else if (env[0] == 's') { stage = had::HadronicStage::kStage1; }
+      }
+      had_wiring.stage = stage;
+      // What the report prints: the stage this run USED, which `G4GPU_HADRONIC_STAGE` may have
+      // changed from `had_stage_`. The ledger header printed `had_stage_` until V200 and said
+      // "stage1" over runs whose neutrons were visibly reacting inelastically.
+      had_stage_used_ = stage;
+      // P22: the neutron general process's order, overridden per launch by
+      // `G4GPU_NEUTRON_GP_ORDER` for the stage variable's reason. `reordered` (or anything
+      // starting with `r`) is the order every neutron row before P22 was measured in; `11.1.1`
+      // (or `g4`/`geant4`) is the default. Anything else is NOT ignored quietly - a misspelled
+      // override that left the default on would be a run labelled with the wrong physics -
+      // so it is reported, and the report line names what ran.
+      had::NeutronGeneralOrder neutron_order = neutron_order_;
+      if (const char* env = std::getenv("G4GPU_NEUTRON_GP_ORDER")) {
+        if (env[0] == 'r' || env[0] == 'R') {
+          neutron_order = had::NeutronGeneralOrder::kReordered;
+        } else if (env[0] == '1' || env[0] == 'g' || env[0] == 'G') {
+          neutron_order = had::NeutronGeneralOrder::kGeant4_11_1_1;
+        } else if (env[0] != '\0' && !neutron_order_env_warned_) {
+          std::printf("WARNING: G4GPU_NEUTRON_GP_ORDER=\"%s\" is neither 11.1.1 nor reordered; "
+                      "the engine's setting (%s) is used\n",
+                      env, had::neutron_general_order_key(neutron_order_));
+          neutron_order_env_warned_ = true;
+        }
+      }
+      had_wiring.neutron_order = neutron_order;
+      neutron_order_used_ = neutron_order;
+      had_wiring.decay = had_decay_;
+      had_wiring.hadron_elastic = had_elastic_;
+      had_wiring.neutron_capture = had_capture_;
+      // Five device pointers, copied by value into the launch like the rest of the struct.
+      // Null in a run whose scene can see no hadron - Upload only builds them when it builds
+      // the hadron range table - and `elastic_xs_per_volume` then returns zero, which is the
+      // same "no process" state a lepton is in.
+      had_wiring.elastic = elastic_tables_.view;
+      // The neutron's two per-process cross sections. Read in `kStage1` as two whole processes
+      // with their own interaction lengths, and in `kFinal` as the data stores the chosen
+      // sub-process draws its target from. `host/neutron_upload.cuh`.
+      had_wiring.neutron = neutron_tables_.sub;
+      // P3's level scheme. Reached since P8d - the capture sub-process walks it - and
+      // `Upload`'s refusal above is what keeps it from arriving separately from the cross
+      // sections.
+      had_wiring.level_data = level_tables_.view;
+      // P15's two processes and the queue they go through. The tables are null in a run
+      // whose G4PARTICLEXSDATA could not be resolved, which is the same "no process" state a
+      // species with no inelastic channel is in.
+      had_wiring.hadron_inelastic = had_inelastic_;
+      // `G4GPU_ION_INELASTIC=0` switches the five ion names off without rebuilding B1, the
+      // way `G4GPU_LIVE_PER_EVENT` sets the live-track pool. Read here rather than cached at
+      // construction, so a sweep that sets it per beam gets it per beam.
+      bool ion_inel = had_ion_inelastic_;
+      if (const char* env = std::getenv("G4GPU_ION_INELASTIC")) {
+        ion_inel = !(env[0] == '0' && env[1] == '\0');
+      }
+      had_wiring.ion_inelastic = ion_inel;
+      had_wiring.hadron_at_rest = had_at_rest_;
+      had_wiring.inelastic = inelastic_tables_.view;
+      had_wiring.queue.items = d_queue_;
+      had_wiring.queue.cursor = d_queue_cursor_;
+      had_wiring.queue.capacity = queue_capacity_;
+      had_wiring.books.count = d_had_refused_n_;
+      had_wiring.books.energy = d_had_refused_e_;
+      // P19: G4EmExtraPhysics' four processes. `G4GPU_PHOTON_NUCLEAR=0`,
+      // `G4GPU_ELECTRO_NUCLEAR=0`, `G4GPU_MUON_NUCLEAR=0` hold each off without rebuilding B1,
+      // the way `G4GPU_ION_INELASTIC` does; `G4GPU_GAMMA_GENERAL_PROCESS=0` is
+      // `/process/em/UseGeneralProcess false`. Read here, per launch, for the same reason.
+      auto env_on = [](const char* name, bool dflt) {
+        const char* v = std::getenv(name);
+        if (v == nullptr || v[0] == '\0') { return dflt; }
+        return !(v[0] == '0' && v[1] == '\0');
+      };
+      had_wiring.photon_nuclear = env_on("G4GPU_PHOTON_NUCLEAR", had_photon_nuclear_);
+      had_wiring.electro_nuclear = env_on("G4GPU_ELECTRO_NUCLEAR", had_electro_nuclear_);
+      had_wiring.muon_nuclear = env_on("G4GPU_MUON_NUCLEAR", had_muon_nuclear_);
+      had_wiring.gamma_general =
+          env_on("G4GPU_GAMMA_GENERAL_PROCESS", gamma_general_on_) ? had::GammaGeneralProcess::kOn
+                                                                   : had::GammaGeneralProcess::kOff;
+      emx_config_used_[0] = had_wiring.photon_nuclear;
+      emx_config_used_[1] = had_wiring.electro_nuclear;
+      emx_config_used_[2] = had_wiring.muon_nuclear;
+      emx_config_used_[3] = (had_wiring.gamma_general == had::GammaGeneralProcess::kOn);
+      had_wiring.emextra = emextra_tables_.view;
+      had_wiring.emx_queue.items = d_emx_queue_;
+      had_wiring.emx_queue.cursor = d_emx_cursor_;
+      had_wiring.emx_queue.capacity = emx_queue_capacity_;
+      had_wiring.emx_stats = d_emx_stats_;
+    };
+    // P49: THE SEAT SCHEDULER (host/seat_loop.hh), `G4GPU_SCHED=seats`. One table in the arena the two
+    // copies share otherwise; a window is seeded into it as seats come free, and no shower can be too large for
+    // it. The two-copy loop below stays the default until the new one has passed everything.
+    std::unique_ptr<SeatRun<real_t, StepHook>> seat_run;
+    if (const char* env = std::getenv("G4GPU_SCHED"); env != nullptr && std::strcmp(env, "seats") == 0) {
+      SeatEngine<real_t, StepHook> e;
+      e.scene = scene_;
+      e.hook = hook_;
+      wire(e.wiring, e.books);
+      e.score = d_win_score;
+      e.stride = stride;
+      e.n_scorers = n_scorers_;
+      e.voxel_score = d_voxel_score_;
+      e.status_warn = d_status_warn_;
+      e.sec = sec_;
+      e.traj = traj;
+      e.neutron_xs = d_neutron_xs_;
+      e.killed_energy = d_killed_energy_;
+      e.killed_n = d_killed_n_;
+      e.pool = interaction_pool_.ok ? interaction_pool_.d_pool : nullptr;
+      e.pool_slots = n_interaction_slots_;
+      if (d_queue_ != nullptr && interaction_pool_.ok) {
+        e.hadronic = [&](const had::PendingInteraction<real_t>* items, int n, TrackBuffer<real_t> out,
+                         const had::HadronicWiring<real_t>& w, const EmitterBooks& b) {
+          drain_interactions(items, n, out, w, b);
+        };
+      }
+      e.arena = d_track_arena_;
+      e.arena_bytes = 2 * arena_half_;
+      e.threads = threads_;
+      e.seed = seed;
+      seat_run = std::make_unique<SeatRun<real_t, StepHook>>(e);
+    }
     int base = 0;
     int try_batch = batch_;
     while (base < n_events) {
@@ -2269,6 +2360,14 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
       tracks_[cur].reset();
       G4GPU_CUDA_CHECK(cudaMemcpy(d_win_prim, primaries + base,
                                   sizeof(Primary<real_t>) * n_batch, cudaMemcpyHostToDevice));
+      if (seat_run) {
+        const auto began = seat_run->ledger().steps;
+        if (!seat_run->window(d_win_prim, n_batch, key_base_for(stream_pos, base))) {
+          std::printf("\nFATAL: the seat scheduler stopped: %s\n", seat_run->why().c_str());
+          std::exit(3);
+        }
+        st.track_steps += static_cast<long long>(seat_run->ledger().steps - began);
+      } else {
       // No partition to do: the primaries all go into the one pool.
       //
       // This is where five buffers hurt most. Every primary needs a slot at the same instant,
@@ -2639,123 +2738,9 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
         // portably, and because each line names the specialisation it launches - which is what
         // makes a missing species a compile error in the switch rather than a track that is
         // counted and never stepped.
-        EmitterBooks books{d_win_carried, d_carried_n_, d_refused_, d_refused_e_};
-        // P23a's study knob: `G4GPU_STRANGE_TRACKS=0` refuses the sixteen strange species at
-        // emission as the port did before they had kernels - see `EmitterBooks::refuse_strange`.
-        if (const char* env = std::getenv("G4GPU_STRANGE_TRACKS")) {
-          books.refuse_strange = (env[0] == '0');
-        }
-        // P8's wiring, built here and passed by value into every hadronic launch. One struct
-        // rather than five arguments, and built per launch rather than at Upload so that the
-        // stage can change between two BeamOn calls in one process - which is what
-        // ref/b1hadron/stage1_compare.ps1 needs of it.
+        EmitterBooks books;
         had::HadronicWiring<real_t> had_wiring{};
-        // `G4GPU_HADRONIC_STAGE=final` (or `stage1`) overrides the engine's default, for the
-        // same reason `G4GPU_LIVE_PER_EVENT` and `G4GPU_ION_INELASTIC` exist: `examples/B1` is
-        // Geant4's own B1 and has no UI command that reaches a setter.
-        //
-        // AND UNTIL P15 THERE WAS NOTHING IN THIS REPOSITORY THAT SELECTED `kFinal` AT ALL.
-        // The default is `kStage1`, which for a neutron means `hadElastic` and `nCapture` as two
-        // separate processes and NO inelastic - see `step_neutral`'s `has_stage1_elastic` /
-        // `has_stage1_capture`, which have no inelastic sibling. So P15's neutron inelastic
-        // sub-process, the port's largest named hole from P8d, was wired and then reachable only
-        // from `tests/test_inelastic_transport.cu`, which sets the stage itself. A deliverable
-        // no production run can reach is not a deliverable. docs/RISK.md V194.
-        //
-        // The DEFAULT is deliberately left at `kStage1` here rather than flipped: every gate in
-        // this project was measured in it, and which stage ships is a decision about all of them
-        // and not about P15. What P15 owes is that the final stage can be selected and has been
-        // measured, which is what this variable and the sweep's use of it are.
-        had::HadronicStage stage = had_stage_;
-        if (const char* env = std::getenv("G4GPU_HADRONIC_STAGE")) {
-          if (env[0] == 'f') { stage = had::HadronicStage::kFinal; }
-          else if (env[0] == 's') { stage = had::HadronicStage::kStage1; }
-        }
-        had_wiring.stage = stage;
-        // What the report prints: the stage this run USED, which `G4GPU_HADRONIC_STAGE` may have
-        // changed from `had_stage_`. The ledger header printed `had_stage_` until V200 and said
-        // "stage1" over runs whose neutrons were visibly reacting inelastically.
-        had_stage_used_ = stage;
-        // P22: the neutron general process's order, overridden per launch by
-        // `G4GPU_NEUTRON_GP_ORDER` for the stage variable's reason. `reordered` (or anything
-        // starting with `r`) is the order every neutron row before P22 was measured in; `11.1.1`
-        // (or `g4`/`geant4`) is the default. Anything else is NOT ignored quietly - a misspelled
-        // override that left the default on would be a run labelled with the wrong physics -
-        // so it is reported, and the report line names what ran.
-        had::NeutronGeneralOrder neutron_order = neutron_order_;
-        if (const char* env = std::getenv("G4GPU_NEUTRON_GP_ORDER")) {
-          if (env[0] == 'r' || env[0] == 'R') {
-            neutron_order = had::NeutronGeneralOrder::kReordered;
-          } else if (env[0] == '1' || env[0] == 'g' || env[0] == 'G') {
-            neutron_order = had::NeutronGeneralOrder::kGeant4_11_1_1;
-          } else if (env[0] != '\0' && !neutron_order_env_warned_) {
-            std::printf("WARNING: G4GPU_NEUTRON_GP_ORDER=\"%s\" is neither 11.1.1 nor reordered; "
-                        "the engine's setting (%s) is used\n",
-                        env, had::neutron_general_order_key(neutron_order_));
-            neutron_order_env_warned_ = true;
-          }
-        }
-        had_wiring.neutron_order = neutron_order;
-        neutron_order_used_ = neutron_order;
-        had_wiring.decay = had_decay_;
-        had_wiring.hadron_elastic = had_elastic_;
-        had_wiring.neutron_capture = had_capture_;
-        // Five device pointers, copied by value into the launch like the rest of the struct.
-        // Null in a run whose scene can see no hadron - Upload only builds them when it builds
-        // the hadron range table - and `elastic_xs_per_volume` then returns zero, which is the
-        // same "no process" state a lepton is in.
-        had_wiring.elastic = elastic_tables_.view;
-        // The neutron's two per-process cross sections. Read in `kStage1` as two whole processes
-        // with their own interaction lengths, and in `kFinal` as the data stores the chosen
-        // sub-process draws its target from. `host/neutron_upload.cuh`.
-        had_wiring.neutron = neutron_tables_.sub;
-        // P3's level scheme. Reached since P8d - the capture sub-process walks it - and
-        // `Upload`'s refusal above is what keeps it from arriving separately from the cross
-        // sections.
-        had_wiring.level_data = level_tables_.view;
-        // P15's two processes and the queue they go through. The tables are null in a run
-        // whose G4PARTICLEXSDATA could not be resolved, which is the same "no process" state a
-        // species with no inelastic channel is in.
-        had_wiring.hadron_inelastic = had_inelastic_;
-        // `G4GPU_ION_INELASTIC=0` switches the five ion names off without rebuilding B1, the
-        // way `G4GPU_LIVE_PER_EVENT` sets the live-track pool. Read here rather than cached at
-        // construction, so a sweep that sets it per beam gets it per beam.
-        bool ion_inel = had_ion_inelastic_;
-        if (const char* env = std::getenv("G4GPU_ION_INELASTIC")) {
-          ion_inel = !(env[0] == '0' && env[1] == '\0');
-        }
-        had_wiring.ion_inelastic = ion_inel;
-        had_wiring.hadron_at_rest = had_at_rest_;
-        had_wiring.inelastic = inelastic_tables_.view;
-        had_wiring.queue.items = d_queue_;
-        had_wiring.queue.cursor = d_queue_cursor_;
-        had_wiring.queue.capacity = queue_capacity_;
-        had_wiring.books.count = d_had_refused_n_;
-        had_wiring.books.energy = d_had_refused_e_;
-        // P19: G4EmExtraPhysics' four processes. `G4GPU_PHOTON_NUCLEAR=0`,
-        // `G4GPU_ELECTRO_NUCLEAR=0`, `G4GPU_MUON_NUCLEAR=0` hold each off without rebuilding B1,
-        // the way `G4GPU_ION_INELASTIC` does; `G4GPU_GAMMA_GENERAL_PROCESS=0` is
-        // `/process/em/UseGeneralProcess false`. Read here, per launch, for the same reason.
-        auto env_on = [](const char* name, bool dflt) {
-          const char* v = std::getenv(name);
-          if (v == nullptr || v[0] == '\0') { return dflt; }
-          return !(v[0] == '0' && v[1] == '\0');
-        };
-        had_wiring.photon_nuclear = env_on("G4GPU_PHOTON_NUCLEAR", had_photon_nuclear_);
-        had_wiring.electro_nuclear = env_on("G4GPU_ELECTRO_NUCLEAR", had_electro_nuclear_);
-        had_wiring.muon_nuclear = env_on("G4GPU_MUON_NUCLEAR", had_muon_nuclear_);
-        had_wiring.gamma_general =
-            env_on("G4GPU_GAMMA_GENERAL_PROCESS", gamma_general_on_) ? had::GammaGeneralProcess::kOn
-                                                                     : had::GammaGeneralProcess::kOff;
-        emx_config_used_[0] = had_wiring.photon_nuclear;
-        emx_config_used_[1] = had_wiring.electro_nuclear;
-        emx_config_used_[2] = had_wiring.muon_nuclear;
-        emx_config_used_[3] = (had_wiring.gamma_general == had::GammaGeneralProcess::kOn);
-        had_wiring.emextra = emextra_tables_.view;
-        had_wiring.emx_queue.items = d_emx_queue_;
-        had_wiring.emx_queue.cursor = d_emx_cursor_;
-        had_wiring.emx_queue.capacity = emx_queue_capacity_;
-        had_wiring.emx_stats = d_emx_stats_;
+        wire(had_wiring, books);
         last_wiring = had_wiring;
         last_books = books;
 
@@ -3076,6 +3061,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
         }
         st.overflow += dropped;
       }
+      }  // the two-copy loop's window
 
       G4GPU_CUDA_CHECK(cudaMemcpy(h_score.data(), d_win_score,
                                   sizeof(double) * n_scorers_ * stride,
@@ -3108,6 +3094,11 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
         if (sink != nullptr) { sink->Event(base + e, ev_scores.data(), n_scorers_); }
       }
       base += n_batch;
+    }
+    if (seat_run) {
+      hadron_iterations_ = iterations_run_ = seat_run->beats();
+      emx_drain_launches_ = 1;  // the report's switch; the counts are the drains' own
+      std::printf("%s", seats::ledger_text(seat_run->ledger(), seats::Config{}).c_str());
     }
 
     // The per-cell deposit, brought back once at the end of the run.

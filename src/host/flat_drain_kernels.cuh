@@ -401,6 +401,7 @@ __device__ __noinline__ void flat_emit(
                            q.track.global_time, p.weight,
                            TrackState<real_t>::pre_step_velocity(q.ekin_pre, track_mass),
                            sec, q.sec_last, &srep, books};
+  em.adopt(p);
   real_t edep = q.edep;
   bool alive = false;
   if (outc.rejected_by_integral_xs) {

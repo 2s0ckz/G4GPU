@@ -677,18 +677,21 @@ class SeatService final : public Service, private Outside {
     Lock l(m_);
     return static_cast<ll>(primaries_.size());
   }
-  void next_primaries(ll n, std::vector<EventSlot>* e, std::vector<Track>* t) override {
-    Lock l(m_);
-    e->clear();
-    t->clear();
-    for (ll i = 0; i < n; ++i) {
-      const Primary& p = primaries_.front();
-      e->push_back(p.event);
-      t->push_back(p.track);
-      --events_[static_cast<std::size_t>(p.event)].holds;
-      primaries_.pop_front();
+  void admit(Table& t, ll n) override {
+    admit_event_.clear();
+    admit_track_.clear();
+    {
+      Lock l(m_);
+      for (ll i = 0; i < n; ++i) {
+        const Primary& p = primaries_.front();
+        admit_event_.push_back(p.event);
+        admit_track_.push_back(p.track);
+        --events_[static_cast<std::size_t>(p.event)].holds;
+        primaries_.pop_front();
+      }
+      callers_.notify_all();
     }
-    callers_.notify_all();
+    t.admit(admit_event_.data(), admit_track_.data(), n);
   }
   int consumers(Work w) override {
     Lock l(m_);
@@ -875,6 +878,8 @@ class SeatService final : public Service, private Outside {
   StopReport stop_;
   std::vector<Event> events_;
   std::deque<Primary> primaries_;
+  std::vector<EventSlot> admit_event_;  ///< the loop thread's
+  std::vector<Track> admit_track_;
   std::deque<EventSlot> done_;
   std::vector<ConsumerState> consumers_;
   std::deque<Request> posted_[kNumWork], urgent_;

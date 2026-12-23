@@ -1,0 +1,1156 @@
+// The seat table on the device: `seats::Table` (host/seat_loop.hh) over one TrackBuffer. The decisions are the
+// loop's, tested on the host; this file only carries them out. docs/RISK.md V1000-V1004.
+//
+// MEMORY. One device range, the one the two-copy loop splits into its two buffers: the staging buffer, the
+// captain's, the lists, and all the rest seats. Nothing here grows with the number of events.
+//
+// ONE COPY BACK A BEAT. `finish_steps` launches the next scan behind the steps, so the scan's counts and the
+// steps' cursors come back together; `census` answers from that unless something moved since.
+//
+// FILED REACTIONS ARE KEPT ON THE HOST, one vector a kind, bounded by the queues' room. Every step launch
+// leaves the device's queues empty again, so its whole length is room for the next. An entry is 400
+// bytes and costs its trip under a microsecond, where running it costs the card 20 and more.
+#pragma once
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <functional>
+#include <type_traits>
+#include <vector>
+
+#include "host/seat_kernels.cuh"
+#include "host/seat_loop.hh"
+#include "host/transport_run.cuh"
+#include "host/transport_run_impl.cuh"
+
+namespace g4gpu::host {
+
+using seats::ll;
+
+/// What the engine lends a table for a run: its tables, its books, its memory. All owned by the engine.
+template <typename real_t, typename StepHook>
+struct SeatEngine {
+  Scene<real_t> scene;
+  StepHook hook;
+  had::HadronicWiring<real_t> wiring;
+  EmitterBooks books;           ///< `carried_away` is a row of `stride` entries, one an event slot
+  double* score = nullptr;      ///< n_scorers rows of `stride`
+  int stride = 0, n_scorers = 0;
+  double* voxel_score = nullptr;
+  int* status_warn = nullptr;
+  SecondaryArena sec;
+  vis::TrajectoryBuffer traj;
+  const had::NeutronGeneralXs<real_t>* neutron_xs = nullptr;
+  double* killed_energy = nullptr;
+  int* killed_n = nullptr;
+  const had::InteractionPool<real_t>* pool = nullptr;
+  int pool_slots = 0;
+  /// Runs `n` hadronic reactions, their products appended to the buffer. The engine's own drain, which knows
+  /// which of its pools and which path (flat or a thread a reaction) serves each model.
+  std::function<void(const had::PendingInteraction<real_t>*, int, TrackBuffer<real_t>,
+                     const had::HadronicWiring<real_t>&, const EmitterBooks&)>
+      hadronic;
+  char* arena = nullptr;
+  std::size_t arena_bytes = 0;
+  int threads = 128;
+  const geom::Volume<real_t>* host_volumes = nullptr;
+  int n_volumes = 0;
+  unsigned int seed = 0;
+};
+
+inline int seat_env(const char* name, int otherwise) {
+  const char* v = std::getenv(name);
+  return (v != nullptr && v[0] != '\0') ? std::atoi(v) : otherwise;
+}
+
+/// The children a step of each species makes at most in 77 million steps of Geant4's own showers (docs/RISK.md
+/// V1002). A GUESS AT THE WIDTH AND NOTHING ELSE: a step that makes more is given back and taken again.
+inline void seat_grants(seats::Tuning* t) {
+  for (int& g : t->grant) { g = 3; }
+  t->grant[kSpeciesElectron] = 1;
+  t->grant[kSpeciesGamma] = t->grant[kSpeciesPositron] = 2;
+  for (int sp : {kSpeciesNeutron, kSpeciesProton, kSpeciesDeuteron, kSpeciesTriton, kSpeciesHe3,
+                 kSpeciesAlpha, kSpeciesGenericIon, kSpeciesAntiProton}) {
+    t->grant[sp] = 1;
+  }
+  t->grant[kSpeciesPionPlus] = t->grant[kSpeciesPionMinus] = 2;
+  const int forced = seat_env("G4GPU_SEATS_GRANT", 0);  // for the test that the redo is right
+  if (forced > 0) {
+    for (int& g : t->grant) { g = forced; }
+  }
+}
+
+template <typename real_t, typename StepHook>
+class SeatTable final : public seats::Table {
+ public:
+  using Pending = had::PendingInteraction<real_t>;
+  static constexpr int kTransfer = 32768;  ///< tracks one copy to or from the host carries
+
+  /// `fraction` scales the seats alone: a run at 0.01 must give the same doses (Config::seat_fraction).
+  /// `live_events` > 0 keeps a live count for that many event slots.
+  SeatTable(const SeatEngine<real_t, StepHook>& e, const seats::Tuning& tune, double fraction,
+            int live_events)
+      : e_(e), tune_(tune), keyed_(seat_env("G4GPU_SORT_KEYS", 1)) {
+    carve(fraction, live_events);
+    streams();
+    thresholds();
+    G4GPU_CUDA_CHECK(cudaMalloc(&d_block_, sizeof(SeatBlock)));
+    G4GPU_CUDA_CHECK(cudaMalloc(&d_captain_, sizeof(CaptainBlock)));
+    G4GPU_CUDA_CHECK(cudaMalloc(&d_layout_, sizeof(SeatLayout)));
+    G4GPU_CUDA_CHECK(cudaMalloc(&d_wide_, sizeof(seats::WideItem) * seats::kWideList));
+    G4GPU_CUDA_CHECK(cudaMemset(d_block_, 0, sizeof(SeatBlock)));
+    G4GPU_CUDA_CHECK(cudaMemset(d_captain_, 0, sizeof(CaptainBlock)));
+    staging_.view.count = &d_block_->staged;
+    staging_.view.overflow = &d_block_->staging_overflow;
+    captain_staging_.view.count = &d_captain_->staged;
+    captain_staging_.view.overflow = &d_captain_->staging_overflow;
+    e_.wiring.emx_queue.cursor = &d_block_->emx_cursor;
+    e_.wiring.queue.cursor = &d_block_->queue_cursor;
+    if constexpr (kStockHook) {
+      if (e_.hook.deposits != nullptr) {
+        hit_places_ = e_.hook.deposit_capacity;
+        e_.hook.deposit_count = &d_block_->hits;
+        e_.hook.deposit_lost = &d_block_->hits_lost;
+        h_hits_.resize(4096);
+      }
+    }
+    captain_wiring_ = e_.wiring;
+    captain_wiring_.emx_queue.items = d_captain_items_;
+    captain_wiring_.emx_queue.cursor = &d_captain_->emx_cursor;
+    captain_wiring_.emx_queue.capacity = 1;
+    captain_wiring_.queue.items = d_captain_items_ + 1;
+    captain_wiring_.queue.cursor = &d_captain_->queue_cursor;
+    captain_wiring_.queue.capacity = 1;
+    for (int v = 0; v < e_.n_volumes; ++v) { score_of_.push_back(e_.host_volumes[v].score_index); }
+  }
+  ~SeatTable() override {
+    cudaFree(d_block_);
+    cudaFree(d_captain_);
+    cudaFree(d_layout_);
+    cudaFree(d_wide_);
+    if (d_spread_ != nullptr) { cudaFree(d_spread_); }
+    if (d_live_ != nullptr) { cudaFree(d_live_); }
+    for (cudaStream_t s : stream_) { cudaStreamDestroy(s); }
+    for (cudaEvent_t s : done_) { cudaEventDestroy(s); }
+    cudaEventDestroy(fork_);
+  }
+  SeatTable(const SeatTable&) = delete;
+  SeatTable& operator=(const SeatTable&) = delete;
+
+  // ---------------------------------------------------------------- what the loop asks
+
+  ll seats() const override { return n_seats_; }
+  ll reserve() const override { return n_reserve_; }
+
+  void census(seats::Census* c) override {
+    if (!fresh_) { scan(); }
+    c->clear();
+    c->free = h_.n_free + (n_seats_ - top_);
+    c->used = n_seats_ - c->free;
+    c->n_wide = std::min(h_.n_wide, seats::kWideList);
+    c->wide_total = h_.n_wide;
+    for (int i = 0; i < c->n_wide; ++i) { c->wide[i] = h_wide_[static_cast<std::size_t>(i)]; }
+    for (int b = 0; b < kSeatBuckets; ++b) {
+      c->ready[b / kSortKeys][b % kSortEnergyBins] += h_.counts[b];
+    }
+  }
+
+  seats::StepRoom room() const override {
+    seats::StepRoom r;
+    ll em = 0, hadronic = 0;
+    for (int k = 0; k < seats::kNumWork; ++k) {
+      (is_em_extra(k) ? em : hadronic) += static_cast<ll>(filed_[k].size());
+    }
+    r.free[seats::kRoomEmExtra] = e_.wiring.emx_queue.capacity - em;
+    r.free[seats::kRoomReactions] = e_.wiring.queue.capacity - hadronic;
+    r.free[seats::kRoomHostTracks] = 1;  // no volume of this engine is the host's
+    r.free[seats::kRoomHits] = hit_places_ - h_.hits - kHitsKept;
+    r.uses[seats::kRoomEmExtra] = em_extra_species_;
+    r.uses[seats::kRoomReactions] = hadron_species_;
+    r.uses[seats::kRoomHits] = (hit_places_ > 0) ? (1u << kNumTrackSpecies) - 1u : 0u;
+    std::memcpy(r.from_band, from_band_, sizeof from_band_);
+    return r;
+  }
+
+  void lay_out(const seats::StepPlan& p) override {
+    placed_ = 0;
+    fresh_ = false;
+    std::fill(n_of_, n_of_ + kNumTrackSpecies, 0);
+    if (p.n == 0) { return; }  // seats are handed out without steps
+    int at = 0;
+    for (int sp = 0; sp < kNumTrackSpecies; ++sp) {
+      base_[sp] = at;
+      ll left[kSortEnergyBins];
+      std::copy(p.take[sp], p.take[sp] + kSortEnergyBins, left);
+      for (int k = 0; k < kSortKeys; ++k) {
+        const int b = sp * kSortKeys + k;
+        const ll n = std::min<ll>(h_.counts[b], left[k % kSortEnergyBins]);
+        left[k % kSortEnergyBins] -= n;
+        h_layout_.cursor[b] = at;
+        at += static_cast<int>(n);
+        h_layout_.end[b] = at;
+      }
+      n_of_[sp] = at - base_[sp];
+    }
+    G4GPU_CUDA_CHECK(cudaMemcpy(d_layout_, &h_layout_, sizeof h_layout_, cudaMemcpyHostToDevice));
+    seat_layout<real_t><<<blocks(top_), kBlock>>>(table_.view, static_cast<int>(top_),
+                                                 e_.scene.geometry.volumes, keyed_, d_layout_, d_list_);
+    G4GPU_CUDA_CHECK(cudaGetLastError());
+  }
+
+  void line_to_table(const int* reserve_seats, int n) override {
+    if (n <= 0) { return; }
+    upload(d_captain_list_, reserve_seats, n);
+    seat_move<real_t><<<blocks(n), kBlock>>>(table_.view, d_captain_list_, 0, true, table_.view, grant(n), n, 0);
+    G4GPU_CUDA_CHECK(cudaStreamSynchronize(0));  // the list is used again within the beat
+  }
+
+  void seat_staged(ll n) override {
+    if (n <= 0) { return; }
+    staged_ -= n;
+    seat_move<real_t><<<blocks(n), kBlock>>>(staging_.view, nullptr, static_cast<int>(staged_), false,
+                                            table_.view, grant(n), static_cast<int>(n), 0);
+    set_staged();
+  }
+
+  void admit(const seats::EventSlot* event, const seats::Track* t, ll n) override {
+    for (ll at = 0; at < n; at += kTransfer) {
+      const int m = static_cast<int>(std::min<ll>(kTransfer, n - at));
+      h_states_.resize(static_cast<std::size_t>(m));
+      for (int i = 0; i < m; ++i) { to_state(event[at + i], t[at + i], &h_states_[static_cast<std::size_t>(i)]); }
+      upload(d_states_, h_states_.data(), m);
+      seat_import<real_t><<<blocks(m), kBlock>>>(d_states_, e_.scene.geometry, table_.view, grant(m), 0, m, 0);
+      G4GPU_CUDA_CHECK(cudaGetLastError());
+      if (n > kTransfer) { G4GPU_CUDA_CHECK(cudaStreamSynchronize(0)); }
+    }
+    live_fresh_ = false;
+  }
+
+  /// The standalone engine's admission: the window's primaries are on the device already.
+  void seed(const Primary<real_t>* prim, int first, ll n, unsigned int key_base) {
+    seat_seed<real_t><<<blocks(n), kBlock>>>(table_.view, grant(n), e_.scene.geometry, prim, first,
+                                            static_cast<int>(n), key_base, e_.seed);
+    G4GPU_CUDA_CHECK(cudaGetLastError());
+    live_fresh_ = false;
+  }
+
+  /// The redo: each step with its own number of seats. `books` is off, since the first attempt has booked what
+  /// is not a track, and so is the trajectory.
+  void step_wide(const seats::WideItem* w, int n) override {
+    int at = 0, seat = 0;
+    h_wide_list_.assign(static_cast<std::size_t>(2 * n + kNumTrackSpecies + 1), 0);
+    int* list = h_wide_list_.data();
+    int* offset = list + n;
+    struct Run { int sp, first, n, offset; };
+    std::vector<Run> runs;
+    const int first_seat = static_cast<int>(placed_);
+    for (int sp = 0; sp < kNumTrackSpecies; ++sp) {
+      const int a = at;
+      const int off = a + static_cast<int>(runs.size());
+      for (int i = 0; i < n; ++i) {
+        if (w[i].species != sp) { continue; }
+        list[at] = w[i].seat;
+        offset[off + at - a] = first_seat + seat;
+        seat += w[i].need;
+        ++at;
+      }
+      if (at > a) {
+        offset[off + at - a] = first_seat + seat;
+        runs.push_back({sp, a, at - a, off});
+      }
+    }
+    placed_ += seat;
+    upload(d_wide_list_, list, static_cast<int>(h_wide_list_.size()));
+    seat_clear_need<real_t><<<blocks(n), kBlock>>>(table_.view, d_wide_list_, n);
+    const had::HadronicWiring<real_t> quiet = quieted(e_.wiring);
+    for (const Run& r : runs) {
+      SeatGrants g = seat_source();
+      g.first = 0;
+      g.offset = d_wide_list_ + n + r.offset;
+      launch(r.sp, d_wide_list_ + r.first, r.n, g, quiet, EmitterBooks{}, vis::TrajectoryBuffer{}, 0);
+    }
+  }  // counted in `books.steps` by their first attempt
+
+  void step(const seats::StepPlan& p) override {
+    int launching = 0;
+    for (int n : n_of_) { launching += (n > 0) ? 1 : 0; }
+    const bool forked = launching > 1;
+    if (forked) { G4GPU_CUDA_CHECK(cudaEventRecord(fork_, 0)); }
+    if (e_.sec.cursor != nullptr) { G4GPU_CUDA_CHECK(cudaMemsetAsync(e_.sec.cursor, 0, sizeof(int))); }
+    for (int sp = 0; sp < kNumTrackSpecies; ++sp) {
+      const int n = n_of_[sp];
+      if (n <= 0) { continue; }
+      SeatGrants g = grant(static_cast<ll>(n) * tune_.grant[sp]);
+      g.per = tune_.grant[sp];
+      const cudaStream_t s = forked ? stream_[sp] : 0;
+      if (forked) { G4GPU_CUDA_CHECK(cudaStreamWaitEvent(s, fork_, 0)); }
+      launch(sp, d_list_ + base_[sp], n, g, e_.wiring, e_.books, e_.traj, s);
+      if (forked) {
+        G4GPU_CUDA_CHECK(cudaEventRecord(done_[sp], s));
+        G4GPU_CUDA_CHECK(cudaStreamWaitEvent(0, done_[sp], 0));
+      }
+    }
+    books.steps += static_cast<std::uint64_t>(p.n);
+  }
+
+  void finish_steps() override {
+    if (placed_ > h_.n_free) { top_ = std::min(n_seats_, top_ + placed_ - h_.n_free); }
+    placed_ = 0;
+    scan();
+    if (h_.fault > 0) { broken_ = "a step filed a reaction and was short of seats"; }
+    if (h_.unknown > 0) { broken_ = "a track of a species no kernel steps is in the table"; }
+    if (h_.staging_overflow > 0) { broken_ = "the staging buffer overflowed"; }
+    if (h_.hits_lost > 0) { broken_ = "the hit buffer overflowed"; }
+    fetch(e_.wiring.emx_queue.items, h_.emx_cursor, e_.wiring.emx_queue.capacity);
+    fetch(e_.wiring.queue.items, h_.queue_cursor, e_.wiring.queue.capacity);
+    if (h_.emx_cursor > 0 || h_.queue_cursor > 0) {
+      G4GPU_CUDA_CHECK(cudaMemsetAsync(&d_block_->emx_cursor, 0, 2 * sizeof(int)));
+    }
+  }
+  const char* broken() const override { return broken_; }
+
+  // ---------------------------------------------------------------- products and reactions
+
+  ll staged() const override { return staged_; }
+  ll staging_room() const override { return staging_.view.capacity - staged_; }
+  void import_tracks(seats::EventSlot e, const seats::Track* t, int n) override {
+    for (int at = 0; at < n; at += kTransfer) {
+      const int m = std::min(kTransfer, n - at);
+      h_states_.resize(static_cast<std::size_t>(m));
+      for (int i = 0; i < m; ++i) { to_state(e, t[at + i], &h_states_[static_cast<std::size_t>(i)]); }
+      upload(d_states_, h_states_.data(), m);
+      SeatGrants g;
+      g.live = d_live_;
+      seat_import<real_t><<<blocks(m), kBlock>>>(d_states_, e_.scene.geometry, staging_.view, g,
+                                                static_cast<int>(staged_), m, 0);
+      G4GPU_CUDA_CHECK(cudaGetLastError());
+      if (n > kTransfer) { G4GPU_CUDA_CHECK(cudaStreamSynchronize(0)); }
+      staged_ += m;
+    }
+    set_staged();
+    live_fresh_ = false;
+  }
+
+  ll filed(seats::Work w) const override { return static_cast<ll>(filed_[static_cast<int>(w)].size()); }
+  ll react_width(seats::Work) const override { return e_.pool_slots; }
+
+  ll react(seats::Work w, ll n, bool low_first, double* seconds) override {
+    std::vector<Pending>& q = filed_[static_cast<int>(w)];
+    n = std::min({n, static_cast<ll>(q.size()), staging_room() / tune_.max_device_products});
+    if (hit_places_ > 0) { n = std::min<ll>(n, hit_places_ - h_.hits); }
+    if (n <= 0) { return 0; }
+    order(&q, low_first);
+    const auto t0 = std::chrono::steady_clock::now();
+    const ll before = staged_;
+    if (!run_reactions(w, q.data() + (q.size() - static_cast<std::size_t>(n)), static_cast<int>(n),
+                       e_.wiring, staging_.view)) {
+      return 0;
+    }
+    int counts[2] = {};  // staged, staging_overflow
+    G4GPU_CUDA_CHECK(cudaMemcpy(counts, &d_block_->staged, sizeof counts, cudaMemcpyDeviceToHost));
+    if (counts[1] > 0) { broken_ = "the staging buffer overflowed"; }
+    staged_ = counts[0];
+    if (hit_places_ > 0) {
+      G4GPU_CUDA_CHECK(cudaMemcpy(&h_.hits, &d_block_->hits, sizeof(int), cudaMemcpyDeviceToHost));
+    }
+    const int made = static_cast<int>(staged_ - before);
+    if (d_live_ != nullptr) {
+      if (made > 0) {
+        seat_count<real_t><<<blocks(made), kBlock>>>(staging_.view, static_cast<int>(before), made, 1, d_live_);
+      }
+      for (ll i = 0; i < n; ++i) { uncount(q[q.size() - 1 - static_cast<std::size_t>(i)].track.event, 1); }
+    }
+    seats::Ledger::Queue& b = books.queue[static_cast<int>(w)];
+    b.by_device += static_cast<std::uint64_t>(n);
+    b.products += static_cast<std::uint64_t>(made);
+    q.resize(q.size() - static_cast<std::size_t>(n));
+    *seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    return n;
+  }
+
+  int export_requests(seats::Work w, int n, bool low_first, seats::Request* out) override {
+    std::vector<Pending>& q = filed_[static_cast<int>(w)];
+    order(&q, low_first);
+    int k = 0;
+    for (; k < n && !q.empty(); ++k) {
+      to_request(q.back(), w, &out[k]);
+      uncount(q.back().track.event, 1);
+      q.pop_back();
+    }
+    return k;
+  }
+  void refile(const seats::Request& r) override {
+    filed_[static_cast<int>(r.work)].push_back(from_request(r));
+    uncount(r.event, -1);
+  }
+
+  // ---------------------------------------------------------------- the captain
+
+  seats::Elected elect(const seats::WideItem* wide) override {
+    seats::Elected e;
+    int seat = (wide != nullptr) ? wide->seat : -1;
+    CaptainBlock c{};
+    if (wide == nullptr) {
+      c.best = ~0ull;
+      c.seat = INT32_MAX;
+      G4GPU_CUDA_CHECK(cudaMemcpy(d_captain_, &c, sizeof c, cudaMemcpyHostToDevice));
+      seat_lowest<real_t><<<blocks(top_), kBlock>>>(table_.view, static_cast<int>(top_), d_captain_);
+      seat_lowest_seat<real_t><<<blocks(top_), kBlock>>>(table_.view, static_cast<int>(top_), d_captain_);
+      G4GPU_CUDA_CHECK(cudaMemcpy(&c, d_captain_, sizeof c, cudaMemcpyDeviceToHost));
+      if (c.seat == INT32_MAX) { return e; }
+      seat = c.seat;
+    }
+    mark(seat, true, &c);
+    e.seat = seat;
+    e.species = c.species;
+    e.band = (c.bucket % kSortKeys) % kSortEnergyBins;
+    if (wide == nullptr) { --h_.counts[c.bucket]; }
+    return e;
+  }
+  void release_root(int seat) override {
+    CaptainBlock c{};
+    mark(seat, false, &c);
+  }
+
+  seats::CaptainStep captain_step(int seat, const int* grants, int n) override {
+    seats::CaptainStep r;
+    int word = 0;
+    G4GPU_CUDA_CHECK(cudaMemcpy(&word, table_.view.species + seat, sizeof(int), cudaMemcpyDeviceToHost));
+    const int sp = species_index(static_cast<ParticleType>(word & kSeatSpeciesMask));
+    // It has been tried before, here or as an ordinary wide step: its first attempt did the booking.
+    const bool redo = ((word >> kSeatNeedShift) & kSeatNeedMask) != 0;
+    if (redo) {
+      word = (word & kSeatSpeciesMask) | kSeatCaptain;
+      G4GPU_CUDA_CHECK(cudaMemcpy(table_.view.species + seat, &word, sizeof(int), cudaMemcpyHostToDevice));
+    }
+    h_captain_list_.assign(1, seat);
+    h_captain_list_.insert(h_captain_list_.end(), grants, grants + n);
+    upload(d_captain_list_, h_captain_list_.data(), n + 1);
+    CaptainBlock c{};
+    G4GPU_CUDA_CHECK(cudaMemcpy(d_captain_, &c, sizeof c, cudaMemcpyHostToDevice));
+    SeatGrants g;
+    g.free = d_captain_list_ + 1;
+    g.n_free = g.per = n;
+    g.live = d_live_;
+    g.fault = &d_block_->fault;
+    launch(sp, d_captain_list_, 1, g, redo ? quieted(captain_wiring_) : captain_wiring_,
+           redo ? EmitterBooks{} : e_.books, redo ? vis::TrajectoryBuffer{} : e_.traj, 0);
+    seat_captain_report<real_t><<<1, 32>>>(table_.view, seat, d_captain_list_ + 1, n, d_captain_);
+    G4GPU_CUDA_CHECK(cudaGetLastError());
+    G4GPU_CUDA_CHECK(cudaMemcpy(&c, d_captain_, sizeof c, cudaMemcpyDeviceToHost));
+    books.steps += redo ? 0 : 1;
+    live_fresh_ = false;
+    r.species = sp;
+    r.need = c.need;
+    if (c.need > n) { return r; }
+    r.born = c.born;
+    r.alive = c.alive != 0;
+    if (c.emx_cursor + c.queue_cursor > 0) {
+      G4GPU_CUDA_CHECK(cudaMemcpy(&captain_item_, d_captain_items_ + (c.emx_cursor > 0 ? 0 : 1),
+                                  sizeof captain_item_, cudaMemcpyDeviceToHost));
+      r.filed = true;
+      r.work = work_of(captain_item_);
+      ++books.queue[static_cast<int>(r.work)].filed;
+    }
+    return r;
+  }
+  int captain_react() override {
+    const seats::Work w = work_of(captain_item_);
+    CaptainBlock c{};
+    G4GPU_CUDA_CHECK(cudaMemcpy(d_captain_, &c, sizeof c, cudaMemcpyHostToDevice));
+    if (!run_reactions(w, &captain_item_, 1, captain_wiring_, captain_staging_.view)) {
+      return 0;
+    }
+    G4GPU_CUDA_CHECK(cudaMemcpy(&c, d_captain_, sizeof c, cudaMemcpyDeviceToHost));
+    if (c.staging_overflow > 0) { broken_ = "a reaction has more products than the captain's buffer"; }
+    uncount(captain_item_.track.event, 1 - c.staged);
+    seats::Ledger::Queue& b = books.queue[static_cast<int>(w)];
+    ++b.by_device;
+    b.products += static_cast<std::uint64_t>(c.staged);
+    return c.staged;
+  }
+  void captain_request(seats::Request* out) override {
+    to_request(captain_item_, work_of(captain_item_), out);
+    uncount(captain_item_.track.event, 1);
+  }
+  void captain_seat(seats::EventSlot e, const seats::Track* t, const int* seats, int n) override {
+    for (int at = 0; at < n; at += kTransfer) {
+      const int m = std::min(kTransfer, n - at);
+      upload(d_captain_list_, seats + at, m);
+      SeatGrants g;
+      g.free = d_captain_list_;
+      g.n_free = m;
+      if (t == nullptr) {
+        seat_move<real_t><<<blocks(m), kBlock>>>(captain_staging_.view, nullptr, at, false, table_.view, g, m,
+                                                kSeatCaptain);
+      } else {
+        g.live = d_live_;
+        h_states_.resize(static_cast<std::size_t>(m));
+        for (int i = 0; i < m; ++i) { to_state(e, t[at + i], &h_states_[static_cast<std::size_t>(i)]); }
+        upload(d_states_, h_states_.data(), m);
+        seat_import<real_t><<<blocks(m), kBlock>>>(d_states_, e_.scene.geometry, table_.view, g, 0, m,
+                                                  kSeatCaptain);
+      }
+      G4GPU_CUDA_CHECK(cudaGetLastError());
+      G4GPU_CUDA_CHECK(cudaStreamSynchronize(0));
+    }
+    live_fresh_ = false;
+  }
+
+  // ---------------------------------------------------------------- events
+
+  bool event_empty(seats::EventSlot e) override {
+    if (!live_fresh_) {
+      flush_live();
+      G4GPU_CUDA_CHECK(cudaMemcpy(h_live_.data(), d_live_, sizeof(int) * h_live_.size(), cudaMemcpyDeviceToHost));
+      live_fresh_ = true;
+    }
+    return h_live_[static_cast<std::size_t>(e)] == 0;
+  }
+  int pull(seats::EventSlot e, seats::Track* out, int max) override {
+    max = std::min(max, static_cast<int>(kTransfer));
+    if (event_empty(e) || h_live_[static_cast<std::size_t>(e)] > max) { return 0; }
+    const int n = h_live_[static_cast<std::size_t>(e)];
+    int found = 0;
+    G4GPU_CUDA_CHECK(cudaMemset(d_captain_list_, 0, sizeof(int)));
+    seat_of_event<real_t><<<blocks(top_), kBlock>>>(table_.view, static_cast<int>(top_), e, n, d_captain_list_,
+                                                   d_captain_list_ + 1);
+    G4GPU_CUDA_CHECK(cudaMemcpy(&found, d_captain_list_, sizeof(int), cudaMemcpyDeviceToHost));
+    if (found != n) { return 0; }  // some are wide, staged, filed or the captain's
+    take_states(n, true);
+    std::sort(h_states_.begin(), h_states_.end(), [](const TrackState<real_t>& a, const TrackState<real_t>& b) {
+      return a.ekin != b.ekin ? a.ekin < b.ekin : a.rng_key < b.rng_key;
+    });
+    for (int i = 0; i < n; ++i) { from_state(h_states_[static_cast<std::size_t>(i)], &out[i]); }
+    fresh_ = live_fresh_ = false;
+    return n;
+  }
+
+  ll hits_waiting() const override { return h_.hits - hits_taken_; }
+  int take_hits(seats::Hit* out, int max) override {
+    const int n = static_cast<int>(std::min<ll>({static_cast<ll>(max), hits_waiting(), static_cast<ll>(h_hits_.size())}));
+    if (n <= 0) { return 0; }
+    if constexpr (kStockHook) {
+      G4GPU_CUDA_CHECK(cudaMemcpy(h_hits_.data(), e_.hook.deposits + hits_taken_,
+                                  sizeof(DepositRecord<real_t>) * n, cudaMemcpyDeviceToHost));
+    }
+    for (int i = 0; i < n; ++i) {
+      const DepositRecord<real_t>& d = h_hits_[static_cast<std::size_t>(i)];
+      seats::Hit& h = out[i];
+      h = seats::Hit{};
+      h.event = d.event;
+      h.volume = d.volume;
+      h.pdg = pdg_code(static_cast<ParticleType>(d.species));
+      h.edep = d.edep;
+      h.non_ionizing = d.non_ionizing;
+      for (int a = 0; a < 3; ++a) {
+        h.pos_pre[a] = d.pre[a];
+        h.pos_post[a] = d.post[a];
+      }
+      h.length = d.length;
+      h.ekin_pre = d.ekin_pre;
+      h.global_time = d.global_time;
+      h.weight = d.weight;
+      h.track_user = d.mark;
+    }
+    hits_taken_ += n;
+    if (hits_taken_ == h_.hits) {
+      G4GPU_CUDA_CHECK(cudaMemset(&d_block_->hits, 0, sizeof(int)));
+      h_.hits = 0;
+      hits_taken_ = 0;
+    }
+    return n;
+  }
+  void deposit(const seats::Request& at, double edep, double) override {
+    const int v = at.projectile.volume;
+    const int sc = (v >= 0 && v < static_cast<int>(score_of_.size())) ? score_of_[static_cast<std::size_t>(v)] : -1;
+    if (sc < 0 || edep == 0) { return; }
+    deposits_.push_back({static_cast<long long>(sc) * e_.stride + at.event, edep});
+    if (deposits_.size() >= kDeposits) { flush_deposits(); }
+  }
+  int n_scores() const override { return e_.n_scorers; }
+  void scores(seats::EventSlot e, double* out) override {
+    flush_deposits();
+    for (int s = 0; s < e_.n_scorers; ++s) {
+      G4GPU_CUDA_CHECK(cudaMemcpy(out + s, e_.score + static_cast<std::size_t>(s) * e_.stride + e, sizeof(double),
+                                  cudaMemcpyDeviceToHost));
+    }
+  }
+  double carried_away(seats::EventSlot e) override {
+    double v = 0;
+    if (e_.books.carried_away != nullptr) {
+      G4GPU_CUDA_CHECK(cudaMemcpy(&v, e_.books.carried_away + e, sizeof v, cudaMemcpyDeviceToHost));
+    }
+    return v;
+  }
+  void clear_event(seats::EventSlot e) override {
+    for (int s = 0; s < e_.n_scorers; ++s) {
+      G4GPU_CUDA_CHECK(cudaMemset(e_.score + static_cast<std::size_t>(s) * e_.stride + e, 0, sizeof(double)));
+    }
+    if (e_.books.carried_away != nullptr) {
+      G4GPU_CUDA_CHECK(cudaMemset(e_.books.carried_away + e, 0, sizeof(double)));
+    }
+  }
+
+  bool accepts(const seats::Track& t, const char** why) override {
+    const ParticleType p = particle_type_of_pdg(t.pdg);
+    if (p == ParticleType::kNumTypes || species_index(p) < 0) {
+      *why = "the engine has no stepping kernel for this particle";
+      return false;
+    }
+    if (!(t.ekin >= 0) || !std::isfinite(t.ekin)) {
+      *why = "the kinetic energy is not a number";
+      return false;
+    }
+    if (is_heavy_charged(p) && e_.scene.hadron_range == nullptr) {
+      *why = "the scene was made without hadron range tables";
+      return false;
+    }
+    return true;
+  }
+  int long_tracks(std::uint32_t steps, seats::LongTrack* out, int max) override {
+    int n = 0;
+    G4GPU_CUDA_CHECK(cudaMemset(d_captain_list_, 0, sizeof(int)));
+    const int all = static_cast<int>(n_seats_ + n_reserve_);
+    seat_long<real_t><<<blocks(all), kBlock>>>(table_.view, all, steps, max, d_captain_list_, d_captain_list_ + 1);
+    G4GPU_CUDA_CHECK(cudaMemcpy(&n, d_captain_list_, sizeof(int), cudaMemcpyDeviceToHost));
+    n = std::min(n, max);
+    if (n <= 0) { return 0; }
+    take_states(n, false);
+    for (int i = 0; i < n; ++i) {
+      from_state(h_states_[static_cast<std::size_t>(i)], &out[i].track);
+      out[i].event = h_states_[static_cast<std::size_t>(i)].event;
+    }
+    return n;
+  }
+
+  /// Nothing anywhere in the table: a window of the standalone engine has ended.
+  bool empty() {
+    if (!fresh_) { scan(); }
+    if (h_.n_free != top_ || staged_ > 0) { return false; }
+    for (const auto& q : filed_) {
+      if (!q.empty()) { return false; }
+    }
+    return true;
+  }
+  void flush_deposits() {
+    if (deposits_.empty()) { return; }
+    const int n = static_cast<int>(deposits_.size());
+    G4GPU_CUDA_CHECK(cudaMemcpy(d_states_, deposits_.data(), sizeof(SeatDeposit) * deposits_.size(),
+                                cudaMemcpyHostToDevice));
+    seat_deposit<real_t><<<blocks(n), kBlock>>>(reinterpret_cast<const SeatDeposit*>(d_states_), n, e_.score);
+    G4GPU_CUDA_CHECK(cudaStreamSynchronize(0));
+    deposits_.clear();
+  }
+
+ private:
+  /// The hits are the stock hook's; a user's own hook keeps its own books.
+  static constexpr bool kStockHook = std::is_same<StepHook, StepTap<real_t>>::value;
+  static constexpr int kBlock = 256;
+  static constexpr int kHitsKept = 4096;  ///< places no step launch counts on: the reactions' and the captain's
+  static constexpr std::size_t kDeposits = 65536;
+  static int blocks(ll n) { return static_cast<int>((n + kBlock - 1) / kBlock); }
+  static bool is_em_extra(int k) {
+    return k == static_cast<int>(seats::Work::kPhotoNuclear) || k == static_cast<int>(seats::Work::kLeptoNuclear);
+  }
+
+  // ---------------------------------------------------------------- memory
+
+  template <typename T>
+  static T* take(TrackSlab* s, std::size_t n) {
+    return static_cast<T*>(s->take(sizeof(T) * n));
+  }
+  static std::size_t bytes_for(ll seats) {
+    std::size_t b = 0;
+    TrackBuffer<real_t> dry;
+    allocate_track_buffer(dry, static_cast<int>(seats), &b);
+    return b + TrackSlab::align_up(sizeof(int) * static_cast<std::size_t>(seats));
+  }
+  void carve(double fraction, int live_events) {
+    TrackSlab slab;
+    slab.base = e_.arena;
+    slab.capacity = e_.arena_bytes;
+    // What is not a seat, in proportion to the arena: a card of 4 GB has a staging buffer of 262,144.
+    const ll slots = static_cast<ll>(e_.arena_bytes / bytes_for(1024) * 1024);
+    const ll staging = std::clamp<ll>(slots / 48, 8 * tune_.max_device_products, 262144);
+    alloc(&staging_, staging, &slab);
+    alloc(&captain_staging_, 2 * tune_.max_device_products, &slab);
+    d_captain_items_ = take<Pending>(&slab, 2);
+    d_states_ = take<TrackState<real_t>>(&slab, kTransfer);
+    d_wide_list_ = take<int>(&slab, 2 * seats::kWideList + kNumTrackSpecies + 1);
+    const ll cap = std::min<ll>(tune_.launch_cap, slots);
+    d_list_ = take<int>(&slab, static_cast<std::size_t>(cap));
+    // The reserve: 270 times the longest line of a captain any recorded shower had (docs/RISK.md V1002).
+    ll reserve = std::clamp<ll>(slots / 64, 2048, 131072);
+    if (slab.overflowed) { too_small(); }
+    const std::size_t rest = slab.capacity - slab.used - sizeof(int) * (reserve + kTransfer + 2);
+    ll lo = 0, hi = 1ll << 24;  // a seat's number has to fit 24 bits
+    while (hi - lo > 1) {
+      const ll mid = (lo + hi) / 2;
+      if (slab.capacity > slab.used && bytes_for(mid + reserve) + 4096 <= rest) { lo = mid; } else { hi = mid; }
+    }
+    n_seats_ = static_cast<ll>(static_cast<double>(lo) * fraction);
+    n_reserve_ = reserve;
+    if (n_seats_ < 1024) { too_small(); }
+    d_captain_list_ = take<int>(&slab, static_cast<std::size_t>(reserve + kTransfer + 1));
+    d_free_ = take<int>(&slab, static_cast<std::size_t>(n_seats_));
+    alloc(&table_, n_seats_ + n_reserve_, &slab);
+    if (slab.overflowed) { too_small(); }
+    G4GPU_CUDA_CHECK(cudaMemset(table_.view.species, 0xff,
+                                sizeof(int) * static_cast<std::size_t>(n_seats_ + n_reserve_)));
+    if (live_events > 0) {
+      G4GPU_CUDA_CHECK(cudaMalloc(&d_live_, sizeof(int) * static_cast<std::size_t>(live_events)));
+      G4GPU_CUDA_CHECK(cudaMemset(d_live_, 0, sizeof(int) * static_cast<std::size_t>(live_events)));
+      h_live_.assign(static_cast<std::size_t>(live_events), 0);
+      h_owed_.assign(static_cast<std::size_t>(live_events), 0);
+    }
+    if (seat_env("G4GPU_SEATS_SPREAD", 0) != 0) {
+      G4GPU_CUDA_CHECK(cudaMalloc(&d_spread_, sizeof(int) * static_cast<std::size_t>(n_seats_)));
+      top_ = n_seats_;
+    }
+    std::printf("seats: %lld and %lld in reserve, %.2f GB; staging %lld\n", n_seats_, n_reserve_,
+                static_cast<double>(slab.used) / 1073741824.0, staging);
+  }
+  void alloc(DeviceTracks<real_t>* t, ll n, TrackSlab* slab) {
+    if (allocate_track_buffer(t->view, static_cast<int>(n), nullptr, slab) != cudaSuccess) { too_small(); }
+  }
+  [[noreturn]] void too_small() {
+    std::printf("\nFATAL: %.1f MB of device memory do not hold the seat table's fixed parts. It needs 60 MB.\n",
+                static_cast<double>(e_.arena_bytes) / 1048576.0);
+    std::exit(3);
+  }
+  void streams() {
+    G4GPU_CUDA_CHECK(cudaEventCreateWithFlags(&fork_, cudaEventDisableTiming));
+    for (int k = 0; k < kNumTrackSpecies; ++k) {
+      G4GPU_CUDA_CHECK(cudaStreamCreateWithFlags(&stream_[k], cudaStreamNonBlocking));
+      G4GPU_CUDA_CHECK(cudaEventCreateWithFlags(&done_[k], cudaEventDisableTiming));
+    }
+  }
+  /// From which energy a photon or a lepton can file a reaction: one band below the lowest threshold of the
+  /// scene's materials, because the general process's linear table reaches one node under it (V207).
+  void thresholds() {
+    em_extra_species_ = (1u << kSpeciesGamma) | (1u << kSpeciesElectron) | (1u << kSpeciesPositron)
+                        | (1u << kSpeciesMuonMinus) | (1u << kSpeciesMuonPlus);
+    hadron_species_ = ((1u << kNumTrackSpecies) - 1u)
+                      & ~((1u << kSpeciesGamma) | (1u << kSpeciesElectron) | (1u << kSpeciesPositron));
+    const auto& x = e_.wiring.emextra;
+    if (x.threshold == nullptr || x.n_materials <= 0) { return; }
+    std::vector<real_t> t(static_cast<std::size_t>(had::kNumEmExtraThresholds * x.n_materials));
+    G4GPU_CUDA_CHECK(cudaMemcpy(t.data(), x.threshold, sizeof(real_t) * t.size(), cudaMemcpyDeviceToHost));
+    const auto band = [&](int kind) {
+      const real_t* row = t.data() + static_cast<std::size_t>(kind) * x.n_materials;
+      const real_t e = *std::min_element(row, row + x.n_materials);
+      return (e > real_t(0)) ? std::clamp(std::ilogb(e) + 9, 0, kSortEnergyBins - 1) : 0;
+    };
+    int(&from)[seats::kStepSpecies] = from_band_[seats::kRoomEmExtra];
+    from[kSpeciesGamma] = band(had::kGammaNuclearThreshold);
+    from[kSpeciesElectron] = from[kSpeciesPositron] = band(had::kElectroNuclearThreshold);
+  }
+
+  template <typename T>
+  void upload(T* d, const T* h, int n) {
+    if (n > 0) {
+      G4GPU_CUDA_CHECK(cudaMemcpy(d, h, sizeof(T) * static_cast<std::size_t>(n), cudaMemcpyHostToDevice));
+    }
+  }
+
+  // ---------------------------------------------------------------- launches
+
+  SeatGrants seat_source() const {
+    SeatGrants g;
+    g.free = (d_spread_ != nullptr) ? d_spread_ : d_free_;
+    g.n_free = h_.n_free;
+    g.top = static_cast<int>(top_);
+    g.live = d_live_;
+    g.fault = &d_block_->fault;
+    return g;
+  }
+  /// The next `n` free seats.
+  SeatGrants grant(ll n) {
+    SeatGrants g = seat_source();
+    g.first = static_cast<int>(placed_);
+    placed_ += n;
+    return g;
+  }
+
+  /// The wiring of a step taken a second time: the counters have it already.
+  static had::HadronicWiring<real_t> quieted(had::HadronicWiring<real_t> w) {
+    w.emx_stats = nullptr;
+    w.books = {};
+    return w;
+  }
+
+  void launch(int sp, const int* list, int n, const SeatGrants& g, const had::HadronicWiring<real_t>& w,
+              const EmitterBooks& b, const vis::TrajectoryBuffer& traj, cudaStream_t s) {
+    TrackBuffer<real_t> out = table_.view;
+    out.grants = g;
+    const int per = e_.threads, nb = (n + per - 1) / per;
+    live_fresh_ = false;
+#define G4GPU_SEAT_ARGS                                                                                  \
+  e_.scene, table_.view, list, out, n, e_.stride, e_.score, e_.voxel_score, n
+#define G4GPU_SEAT_HADRON(TYPE)                                                                          \
+  run_step_hadron<real_t, TYPE><<<nb, per, 0, s>>>(G4GPU_SEAT_ARGS, w, traj, e_.status_warn, e_.sec, b,   \
+                                                  e_.hook)
+#define G4GPU_SEAT_NEUTRAL(TYPE)                                                                         \
+  run_step_neutral<real_t, TYPE><<<nb, per, 0, s>>>(G4GPU_SEAT_ARGS, e_.neutron_xs, w, e_.killed_energy,  \
+                                                   e_.killed_n, traj, e_.status_warn, e_.sec, b, e_.hook)
+    switch (sp) {
+      case kSpeciesGamma:
+        run_step_gamma<real_t><<<nb, per, 0, s>>>(G4GPU_SEAT_ARGS, w, traj, e_.status_warn, e_.sec, b, e_.hook);
+        break;
+      case kSpeciesElectron:
+        run_step_lepton<real_t, false><<<nb, per, 0, s>>>(G4GPU_SEAT_ARGS, w, traj, e_.status_warn, e_.sec, b,
+                                                         e_.hook);
+        break;
+      case kSpeciesPositron:
+        run_step_lepton<real_t, true><<<nb, per, 0, s>>>(G4GPU_SEAT_ARGS, w, traj, e_.status_warn, e_.sec, b,
+                                                        e_.hook);
+        break;
+      case kSpeciesProton:     G4GPU_SEAT_HADRON(ParticleType::kProton); break;
+      case kSpeciesAlpha:      G4GPU_SEAT_HADRON(ParticleType::kAlpha); break;
+      case kSpeciesMuonMinus:  G4GPU_SEAT_HADRON(ParticleType::kMuonMinus); break;
+      case kSpeciesMuonPlus:   G4GPU_SEAT_HADRON(ParticleType::kMuonPlus); break;
+      case kSpeciesPionPlus:   G4GPU_SEAT_HADRON(ParticleType::kPionPlus); break;
+      case kSpeciesPionMinus:  G4GPU_SEAT_HADRON(ParticleType::kPionMinus); break;
+      case kSpeciesKaonPlus:   G4GPU_SEAT_HADRON(ParticleType::kKaonPlus); break;
+      case kSpeciesKaonMinus:  G4GPU_SEAT_HADRON(ParticleType::kKaonMinus); break;
+      case kSpeciesAntiProton: G4GPU_SEAT_HADRON(ParticleType::kAntiProton); break;
+      case kSpeciesDeuteron:   G4GPU_SEAT_HADRON(ParticleType::kDeuteron); break;
+      case kSpeciesTriton:     G4GPU_SEAT_HADRON(ParticleType::kTriton); break;
+      case kSpeciesHe3:        G4GPU_SEAT_HADRON(ParticleType::kHe3); break;
+      case kSpeciesGenericIon: G4GPU_SEAT_HADRON(ParticleType::kGenericIon); break;
+      case kSpeciesNeutron:    G4GPU_SEAT_NEUTRAL(ParticleType::kNeutron); break;
+      case kSpeciesPiZero:     G4GPU_SEAT_NEUTRAL(ParticleType::kPiZero); break;
+      case kSpeciesStrangeCharged:
+        run_step_strange<real_t, true><<<nb, per, 0, s>>>(G4GPU_SEAT_ARGS, w, traj, e_.status_warn, e_.sec, b,
+                                                         e_.hook);
+        break;
+      case kSpeciesStrangeNeutral:
+        run_step_strange<real_t, false><<<nb, per, 0, s>>>(G4GPU_SEAT_ARGS, w, traj, e_.status_warn, e_.sec, b,
+                                                          e_.hook);
+        break;
+      default: broken_ = "a species without a stepping kernel was laid out"; break;
+    }
+#undef G4GPU_SEAT_HADRON
+#undef G4GPU_SEAT_NEUTRAL
+#undef G4GPU_SEAT_ARGS
+    G4GPU_CUDA_CHECK(cudaGetLastError());
+  }
+
+  /// Runs `n` filed reactions of one kind, their products appended to `out`. The queue is empty between
+  /// launches, so its own memory carries them there.
+  bool run_reactions(seats::Work w, const Pending* items, int n, const had::HadronicWiring<real_t>& wiring,
+                     const TrackBuffer<real_t>& out) {
+    if (!is_em_extra(static_cast<int>(w))) {
+      if (!e_.hadronic) {
+        broken_ = "a hadronic reaction was filed and the engine lent no way to run it";
+        return false;
+      }
+      upload(wiring.queue.items, items, n);
+      e_.hadronic(wiring.queue.items, n, out, wiring, e_.books);
+      G4GPU_CUDA_CHECK(cudaGetLastError());
+      return true;
+    }
+    if (e_.pool == nullptr) {
+      broken_ = "a photo- or lepto-nuclear reaction was filed and there is no pool to run it in";
+      return false;
+    }
+    Pending* d = wiring.emx_queue.items;
+    int* emx_cursor = wiring.emx_queue.cursor;
+    upload(d, items, n);
+    G4GPU_CUDA_CHECK(cudaMemcpy(emx_cursor, &n, sizeof(int), cudaMemcpyHostToDevice));
+    const int per = std::min(32, std::max(1, e_.pool_slots)), nb = std::max(1, e_.pool_slots / per);
+    if (w == seats::Work::kPhotoNuclear) {
+      run_emextra_drain<real_t, had::InteractionBucket::kPhotoNuclear><<<nb, per>>>(
+          e_.scene, d, emx_cursor, n, out, e_.stride, e_.score, e_.voxel_score, wiring, e_.pool, e_.traj,
+          e_.status_warn, e_.sec, e_.books, e_.hook);
+    } else {
+      run_emextra_drain<real_t, had::InteractionBucket::kLeptoNuclear><<<nb, per>>>(
+          e_.scene, d, emx_cursor, n, out, e_.stride, e_.score, e_.voxel_score, wiring, e_.pool, e_.traj,
+          e_.status_warn, e_.sec, e_.books, e_.hook);
+    }
+    G4GPU_CUDA_CHECK(cudaGetLastError());
+    G4GPU_CUDA_CHECK(cudaMemset(emx_cursor, 0, sizeof(int)));
+    return true;
+  }
+
+  void scan() {
+    G4GPU_CUDA_CHECK(cudaMemsetAsync(&d_block_->n_free, 0, sizeof(SeatBlock) - offsetof(SeatBlock, n_free)));
+    seat_scan<real_t><<<blocks(std::max<ll>(top_, 1)), kBlock>>>(table_.view, static_cast<int>(top_),
+                                                               e_.scene.geometry.volumes, keyed_, d_block_,
+                                                               d_free_, d_wide_);
+    G4GPU_CUDA_CHECK(cudaGetLastError());
+    G4GPU_CUDA_CHECK(cudaMemcpy(&h_, d_block_, sizeof h_, cudaMemcpyDeviceToHost));
+    if (d_spread_ == nullptr) {
+      // Free seats above the last taken one need no list. The list is in blocks' order and not in seats', so
+      // it cannot be cut: the scan is made again, once, when a quarter of it would go.
+      const ll need = (h_.n_free == top_) ? 0 : h_.last_used + 1;
+      if (need == 0) {
+        top_ = 0;
+        h_.n_free = 0;
+      } else if (need < top_ - top_ / 4) {
+        top_ = need;
+        scan();
+        return;
+      }
+    }
+    if (h_.n_wide > 0) {
+      h_wide_.resize(seats::kWideList);
+      G4GPU_CUDA_CHECK(cudaMemcpy(h_wide_.data(), d_wide_, sizeof(seats::WideItem) * seats::kWideList,
+                                  cudaMemcpyDeviceToHost));
+    }
+    if (d_spread_ != nullptr) {
+      if (h_.n_free > 0) {
+        seat_spread<real_t><<<blocks(h_.n_free), kBlock>>>(d_free_, h_.n_free, 2654435761u, d_spread_);
+        G4GPU_CUDA_CHECK(cudaGetLastError());
+      }
+    }
+    fresh_ = true;
+  }
+
+  // ---------------------------------------------------------------- filed reactions
+
+  void fetch(const Pending* items, int n, int capacity) {
+    if (n <= 0) { return; }
+    if (n > capacity) {
+      broken_ = "a reaction queue overflowed";
+      return;
+    }
+    h_items_.resize(static_cast<std::size_t>(n));
+    G4GPU_CUDA_CHECK(cudaMemcpy(h_items_.data(), items, sizeof(Pending) * h_items_.size(), cudaMemcpyDeviceToHost));
+    for (const Pending& p : h_items_) {
+      const int k = static_cast<int>(work_of(p));
+      filed_[k].push_back(p);
+      ++books.queue[k].filed;
+    }
+  }
+  static void order(std::vector<Pending>* q, bool low_first) {
+    if (!low_first) { return; }
+    std::sort(q->begin(), q->end(), [](const Pending& a, const Pending& b) {
+      return a.track.ekin != b.track.ekin ? a.track.ekin > b.track.ekin : a.track.rng_key > b.track.rng_key;
+    });
+  }
+  static seats::Work work_of(const Pending& p) {
+    switch (p.bucket) {
+      case had::InteractionBucket::kFtfp:         return seats::Work::kFtfp;
+      case had::InteractionBucket::kBertini:      return seats::Work::kBertini;
+      case had::InteractionBucket::kBinary:       return seats::Work::kBinary;
+      case had::InteractionBucket::kLightIon:     return seats::Work::kLightIon;
+      case had::InteractionBucket::kAtRest:       return seats::Work::kAtRest;
+      case had::InteractionBucket::kPhotoNuclear: return seats::Work::kPhotoNuclear;
+      default:                                    return seats::Work::kLeptoNuclear;
+    }
+  }
+
+  // ---------------------------------------------------------------- the two forms of a track
+
+  /// A request's projectile is AT the interaction, its step counted and its clocks advanced; the engine's own
+  /// entry is one step number behind, because its kernel finishes the step.
+  void to_request(const Pending& q, seats::Work w, seats::Request* r) {
+    TrackState<real_t> t = q.track;
+    t.species = q.species;
+    const real_t mass = (q.species == ParticleType::kGenericIon)
+                            ? em::ion_particle_def<real_t>(ion_z_of(t.ion_za), ion_a_of(t.ion_za)).mass
+                            : particle_def<real_t>(q.species).mass;
+    ++t.step;
+    t.advance(q.true_length, q.ekin_pre, mass);
+    t.flags &= ~kFirstStepInVolume;
+    *r = seats::Request{};
+    r->work = w;
+    r->event = t.event;
+    from_state(t, &r->projectile);
+    r->projectile.child = q.child_count;
+    r->process = static_cast<int>(q.kind);
+    r->material = q.material;
+    r->sigma_at_step_start = q.xs_at_step_start;
+    r->ekin_pre = q.ekin_pre;
+    // The step's own continuous loss: the kernel that will not run would have scored it.
+    if (q.score_slot >= 0 && q.edep != real_t(0)) {
+      deposits_.push_back({static_cast<long long>(q.score_slot) * e_.stride + t.event, static_cast<double>(q.edep)});
+      if (deposits_.size() >= kDeposits) { flush_deposits(); }
+    }
+  }
+  Pending from_request(const seats::Request& r) {
+    Pending q;
+    to_state(r.event, r.projectile, &q.track);
+    --q.track.step;
+    q.species = q.track.species;
+    q.kind = static_cast<had::InteractionKind>(r.process);
+    q.bucket = bucket_of(r.work);
+    q.model = model_of(r.work);
+    q.ekin_pre = r.ekin_pre;
+    q.pos_pre = q.track.pos;
+    q.dir_pre = q.track.dir;
+    q.volume_pre = q.track.volume;
+    q.material = r.material;
+    q.score_slot = (q.track.volume >= 0) ? score_of_[static_cast<std::size_t>(q.track.volume)] : -1;
+    q.child_count = r.projectile.child;
+    q.xs_at_step_start = r.sigma_at_step_start;
+    return q;
+  }
+  static had::InteractionBucket bucket_of(seats::Work w) {
+    switch (w) {
+      case seats::Work::kFtfp:         return had::InteractionBucket::kFtfp;
+      case seats::Work::kBertini:      return had::InteractionBucket::kBertini;
+      case seats::Work::kBinary:       return had::InteractionBucket::kBinary;
+      case seats::Work::kLightIon:     return had::InteractionBucket::kLightIon;
+      case seats::Work::kAtRest:       return had::InteractionBucket::kAtRest;
+      case seats::Work::kPhotoNuclear: return had::InteractionBucket::kPhotoNuclear;
+      default:                         return had::InteractionBucket::kLeptoNuclear;
+    }
+  }
+  static had::InelasticModel model_of(seats::Work w) {
+    switch (w) {
+      case seats::Work::kFtfp:     return had::InelasticModel::kFtfp;
+      case seats::Work::kBertini:  return had::InelasticModel::kBertini;
+      case seats::Work::kBinary:   return had::InelasticModel::kBinary;
+      case seats::Work::kLightIon: return had::InelasticModel::kLightIon;
+      default:                     return had::InelasticModel::kNone;
+    }
+  }
+
+  void to_state(seats::EventSlot event, const seats::Track& h, TrackState<real_t>* t) const {
+    *t = TrackState<real_t>{};
+    t->species = particle_type_of_pdg(h.pdg);
+    t->ion_za = (t->species == ParticleType::kGenericIon)
+                    ? ion_za_of((h.pdg / 10000) % 1000, (h.pdg / 10) % 1000)
+                    : static_cast<unsigned short>(0);
+    t->pos = Vec3<real_t>{real_t(h.pos[0]), real_t(h.pos[1]), real_t(h.pos[2])};
+    t->dir = Vec3<real_t>{real_t(h.dir[0]), real_t(h.dir[1]), real_t(h.dir[2])};
+    t->ekin = real_t(h.ekin);
+    t->volume = h.volume;
+    t->event = event;
+    if (h.key != 0) {
+      t->rng_key = static_cast<unsigned int>(h.key);
+      t->step = h.step;
+    } else {
+      t->rng_key = (h.parent_key != 0)
+                       ? child_rng_key(static_cast<unsigned int>(h.parent_key), h.step, h.child)
+                       : e_.seed ^ static_cast<unsigned int>(h.serial);
+      t->step = 0u;
+    }
+    t->begin(t->pos, t->dir, t->ekin, h.volume, static_cast<unsigned int>(h.parent_key),
+             static_cast<ProcessId>(h.creator_process), real_t(h.global_time), real_t(h.weight));
+    t->msc_tlimit = real_t(h.msc_tlimit);
+    t->msc_tlimitmin = real_t(h.msc_tlimitmin);
+    t->ngp_left = real_t(h.neutron_lengths_left);
+    t->ngp_prev_step = real_t(h.previous_step);
+    const unsigned int kept = h.flags & (kBelowThreshold | kGoodForTracking | kBornInEngine);
+    const bool primary = h.parent_key == 0;
+    t->flags = kHostMark | kept
+               | (h.has_state ? (h.flags & kFirstStepInVolume) : (primary ? kFirstStepInVolume : 0u));
+    if (kFullTrackState) {
+      t->local_time = real_t(h.local_time);
+      t->proper_time = real_t(h.proper_time);
+      t->track_length = real_t(h.track_length);
+      t->user_data = static_cast<unsigned int>(h.user);
+      if (h.has_vertex) {
+        t->vertex_pos = Vec3<real_t>{real_t(h.vertex_pos[0]), real_t(h.vertex_pos[1]), real_t(h.vertex_pos[2])};
+        t->vertex_dir = Vec3<real_t>{real_t(h.vertex_dir[0]), real_t(h.vertex_dir[1]), real_t(h.vertex_dir[2])};
+        t->vertex_ekin = real_t(h.vertex_ekin);
+      }
+    }
+  }
+  static void from_state(const TrackState<real_t>& t, seats::Track* h) {
+    *h = seats::Track{};
+    h->pdg = (t.species == ParticleType::kGenericIon)
+                 ? 1000000000 + 10000 * ion_z_of(t.ion_za) + 10 * ion_a_of(t.ion_za)
+                 : pdg_code(t.species);
+    h->pos[0] = t.pos.x;  h->pos[1] = t.pos.y;  h->pos[2] = t.pos.z;
+    h->dir[0] = t.dir.x;  h->dir[1] = t.dir.y;  h->dir[2] = t.dir.z;
+    h->ekin = t.ekin;
+    h->volume = t.volume;
+    h->key = t.rng_key;
+    h->parent_key = t.parent_key;
+    h->step = t.step;
+    h->has_state = true;
+    h->msc_tlimit = t.msc_tlimit;
+    h->msc_tlimitmin = t.msc_tlimitmin;
+    h->neutron_lengths_left = t.ngp_left;
+    h->previous_step = t.ngp_prev_step;
+    h->flags = t.flags;
+    h->global_time = t.global_time;
+    h->local_time = t.local_time;
+    h->proper_time = t.proper_time;
+    h->track_length = t.track_length;
+    h->weight = t.weight;
+    h->has_vertex = true;
+    h->vertex_pos[0] = t.vertex_pos.x;  h->vertex_pos[1] = t.vertex_pos.y;  h->vertex_pos[2] = t.vertex_pos.z;
+    h->vertex_dir[0] = t.vertex_dir.x;  h->vertex_dir[1] = t.vertex_dir.y;  h->vertex_dir[2] = t.vertex_dir.z;
+    h->vertex_ekin = t.vertex_ekin;
+    h->creator_process = static_cast<int>(t.creator_process);
+    h->user = t.user_data;
+  }
+
+  // ---------------------------------------------------------------- small things
+
+  void set_staged() {
+    const int n = static_cast<int>(staged_);
+    G4GPU_CUDA_CHECK(cudaMemcpy(&d_block_->staged, &n, sizeof(int), cudaMemcpyHostToDevice));
+  }
+  void mark(int seat, bool on, CaptainBlock* c) {
+    seat_mark<real_t><<<1, 32>>>(table_.view, e_.scene.geometry.volumes, keyed_, seat, on, d_captain_);
+    G4GPU_CUDA_CHECK(cudaGetLastError());
+    G4GPU_CUDA_CHECK(cudaMemcpy(c, d_captain_, sizeof *c, cudaMemcpyDeviceToHost));
+  }
+  /// Loads the tracks of the seats listed after the first word of `d_captain_list_`.
+  void take_states(int n, bool vacate) {
+    seat_export<real_t><<<blocks(n), kBlock>>>(table_.view, d_captain_list_ + 1, n, vacate, d_live_, d_states_);
+    G4GPU_CUDA_CHECK(cudaGetLastError());
+    h_states_.resize(static_cast<std::size_t>(n));
+    G4GPU_CUDA_CHECK(cudaMemcpy(h_states_.data(), d_states_, sizeof(TrackState<real_t>) * h_states_.size(),
+                                cudaMemcpyDeviceToHost));
+  }
+  /// `by` tracks fewer of the event in the table, known on the host: carried to the device in one go.
+  void uncount(int event, int by) {
+    if (d_live_ == nullptr) { return; }
+    h_owed_[static_cast<std::size_t>(event)] -= by;
+    owes_ = true;
+    live_fresh_ = false;
+  }
+  void flush_live() {
+    if (!owes_) { return; }
+    std::vector<int> now(h_live_.size());
+    G4GPU_CUDA_CHECK(cudaMemcpy(now.data(), d_live_, sizeof(int) * now.size(), cudaMemcpyDeviceToHost));
+    for (std::size_t i = 0; i < now.size(); ++i) { now[i] += h_owed_[i]; }
+    G4GPU_CUDA_CHECK(cudaMemcpy(d_live_, now.data(), sizeof(int) * now.size(), cudaMemcpyHostToDevice));
+    std::fill(h_owed_.begin(), h_owed_.end(), 0);
+    owes_ = false;
+  }
+
+  SeatEngine<real_t, StepHook> e_;
+  seats::Tuning tune_;
+  int keyed_;
+  const char* broken_ = nullptr;
+
+  DeviceTracks<real_t> table_, staging_, captain_staging_;
+  ll n_seats_ = 0, n_reserve_ = 0, top_ = 0, placed_ = 0, staged_ = 0;
+  SeatBlock* d_block_ = nullptr;
+  CaptainBlock* d_captain_ = nullptr;
+  SeatLayout* d_layout_ = nullptr;
+  seats::WideItem* d_wide_ = nullptr;
+  Pending* d_captain_items_ = nullptr;
+  TrackState<real_t>* d_states_ = nullptr;
+  int *d_list_ = nullptr, *d_free_ = nullptr, *d_spread_ = nullptr, *d_wide_list_ = nullptr,
+      *d_captain_list_ = nullptr, *d_live_ = nullptr;
+  bool fresh_ = false, live_fresh_ = false, owes_ = false;
+  SeatBlock h_{};
+  SeatLayout h_layout_{};
+  int base_[kNumTrackSpecies] = {}, n_of_[kNumTrackSpecies] = {};
+  std::vector<seats::WideItem> h_wide_;
+  std::vector<int> h_wide_list_, h_captain_list_, h_live_, h_owed_, score_of_;
+  std::vector<TrackState<real_t>> h_states_;
+  std::vector<Pending> filed_[seats::kNumWork], h_items_;
+  std::vector<SeatDeposit> deposits_;
+  std::vector<DepositRecord<real_t>> h_hits_;
+  ll hits_taken_ = 0, hit_places_ = 0;
+  Pending captain_item_{};
+  had::HadronicWiring<real_t> captain_wiring_;
+  std::uint32_t em_extra_species_ = 0, hadron_species_ = 0;
+  int from_band_[seats::kNumRooms][seats::kStepSpecies] = {};
+
+  cudaStream_t stream_[kNumTrackSpecies] = {};
+  cudaEvent_t done_[kNumTrackSpecies] = {}, fork_ = nullptr;
+};
+
+}  // namespace g4gpu::host

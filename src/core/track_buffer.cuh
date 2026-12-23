@@ -301,6 +301,12 @@ enum TrackFlag : unsigned int {
   kBelowThreshold = 1u << 1,
   /// G4Track::IsGoodForTracking. Same.
   kGoodForTracking = 1u << 2,
+  /// `user_data` is the mark of the program that handed this track to the engine (seats::Track::user):
+  /// everything made of the track, in any generation, is born with the same mark. Off in a standalone
+  /// run, where `user_data` is the stepping action's and a secondary starts with zero.
+  kHostMark = 1u << 3,
+  /// This engine made the track; it was not handed in. Set at birth and kept.
+  kBornInEngine = 1u << 4,
 };
 
 /// One track in flight.
@@ -518,6 +524,57 @@ struct TrackState {
   }
 };
 
+/// Whether a track of this species carries process state from step to step in `ngp_left` and
+/// `ngp_prev_step`: the neutron's interaction length (P22), and for a charged hadron, an ion and a muon
+/// two of the last cross-section energies of Geant4's integral approach (P52). Photons, e- and e+ have
+/// none, and their kernels, the hot ones, move sixteen bytes less a step for it.
+__host__ __device__ inline bool carries_process_state(ParticleType t) {
+  return t != ParticleType::kGamma && t != ParticleType::kElectron && t != ParticleType::kPositron;
+}
+
+// ---------------------------------------------------------------- seats (P49, docs/RISK.md V1000)
+//
+// With the seat scheduler there is ONE buffer and a track keeps its place in it from birth to end: the
+// kernels' `in` and `out` are the same storage, a survivor is written back where it was read, and a
+// child goes into a seat this launch was granted before it started. A seat's `species` word says what is
+// in it:
+//
+//   -1                       nothing
+//   bits 0-7                 the ParticleType
+//   bits 8-23  `need`        its last attempt at a step wanted this many children, more than it was
+//                            granted; it has not moved, and is launched again with exactly that many
+//   bit 24     captain       it belongs to the captain's line (host/seat_loop.hh); no launch lists it
+inline constexpr int kFreeSeat = -1;
+inline constexpr int kSeatSpeciesMask = 0xff;
+inline constexpr int kSeatNeedShift = 8;
+inline constexpr int kSeatNeedMask = 0xffff;
+inline constexpr int kSeatCaptain = 1 << 24;
+
+/// The seats one launch may fill: item i of it owns the granted places [first + i per, first + (i + 1) per),
+/// or [offset[i], offset[i + 1]) where the items' numbers differ. Place k is `free[k]`, and past the end
+/// of that list the seats above every seat ever used, which need no list. Off (`free` null) for the
+/// two-copy engine, whose emitters append.
+struct SeatGrants {
+  const int* free = nullptr;
+  int n_free = 0;
+  int top = 0;
+  int first = 0;
+  int per = 0;
+  const int* offset = nullptr;
+  /// Live tracks of each open event, moved by the net change of a step before any child of it can run.
+  int* live = nullptr;
+  /// Things that cannot happen, counted: a step that filed a reaction and was short of seats.
+  int* fault = nullptr;
+  __host__ __device__ bool on() const { return free != nullptr; }
+  __host__ __device__ int seat(int k) const { return (k < n_free) ? free[k] : top + (k - n_free); }
+  __host__ __device__ int first_of(int i) const {
+    return (offset != nullptr) ? offset[i] : first + i * per;
+  }
+  __host__ __device__ int granted_to(int i) const {
+    return (offset != nullptr) ? offset[i + 1] - offset[i] : per;
+  }
+};
+
 /// Structure-of-arrays storage for one species' tracks.
 template <typename real_t>
 struct TrackBuffer {
@@ -585,8 +642,11 @@ struct TrackBuffer {
   int* dropped_count = nullptr;
   int dropped_capacity = 0;
 
+  /// Set on a launch's `out` by the seat scheduler, off everywhere else.
+  SeatGrants grants{};
+
   __host__ __device__ void load(int i, TrackState<real_t>& t) const {
-    t.species = static_cast<ParticleType>(species[i]);
+    t.species = static_cast<ParticleType>(species[i] & kSeatSpeciesMask);
     t.ion_za = ion_za[i];
     t.pos = Vec3<real_t>{x[i], y[i], z[i]};
     t.dir = Vec3<real_t>{dx[i], dy[i], dz[i]};
@@ -606,7 +666,9 @@ struct TrackBuffer {
     // What it cannot keep off is the struct's own width: a kernel hands `&p` to the step hook,
     // so `p` lives in local memory and every stepping kernel's frame grew by 32 to 48 bytes
     // with it. docs/RISK.md V231 has the numbers, kernel by kernel.
-    if (t.species == ParticleType::kNeutron) {
+    // P52: the same two fields hold two of a charged hadron's process energies, so all but photons
+    // and leptons move them.
+    if (carries_process_state(t.species)) {
       t.ngp_left = ngp_left[i];
       t.ngp_prev_step = ngp_prev_step[i];
     } else {
@@ -632,6 +694,13 @@ struct TrackBuffer {
   }
 
   __device__ int append(const TrackState<real_t>& t) {
+    const int slot = next_place(t.event);
+    if (slot >= 0) { put(slot, t); }
+    return slot;
+  }
+
+  /// The two-copy engine's next place, or -1 with the loss recorded against the event.
+  __device__ int next_place(int event_id) {
     const int slot = atomicAdd(count, 1);
     if (slot >= capacity) {
       atomicAdd(overflow, 1);
@@ -639,45 +708,85 @@ struct TrackBuffer {
         const int at = atomicAdd(dropped_count, 1);
         // Past the end is not written, but the count still advances - the engine compares it
         // against the capacity to know the list is a partial record rather than a complete one.
-        if (at < dropped_capacity) { dropped_event[at] = t.event; }
+        if (at < dropped_capacity) { dropped_event[at] = event_id; }
       }
       return -1;
     }
-    species[slot] = static_cast<int>(t.species);
+    return slot;
+  }
+
+  /// Writes a whole track into a place that is the caller's.
+  __device__ void put(int slot, const TrackState<real_t>& t) {
+    put_birth(slot, t);
+    put_moved(slot, t);
+  }
+
+  /// What is fixed when a track is made.
+  __device__ void put_birth(int slot, const TrackState<real_t>& t) {
     ion_za[slot] = t.ion_za;
+    event[slot] = t.event;
+    rng_key[slot] = t.rng_key;
+    if (kFullTrackState) {
+      parent_key[slot] = t.parent_key;
+      vx[slot] = t.vertex_pos.x;   vy[slot] = t.vertex_pos.y;   vz[slot] = t.vertex_pos.z;
+      vdx[slot] = t.vertex_dir.x;  vdy[slot] = t.vertex_dir.y;  vdz[slot] = t.vertex_dir.z;
+      vertex_ekin[slot] = t.vertex_ekin;
+      vertex_volume[slot] = t.vertex_volume;
+      creator_process[slot] = static_cast<int>(t.creator_process);
+    }
+  }
+
+  /// What a step can change. A track written back where it was read has the rest there already.
+  __device__ void put_moved(int slot, const TrackState<real_t>& t) {
+    species[slot] = static_cast<int>(t.species);
     x[slot] = t.pos.x;   y[slot] = t.pos.y;   z[slot] = t.pos.z;
     dx[slot] = t.dir.x;  dy[slot] = t.dir.y;  dz[slot] = t.dir.z;
     ekin[slot] = t.ekin;
     volume[slot] = t.volume;
-    event[slot] = t.event;
-    rng_key[slot] = t.rng_key;
     step[slot] = t.step;
     msc_tlimit[slot] = t.msc_tlimit;
     msc_tlimitmin[slot] = t.msc_tlimitmin;
-    // See `load`: a neutron's slot only, so a slot is written by the species that reads it.
-    if (t.species == ParticleType::kNeutron) {
+    // See `load`: a slot is written by the species that reads it.
+    if (carries_process_state(t.species)) {
       ngp_left[slot] = t.ngp_left;
       ngp_prev_step[slot] = t.ngp_prev_step;
     }
     status[slot] = static_cast<int>(t.status);
     flags[slot] = t.flags;
-    if (!kFullTrackState) { return slot; }
-    parent_key[slot] = t.parent_key;
+    if (!kFullTrackState) { return; }
     global_time[slot] = t.global_time;
     local_time[slot] = t.local_time;
     proper_time[slot] = t.proper_time;
     track_length[slot] = t.track_length;
-    vx[slot] = t.vertex_pos.x;   vy[slot] = t.vertex_pos.y;   vz[slot] = t.vertex_pos.z;
-    vdx[slot] = t.vertex_dir.x;  vdy[slot] = t.vertex_dir.y;  vdz[slot] = t.vertex_dir.z;
-    vertex_ekin[slot] = t.vertex_ekin;
-    vertex_volume[slot] = t.vertex_volume;
-    creator_process[slot] = static_cast<int>(t.creator_process);
     weight[slot] = t.weight;
     polx[slot] = t.polarization.x;
     poly[slot] = t.polarization.y;
     polz[slot] = t.polarization.z;
     user_data[slot] = t.user_data;
-    return slot;
+  }
+
+  /// What a step kernel does with its track at the end: the survivor back into its own seat, or the seat
+  /// free; and the event's live count moved by the net change, its `born` children included. Two-copy
+  /// engine: append the survivor.
+  __device__ void settle(int own, const TrackState<real_t>& t, bool alive, int born) {
+    int slot = own;
+    if (grants.on()) {
+      if (!alive) { species[own] = kFreeSeat; }
+      const int net = born - (alive ? 0 : 1);
+      if (net != 0 && grants.live != nullptr) { atomicAdd(&grants.live[t.event], net); }
+    } else if (alive) {
+      slot = next_place(t.event);
+      if (slot >= 0) { put_birth(slot, t); }
+    }
+    // One copy of these stores for both engines: written twice they would grow every kernel.
+    if (alive && slot >= 0) { put_moved(slot, t); }
+  }
+
+  /// The same for a track that has left its seat for a reaction queue: still one live track.
+  __device__ void settle_filed(int own, int event_id, int born) {
+    if (!grants.on()) { return; }
+    species[own] = kFreeSeat;
+    if (born != 0 && grants.live != nullptr) { atomicAdd(&grants.live[event_id], born); }
   }
 };
 
@@ -1102,6 +1211,36 @@ struct BufferEmitter {
   /// Where the two non-track dispositions are recorded. See EmitterBooks.
   EmitterBooks books{};
 
+  /// Seat scheduler: the first granted place of this step, how many it has, and how many tracks it has
+  /// wanted to make. Unused, and zero, when `out` appends.
+  int grant_first = 0, granted = 0, born = 0;
+  /// The parent's `user_data` when that is a host's mark (kHostMark), and that flag.
+  unsigned int mark = 0u, mark_flag = 0u;
+
+  /// Called by every kernel that builds an emitter: what its children take from their parent, and, for
+  /// a stepping kernel, the seats that launch item `item` was granted.
+  __device__ void adopt(const TrackState<real_t>& parent, int item = -1) {
+    mark_flag = parent.flags & kHostMark;
+    mark = (kFullTrackState && mark_flag != 0u) ? parent.user_data : 0u;
+    if (out.grants.on() && item >= 0) {
+      grant_first = out.grants.first_of(item);
+      granted = out.grants.granted_to(item);
+    }
+  }
+
+  /// The step made more tracks than it was granted seats. NOTHING of it may stand: `give_back` empties
+  /// the seats it did fill and marks the parent, which has not been written, with the number it needs; the
+  /// step is then taken again with that many, and is the same step because its random numbers are
+  /// named by the track's key and step number. The ledgers of tracks not made (`books`) have been
+  /// written, which is right once: the second launch is given none.
+  __device__ bool short_of_seats() const { return out.grants.on() && born > granted; }
+  __device__ void give_back(int own, bool filed) {
+    for (int k = 0; k < granted; ++k) { out.species[out.grants.seat(grant_first + k)] = kFreeSeat; }
+    const int need = (born < kSeatNeedMask) ? born : kSeatNeedMask;
+    out.species[own] = (out.species[own] & (kSeatSpeciesMask | kSeatCaptain)) | (need << kSeatNeedShift);
+    if (filed && out.grants.fault != nullptr) { atomicAdd(out.grants.fault, 1); }
+  }
+
   /// The global time a secondary created by this step starts at: the POST-step point's.
   ///
   /// `parent_time + true_length/pre_step_velocity`, which is exactly what
@@ -1191,8 +1330,18 @@ struct BufferEmitter {
     t.begin(pos, dir, ekin, volume, parent_key,
             (report != nullptr) ? report->process : ProcessId::fNotDefined, post_step_time(),
             parent_weight);
-    const int slot = out.append(t);
-    if (slot < 0) { return slot; }
+    t.flags |= kBornInEngine | mark_flag;
+    if (kFullTrackState) { t.user_data = mark; }
+    int slot = -1;
+    if (out.grants.on()) {
+      const int k = born++;
+      if (k >= granted) { return -1; }
+      slot = out.grants.seat(grant_first + k);
+    } else {
+      slot = out.next_place(event);
+      if (slot < 0) { return slot; }
+    }
+    out.put(slot, t);
     if (arena.entry != nullptr) {
       const int at = atomicAdd(arena.cursor, 1);
       if (at < arena.capacity) {

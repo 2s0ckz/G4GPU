@@ -114,6 +114,7 @@ __device__ __forceinline__ void run_interaction_entry(
                            q.track.global_time, p.weight,
                            TrackState<real_t>::pre_step_velocity(q.ekin_pre, track_mass),
                            sec, q.sec_last, &srep, books};
+  em.adopt(p);
 
   real_t edep = q.edep;
   had::InteractionOutcome outc;
@@ -489,6 +490,7 @@ __global__ void run_emextra_drain(Scene<real_t> scene, const had::PendingInterac
                              q.track.global_time, p.weight,
                              TrackState<real_t>::pre_step_velocity(q.ekin_pre, track_mass),
                              sec, q.sec_last, &srep, books};
+    em.adopt(p);
 
     real_t edep = q.edep;
     bool alive = false;

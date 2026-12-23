@@ -187,6 +187,9 @@ struct Request {
   double sigma_at_step_start = 0;
   /// True when the table is jammed and this one request is what will free it: serve it first.
   bool urgent = false;
+  /// Kinetic energy (MeV) at the START of the step that filed it, before the continuous loss: what the
+  /// engine's own server reads beside `projectile.ekin`.
+  double ekin_pre = 0;
 };
 
 /// How a request ended.

@@ -730,6 +730,15 @@ struct StepRecord {
 /// incomplete, which is the more dangerous of the two failures.
 ///
 /// `records == nullptr` disables it.
+/// One deposit, as the seat scheduler hands it to a host that scores itself (seats::Hit).
+template <typename real_t>
+struct DepositRecord {
+  real_t edep, non_ionizing, length, ekin_pre, global_time, weight;
+  real_t pre[3], post[3];
+  int event, volume, species;
+  unsigned int mark;  ///< TrackState::user_data
+};
+
 template <typename real_t>
 struct StepTap {
   StepRecord<real_t>* records = nullptr;
@@ -741,8 +750,35 @@ struct StepTap {
   /// Skip steps that deposited nothing. A boundary crossing with no deposit is still a step,
   /// so this is off by default - a fluence or a spectrum at entry needs exactly those.
   bool only_deposits = false;
+  /// The other record: every deposit in a scored volume, or in any (`deposits_everywhere`). The scheduler
+  /// launches no step without a place left here, so none is ever lost; `deposit_lost` is the proof.
+  DepositRecord<real_t>* deposits = nullptr;
+  int* deposit_count = nullptr;
+  int* deposit_lost = nullptr;
+  int deposit_capacity = 0;
+  bool deposits_everywhere = false;
 
   __device__ void operator()(const DeviceStep<real_t>& s) const {
+    if (deposits != nullptr && s.edep != real_t(0) && (deposits_everywhere || s.score_slot >= 0)) {
+      const int i = atomicAdd(deposit_count, 1);
+      if (i < deposit_capacity) {
+        DepositRecord<real_t>& d = deposits[i];
+        d.edep = s.edep;
+        d.non_ionizing = s.non_ionizing;
+        d.length = s.length;
+        d.ekin_pre = s.ekin_pre;
+        d.global_time = s.track_ptr->global_time;
+        d.weight = s.track_ptr->weight;
+        d.pre[0] = s.pos_pre.x;    d.pre[1] = s.pos_pre.y;    d.pre[2] = s.pos_pre.z;
+        d.post[0] = s.pos_post.x;  d.post[1] = s.pos_post.y;  d.post[2] = s.pos_post.z;
+        d.event = s.event;
+        d.volume = s.volume_pre;
+        d.species = static_cast<int>(s.species);
+        d.mark = s.track_ptr->user_data;
+      } else {
+        atomicAdd(deposit_lost, 1);
+      }
+    }
     if (records == nullptr) { return; }
     if (score_slot >= 0 && s.score_slot != score_slot) { return; }
     if (only_deposits && s.edep == real_t(0)) { return; }
