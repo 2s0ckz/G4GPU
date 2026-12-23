@@ -22848,3 +22848,43 @@ seeds", the "five seeds" of V66 and V96 and the like. A paired before-and-after 
 says what the change did on those showers, with fewer independent samples than it claims.
 **Until it is fixed:** seeds that are multiples of 16777216 with at most that many events a run, or several
 `/run/beamOn` in one process, which continue the stream. The fix and the reruns are P64's.
+
+### V1120: the NaN dose was Geant4's own 0/0, which Geant4's G4DynamicParticle turns into a hadron at rest and the port's FTF emitter did not (P64)
+
+V360's anti_xi0 event (1 GeV in water) printed "-nan(ind) picoGy" with exit code 0.
+
+**Where the first non-finite number is made.** The step tap on the Titan V reproduced the dose; its steps
+name an anti_neutron of 578.439 MeV that annihilates on O16 (key 0423f71d, step 0), and the interaction
+replayed on the host gives the device's final state digit for digit. In `G4FTFAnnihilation`'s
+three-string channel the first try drew r2 = 0.99999999406281859, sin^2(pi/2 r2) rounds to 1, the third
+light-cone fraction is 0, and `if (Product == 0.0) continue;` runs. In a do-while `continue` goes to the
+CONDITION, `sqrt(Alfa) + sqrt(Beta) > SqrtS`, and on the first pass both are 0: the loop is left with
+the zero fraction and the quark's Pz is 0/0. The two-string channel has the same line. It needs a
+uniform within about 7e-9 of 1 (an estimate: some 30 of Philox's 2^32 values) on a first try.
+
+**Geant4 has the same lines** (G4FTFAnnihilation.cc:331 and :718, unchanged in 11.4.2). `ref/ftfnan`
+hands 11.1.1's own FTFP that Philox stream: from five offsets both codes use the same number of draws and
+give the same secondaries to ten digits, except that where the port had four NaN hadrons Geant4 has four
+hadrons AT REST along +x. `G4TheoFSGenerator` builds them with `G4DynamicParticle(def, E, p)`, which
+asks `if (pModule2 > 0.0)`; that is false for a NaN, and the other branch sets zero kinetic energy.
+
+**The fix is that constructor.** `ftf_emit_tracks` wrote `E - m_PDG` and a direction of its own; it now
+calls `capture::set_four_momentum`, the transcription every other emitter already used. What Geant4's
+process does next was in the port already: four hadrons at rest leave the event short by 2.4 GeV,
+`G4HadronicProcess::CheckResult` (1 GeV and 2%) rejects it and the interaction is sampled again. So the
+event is no longer a NaN and no longer unphysical, and nothing was skipped by the port's own choice.
+
+**What moves elsewhere.** 3,600 FTFP events over nine projectiles and targets, before and after: the same
+draws, the same 67,752 secondaries, and 17,936 kinetic energies changed, the largest by 1.2e-4 MeV on
+19 GeV: the dynamical mass sqrt(E^2 - p^2) where the PDG mass stood, as Geant4 has it. No secondary
+is off-shell enough for CheckResult to act on.
+
+**The same pattern elsewhere, by reading.** All 26 `continue`s inside a do-while: only these two land on a condition
+that does not know of the failure. Every acos and asin, and the square roots of a difference: guarded, or
+bounded away from the edge by the smallest uniform (2^-33), or the same expression as Geant4's behind the
+same constructor (the muon decay's sine; FTF's `GaussianPt` on a pz^2 that rounds below zero). Bertini,
+Binary, capture, de-excitation, PreCompound and decay already had the `> 0` branch.
+
+`tests/test_ftf_zero_product.cu` keeps all of it on the arithmetic itself: the emitter on made-up
+momenta, Geant4's five events, the uniform forced at every draw of ordinary events, and the process.
+With the old emitter 8 of its 13 checks fail. It uses no run seed, so it outlives V1122's keys.

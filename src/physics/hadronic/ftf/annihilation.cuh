@@ -239,6 +239,9 @@ __host__ __device__ inline bool ftf_annih_create_3q_aq_strings(SplitableHadron* 
       product *= (x1 * x2 * x3);
     }
 
+    // In a do-while `continue` goes to the CONDITION: on the first pass that is 0 + 0 > sqrt(s),
+    // and the loop is LEFT with a fraction of zero and a 0/0 below. Geant4 the same (cc:331, :718);
+    // its emitter turns the NaN into a hadron at rest. docs/RISK.md V1120, test_ftf_zero_product.
     if (product == 0.0) { continue; }
 
     ++number_of_tries;
@@ -563,6 +566,9 @@ __host__ __device__ inline int ftf_annih_create_2q_aq_strings(SplitableHadron* p
       quark_xs[index + 1] = 1.0 - x;
       product *= x * (1.0 - x);
     }
+    // In a do-while `continue` goes to the CONDITION: on the first pass that is 0 + 0 > sqrt(s),
+    // and the loop is LEFT with a fraction of zero and a 0/0 below. Geant4 the same (cc:331, :718);
+    // its emitter turns the NaN into a hadron at rest. docs/RISK.md V1120, test_ftf_zero_product.
     if (product == 0.0) { continue; }
 
     ++number_of_tries;
