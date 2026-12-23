@@ -21,6 +21,7 @@
 #include "host/hadronic_upload.cuh"
 #include "host/level_upload.cuh"
 #include "host/neutron_upload.cuh"
+#include "host/nonfinite.cuh"  // P64
 #include "host/lepton_lambda_upload.cuh"  // P44
 #include "host/pe_upload.cuh"
 // P15's interaction pool as the host sees it: declared types, sizes, a builder - and no model
@@ -563,6 +564,8 @@ class TransportEngine {
   /// instead of the whole batch. See the repair block in BeamOn.
   int* d_dropped_ = nullptr;
   int* d_dropped_count_ = nullptr;
+  /// P64: the first track with a number that is not finite. See TrackBuffer::nonfinite.
+  NonFiniteTrack* d_nonfinite_ = nullptr;
   int dropped_capacity_ = 0;
   /// Bytes in each half of the arena; the two halves ping-pong.
   size_t arena_half_ = 0;

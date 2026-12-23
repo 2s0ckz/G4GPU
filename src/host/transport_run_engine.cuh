@@ -166,11 +166,11 @@ inline constexpr int kPendingCap = 16384;
 /// is not a cost worth designing around.
 /// Where in the seed's random stream a batch starts: the run's own offset plus the batch's.
 ///
-/// Wraps at 2^32, which is 4.3e9 primaries into a process's life: `BeamOn` ends a window there and
-/// puts what is above into the run key (`run_key_of`, P64). Folded into one function because a repair pass has to use the
-/// same base as the attempt it repairs - re-transporting an event with a different key would
-/// give it a different shower, and the dose would depend on whether a batch had to be
-/// repaired.
+/// Wraps at 2^32, which is 4.3e9 primaries into a process's life: `BeamOn` ends a window there
+/// and puts what is above into the run key (`run_key_of`, P64). Folded into one function because a
+/// repair pass has to use the same base as the attempt it repairs - re-transporting an event with a
+/// different key would give it a different shower, and the dose would depend on whether a batch had
+/// to be repaired.
 inline unsigned int key_base_for(long long stream_pos, int batch_base) {
   return static_cast<unsigned int>(static_cast<unsigned long long>(stream_pos)
                                    + static_cast<unsigned long long>(batch_base));
@@ -231,6 +231,12 @@ __global__ void seed_from_primaries(TrackBuffer<real_t> pool,
   // per-event score array. Only the key is global. Conflating the two is what made the first
   // of those two bugs invisible.
   const unsigned int key = primary_rng_key(key_base + static_cast<unsigned int>(i));
+  // P64: a generator can hand over a NaN as well as the physics can (a sqrt of a negative in the
+  // user's own GeneratePrimaries).
+  if (buf->nonfinite != nullptr && !finite_track(p.pos, p.dir, p.ekin, p.t0)) {
+    note_nonfinite(buf->nonfinite, i, static_cast<int>(p.particle), 0, 0u, key,
+                   static_cast<double>(p.ekin));
+  }
   buf->x[slot] = p.pos.x;   buf->y[slot] = p.pos.y;   buf->z[slot] = p.pos.z;
   buf->dx[slot] = p.dir.x;  buf->dy[slot] = p.dir.y;  buf->dz[slot] = p.dir.z;
   buf->ekin[slot] = p.ekin;
@@ -1105,7 +1111,9 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
       G4GPU_CUDA_CHECK(cudaMalloc(&d_dropped_, sizeof(int) * dropped_capacity_));
       G4GPU_CUDA_CHECK(cudaMalloc(&d_dropped_count_, sizeof(int)));
       G4GPU_CUDA_CHECK(cudaMemset(d_dropped_count_, 0, sizeof(int)));
+      G4GPU_CUDA_CHECK(cudaMalloc(&d_nonfinite_, sizeof(NonFiniteTrack)));
       for (int i = 0; i < 2; ++i) {
+        tracks_[i].view.nonfinite = d_nonfinite_;
         tracks_[i].view.dropped_event = d_dropped_;
         tracks_[i].view.dropped_count = d_dropped_count_;
         tracks_[i].view.dropped_capacity = dropped_capacity_;
@@ -1706,6 +1714,10 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
       G4GPU_CUDA_CHECK(cudaMemset(d_voxel_score_, 0, sizeof(double) * n_voxel_cells_));
     }
     RunStats st;
+    const RunPosition run_pos{seed, stream_pos};  // P64: what a non-finite number is named with
+    if (d_nonfinite_ != nullptr) {
+      G4GPU_CUDA_CHECK(cudaMemset(d_nonfinite_, 0, sizeof(NonFiniteTrack)));
+    }
     if (d_status_warn_ != nullptr) {
       G4GPU_CUDA_CHECK(cudaMemset(d_status_warn_, 0, sizeof(int)));
     }
@@ -2294,6 +2306,11 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
       seed_from_primaries<real_t><<<(n_first + threads_ - 1) / threads_, threads_>>>(
           tracks_[cur].view, geom_, d_win_prim, n_first, key_base_for(stream_pos, base));
       G4GPU_CUDA_CHECK(cudaGetLastError());
+      if (base == 0 && test_nonfinite_at("track") >= 0) {  // a test's: the pool's first track
+        const real_t bad = std::nan("");
+        G4GPU_CUDA_CHECK(cudaMemcpy(tracks_[cur].view.ekin, &bad, sizeof bad,
+                                    cudaMemcpyHostToDevice));
+      }
       int next = n_first;    // the window's next unseeded event
       int last_seed = 0;     // the iteration the youngest track's event was seeded in
 
@@ -3085,9 +3102,26 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
         st.overflow += dropped;
       }
 
+      // P64 (docs/RISK.md V1121): is every number of this window one? Asked before any of them is
+      // added to a sum or shown to a user action. The tracks first: a NaN score is their NaN,
+      // and they know the particle and the step. host/nonfinite.cuh says what is looked at where.
+      if (d_nonfinite_ != nullptr) {
+        NonFiniteTrack bad;
+        G4GPU_CUDA_CHECK(cudaMemcpy(&bad, d_nonfinite_, sizeof bad, cudaMemcpyDeviceToHost));
+        check_tracks(bad, run_pos, base);
+      }
+      if (const long long e = test_nonfinite_at("score") - base; e >= 0 && e < n_batch) {
+        const double bad = std::nan("");
+        G4GPU_CUDA_CHECK(cudaMemcpy(d_win_score + static_cast<size_t>(n_scorers_ - 1) * stride + e,
+                                    &bad, sizeof bad, cudaMemcpyHostToDevice));
+      }
       G4GPU_CUDA_CHECK(cudaMemcpy(h_score.data(), d_win_score,
                                   sizeof(double) * n_scorers_ * stride,
                                   cudaMemcpyDeviceToHost));
+      for (int sc = 0; sc < n_scorers_; ++sc) {
+        check_events(("the energy deposit of scorer " + std::to_string(sc)).c_str(),
+                     h_score.data() + static_cast<size_t>(sc) * stride, n_batch, run_pos, base);
+      }
       // The carried-away ledger, brought back with the scores and appended to the run-length
       // vector. Accumulated on the host per event rather than reduced on the device because the
       // per-event number is the one that means anything - see RunStats::carried_away - and the
@@ -3097,6 +3131,10 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
         std::vector<double> h_nu(static_cast<size_t>(n_batch));
         G4GPU_CUDA_CHECK(cudaMemcpy(h_nu.data(), d_win_carried, sizeof(double) * n_batch,
                                     cudaMemcpyDeviceToHost));
+        if (const long long e = test_nonfinite_at("carried") - base; e >= 0 && e < n_batch) {
+          h_nu[static_cast<size_t>(e)] = std::nan("");
+        }
+        check_events("the energy carried away by neutrinos", h_nu.data(), n_batch, run_pos, base);
         for (int e = 0; e < n_batch; ++e) {
           st.carried_away[base + e] = h_nu[e];
           st.carried_away_total += h_nu[e];
@@ -3124,6 +3162,11 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
       h_voxel_score_.resize(static_cast<std::size_t>(n_voxel_cells_));
       G4GPU_CUDA_CHECK(cudaMemcpy(h_voxel_score_.data(), d_voxel_score_,
                                   sizeof(double) * n_voxel_cells_, cudaMemcpyDeviceToHost));
+      if (const long long c = test_nonfinite_at("voxel"); c >= 0 && c < n_voxel_cells_) {
+        h_voxel_score_[static_cast<std::size_t>(c)] = std::nan("");
+      }
+      check_sums("the energy deposit of voxel cells", h_voxel_score_.data(), h_voxel_score_.size(),
+                 [](std::size_t i) { return "cell " + std::to_string(i); });
     }
 
     G4GPU_CUDA_CHECK(cudaEventRecord(t1));
@@ -3291,6 +3334,18 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
                                     cudaMemcpyDeviceToHost));
       }
 
+      // P64: the energies are sums over the run; an infinite or undefined one would make every
+      // statement below it false.
+      if (const long long t = test_nonfinite_at("refused"); t >= 0 && t < kNT) {
+        st.refused_energy_by_species[t] = std::nan("");
+      }
+      if (test_nonfinite_at("neutron") >= 0) { st.neutron_killed_energy = std::nan(""); }
+      check_sums("the energy of refused secondaries", &st.refused_energy_by_species[0],
+                 static_cast<std::size_t>(kNT),
+                 [](std::size_t i) { return particle_name(static_cast<ParticleType>(i)); });
+      check_sums("the neutron time cut's energy", &st.neutron_killed_energy, 1,
+                 [](std::size_t) { return "neutron"; });
+
       if (st.carried_away_n > 0) {
         std::printf("carried away: %lld particles, %.6g MeV total (not deposited, not"
                     " transported)\n", st.carried_away_n, st.carried_away_total);
@@ -3370,6 +3425,13 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
         st.had_refused_energy[r] = he[r];
         st.had_refused_total += hn[r];
       }
+      if (const long long r = test_nonfinite_at("hadronic"); r >= 0 && r < kNR) {
+        st.had_refused_energy[r] = std::nan("");
+      }
+      check_sums("the energy of refused hadronic interactions", &st.had_refused_energy[0],
+                 static_cast<std::size_t>(kNR), [](std::size_t i) {
+                   return had::hadronic_refusal_name(static_cast<had::HadronicRefusal>(i));
+                 });
       if (st.had_refused_total > 0) {
         std::printf("\n*** %lld HADRONIC INTERACTIONS WITH NO FINAL STATE IN THIS PORT ***\n\n"
                     "    Stage: %s\n"
@@ -3631,6 +3693,8 @@ void TransportEngine<real_t, StepHook>::Free() {
     d_track_arena_ = nullptr;
     cudaFree(d_dropped_);
     cudaFree(d_dropped_count_);
+    cudaFree(d_nonfinite_);
+    d_nonfinite_ = nullptr;
     d_dropped_ = nullptr;
     d_dropped_count_ = nullptr;
     cudaFree(sec_.entry);

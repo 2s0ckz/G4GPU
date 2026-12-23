@@ -22903,6 +22903,35 @@ Binary, capture, de-excitation, PreCompound and decay already had the `> 0` bran
 momenta, Geant4's five events, the uniform forced at every draw of ordinary events, and the process.
 With the old emitter 8 of its 13 checks fail. It uses no run seed, so it outlives V1122's keys.
 
+### V1121: a run that makes a number that is not finite ends with an error that names the event, and prints no dose (P64)
+
+V360's NaN dose left the program with exit code 0. No code between the kernels and the user looked: a
+score of NaN is added to the sum and printed, and `NaN > 0` being false, B1's rms printed as 0.
+
+**Where it looks now** (`src/host/nonfinite.cuh`), before anything is added to a sum or shown to a user
+action:
+- **every track written into the pool** - a primary when it is seeded, a secondary at birth, a survivor
+  after each step - in the kernel, `TrackBuffer::append`: one sum over position, direction, energy and
+  time, one comparison. The first one's event, species, energy, step, key and creator are kept. This is the
+  check that sees a NaN born OUTSIDE every scoring volume, where the dose stays finite and is short of the
+  shower;
+- **every event's score of every scorer, and its neutrino energy**, on the host when a window closes;
+- **the run's own sums**: the voxel cells, the energies of refused secondaries and of refused
+  interactions, the neutron time cut's energy. These hold no event number; the message says so.
+
+The run then ends with exit code 4 (1 is a CUDA error, 2 a refused input, 3 lost tracks) and a message
+with "FATAL" in it, which the gate and the drivers already look for: what was not finite, the event's
+number in the run and its position in the stream of which seeds, so it can be run again alone. The
+event is not skipped or zeroed: leaving out the events that failed is a biased sample.
+`b1_gpu_sched`, which has its own loop, checks its events the same way.
+
+**Tests.** `tests/test_nonfinite.cu` runs itself ten times: no NaN (must finish with a dose), a user's
+generator that returns a NaN energy for event 777, and one NaN put into the pool, into two events'
+scores, the neutrino column, a voxel cell and the three ledgers. **The ten cases have not been run yet: the engine is being built.**
+The gate asks the same of `g4dose` with one event's score.
+
+The cost of the track check on the card is not measured yet.
+
 ### V1122: the seed is the generator's own key now, so two seeds share no shower; every event's key was `seed ^ position` (P64, fixes V363)
 
 **The change** (`src/core/rng.cuh`). Philox4x32 takes a 128-bit counter and a 64-bit key. The key was a

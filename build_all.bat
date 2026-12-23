@@ -193,6 +193,22 @@ rem which is why this is checked rather than assumed.
 "%~dp0g4dose.exe" -verify-step-hook -n 20000 || exit /b 1
 
 echo.
+echo --- a number that is not finite ends the run ---
+rem One NaN deposit in a million events used to print "-nan(ind) picoGy" and exit 0 (docs/RISK.md
+rem V1121). The knob writes one into one event's score; the run must end with code 4 and no dose.
+rem tests\test_nonfinite.cu (build_extras) does the same for every other sum the engine keeps.
+set G4GPU_TEST_NONFINITE=score:1234
+"%~dp0g4dose.exe" -n 20000 > "%TEMP%\g4gpu_%RUNID%_nan.txt" 2>&1
+set "NAN_RC=%ERRORLEVEL%"
+set G4GPU_TEST_NONFINITE=
+if not "%NAN_RC%"=="4" (
+  type "%TEMP%\g4gpu_%RUNID%_nan.txt"
+  echo FATAL: a NaN score ended with exit code %NAN_RC%, not 4
+  exit /b 1
+)
+findstr /C:"event 1234 of this run" "%TEMP%\g4gpu_%RUNID%_nan.txt" || exit /b 1
+
+echo.
 echo --- the pool size does not change the answer, odd or even ---
 rem The throttle defers a track it has no room for rather than dropping it, so the dose must
 rem not depend on how many live slots a run was given. Three pools, and 2.5 is there for a
