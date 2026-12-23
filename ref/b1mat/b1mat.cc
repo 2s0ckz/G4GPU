@@ -65,6 +65,8 @@
 #include <vector>
 
 #include "G4EmCalculator.hh"
+#include "G4HadronicParameters.hh"
+#include "G4UIcmdWithABool.hh"
 #include "G4Event.hh"
 #include "G4EventManager.hh"
 #include "G4ParticleTable.hh"
@@ -382,12 +384,22 @@ class MaterialMessenger : public G4UImessenger {
     fTapeOn->SetGuidance("Split Shape2's deposit by first-generation process; before init.");
     fTapeOn->AvailableForStates(G4State_PreInit);
     fTapeOn->SetToBeBroadcasted(false);
+    // P52 (docs/RISK.md V1040): Geant4's own switch for the hadronic integral approach, which has no
+    // UI command. false makes every hadronic process fHadNoIntegral - the cross section at every
+    // step's own energy, no cache - which is what separates the cache of
+    // G4HadronicProcess::UpdateCrossSectionAndMFP from the cross section in a dose.
+    fHadInt = new G4UIcmdWithABool("/B1/had/integral", this);
+    fHadInt->SetGuidance("G4HadronicParameters::SetEnableIntegral{Inelastic,Elastic}XS.");
+    fHadInt->SetParameterName("on", false);
+    fHadInt->AvailableForStates(G4State_PreInit);
+    fHadInt->SetToBeBroadcasted(false);
     fTables = new G4UIcmdWithoutParameter("/B1/tape/tables", this);
     fTables->SetGuidance("Print G4EmCalculator's muon tables (after a /run/beamOn).");
     fTables->AvailableForStates(G4State_Idle);
     fTables->SetToBeBroadcasted(false);
   }
   ~MaterialMessenger() override {
+    delete fHadInt;
     delete fTables;
     delete fTapeOn;
     delete fTapeDir;
@@ -405,6 +417,12 @@ class MaterialMessenger : public G4UImessenger {
     }
     if (cmd == fTapeOn) { gTape = true; }
     if (cmd == fTables) { PrintMuonTables(); }
+    if (cmd == fHadInt) {
+      const G4bool on = G4UIcmdWithABool::GetNewBoolValue(value);
+      G4HadronicParameters::Instance()->SetEnableIntegralInelasticXS(on);
+      G4HadronicParameters::Instance()->SetEnableIntegralElasticXS(on);
+      G4cout << "/B1/had/integral: " << on << G4endl;
+    }
   }
 
  private:
@@ -416,6 +434,7 @@ class MaterialMessenger : public G4UImessenger {
   G4UIdirectory* fTapeDir = nullptr;
   G4UIcmdWithoutParameter* fTapeOn = nullptr;
   G4UIcmdWithoutParameter* fTables = nullptr;
+  G4UIcmdWithABool* fHadInt = nullptr;
 };
 
 }  // namespace
