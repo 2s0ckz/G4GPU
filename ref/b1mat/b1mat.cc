@@ -354,8 +354,8 @@ class GunZPrimaryGeneratorAction : public B1::PrimaryGeneratorAction {
 G4bool gFaultResidual = false, gFaultKaonPreco = false;
 std::mutex gFaultMutex;
 double gFaultSum = 0, gFaultSum2 = 0, gFaultMass = 0;
-long long gFaultIons = 0, gFaultEvents = 0;
-struct FaultThread { G4int event = -1; double ev = 0, sum = 0, sum2 = 0; long long ions = 0, events = 0; };
+long long gFaultIons = 0, gFaultEvents = 0, gFaultStrange = 0;
+struct FaultThread { G4int event = -1; double ev = 0, sum = 0, sum2 = 0; long long ions = 0, events = 0, strange = 0; };
 G4ThreadLocal FaultThread* tFault = nullptr;
 
 class FaultTrackingAction : public G4UserTrackingAction {
@@ -371,6 +371,19 @@ class FaultTrackingAction : public G4UserTrackingAction {
     if (t->GetVolume()->GetLogicalVolume()->GetName() != "Shape2") { return; }
     f.ev += ion->GetExcitationEnergy() * t->GetWeight();
     ++f.ions;
+  }
+  // Inelastic interactions of kaons and hyperons in Shape2 below 6 GeV, where Bertini may run: how
+  // often V1081's fault acts on a beam that only makes them (the 10 GeV rows).
+  void PostUserTrackingAction(const G4Track* t) override {
+    const G4StepPoint* post = t->GetStep()->GetPostStepPoint();
+    const G4StepPoint* pre = t->GetStep()->GetPreStepPoint();
+    const G4VProcess* pr = post->GetProcessDefinedStep();
+    if (pr == nullptr || pr->GetProcessSubType() != 121 || pre->GetKineticEnergy() > 6. * GeV) { return; }
+    const G4int c = std::abs(t->GetParticleDefinition()->GetPDGEncoding());
+    if (c != 321 && c != 130 && c != 310
+        && !(t->GetParticleDefinition()->GetPDGEncoding() > 3000 && c < 3400)) { return; }
+    if (pre->GetPhysicalVolume()->GetLogicalVolume()->GetName() != "Shape2") { return; }
+    ++tFault->strange;
   }
   static void Flush(FaultThread& f) {
     if (f.event < 0) { return; }
@@ -408,7 +421,7 @@ class FaultRunAction : public B1::RunAction {
     FaultTrackingAction::Flush(*tFault);
     std::lock_guard<std::mutex> lock(gFaultMutex);
     gFaultSum += tFault->sum; gFaultSum2 += tFault->sum2;
-    gFaultIons += tFault->ions; gFaultEvents += tFault->events;
+    gFaultIons += tFault->ions; gFaultEvents += tFault->events; gFaultStrange += tFault->strange;
     gFaultMass = G4LogicalVolumeStore::GetInstance()->GetVolume("Shape2")->GetMass();
     *tFault = FaultThread{};
   }
@@ -419,7 +432,8 @@ void PrintFault() {
   const double rms = std::sqrt(std::max(0., gFaultSum2 - gFaultSum * gFaultSum / n));
   G4cout << "\nFAULT residual events " << gFaultEvents << " ions " << gFaultIons << " MeV "
          << std::setprecision(9) << gFaultSum / MeV << " extra_Gy " << gFaultSum / gFaultMass / gray
-         << " rms_Gy " << rms / gFaultMass / gray << " kaonPreco " << gFaultKaonPreco << G4endl;
+         << " rms_Gy " << rms / gFaultMass / gray << " kaonPreco " << gFaultKaonPreco
+         << " strangeInelastic " << gFaultStrange << G4endl;
 }
 
 // B1::ActionInitialization's two methods with the generator above in Build().
