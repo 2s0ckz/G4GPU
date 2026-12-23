@@ -23249,22 +23249,49 @@ has one fixed seed and no option for another, so it cannot collide with itself; 
 number only), a million events each, the first 128 bits every event draws compared as sets: **no shared
 event in 100 pairs** (with the seed taken out of the key again: all 100,000,000 shared, and the 2^32
 check fails). The old key in the same count: seeds 1 and 2 share 100.0%, 61453 and 12345 98.3%.
+`tests/test_seed_runs.cu`, through the engine, event by event: seeds 1 to 101, two beamOns against one long
+run, a run across 2^32, the second number. On the engine of before, of 74,218 showers told apart seeds 1 to
+101 share 3,707,285 pairs; seeds 7 and 8, positions past 2^32 and (1, 5) and (1, 6) share all of theirs;
+two beamOns pass, as they should. **On this engine it has not been run yet.**
 `tests/test_seed_spread.cu`, through the engine: a gun that draws nothing, seeds 1 to 20 at 100,000
 events. On the engine of before P64 it FAILS as it should: all twenty seeds give 0.934095694 MeV per
 event, chi2 0.00 on 19 (-9.1 sigma), where one run's own error is 0.005958. **On this engine it has not
 been run yet.**
 
 **What is left: two tracks of ONE run can share a key.** A secondary's key is a 32-bit hash of its
-parent's key, step and child index. Counted on 2e7 keys (4e6 primaries, four children each): 14,935
-pairs. For a run of N tracks the chance that a given track shares its key with another is about N /
-2^32: 2.3% at 1e8 tracks, 21% at 1e9. The two then draw the same numbers wherever their step counts and
-purposes coincide. Every track's own distribution stays exact, so no mean is biased; what suffers is the
-independence that the error bar assumes, and only between tracks of different events that also meet the
-same physics at the same step, so the variance is off by at most that fraction and in practice (a guess,
-not measured) far less. A 64-bit key would cost 4 bytes on each side of the pool per slot (236 bytes
-today, +1.7%) and one more word in every secondary's hash. There is a cheaper way that costs no memory:
-the event's position in Philox's second key word, so that a key can only be shared inside one event.
-Both move every digit of the default seed. Neither is done here.
+parent's key, step and child index. Primaries never share one. Counted on 2e7 keys (4e6 primaries, four
+children each): 14,935 pairs. In a run of T tracks a given track shares its key with T / 2^32 others.
+Every track's own distribution stays exact, so no mean is biased; the printed error is too small, because
+two such tracks are not independent. HOW alike they are was measured (200,000 pairs a number, Titan V,
+the deposit in 4 mm of water, the same key from two starts; 1 is the same shower, other keys give
+0.00 +- 0.002):
+
+| | energy x1.01 | x1.1 | x2 | 10 mm further on |
+|---|--:|--:|--:|--:|
+| e- 5 MeV | 0.994 | 0.946 | 0.836 | 0.915 |
+| photon 6 MeV | 0.997 | 0.970 | 0.839 | 0.995 |
+| e- 0.5 MeV | 0.976 | 0.836 | 0.066 | 0.859 |
+| proton 100 MeV | 0.975 | 0.819 | 0.046 | 0.615 |
+
+So tracks of one kind and roughly one energy are nearly the same track. If every pair were that alike, the
+variance would be larger than the printed one by T / 2^32. That is calculated, not measured on a whole
+run: it counts every track alike and takes the tracks of one event as independent. It is on the high side,
+because photons, leptons and hadrons draw under different purposes and do not pair with each other. (An
+earlier form of this entry guessed "far less"; the table says that was wrong.) With the tracks an event
+counted in B1:
+
+| run | tracks an event | T / 2^32 | the true error, if all pairs were alike |
+|---|--:|--:|--:|
+| 1e7 photons of 6 MeV | 4.27 | 1.0% | 1.005 x the printed one |
+| 1e9 photons of 6 MeV | 4.27 | 99% | 1.41 x |
+| 1e7 electrons of 100 MeV | 49.3 | 11% | 1.06 x |
+| 1e8 electrons of 100 MeV | 49.3 | 115% | 1.47 x |
+
+**Until it is changed, split a long run over seeds**: runs with different seeds share no key, so ten runs of
+1e8 have the 1e8 figure and not the 1e9 one. (Several `/run/beamOn` under one seed do not help.)
+**The cure costs no memory**: the event's global number as a counter word of its own, which frees up when
+the block count and the purpose share one word. A key is then shared only inside one event. It moves
+every digit of every run, the default seed's too, and is proposed for the next full build.
 
 **The B1 gate on independent seeds.** Not run yet.
 
