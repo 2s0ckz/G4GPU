@@ -22848,3 +22848,112 @@ seeds", the "five seeds" of V66 and V96 and the like. A paired before-and-after 
 says what the change did on those showers, with fewer independent samples than it claims.
 **Until it is fixed:** seeds that are multiples of 16777216 with at most that many events a run, or several
 `/run/beamOn` in one process, which continue the stream. The fix and the reruns are P64's.
+
+### V1040: P52 - muons, hadrons and ions drew every discrete process at the step's own cross section, and Geant4 does not: its integral approach keeps a cross section computed at up to 1/0.8 of the current energy, and where the cross section RISES as the particle slows that value is too low and nothing makes it up. The triton's -1.4%, most of the deuteron's +0.3% at the face and both muon edge rows are this one thing
+
+**HOW IT WAS FOUND.** The triton at 100 MeV/n was first read as a range error. It is not: with the
+inelastic processes off on both sides the port agrees (-0.11 +/- 0.12%). Geant4 has a switch for the
+hadronic half of the approach (`G4HadronicParameters::SetEnableIntegralInelasticXS` and the elastic
+one; `/B1/had/integral false` in ref/b1mat, new) and one for the EM half (`/process/em/integral
+false`). Geant4 against ITSELF, one switch moved, independent seeds, B1:
+
+| row | hadronic approach off | EM approach off | the port before P52, against Geant4 as it ships |
+|---|--:|--:|--:|
+| triton 100 MeV/n, water | -1.04% | | -1.19 +/- 0.13% |
+| deuteron 100 MeV/n at the face, water | +0.22 +/- 0.06% | @@NOEM@@ | +0.35 +/- 0.06% |
+| mu- 100 MeV, bone | (no hadronic approach) | +0.28 +/- 0.04% | +0.24 +/- 0.04% |
+| mu- 300 MeV, lead | | +0.15 +/- 0.04% | +0.13 +/- 0.03% |
+| kaon- 1 GeV, lead | +0.26% | | +6.33%: another cause (P58) |
+| kaon+ 1 GeV, lead | +0.03% | | +4.33%: another cause (P58) |
+
+The muon's range, step limit and multiple scattering near the end were the suspects for the two edge
+rows; they are not needed.
+
+**ONE ROW WAS THE REFERENCE.** kaon- 100 MeV in water, +1.99% (3.1 sigma) in P59's table, rested on
+187,160 Geant4 events. 1,600,000 new ones on new seeds give 0.68159 pGy an event against the stored
+0.66952, +1.8%: the port was +0.2 +/- 0.3% from Geant4 all along.
+
+**THE TYPES**, read in the source and printed by the running Geant4 (`/B1/had/peaks`, new): p and
+pi+- `fHadTwoPeaks`, K+ `fHadOnePeak`, d t He3 alpha and every nucleus `fHadIncreasing`, K- pbar and
+the anti-nuclei `fHadDecreasing`; hyperons, neutrals, muonNuclear and at-rest processes none.
+CoulombScat is `fEmIncreasing` for every particle, and falls. hIoni, muIoni and ionIoni are
+`fEmOnePeak`; muBrems and muPairProd rise everywhere.
+
+**THE TABLES, before any code was changed** (tests/test_hadron_lambda.cu against Geant4's stored
+vectors): the port's old rate - the model at the step's own energy - over the table's value is +65% in
+the first bin above a process's threshold in a condensed medium (the table starts from a zero there:
+a proton at 120 MeV or a muon at 19-27 MeV in water), up to +3% above that bin, +72 to +94% in
+CoulombScat's first bin and about +6% above it, and up to a factor 20 for an antiproton at 2 MeV in
+air, where the quantal oscillator's floor meets Bethe-Bloch.
+
+### V1041: P52's transcription - the lambda tables of muIoni, hIoni, ionIoni, CoulombScat, muBrems and muPairProd, the integral approach for them and for hadElastic, ionElastic and every charged inelastic, and one energy per process carried from step to step in fields the species did not use
+
+`em/hadron_lambda.cuh` (its header has which particle reads which table), built by
+`host/hadron_lambda_upload.cuh`, read by `step_hadron`. Ten ionisation vectors, five CoulombScat, two
+radiative, each on Geant4's own grid with its own start, spline flag and starting zero; the peaks of
+the four species whose hadronic cross sections have them, found by Geant4's own search.
+
+* **Against Geant4:** every node's energy and value to 2.4e-9 (the bone cut's last printed digit) but
+  ionIoni.alpha in air, 6e-7 below 8 MeV (its effective charge; not traced). 152 shapes and 128 peaks
+  equal to the digit. Broken on purpose the test fails: the grid started at 0.1 keV (68 rows), the two
+  models not joined (3), the peak not clamping the kept energy (19,879 of the steps below). The cache against Geant4's branches written out: 2,400,000 steps, 0 differ.
+* **What is carried is `mfpKinEnergy`**, not the cross section, which is a function of it: 
+  `TrackState::mfp_ioni / mfp_coulomb / mfp_elastic / mfp_inelastic` name `msc_tlimitmin`,
+  `msc_tlimit`, `ngp_prev_step` and `ngp_left`. No byte is added to a track. The last two are now
+  loaded and stored for every species but the photon and e+-.
+* **`msc_tlimitmin` is free for the Urban ions and hyperons** (V66 says it is carried for leptons):
+  they run fMinimal (`G4EmParameters.cc:171`), under which 11.1.1 calls `ComputeTlimitmin()` in no
+  branch and the port's value is a constant. tests/test_mfp_energy.cu walks every charged species
+  with a value in the field that nobody writes and requires the same step to the bit. With an Urban
+step that reads it, all 18 Urban species fail; the eight WentzelVI ones do not have the reader.
+* **When it is forgotten:** a new track, a step into another MATERIAL (not merely another volume),
+  and the process's own PostStepDoIt whether it accepts or not. The same test keeps Geant4's copy
+  beside the port's and compares after every step. Broken
+on purpose it fails: forgetting at every volume change (26 of 26 species wrong), never forgetting
+(25), the ionisation not clearing its own (26).
+* **The rejection** is at the end of the step, in the stepper: the interaction queue receives
+  accepted interactions only. That is its own commit and changes no distribution: see V1042.
+* `G4GPU_HADRON_INTEGRAL=0` is the arithmetic before, `em` or `had` one half.
+* An e+- above 100 MeV still draws CoulombScat at the step's own energy (`coulomb_apply`), and its
+  other processes a fresh majorant each step (V351). The hyperons' EM half reads the proton's or
+  antiproton's table like Geant4's; their hadronic processes have no approach on either side.
+
+### V1042: P52's rows and rates
+
+**The range tables are excluded as the triton's cause, and are not exact.** Node by node against
+Geant4's stored ones, the port's range is off by 4e-5 for the muon in bone at 100 MeV and by 0.8-2.6e-4
+for the proton (which d and t read) at 100 MeV, falling with energy; -2.2 to -2.9e-3 for the alpha and
++0.9e-3 for GenericIon at 100 MeV, from dE/dx nodes up to 1.6% off just above the 2 MeV hand-over
+between the two models. Too small for any row here; the alpha's is left by name.
+
+**Before**, with new port seeds (multiples of 16777216) and Geant4's stored rows pooled with new runs
+on their own seeds, and **the prediction for the same row after**, written before the shared build of
+P52 and P58 started. "Same" is no change beyond the statistics.
+
+| row | port / Geant4 before | sigma | predicted after |
+|---|--:|--:|---|
+| triton 100 MeV/n, water | -1.19 +/- 0.13% | -9.3 | -0.15 (Geant4's switch: 1.04), inside +/- 0.4 |
+| triton 100 MeV/n, bone | -1.29 +/- 0.13% | -9.9 | inside +/- 0.4, by analogy with water |
+| deuteron 100 MeV/n at the face, water | +0.35 +/- 0.06% | +5.9 | +0.13 (switch: 0.22), inside +/- 0.25 |
+| deuteron 100 MeV/n at the face, bone | +0.25 +/- 0.06% | +4.1 | inside +/- 0.2 |
+| triton 100 MeV/n at the face, water | +0.19 +/- 0.07% | +2.6 | inside +/- 0.2 |
+| mu- 100 MeV, bone | +0.24 +/- 0.04% | +6.7 | -0.04 (switch: 0.28), inside +/- 0.12 |
+| mu- 300 MeV, lead | +0.13 +/- 0.03% | +4.1 | -0.02 (switch: 0.15), inside +/- 0.10 |
+| kaon- 100 MeV, water | +0.01 +/- 0.28% | 0.0 | 0 to -0.5 (switch: 0.49 +/- 0.29) |
+| pi+ 300 MeV, bone | -0.47 +/- 0.13% | -3.7 | no prediction: Geant4's switch not yet measured |
+| C12 300 MeV/n, water | +0.96 +/- 0.27% | +3.6 | no prediction: the same |
+| proton 300 MeV, water | +0.13 +/- 0.08% | +1.6 | same |
+| proton 1 GeV, water | +0.03 +/- 0.20% | +0.1 | same |
+| pi+ 300 MeV, water | -0.20 +/- 0.22% | -0.9 | same |
+| pi+ 1 GeV, water | +0.39 +/- 0.25% | +1.5 | same |
+| kaon+ 1 GeV, water | +0.25 +/- 0.20% | +1.3 | same |
+| alpha 300 MeV/n, water | +0.19 +/- 0.10% | +1.8 | same, within 0.2 |
+| He3 300 MeV/n, water | +0.11 +/- 0.10% | +1.0 | same, within 0.2 |
+| Fe56 300 MeV/n, water | +1.49 +/- 1.02% | +1.5 | same |
+| mu- 1 GeV, water | +0.01 +/- 0.04% | +0.3 | same, within 0.06 |
+| mu- 300 MeV, bone | +0.04 +/- 0.04% | +1.0 | same, within 0.06 |
+
+The accepted-only queue alone is this build with `G4GPU_HADRON_INTEGRAL=0` against the build before:
+the triton in water must repeat -1.19% within 0.3. Speed: mu- 1 GeV in bone was 297,665 events/s with
+muPairProd's cross section integrated every step (P46) and 480,533 before P46; the table replaces the
+integral, so between the two and nearer the second.
