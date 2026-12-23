@@ -19,7 +19,7 @@
 #include "core/vec3.cuh"
 #include "data/brems_data.cuh"   // tsai_cos_theta
 #include "data/materials.cuh"    // coulomb_factor
-#include "physics/em/brems_rel.cuh"  // lpm_gs_phis, lpm_constant
+#include "physics/em/brems_rel.cuh"  // lpm_constant
 
 namespace g4gpu::em {
 
@@ -91,30 +91,6 @@ __host__ __device__ inline void pair_phi12(real_t delta, real_t& phi1, real_t& p
     phi1 = real_t(20.806) - delta * (real_t(3.190) - real_t(0.5710) * delta);
     phi2 = real_t(20.234) - delta * (real_t(2.126) - real_t(0.0903) * delta);
   }
-}
-
-/// xi(s), G(s), phi(s) for pair production.
-/// Verbatim from G4PairProductionRelModel::ComputeLPMfunctions. Note this differs from the
-/// bremsstrahlung version: s' has no density correction and is built from eps rather than
-/// the photon-to-primary energy ratio.
-template <typename real_t>
-__host__ __device__ inline void pair_lpm_functions(real_t& xi_s, real_t& gs, real_t& phis,
-                                                   const PairElement<real_t>& el, real_t eps,
-                                                   real_t egamma, real_t lpm_energy) {
-  const real_t s_prime =
-      sqrt(real_t(0.125) * lpm_energy / (eps * egamma * (real_t(1) - eps)));
-  const real_t condition = el.lpm_var_s1_cond;
-  xi_s = real_t(2);
-  if (s_prime > real_t(1)) {
-    xi_s = real_t(1);
-  } else if (s_prime > condition) {
-    const real_t d = el.lpm_il_var_s1_cond;
-    const real_t h = log(s_prime) * d;
-    xi_s = real_t(1) + h - real_t(0.08) * (real_t(1) - h) * h * (real_t(2) - h) * d;
-  }
-  const real_t s_hat = s_prime / sqrt(xi_s);
-  lpm_gs_phis(gs, phis, s_hat);  // shared with the bremsstrahlung model
-  if (xi_s * phis > real_t(1) || s_hat > real_t(0.57)) { xi_s = real_t(1) / phis; }
 }
 
 /// Photon energy above which the Coulomb correction is applied
@@ -195,11 +171,12 @@ __host__ __device__ inline void pair_get_lpm_functions(real_t& lpm_gs, real_t& l
   }
 }
 
-/// P26: `G4PairProductionRelModel::ComputeLPMfunctions` as the RATE uses it - the same as
-/// `pair_lpm_functions` but with the pair model's own G(s) and phi(s) (`pair_get_lpm_functions`).
-/// `sample_pair_production` still calls the bremsstrahlung model's; docs/PORTED.md 4.1 records it.
+/// Verbatim from G4PairProductionRelModel::ComputeLPMfunctions, for the rate and the sampler. It differs
+/// from the bremsstrahlung version: s' has no density correction and is built from eps rather than the
+/// photon-to-primary energy ratio. The sampler read the bremsstrahlung model's G(s) and phi(s),
+/// evaluated directly, until P52 (docs/RISK.md V1044).
 template <typename real_t>
-__host__ __device__ inline void pair_lpm_functions_g4(real_t& xi_s, real_t& gs, real_t& phis,
+__host__ __device__ inline void pair_lpm_functions(real_t& xi_s, real_t& gs, real_t& phis,
                                                       const PairElement<real_t>& el, real_t eps,
                                                       real_t egamma, real_t lpm_energy) {
   const real_t s_prime = sqrt(real_t(0.125) * lpm_energy / (eps * egamma * (real_t(1.0) - eps)));
@@ -304,7 +281,7 @@ __host__ __device__ inline real_t pair_xs_per_atom_rel(real_t gamma_energy, real
       real_t xs;
       if (is_lpm) {
         real_t xi_s, gs, phis;
-        pair_lpm_functions_g4<real_t>(xi_s, gs, phis, el, eps, gamma_energy, lpm_energy);
+        pair_lpm_functions<real_t>(xi_s, gs, phis, el, eps, gamma_energy, lpm_energy);
         xs = (eps * eps + epsm * epsm) * (real_t(2.) * phis + gs)
                  * (real_t(0.25) * phi1 - ln_z13 - fc) / real_t(3.)
              + real_t(2.) * dum * gs * (real_t(0.25) * phi2 - ln_z13 - fc) / real_t(3.);

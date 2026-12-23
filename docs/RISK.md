@@ -5878,6 +5878,7 @@ the right size; what is left is about a fifth of the effect.
    undiagnosed since it was measured. B1's world is air and its envelope is 12 cm of water in
    30 cm of it. Against it: that finding is for the NEGATIVE of each pair only, and this is both
    charges.
+   (CLOSED by V1043: the table lacked the join of the two ionisation models at 2 MeV*m/m_p.)
 
 Neither candidate explains a charge-blind 0.6% on its own, which is why this is written up
 rather than attributed. What would separate them is the measurement P14's `ref/chargeodd/`
@@ -15571,6 +15572,8 @@ deuteron, triton and He3 are unchanged (`test_hadron_range`'s rows read as befor
 bands 0.000%. What remains is the antiproton's own charge-odd air anomaly in its node values (15.2%
 dE/dx, 10.0% range in 2-100 MeV on its own row), through a spline instead of a chord: 18.8% at worst
 in air. Perturbed (`dedx_for` back to `dedx_at`): the four 1-10 keV bands fail at the new 0.2% limit.
+(CLOSED by V1043: that anomaly was the missing join of ICRU73QO and Bethe-Bloch, `1 + del/e`; the nodes
+are Geant4's to 1e-9 since.)
 
 ### V243: the strange species on tracks - two steppers, the K0's extra deviate, and what is still refused by name
 
@@ -15608,7 +15611,8 @@ to switch the balance off for the rest of it).
 **The loss tables** (`test_hadron_range`, `strange_hadron_tables.csv`, 11,844 points): the positive
 four on the proton's numbers band for band (worst 1.06% dE/dx, 0.55% range, both at the Bragg/
 Bethe-Bloch boundary, as the deuteron and triton); the negative four exact below 2 MeV and carrying
-the antiproton's own air anomaly above (V242).
+the antiproton's own air anomaly above (V242) - closed by V1043, the missing join of the
+two models.
 
 **Refused by name, where they remain.** `kAntiNeutronSecondary` (P23c's species; a daughter of
 anti_lambda and through it anti_sigma0 and anti_xi0, and an FTFP product) and `kBcHadronSecondary`
@@ -22998,3 +23002,22 @@ corrections there are +6e-4 for the alpha and -9e-4 for GenericIon's scaled spec
 
 He3's +2.5% in P59's table is therefore NOT explained by this (it was 1.9 sigma). Every row in V1042
 moves by less than 0.05% from it.
+
+### V1044: the relativistic bremsstrahlung cross section was 0.11% high at 100 TeV under a 0.5% limit - Geant4 interpolates its LPM functions linearly between nodes 0.01 apart, and the port evaluated them and said that is the same (P52)
+
+Found by asking, after V1043, which other tests hold a limit above their own error without a cause.
+`tests/test_brems_rel.cu` compares nine-digit numbers of `G4eBremsstrahlungRelModel` and allowed 0.5%; the
+cross section was off by 1.079e-3 at 1e8 MeV in bone, growing with the energy, and the dE/dx not at all.
+
+`GetLPMFunctions` reads G(s) and phi(s) off a table of 201 nodes below s = 2, and above it an asymptotic
+form with 0.01190476 and 0.0230655 where the node function has 0.011905 and 0.023065. The port's comment
+said evaluating directly "gives the same values without a table". It does not: below s = 0.01 the
+chord from zero stands in for 6s(1 - pi s). Now `em::lpm_functions_of_s`, the two nodes evaluated in place.
+After: cross section 3.5e-9, dE/dx 1.4e-8 (the file's digits); the limit is 2e-8 and the old
+function fails it. It enters where the LPM effect is on; the change is 7e-6 at 27 GeV and 1.2e-4 at
+840 GeV in bone, so no beam of the gate or the sweep should move by more than a last digit.
+
+`sample_pair_production` read the same function above 100 GeV, which docs/PORTED.md 4.1 had by name. It now
+reads the pair model's own table, as the rate has since P26, and the other function is gone. The sampled
+energy split has NO comparison with Geant4 above 100 GeV: what holds it is that the rate and the sampler
+call one function, and the rate is compared.

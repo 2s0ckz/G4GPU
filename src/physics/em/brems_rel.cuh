@@ -105,9 +105,8 @@ __host__ __device__ inline void rel_brem_screening(real_t& phi1, real_t& phi1m2,
 }
 
 /// LPM suppression functions G(s) and phi(s).
-/// Verbatim from G4eBremsstrahlungRelModel::ComputeLPMGsPhis. Geant4 tabulates these at
-/// initialisation and interpolates; evaluating them directly gives the same values without
-/// a table, and at these energies the call count is negligible.
+/// Verbatim from G4eBremsstrahlungRelModel::ComputeLPMGsPhis. These are the values Geant4 puts at the
+/// NODES of a table; no differential cross section reads them directly - see lpm_functions_of_s.
 template <typename real_t>
 __host__ __device__ inline void lpm_gs_phis(real_t& gs, real_t& phis, real_t s) {
   constexpr real_t pi = real_t(3.14159265358979323846);
@@ -147,6 +146,32 @@ __host__ __device__ inline void lpm_gs_phis(real_t& gs, real_t& phis, real_t s) 
   }
 }
 
+/// G(s) and phi(s) as the cross section reads them. Verbatim from
+/// G4eBremsstrahlungRelModel::GetLPMFunctions: LINEAR between nodes 0.01 apart below s = 2
+/// (`fISDelta` 100, `fSLimit` 2), and above it an asymptotic form whose constants are not the ones
+/// ComputeLPMGsPhis uses. Below s = 0.01 the chord from zero replaces 6s(1 - pi s), up to 3% lower.
+/// This header evaluated the functions directly until P52 and said that gives the same values; it put
+/// the photon cross section 0.11% high at 100 TeV (docs/RISK.md V1044). Both nodes are evaluated here
+/// rather than stored: the same numbers, and no table to carry to the device.
+template <typename real_t>
+__host__ __device__ inline void lpm_functions_of_s(real_t& gs, real_t& phis, real_t s) {
+  if (s < real_t(2)) {
+    real_t val = s * real_t(100);
+    const int ilow = static_cast<int>(val);
+    val -= real_t(ilow);
+    real_t g0, p0, g1, p1;
+    lpm_gs_phis(g0, p0, real_t(ilow) / real_t(100));
+    lpm_gs_phis(g1, p1, real_t(ilow + 1) / real_t(100));
+    gs = (g1 - g0) * val + g0;
+    phis = (p1 - p0) * val + p0;
+  } else {
+    real_t ss = s * s;
+    ss *= ss;
+    phis = real_t(1) - real_t(0.01190476) / ss;
+    gs = real_t(1) - real_t(0.0230655) / ss;
+  }
+}
+
 /// xi(s), G(s), phi(s) for one photon energy.
 /// Verbatim from G4eBremsstrahlungRelModel::ComputeLPMfunctions.
 template <typename real_t>
@@ -175,7 +200,7 @@ __host__ __device__ inline void lpm_functions(real_t& xi_s, real_t& gs, real_t& 
   } else if (s_hat > el.var_s1) {
     xi_s = real_t(1) + log(s_hat) * el.il_var_s1;
   }
-  lpm_gs_phis(gs, phis, s_hat);
+  lpm_functions_of_s(gs, phis, s_hat);
   if (xi_s * phis > real_t(1) || s_hat > real_t(0.57)) { xi_s = real_t(1) / phis; }
 }
 
