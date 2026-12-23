@@ -617,8 +617,9 @@ int main() {
   //
   // So the geometry here is that: a water world, and a box of water or bone whose face is 1 um
   // ahead. The assertions are the tape's: every track takes a 1 um Transportation step first, the
-  // envelope keeps the 1 um's loss (Geant4's three tracks are 4.97-5.10 MeV and 0.71-0.75 MeV; the
-  // mean here must be within 5% of their mean), and the box receives the rest. With the floor
+  // envelope keeps the 1 um's loss (Geant4's mean over 182 and 181 such tracks, P52: 5.1140 +/- 0.0055
+  // and 0.7594 +/- 0.0020 MeV; the mean here must be within 1.5% of it, four standard errors for C12.
+  // The three tracks above had stood for that mean, read 1.3% and 2.8% low, and needed 5%), and the box receives the rest. With the floor
   // back the box receives NOTHING and every row fails by 100%.
   std::printf("\n-- 7. a nucleus fired 1 um before a boundary crosses it --\n");
   {
@@ -629,11 +630,11 @@ int main() {
          data::kWater, /*score_index=*/0},
     };
     struct Row { int z, a; const char* name; real_t ekin; int mat; double g4_env; };
-    // Geant4's envelope loss, the mean of the tape's three tracks.
+    // Geant4's envelope loss: b1mat, /tracking/verbose 1, the primaries that meet the face.
     const Row rows[] = {
-        {26, 56, "Fe56 water", real_t(56), data::kWater, (5.097 + 4.972 + 5.064) / 3.0},
-        {26, 56, "Fe56 bone", real_t(56), data::kBoneCompact, (5.097 + 4.972 + 5.064) / 3.0},
-        {6, 12, "C12 water", real_t(12), data::kWater, (0.7521 + 0.7132 + 0.7417) / 3.0},
+        {26, 56, "Fe56 water", real_t(56), data::kWater, 5.1140},
+        {26, 56, "Fe56 bone", real_t(56), data::kBoneCompact, 5.1140},
+        {6, 12, "C12 water", real_t(12), data::kWater, 0.7594},
     };
     constexpr int kN = 200;
     for (const Row& r : rows) {
@@ -683,7 +684,7 @@ int main() {
         fail("%s: %d of %d tracks did not end their first step on the boundary 1 um ahead",
              r.name, first_not_boundary, kN);
       }
-      if (std::fabs(env / r.g4_env - 1.0) > 0.05) {
+      if (std::fabs(env / r.g4_env - 1.0) > 0.015) {
         fail("%s: the 1 um before the face kept %.4f MeV and Geant4's tape %.4f MeV", r.name,
              env, r.g4_env);
       }
