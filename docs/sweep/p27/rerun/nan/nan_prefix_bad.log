@@ -1,0 +1,91 @@
+QBBC: EM standard physics is active (photoelectric, Compton, Rayleigh, pair,
+      bremsstrahlung, annihilation, multiple scattering, continuous ionisation).
+      Transported: gamma e- e+ mu- mu+ pi+ pi- kaon+
+                   kaon- proton anti_proton alpha He3 GenericIon neutron pi0
+                   deuteron triton kaon0L kaon0S lambda sigma+ sigma- xi-
+                   sigma0 xi0 omega- anti_lambda anti_sigma+ anti_sigma0 anti_sigma- anti_xi0
+                   anti_xi- anti_omega- anti_neutron anti_deuteron anti_triton anti_He3 anti_alpha eta
+                   eta_prime
+      DECAY is active (G4Decay: in flight for pi+- pi0 K+- mu+- and the neutron, at
+      rest for pi+ K+ mu+ - and, in stage 1, for the negatives too, because stage 1
+      is compared against a Geant4 run with the three at-rest captures inactivated).
+      hadELASTIC is active for every charged hadron Geant4 gives it to, with
+      CoulombScat beside it, and the recoil NUCLEUS it makes is transported - as
+      itself for the five light nuclei and as a GenericIon carrying its own (Z, A)
+      for everything heavier.
+      What is still MISSING is the inelastic reactions (P9-P11), the capture of a
+      stopped negative hadron (P12), the gamma-/electro-/muon-nuclear processes
+      (P13), the ion's own ionElastic, and the neutron's general process - so a
+      neutron has no cross section at all and streams to the world boundary or dies
+      on the 10 us tracking cut, which is what a Geant4 neutron does with
+      NeutronGeneralProc inactivated. Neutrinos are counted as carrying their energy
+      out of the event. Any other primary is refused at /run/beamOn rather than
+      transported as something it is not. What a hadronic process the transport
+      reaches and cannot apply costs is counted BY NAME and printed at the end of the
+      run, with the energy it took with it. See docs/HADRONIC_PLAN.md and
+      docs/PORTED.md 2.1.5 to 2.1.7.
+/B1/det/material: Shape2 (the scoring volume) will be G4_WATER
+geometry: 4 volumes, 3 materials, 1 scorer(s)
+cuts: 0.7 mm range -> [0] e- 0.00099 MeV, gamma 0.00099 MeV [1] e- 0.2776 MeV, gamma 0.002526 MeV [2] e- 0.3013 MeV, gamma 0.002284 MeV
+GPU: NVIDIA TITAN V (device 0 of 1), CC 7.0
+photoelectric: 7 elements, 13129 tabulated points
+e+- tables: dE/dx, range and inverse range for e- and e+, 3 materials,
+  85 bins (100 eV to 100 TeV, 7 per decade, cubic spline), 213.2 KiB
+bremsstrahlung: 7 Seltzer-Berger element tables, 441 energy bins
+rayleigh: 7 elements, 2343 tabulated points
+msc: Urban transport mfp for 3 materials, 240 energy bins, 124.3 KiB
+msc: WentzelVI transport mfp for e+- above 100 MeV, 3 materials, 43 bins, 43.4 KiB
+e+- integral approach: eIoni and eBrem lambda tables for 3 materials (296 kB), e- eIoni type 1, eBrem type 2
+hadElastic tables: 0.27 MB - BGG nucleon 3352 B, BGG pion 4600 B, 14 G4ElasticData (19936 B each)
+note: G4PARTICLEXSDATA names G4PARTICLEXS3.1.1, using G4PARTICLEXS4.0 - the higher version, which is
+      the one ref/oracle/run.bat sets and the oracle was produced from.
+neutron tables: 8.378 MB - G4NeutronElasticXS and G4NeutronCaptureXS on the device, G4NeutronGeneralProcess 401+71 nodes x 3 materials
+inelastic tables: 3.46 MB - 5 G4ParticleInelasticXS data sets (p, d, t, He3, alpha), G4BGGPionInelasticXS 4600 B
+photo-/lepto-nuclear tables: 3.02 MB - G4GammaNuclearXS loaded, G4KokoulinMuonNuclearXS 45968 B, G4MuonVDNuclearModel sampling table 2342408 B, G4GammaGeneralProcess table 9 built, its other tables built and READ
+level data: 0.86 MB - 333 managers, 15790 levels (32 B each), 23206 transitions (16 B each), 3188 index entries
+flat Binary tail pool: 4096 entries of 88304 B + 256 emission buffers of 68568 B + 32 continuation workspaces, 379.1 MB (docs/RISK.md V326)
+flat light-ion reaction: 64 larger records of 451616 B (1,024 tracks, 8,192 collisions), 27.6 MB, for the reactions that would outgrow theirs (docs/RISK.md V331)
+flat light-ion tail pool: 1024 entries of 177360 B + 128 emission buffers of 68568 B + 32 continuation workspaces, 198.1 MB (docs/RISK.md V326)
+flat light-ion reaction: 2048 lanes of 98772 B, 421.6 MB, K = 160 (docs/RISK.md V310)
+flat Binary cascade: 16384 lanes of 39452 B (a record 39352 B), 1004.8 MB, K = 64 time steps (docs/RISK.md V308)
+batch: 1677056 events (auto) - 3.17 GB of track buffers, 55% of 6.91 GB free
+track pool: 6708224 live slots per side (4.0 per event), 3.17 GB total
+interaction slots: 688, sized to the card - 3.22 GB free before the pool, 1.88 GB kept for the stack raise (28672 B a thread x 163840 threads) and 0.50 GB of margin (docs/RISK.md V285)
+interaction pool: 688 slots of 1617672 B + FTFP's 671280 B on 128 of them = 1143.4 MB; queue 140778 entries of 408 B = 54.8 MB
+photo-/lepto-nuclear queue: 131072 entries = 51.0 MB; drain frames 11824 B (photonNuclear) and 4048 B (lepto-nuclear) against the 16384 B stack
+device stack raised to 28672 B a thread for the interaction kernels - run_interaction<kAtRest>'s frame is 21472 B - 0.30 GB of 12.00 GB left (docs/RISK.md V190, V196)
+deferred drain: 638525 interactions waited, drained in 95 launches of the pending ring (at most 256 iterations, 16384 entries; docs/RISK.md V294)
+throttled: 330688899 track-steps deferred to a later iteration (pool 4.0 per event)
+carried away: 434958 particles, 2.00626e+07 MeV total (not deposited, not transported)
+              nu_e         133263
+              anti_nu_e    931
+              nu_mu        164886
+              anti_nu_mu   135878
+neutron time cut: 149540 neutrons killed past 10 us, 0.00130744 MeV discarded
+                  (G4NeutronGeneralProcess deposits nothing here - see step_neutral)
+neutron general process: 11.1.1 order, a neutron alive in 673 of 1473 iterations - 11.1.1 (G4NeutronGeneralProcess as it ships: the count carried on the track and a step that ended on a boundary charged at the NEXT material's mean free path; ref/b1ngp B1NGP_PATCH=0)
+flat Binary cascade: 339089 entries, 339089 finished on 16384 lanes in 6313 rounds (54369 launches); handed to the thread path: 0 straggler, 0 capacity, 0 refused, 0 hydrogen, 0 PreCompound, 0 re-entry; 17588165 tail waits (docs/RISK.md V309)
+flat light-ion reaction: 14282 entries, 1932 finished on 2048 lanes in 2712 rounds (22384 launches); handed to the thread path: 0 straggler, 0 capacity, 0 refused, 12350 fusion, 0 re-entry; 33570 tail waits (docs/RISK.md V310)
+interactions: 857592 queued in 376 chunk launches over 688 slots (1249.8 MB); the busiest iteration queued 10396 (7.4% of the 140778-entry queue)
+photo-/lepto-nuclear: 2374 photonNuclear and 83 electron-/positron-/muonNuclear interactions drained on the device in 2216 launches; 3849 photon interactions >= 100 MeV whose photonNuclear share went to conversion (G4GammaGeneralProcess 11.1.1, docs/RISK.md V207); the deepest iteration queued 24 of the 131072-entry queue; a hadron was alive - P15's read-back - in 1473 of 1473 iterations
+photo-/lepto-nuclear: 1 of the photonNuclear interactions were table 9's edge - selected by G4GammaGeneralProcess's linear table where the photo-nuclear cross section is exactly zero, and applied to the material's first element as Geant4's SampleZandA applies them
+stack: 28672 B a thread reserved off run_interaction<kAtRest>, and no launch needed more
+
+--------------------End of Global Run-----------------------
+ The run consists of 1136680 anti_xi0 of 1 GeV
+ Cumulated dose per run, in scoring volume : -nan(ind) picoGy rms = 0 picoGy
+------------------------------------------------------------
+
+mass of scoring volume = 936 g, edep = -nan(ind) eV
+scaled to 10k events: -nan(ind) pGy  +/- 0 (this run)
+Geant4 11.1.1        : no reference quoted - the stored number is for B1's own 6 MeV gamma beam.
+                       For this beam, run the same macro against a real Geant4 build of B1
+                       (ref/run/runb1.bat) and compare; note that B1's physics list is QBBC,
+                       whose hadronic processes this transport does not have. See ref/b1hadron/.
+
+event loop 100011 ms for 1136680 events = 11365.6 events/s
+time 99888.3 ms for 1136680 events = 11379.5 events/s   (1.40695e+06 track-steps/s)
+total track-steps 140537346 = 123.638 per event; max iterations per batch 1473
+flat light-ion reaction: 0 reactions that would outgrow their record continued on a larger one in 0 launches, 0 set-ups there on the lane's sampling, 0 handed back from it (docs/RISK.md V331)
+flat light-ion tails: 1932 on the pool in 92 launches (21.0 a launch), 0 on slots in 0 launches; 0 continued on a slot-sized workspace, 0 handed back past the continuation's bound (docs/RISK.md V326)
+flat Binary tails: 331810 on the pool in 198 launches (1675.8 a launch), 7279 on slots in 93 launches; 0 continued on a slot-sized workspace, 0 handed back past the continuation's bound (docs/RISK.md V326)
