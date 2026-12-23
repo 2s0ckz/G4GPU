@@ -36,12 +36,12 @@ my ($g, $p) = (rd($ARGV[0]), rd($ARGV[1]));
 sub ms { my ($r, $i, $N) = @_; return (0,0) unless $r && $N; my $m = $r->[$i]/$N;
   my $v = ($r->[$i+1]/$N - $m*$m)/$N; return ($m, $v > 0 ? $v : 0); }
 for my $id (sort { $a <=> $b } keys %$g) {
-  next unless $p->{$id}; my ($a, $b) = ($g->{$id}, $p->{$id});
-  printf "\ncase %d %s: G4 %d (%d none), port %d (%d none)\n", $id, $a->{h}, $a->{N}, $a->{none}, $b->{N}, $b->{none};
-  my %k = map { $_ => 1 } (keys %{$a->{k}}, keys %{$b->{k}});
+  next unless $p->{$id}; my ($ga, $pb) = ($g->{$id}, $p->{$id});
+  printf "\ncase %d %s: G4 %d (%d none), port %d (%d none)\n", $id, $ga->{h}, $ga->{N}, $ga->{none}, $pb->{N}, $pb->{none};
+  my %k = map { $_ => 1 } (keys %{$ga->{k}}, keys %{$pb->{k}});
   for my $k (sort { $a <=> $b } keys %k) {
     my @l;
-    for my $i (0, 2) { my ($x,$vx) = ms($a->{k}{$k},$i,$a->{N}); my ($y,$vy) = ms($b->{k}{$k},$i,$b->{N});
+    for my $i (0, 2) { my ($x,$vx) = ms($ga->{k}{$k},$i,$ga->{N}); my ($y,$vy) = ms($pb->{k}{$k},$i,$pb->{N});
       my $z = ($vx+$vy) > 0 ? ($y-$x)/sqrt($vx+$vy) : 0; push @l, [$x,$y,$z]; }
     next if abs($l[0][2]) < $min && abs($l[1][2]) < $min;
     printf "  %-16s n %10.4f %10.4f %+7.1f   KE %11.4f %11.4f %+7.1f%s\n", $name{$k} // $k,
