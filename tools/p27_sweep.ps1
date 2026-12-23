@@ -61,7 +61,20 @@ param(
   [double]$CpuCapMin = 10,       # a box row, Real of both runs
   [double]$SerialCapMin = 20,    # a serial row, User of both runs
   [double]$RmsTarget = 0.0095,
-  [long]$StartOverride = 0
+  [long]$StartOverride = 0,
+  # THE CARD LESSON (the lead, 2026-11-24): a run released out\gpu.lock and the next one re-took it
+  # within milliseconds, so no other package queued on the lock could get the card while a sweep
+  # ran. -LockPauseSec waits this long before EVERY take (P59 ran with 60); 0 keeps the driver as
+  # P27 ran it. -LockName is what the lock file names (the package), and the finally block deletes
+  # only a lock that names it.
+  [int]$LockPauseSec = 0,
+  [string]$LockName = "P27",
+  # A run whose drain loop abandoned at least this many tracks at its 20,000-iteration bound (V277)
+  # was stopped part-way: P43 saw 6.7 million, the whole pool, on lead's neutron and He3 rows, and
+  # the dose of such a run is not physics (-26% to -76%). It is booked as the failed status
+  # "drain-bound", so that no count at or above it is tried again and the row's dose is its largest
+  # clean run. One or two abandoned tracks (a stuck track: P27's twelve rows) stay "ok".
+  [long]$DrainBoundTracks = 1000
 )
 
 $ErrorActionPreference = "Stop"
@@ -225,9 +238,10 @@ function Clear-PortEnv {
 function Invoke-Port([pscustomobject]$row, [long]$n) {
   $mac = New-Macro $row "port" @($n)
   $log = Join-Path $logDir ("{0}_port_{1}.log" -f $row.Key, $n)
+  if ($LockPauseSec -gt 0) { Start-Sleep -Seconds $LockPauseSec }
   $wait = 0
   while (Test-Path $gpuLock) { $wait++; if ($wait -eq 1) { Write-Host "  waiting for out\gpu.lock: $(Get-Content $gpuLock -TotalCount 1)" }; Start-Sleep -Seconds 30 }
-  Set-Content -Path $gpuLock -Value ("P27 {0} {1} {2}" -f $row.Key, $n, (Get-Date -Format "yyyy-MM-dd HH:mm:ss"))
+  Set-Content -Path $gpuLock -Value ("{0} {1} {2} {3}" -f $LockName, $row.Key, $n, (Get-Date -Format "yyyy-MM-dd HH:mm:ss"))
   $peak = 0.0; $killed = $false; $sw = [Diagnostics.Stopwatch]::StartNew()
   try {
     Clear-PortEnv
@@ -244,7 +258,7 @@ function Invoke-Port([pscustomobject]$row, [long]$n) {
   } finally {
     $sw.Stop()
     Remove-Item Env:\G4GPU_HADRONIC_STAGE -ErrorAction SilentlyContinue
-    if ((Test-Path $gpuLock) -and ((Get-Content $gpuLock -TotalCount 1) -like "P27 *")) { Remove-Item $gpuLock }
+    if ((Test-Path $gpuLock) -and ((Get-Content $gpuLock -TotalCount 1) -like "$LockName *")) { Remove-Item $gpuLock }
   }
   $t = @(Get-Content $log) + @(Get-Content "$log.err" -ErrorAction SilentlyContinue)
   $h = @{ side = "port"; tier = $Tier; key = $row.Key; species = $row.Sp.Name; class = $row.Sp.Class
@@ -275,6 +289,7 @@ function Invoke-Port([pscustomobject]$row, [long]$n) {
   $status = "ok"
   if ($killed) { $status = "killed-host-6GB" }
   elseif ($p.ExitCode -ne 0) { $status = "exit-$($p.ExitCode)" }
+  elseif ([long]$h.abandoned -ge $DrainBoundTracks) { $status = "drain-bound" }
   elseif ($d.Count -eq 0) { $status = "no-dose" }
   elseif ($null -eq $h.ev_s) { $status = "no-rate" }
   $h.status = $status
@@ -496,6 +511,10 @@ if ($Report) {
       if ([long]$p.refused_species -gt 0) { $led += "species refused $($p.refused_species) ($($p.refused_species_mev) MeV)" }
       if ([long]$p.abandoned -gt 0) { $led += "abandoned $($p.abandoned)" }
     }
+    # The runs the engine refused or truncated (the pool FATAL's exit code, the paging guard, the
+    # drain bound), by count, so that a row's table line says when its dose is not its largest run.
+    $fails = @($all | Where-Object { $_.side -eq "port" -and $_.key -eq $r.Key -and $_.status -ne "ok" } | Sort-Object { [long]$_.events })
+    if ($fails.Count -gt 0) { $led += "failed: " + (($fails | ForEach-Object { "{0:N0} {1}" -f [long]$_.events, $_.status }) -join ", ") }
     $ledS = if ($led.Count -gt 0) { $led -join "; " } else { "0" }
     $pe = if ($p) { "{0:N0}" -f [long]$p.events } else { "-" }
     $be = if ($bx) { "{0:N0}" -f [long]$bx.events } else { "-" }
