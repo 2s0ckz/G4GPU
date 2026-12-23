@@ -1,0 +1,2 @@
+P58 predictions, written 2026-12-23 17:55, before any engine build with the fixes. ref/b1mat with /B1/fault/residual and /B1/fault/kaonPreco.
+row                                P59 port vs G4   R: levels      K: kaon model  D: refused   | port change     | predicted vs G4 
