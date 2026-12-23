@@ -22906,7 +22906,7 @@ leaves the far face, its secondaries discarded. The reference is Geant4 11.1.1's
 4. Prediction: e+ 0.71 against 0.68, about 80 standard deviations at this size; e- moves by under 0.005.
 
 **THE ANSWER: THE FIX IS RIGHT.** `tests/lepton_exit.cuh`, 1,000,000 of each particle a side; the port's step function run
-on the processor, from the same headers (the run on the card is recorded below when it is done). Port / Geant4, in brackets the standard deviations of the
+on the processor, from the same headers (the card's run follows the table). Port / Geant4, in brackets the standard deviations of the
 difference:
 
 | | through the slab | mean cosine | chi-square of 39 |
@@ -22916,6 +22916,9 @@ difference:
 | e+, OLD table | 0.92223 / 0.92510 (**-7.6**) | 0.77204 / 0.78042 (**-20.9**) | 452.9 (**+16.8**) |
 | e-, OLD table | 0.91844 / 0.91799 (+1.2) | 0.74530 / 0.74503 (+0.6) | 29.6 (-1.1) |
 
+On the Titan V, 1,048,576 of each with the new table: e+ +2.3, -1.4, +0.2 and e- +0.8, +0.5, -0.9; blocks 1 to 6 of
+`test_lepton_transport` pass. The old table was not run on the card.
+
 Six of six within 3.5 with the new table; the old one misses the e+ mean by 21, and nothing else in the headers
 differs. The prediction of the size was wrong, though: 0.0078 in the mean cosine, not 0.03 (0.71 and 0.68 were 0.78 and
 0.77). It came from one length for the
@@ -22923,7 +22926,12 @@ whole band, 13 to 10 MeV, without the steps and the straggling; which of the two
 
 **What a larger run adds** (4,000,000 / 8,000,000, other seeds): the mean cosines agree to 0.0001 (+0.4 and
 +0.1), and two small differences stand out that are not this table's: +0.0003 and +0.0005 of the leptons more go through (2.1
-and 3.1) and they leave with 5 and 3 keV less (3.1 and 1.8), 0.1% of what they lose. Not explained.
+and 3.1) and they leave with 5 and 3 keV less (3.1 and 1.8), 0.1% of what they lose. Not explained. It was there before:
+the old table, the same size, has e- +0.0005 (2.8) too, and an e- never sees a difference between the tables above 1%.
+What is left to look at, in the order a run could tell them apart: the fluctuation of the energy loss in 0.1 mm steps (more would go
+through AND with less energy, as seen); the large-angle tail, whose losses are the ones that turn back (fewer turned
+back is more through, but says nothing of the energy); the lateral displacement at the last step. dE/dx is not one of them (8e-6).
+None of the three was tried.
 
 **A trap for the next test that makes its own lead.** `data::add_material` leaves Sternheimer's tabulated
 density-effect numbers to its caller and fits them otherwise. Without them the collision loss in lead is 2.7% high at 10 MeV,
