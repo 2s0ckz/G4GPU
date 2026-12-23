@@ -22862,6 +22862,7 @@ seeds", the "five seeds" of V66 and V96 and the like. A paired before-and-after 
 says what the change did on those showers, with fewer independent samples than it claims.
 **Until it is fixed:** seeds that are multiples of 16777216 with at most that many events a run, or several
 `/run/beamOn` in one process, which continue the stream. The fix and the reruns are P64's.
+**Fixed by P64: V1122.** Any two seeds are independent from there on.
 
 ### V1120: the NaN dose was Geant4's own 0/0, which Geant4's G4DynamicParticle turns into a hadron at rest and the port's FTF emitter did not (P64)
 
@@ -22912,23 +22913,23 @@ score of NaN is added to the sum and printed, and `NaN > 0` being false, B1's rm
 action:
 - **every track written into the pool** - a primary when it is seeded, a secondary at birth, a survivor
   after each step - in the kernel, `TrackBuffer::append`: one sum over position, direction, energy and
-  time, one comparison. The first one's event, species, energy, step, key and creator are kept. This is the
-  check that sees a NaN born OUTSIDE every scoring volume, where the dose stays finite and is short of the
-  shower;
+  time, one comparison. The first one's event, species, energy, step, key and creator are kept. This is
+  the check that sees a NaN born OUTSIDE every scoring volume, where the dose stays finite and is short
+  of the shower;
 - **every event's score of every scorer, and its neutrino energy**, on the host when a window closes;
 - **the run's own sums**: the voxel cells, the energies of refused secondaries and of refused
   interactions, the neutron time cut's energy. These hold no event number; the message says so.
 
 The run then ends with exit code 4 (1 is a CUDA error, 2 a refused input, 3 lost tracks) and a message
 with "FATAL" in it, which the gate and the drivers already look for: what was not finite, the event's
-number in the run and its position in the stream of which seeds, so it can be run again alone. The
-event is not skipped or zeroed: leaving out the events that failed is a biased sample.
-`b1_gpu_sched`, which has its own loop, checks its events the same way.
+number in the run and its position in the stream of which seeds, so it can be run again alone. The event
+is not skipped or zeroed: leaving out the events that failed is a biased sample. `b1_gpu_sched`, which
+has its own loop, checks its events the same way.
 
 **Tests.** `tests/test_nonfinite.cu` runs itself ten times: no NaN (must finish with a dose), a user's
 generator that returns a NaN energy for event 777, and one NaN put into the pool, into two events'
-scores, the neutrino column, a voxel cell and the three ledgers. **The ten cases have not been run yet: the engine is being built.**
-The gate asks the same of `g4dose` with one event's score.
+scores, the neutrino column, a voxel cell and the three ledgers. **The ten cases have not been run yet:
+the engine is being built.** The gate asks the same of `g4dose` with one event's score.
 
 The cost of the track check on the card is not measured yet.
 
@@ -22936,17 +22937,18 @@ The cost of the track check on the card is not measured yet.
 
 **The change** (`src/core/rng.cuh`). Philox4x32 takes a 128-bit counter and a 64-bit key. The key was a
 constant and the seed was XORed into a counter word, the primary's track key, where it permutes the
-events. The seed is now in the key (`run_key_of`): Philox is a different permutation of the counters
-for every key, which is what the key is for. The primary's track key is its position alone. **The
-default seed 0xF00D maps to the key words that were the constant, and its track keys are unchanged, so
-every stream recorded with it is the same to the bit**: by construction and in `test_seeds`; the gate's own runs are not repeated yet. Every other seed gives new showers.
+events. The seed is now in the key (`run_key_of`): Philox is a different permutation of the counters for
+every key, which is what the key is for. The primary's track key is its position alone. **The default
+seed 0xF00D maps to the key words that were the constant, and its track keys are unchanged, so every
+stream recorded with it is the same to the bit**: by construction and in `test_seeds`; the gate's own
+runs are not repeated yet. Every other seed gives new showers.
 
 **Two more ways the streams repeated, closed with it.**
 - `/random/setSeeds a b` used `a` alone. Two runs with (1, 5) and (1, 6) were the same run. `b` is the
-  second key word now, for the device and for the host engine; 0, or no second number, is what
-  one number always was. A number that does not fit 32 bits is refused rather than cut.
-  **A run recorded with two numbers does not come back**: P27's `20261121 27` and P59's
-  `285212672 9001` were the first number alone.
+  second key word now, for the device and for the host engine; 0, or no second number, is what one
+  number always was. A number that does not fit 32 bits is refused rather than cut. **A run recorded
+  with two numbers does not come back**: P27's `20261121 27` and P59's `285212672 9001` were the first
+  number alone.
 - The position is 32 bits, so a process that passed 2^32 = 4.3e9 primaries (some 15 minutes of the
   photon gate) started its own showers over. The part above 32 bits goes into the key; a window ends
   where it changes.
@@ -22956,28 +22958,31 @@ A second `/run/beamOn` in one process was right already: the position carries on
 **Every generator made from a track.** `transport_run_impl.cuh`: the gamma, lepton, hadron, neutral and
 strange steps; `transport_run_int_impl.cuh`: the interaction and the EM-extra drains;
 `flat_drain_kernels.cuh`: the claim, whose generator the flat cascade then carries; and
-`nucleus_factory.cuh`'s four streams, whose requests take the run key from the cascade's generator.
-All read `Scene::run_key`. `tests/test_seeds.cu` reads the sources for one that does not, because such a site
-would draw the default seed's numbers under every seed and no dose would show it. `b1_gpu_sched` has one
-fixed seed and no option for another, so it cannot collide with itself; it is unchanged.
+`nucleus_factory.cuh`'s four streams, whose requests take the run key from the cascade's generator. All
+read `Scene::run_key`. `tests/test_seeds.cu` reads the sources for one that does not, because such a
+site would draw the default seed's numbers under every seed and no dose would show it. `b1_gpu_sched`
+has one fixed seed and no option for another, so it cannot collide with itself; it is unchanged.
 
 **Tests.** `tests/test_seeds.cu`, host: 100 pairs of seeds (consecutive, one bit apart, random, second
 number only), a million events each, the first 128 bits every event draws compared as sets: **no shared
-event in 100 pairs** (with the seed taken out of the key again: all 100,000,000 shared, and the 2^32 check fails). The old key in the same count: seeds 1 and 2 share 100.0%, 61453 and 12345 98.3%.
-`tests/test_seed_spread.cu`, through the engine: a gun that draws nothing, seeds 1 to 20 at 100,000 events.
-On the engine of before P64 it FAILS as it should: all twenty seeds give 0.934095694 MeV per event, chi2 0.00 on 19
-(-9.1 sigma), where one run's own error is 0.005958. **On this engine it has not been run yet.**
+event in 100 pairs** (with the seed taken out of the key again: all 100,000,000 shared, and the 2^32
+check fails). The old key in the same count: seeds 1 and 2 share 100.0%, 61453 and 12345 98.3%.
+`tests/test_seed_spread.cu`, through the engine: a gun that draws nothing, seeds 1 to 20 at 100,000
+events. On the engine of before P64 it FAILS as it should: all twenty seeds give 0.934095694 MeV per
+event, chi2 0.00 on 19 (-9.1 sigma), where one run's own error is 0.005958. **On this engine it has not
+been run yet.**
 
-**What is left: two tracks of ONE run can share a key.** A secondary's key is a 32-bit hash of its parent's
-key, step and child index. Counted on 2e7 keys (4e6 primaries, four children each): 14,935 pairs. For a run of N tracks the chance that a
-given track shares its key with another is about N / 2^32: 2.3% at 1e8 tracks, 21% at 1e9. The two then
-draw the same numbers wherever their step counts and purposes coincide. Every track's own distribution stays
-exact, so no mean is biased; what suffers is the independence that the error bar assumes, and only between
-tracks of different events that also meet the same physics at the same step, so the variance is off by
-at most that fraction and in practice (a guess, not measured) far less. A 64-bit key would cost 4 bytes on
-each side of the pool per slot (236 bytes today, +1.7%) and one more word in every secondary's hash. There is a
-cheaper way that costs no memory: the event's position in Philox's second key word, so that a key can
-only be shared inside one event. Both move every digit of the default seed. Neither is done here.
+**What is left: two tracks of ONE run can share a key.** A secondary's key is a 32-bit hash of its
+parent's key, step and child index. Counted on 2e7 keys (4e6 primaries, four children each): 14,935
+pairs. For a run of N tracks the chance that a given track shares its key with another is about N /
+2^32: 2.3% at 1e8 tracks, 21% at 1e9. The two then draw the same numbers wherever their step counts and
+purposes coincide. Every track's own distribution stays exact, so no mean is biased; what suffers is the
+independence that the error bar assumes, and only between tracks of different events that also meet the
+same physics at the same step, so the variance is off by at most that fraction and in practice (a guess,
+not measured) far less. A 64-bit key would cost 4 bytes on each side of the pool per slot (236 bytes
+today, +1.7%) and one more word in every secondary's hash. There is a cheaper way that costs no memory:
+the event's position in Philox's second key word, so that a key can only be shared inside one event.
+Both move every digit of the default seed. Neither is done here.
 
 **The B1 gate on independent seeds.** Not run yet.
 
