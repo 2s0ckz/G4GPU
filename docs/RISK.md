@@ -22943,7 +22943,7 @@ P52 and P58 started. "Same" is no change beyond the statistics.
 | mu- 300 MeV, lead | +0.13 +/- 0.03% | +4.1 | -0.02 (switch: 0.15), inside +/- 0.10 |
 | kaon- 100 MeV, water | +0.01 +/- 0.28% | 0.0 | 0 to -0.5 (switch: 0.49 +/- 0.29) |
 | pi+ 300 MeV, bone | -0.47 +/- 0.13% | -3.7 | +0.03 (switch: 0.50 +/- 0.15), inside +/- 0.4 |
-| C12 300 MeV/n, water | +0.96 +/- 0.27% | +3.6 | no prediction: Geant4's switch not measured before the build. V1043 cannot close it: GenericIon's dE/dx is 1.4e-4 off there, and an alpha of the same energy per nucleon has its range off by 2.4e-4 |
+| C12 300 MeV/n, water | +0.96 +/- 0.27% | +3.6 | +0.36 +/- 0.45 (switch: off minus on +0.60 +/- 0.36, one run each of 500,000). V1043 does not reach it: GenericIon's dE/dx is 1.4e-4 off there and the range of an alpha of the same energy per nucleon 2.4e-4 |
 | proton 300 MeV, water | +0.13 +/- 0.08% | +1.6 | same |
 | proton 1 GeV, water | +0.03 +/- 0.20% | +0.1 | same |
 | pi+ 300 MeV, water | -0.20 +/- 0.22% | -0.9 | same |
@@ -22982,7 +22982,8 @@ off, blamed on a missing charge-odd term (V7, V46's note). Both were this. The o
 and Bethe-Bloch disagree most for a negative particle in air, and a missing join shows the whole of it.
 Its limits had been set to the measured errors, up to 25%; the verdict is now 3e-5 for every species and
 fails without the join. tests/test_hadron_lambda.cu holds the 40 tables' nodes (1e-8) and fails on
-all 40. The e+- table has always had its join (`data::brems_boundary`).
+all 40. tests/test_ion_transport.cu had it a third time: the scaled nuclei's dE/dx and range were 3.7% (Ca40)
+and 2.0% (Pb208) off in air under limits of 5%. They are 9.5e-6 and 7.2e-6 now, limits 3e-5. The e+- table has always had its join (`data::brems_boundary`).
 
 He3, d, t and the nuclei take their tables from the alpha's neighbours above by scaling, so all of them
 move; an ion's change is GenericIon's.

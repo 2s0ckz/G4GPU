@@ -586,11 +586,12 @@ int main() {
       }
       // dE/dx and range are the table's own accuracy times the effective charge's, and
       // `tests/test_hadron_range.cu` already bounds GenericIon's own row against Geant4 (0.001%
-      // at 1-10 keV, worse in the bands its own table reports). The limit here is what the
-      // SCALING adds on top of that, so it is the same order as that file's cells rather than
-      // machine precision. `q2_eff` IS machine precision: it is one closed-form function of
-      // (Z, A, material, E) with no table under it.
-      const double limit[3] = {0.05, 0.05, 1e-12};
+      // at 1-10 keV, worse in the bands its own table reports). The limit here was 5%
+      // until P52, "what the scaling adds on top", and 3.7% and 2.0% of it were the join of the two
+      // ionisation models that the table lacked (docs/RISK.md V1043). The scaling adds nothing.
+      // `q2_eff` IS machine precision: it is one closed-form function of (Z, A, material, E) with no
+      // table under it.
+      const double limit[3] = {3e-5, 3e-5, 1e-12};
       static const char* qn[3] = {"dE/dx", "range", "q2_eff"};
       for (int k = 0; k < 3; ++k) {
         std::printf("  worst %-7s %11.4e   %s\n", qn[k], worst[k], where[k]);
