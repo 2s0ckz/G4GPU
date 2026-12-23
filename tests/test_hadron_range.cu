@@ -194,6 +194,14 @@ struct Species {
 // and mu- rows rather than absorbed into a limit.
 //
 // Bands: 1-10 keV, 10-100 keV, 0.1-2 MeV, 2-100 MeV, 0.1-10 GeV.
+// P52 (docs/RISK.md V1043): WHAT WAS LEFT IS GONE. It was one thing in every row, the "charge-odd air
+// anomaly" included: `G4EmModelManager::FillDEDXVector` joins the two ionisation models at their
+// boundary with `1 + del/e` and this port's table did not. ICRU73QO and Bethe-Bloch disagree most for
+// a negative hadron in air, which is why it looked odd in the charge. Joined, all 25 species agree to
+// 0.001% in both quantities and every band, so the verdict below is `kJoined` for all of them; the
+// dE/dx and range columns of this table are the record of what it was and decide nothing.
+constexpr double kJoined = 3e-5;
+
 const Species kSpecies[] = {
     // ---- TRANSPORTED. Tolerances.
     //
@@ -571,15 +579,15 @@ int main() {
   for (int p = 0; p < kNPart; ++p) {
     for (int i = 0; i < nb; ++i) {
       const Cell& d = dcell[p * nb + i];
-      if (d.n > 0 && d.worst > kSpecies[p].dedx[i]) {
-        std::printf("  FAIL: %s dE/dx in %s is %.2f%%, limit %.1f%%  %s\n", kSpecies[p].name,
-                    bands[i].label, 100 * d.worst, 100 * kSpecies[p].dedx[i], d.where.c_str());
+      if (d.n > 0 && d.worst > kJoined) {
+        std::printf("  FAIL: %s dE/dx in %s is %.4f%%, limit %.3f%%  %s\n", kSpecies[p].name,
+                    bands[i].label, 100 * d.worst, 100 * kJoined, d.where.c_str());
         ++fails;
       }
       const Cell& r = rcell[p * nb + i];
-      if (r.n > 0 && r.worst > kSpecies[p].range[i]) {
-        std::printf("  FAIL: %s range in %s is %.2f%%, limit %.1f%%  %s\n", kSpecies[p].name,
-                    bands[i].label, 100 * r.worst, 100 * kSpecies[p].range[i], r.where.c_str());
+      if (r.n > 0 && r.worst > kJoined) {
+        std::printf("  FAIL: %s range in %s is %.4f%%, limit %.3f%%  %s\n", kSpecies[p].name,
+                    bands[i].label, 100 * r.worst, 100 * kJoined, r.where.c_str());
         ++fails;
       }
     }

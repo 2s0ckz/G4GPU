@@ -120,18 +120,20 @@ __host__ __device__ inline bool is_bragg_family(HadronIoniModel m) {
   return m == HadronIoniModel::kBragg || m == HadronIoniModel::kBraggIon;
 }
 
-/// Restricted ionisation dE/dx, MeV/mm, from whichever model applies.
+/// Restricted ionisation dE/dx, MeV/mm, from ONE NAMED model at an energy that need not be its own:
+/// the join of the two models in `build_hadron_range_table` asks both at the boundary (P52).
 ///
 /// @param cut the electron production threshold for this material, MeV. Energy transferred
 ///            above it leaves as a delta ray and is not part of this number.
 template <typename real_t>
-__host__ __device__ inline real_t hadron_ioni_dedx(const data::Material<real_t>& m,
-                                                   ParticleType type, real_t kinetic,
-                                                   real_t cut,
-                                                   const ShellTables<real_t>* shell) {
+__host__ __device__ inline real_t hadron_ioni_dedx_of(HadronIoniModel model,
+                                                      const data::Material<real_t>& m,
+                                                      ParticleType type, real_t kinetic,
+                                                      real_t cut,
+                                                      const ShellTables<real_t>* shell) {
   const ParticleDef<real_t> pd = particle_def<real_t>(type);
   if (pd.mass <= real_t(0) || kinetic <= real_t(0)) { return real_t(0); }
-  switch (hadron_ioni_model(type, pd, kinetic)) {
+  switch (model) {
     case HadronIoniModel::kMuBetheBloch:
       // `shell`, WHICH THIS DID NOT PASS. mu_bethe_bloch_dedx defaults it to null, and a null
       // shell pointer switches off two things inside it: the shell correction, which
@@ -165,6 +167,16 @@ __host__ __device__ inline real_t hadron_ioni_dedx(const data::Material<real_t>&
     default:
       return bragg_dedx(m, type, kinetic, cut);
   }
+}
+
+/// Restricted ionisation dE/dx, MeV/mm, from whichever model applies.
+template <typename real_t>
+__host__ __device__ inline real_t hadron_ioni_dedx(const data::Material<real_t>& m,
+                                                   ParticleType type, real_t kinetic,
+                                                   real_t cut,
+                                                   const ShellTables<real_t>* shell) {
+  return hadron_ioni_dedx_of(hadron_ioni_model(type, particle_def<real_t>(type), kinetic), m, type,
+                             kinetic, cut, shell);
 }
 
 /// Total dE/dx for the *range table*: ionisation only.
@@ -843,8 +855,27 @@ __host__ inline void build_hadron_range_table(const data::Material<real_t>* mats
       const real_t cut = (cuts != nullptr) ? cuts[m] : real_t(0.99e-3);
 
       // ---- dE/dx on Geant4's grid, and its spline.
+      //
+      // THE TWO MODELS ARE JOINED (P52, docs/RISK.md V1043). They disagree at the energy where one
+      // hands over to the other - an alpha's by 1.5% in water, GenericIon's by 2% - and
+      // `G4EmModelManager::FillDEDXVector` multiplies the upper one by `1 + del/e`,
+      // `del = (low/high - 1)*elow`, so that the table is continuous there and the shift dies as
+      // 1/e. A node AT the boundary belongs to the lower model (`e <= LowEdgeEnergy(k)`).
+      const ParticleDef<real_t> pd = particle_def<real_t>(pt);
+      const real_t elow = ioni_model_boundary<real_t>(pt, pd);
+      const HadronIoniModel high = hadron_ioni_model(pt, pd, elow);
+      const HadronIoniModel low = hadron_ioni_model(pt, pd, elow * real_t(0.5));
+      auto at_boundary = [&](HadronIoniModel k) {
+        return static_cast<double>(hadron_ioni_dedx_of(k, mats[m], pt, elow, cut, shell));
+      };
+      const double d_low = at_boundary(low), d_high = at_boundary(high);
+      const double join = (d_high > 0.0) ? (d_low / d_high - 1.0) * static_cast<double>(elow) : 0.0;
       for (int b = 0; b < kHadronRangeBins; ++b) {
-        y[b] = static_cast<double>(hadron_total_dedx(mats[m], pt, t.energy[b], cut, shell));
+        const double e = x[b];
+        const bool below = (e <= static_cast<double>(elow));
+        const double model = static_cast<double>(
+            hadron_ioni_dedx_of(below ? low : high, mats[m], pt, t.energy[b], cut, shell));
+        y[b] = below ? model : (1.0 + join / e) * model;
       }
       // Geant4 skips leading zero bins and rebuilds the vector on a shorter grid. That would be
       // a different table from this one, so a zero is refused rather than worked around - if a

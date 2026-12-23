@@ -3080,7 +3080,6 @@ for, not the numbers it built. The generator lands on the next whole UV sphere, 
 request - 80,656 rather than 40,000, and so on. The speedups are unaffected, since both columns
 measured the same geometry; the labels were wrong.
 
-
 ### V23: a worry implemented before it was tested, and the test that deleted it
 
 Two changes: per-class layers for voxel volumes, and a float render pass. The entry is about the
@@ -3164,7 +3163,6 @@ volumes appears twice in `Detectors()`, and the test's helper summed its scorer 
 in G4SDManager says in as many words. The helper was copied from `test_voxel_materials.cu`,
 where it was latent because that test scores one volume; both are fixed.
 
-
 ### V24: a rule extended in one place and left behind in another, twice
 
 Per-class layers (V23) made a volume's priority a function of the point. Two things that ask
@@ -3223,7 +3221,6 @@ Two things worth keeping. An assumption written in a comment is not a checked as
 this one had been read and reproduced rather than tested. And it surfaced because a message was
 made to say something specific: "[class 1]" was wrong in a way "[the phantom]" could never have
 been. A message that names the thing it is about is a test that runs every time anyone looks.
-
 
 ### V25: five reports, and the one that was flat against the thing it was blamed on
 
@@ -3308,7 +3305,6 @@ means is "3% of this and 97% of what is behind". The coverage now travels in the
 spare alpha byte. Worth noting: three resolve kernels had the same arithmetic and only the
 on-screen one was fixed at first, so the two used for offscreen export would have written a
 different picture from the one on screen. They share one function now.
-
 
 ### V26: a cheaper equivalent that was not equivalent, and the assertion that said so first run
 
@@ -4922,7 +4918,6 @@ Three things worth keeping:
 
 The B1 numbers after the fix are in the commit that made it.
 
-
 ### V44: every negative hadron, and a reference that disagrees with its own table
 
 V43 left one thing open with numbers on it: this port's mu+ dose agreed with Geant4 and its mu-
@@ -5039,7 +5034,6 @@ effect being tested, before running, and write it into the macro.** The same rul
 in `tools/compare_b1_beams.ps1` for timing - "the event count is part of the measurement, not a
 knob for how long you want to wait" - and it is just as true of a dose.
 
-
 ### V45: build scripts that compile a worktree against main
 
 Every driver build script in this repository hardcodes the absolute path of the primary
@@ -5083,7 +5077,6 @@ defaults below compute 6.0, and `tests/test_neutron.cu` fails to compile because
 `atomicAdd(double*, double)` does not exist there. What it reports is an overload-resolution
 error inside `src/core/track_buffer.cuh`, naming neither the architecture nor the flag.
 `build_all.bat`'s `TESTS_GPU` line already passes `-arch=sm_86`.
-
 
 ### V46: the negative of every charge pair is the second particle registered, and loses its spline
 
@@ -5248,7 +5241,6 @@ because every one of them tested a VALUE. A table is a value, a grid and an inte
 and the third is invisible to any comparison that evaluates both sides at the same point. The
 diagnostic that found it evaluates the derivative instead, and it is two columns.
 
-
 ### V47: a comment asserting a term is zero, above the code that drops it
 
 `em/wentzel_msc.cuh`'s `wv_sample_single` is `G4WentzelOKandVIxSection::SampleSingleScattering`
@@ -5300,7 +5292,6 @@ it checks is not sensitive to this.
 weaker claim than the code makes is protecting a gap, and a comment that explains why a term
 can be discarded is the one to re-read when the term turns out to matter. This one names the
 right variable, gives the right formula for it, and then asserts the wrong value.
-
 
 ### V48: the cut G4CoulombScattering hands its model is the proton's, and it gates a closed door
 
@@ -6786,7 +6777,6 @@ against this branch's engine. What is under test - the generated sources and the
 recipe - is untouched by that substitution. Recorded because it also means the generated-project
 stage of a `build_all` run from a worktree is testing main's tree rather than the branch.
 
-
 ### V66: two switches that had been shut by a compiler and by a package boundary
 
 V65 split the transport translation unit. This is what the split freed, and both halves are the
@@ -7000,8 +6990,6 @@ host against device, with `elastic_apply` at 5.799e-11 and `coulomb_fire` at 2.1
 `test_ion_transport` alpha 16.0 steps, deuteron 14.0, He3 3.0, O16 1.0. Unchanged, as they have
 to be - `kLeptonExtremeSmallStep` is read at exactly one place in the tree and it is inside
 `step_lepton` - but "has to be" is the sentence this project does not accept on its own.
-
-
 
 ### V67: a square formed by two multiplications is not the square G4Pow forms
 
@@ -22864,6 +22852,7 @@ seeds", the "five seeds" of V66 and V96 and the like. A paired before-and-after 
 says what the change did on those showers, with fewer independent samples than it claims.
 **Until it is fixed:** seeds that are multiples of 16777216 with at most that many events a run, or several
 `/run/beamOn` in one process, which continue the stream. The fix and the reruns are P64's.
+**Fixed by P64: V1122.** Any two seeds are independent from there on.
 
 ### V1040: P52 - muons, hadrons and ions drew every discrete process at the step's own cross section, and Geant4 does not: its integral approach keeps a cross section computed at up to 1/0.8 of the current energy, and where the cross section RISES as the particle slows that value is too low and nothing makes it up. The triton's -1.4%, most of the deuteron's +0.3% at the face and both muon edge rows are this one thing
 
@@ -22876,7 +22865,7 @@ false`). Geant4 against ITSELF, one switch moved, independent seeds, B1:
 | row | hadronic approach off | EM approach off | the port before P52, against Geant4 as it ships |
 |---|--:|--:|--:|
 | triton 100 MeV/n, water | -1.04% | | -1.19 +/- 0.13% |
-| deuteron 100 MeV/n at the face, water | +0.22 +/- 0.06% | @@NOEM@@ | +0.35 +/- 0.06% |
+| deuteron 100 MeV/n at the face, water | +0.22 +/- 0.06% | 0.00 +/- 0.06% | +0.35 +/- 0.06% |
 | mu- 100 MeV, bone | (no hadronic approach) | +0.28 +/- 0.04% | +0.24 +/- 0.04% |
 | mu- 300 MeV, lead | | +0.15 +/- 0.04% | +0.13 +/- 0.03% |
 | kaon- 1 GeV, lead | +0.26% | | +6.33%: another cause (P58) |
@@ -22936,11 +22925,9 @@ on purpose it fails: forgetting at every volume change (26 of 26 species wrong),
 
 ### V1042: P52's rows and rates
 
-**The range tables are excluded as the triton's cause, and are not exact.** Node by node against
-Geant4's stored ones, the port's range is off by 4e-5 for the muon in bone at 100 MeV and by 0.8-2.6e-4
-for the proton (which d and t read) at 100 MeV, falling with energy; -2.2 to -2.9e-3 for the alpha and
-+0.9e-3 for GenericIon at 100 MeV, from dE/dx nodes up to 1.6% off just above the 2 MeV hand-over
-between the two models. Too small for any row here; the alpha's is left by name.
+**The range tables are excluded as the triton's cause.** Before V1043 the port's range was off
+Geant4's by 4e-5 for the muon in bone at 100 MeV and by 0.8-2.6e-4 for the proton's, which d and t
+read: too small for any row here.
 
 **Before**, with new port seeds (multiples of 16777216) and Geant4's stored rows pooled with new runs
 on their own seeds, and **the prediction for the same row after**, written before the shared build of
@@ -22973,6 +22960,35 @@ The accepted-only queue alone is this build with `G4GPU_HADRON_INTEGRAL=0` again
 the triton in water must repeat -1.19% within 0.3. Speed: mu- 1 GeV in bone was 297,665 events/s with
 muPairProd's cross section integrated every step (P46) and 480,533 before P46; the table replaces the
 integral, so between the two and nearer the second.
+
+### V1043: the port's dE/dx tables did not join the two ionisation models at their boundary and Geant4's do - one factor, `1 + del/e`, and the first node above every hand-over was up to several per cent off; it is also the "undiagnosed charge-odd anomaly in air" (P52)
+
+`G4EmModelManager::FillDEDXVector` walks the grid and, at each hand-over from one model to the next at
+`elow`, sets `del = (dedx_low(elow)/dedx_high(elow) - 1)*elow` and multiplies the upper model by
+`1 + del/e` from there up. `build_hadron_range_table` evaluated the upper model bare. The signature in
+the comparison with Geant4's stored nodes: equal to 1e-10 at every node below the boundary, then an
+error falling exactly as 1/e.
+
+| | dE/dx at the first node above | range at 100 MeV | after the join, dE/dx and range |
+|---|--:|--:|--:|
+| alpha, water | +1.1% | -0.22% | 7e-10 |
+| GenericIon, water | -1.6% | +0.09% | 9e-6 (at a few keV; not traced) |
+| proton, water (d, t, sigma+ read it) | +0.14% | -0.008% | 6e-10 |
+| mu-, bone | +0.6% | -0.004% | 5e-9 |
+
+Over tests/test_hadron_range.cu's 14,100 points (25 species, four materials, 1 keV to 10 GeV, against
+`G4EmCalculator::GetDEDX` and `GetRange`) every band is now 0.000 or 0.001%. That test's comments
+called two things unexplained: the wide model-boundary band, and an antiproton, K- and mu- in air 4-25%
+off, blamed on a missing charge-odd term (V7, V46's note). Both were this. The oscillator model
+and Bethe-Bloch disagree most for a negative particle in air, and a missing join shows the whole of it.
+Its limits had been set to the measured errors, up to 25%; the verdict is now 3e-5 for every species and
+fails without the join. tests/test_hadron_lambda.cu holds the 40 tables' nodes (1e-8) and fails on
+all 40. The e+- table has always had its join (`data::brems_boundary`).
+
+He3, d, t and the nuclei take their tables from the alpha's neighbours above by scaling, so all of them
+move; an ion's change is GenericIon's.
+
+@@PRED43@@
 
 ### V922: the e+- Urban transport length is now read from Geant4's own table form; the old 240-bin table was up to 2.5% (water) and 25% (e+ in lead) off just above 10 MeV
 
@@ -23052,8 +23068,6 @@ and 3.1) and they leave with 5 and 3 keV less (3.1 and 1.8), 0.1% of what they l
 density-effect numbers to its caller and fits them otherwise. Without them the collision loss in lead is 2.7% high at 10 MeV,
 and the first run of this test read an exit energy 11 standard deviations low. With them the port's dE/dx and
 range in lead are Geant4's to 8e-6. The engine takes them from the NIST list and was never wrong.
-
-**Fixed by P64: V1122.** Any two seeds are independent from there on.
 
 ### V1120: the NaN dose was Geant4's own 0/0, which Geant4's G4DynamicParticle turns into a hadron at rest and the port's FTF emitter did not (P64)
 

@@ -247,6 +247,51 @@ static void test_peaks(const data::Material<real_t>* mats, em::HadronLambdaTable
               "differ, worst %.1e\n", ok ? "pass" : "FAIL", types, peaks, bad, worst);
 }
 
+/// P52 (docs/RISK.md V1043): the heavy species' dE/dx and range tables, node by node against the ones
+/// Geant4 stored beside its lambda tables. Until P52 the port did not join the two ionisation models
+/// (`FillDEDXVector`'s `1 + del/e`) and the first node above a hand-over was up to 1.6% off.
+static void test_ranges(const std::string& dir, const data::Material<real_t>* mats) {
+  auto t = std::make_unique<em::HadronRangeTable<real_t>>();
+  std::vector<real_t> cuts;
+  for (int m = 0; m < data::kNumMaterials; ++m) { cuts.push_back(mats[m].cut_electron); }
+  static em::ShellTables<real_t> shell;
+  em::build_shell_tables(shell);
+  em::build_hadron_range_table<real_t>(mats, cuts.data(), *t, &shell, data::kNumMaterials);
+  const char* names[] = {"hIoni.proton", "hIoni.anti_proton", "hIoni.pi+", "hIoni.pi-", "hIoni.kaon+",
+                         "hIoni.kaon-", "muIoni.mu+", "muIoni.mu-", "ionIoni.alpha",
+                         "ionIoni.GenericIon"};
+  for (int s = 0; s < static_cast<int>(em::HadronSpecies::kCount); ++s) {
+    std::vector<G4Vec> d, r;
+    if (!read_table(dir + "/DEDX." + names[s] + ".asc", d)
+        || !read_table(dir + "/Range." + names[s] + ".asc", r)) {
+      std::printf("FAIL no DEDX or Range table of %s in %s\n", names[s], dir.c_str());
+      ++fails;
+      continue;
+    }
+    for (int m = 0; m < data::kNumMaterials; ++m) {
+      const G4Vec &gd = d[static_cast<std::size_t>(m)], &gr = r[static_cast<std::size_t>(m)];
+      double wd = 0, ed = 0, wr = 0, er = 0;
+      const bool count = gd.e.size() == static_cast<std::size_t>(em::kHadronRangeBins)
+                         && gr.e.size() == gd.e.size();
+      // To 10 GeV of the table's own species: above, hBrems' and hPairProd's sub-cut losses are in
+      // Geant4's sum and not in the port's (P53).
+      for (std::size_t j = 0; count && j < gd.e.size() && gd.e[j] < 1.0e4; ++j) {
+        const double a = t->dedx[s][m][j] / gd.v[j] - 1.0, b = t->range[s][m][j] / gr.v[j] - 1.0;
+        if (std::fabs(a) > std::fabs(wd)) { wd = a; ed = gd.e[j]; }
+        if (std::fabs(b) > std::fabs(wr)) { wr = b; er = gd.e[j]; }
+      }
+      // GenericIon's is 9e-6 at a few keV and the alpha's in air 4e-8 at the MeV: not traced.
+      const double tol = (s == static_cast<int>(em::HadronSpecies::kGenericIon)) ? 1e-5
+                         : (s == static_cast<int>(em::HadronSpecies::kAlpha))    ? 1e-7
+                                                                                 : 1e-8;
+      const bool ok = count && std::fabs(wd) < tol && std::fabs(wr) < tol;
+      if (!ok) { ++fails; }
+      std::printf("%s %-19s %-5s dE/dx %+.1e at %.4g MeV, range %+.1e at %.4g MeV\n",
+                  ok ? "pass" : "FAIL", names[s], kNames[m], wd, ed, wr, er);
+    }
+  }
+}
+
 int main(int argc, char** argv) {
   const std::string dir = (argc >= 2) ? argv[1] : "ref/oracle/g4tables";
   data::Material<real_t> mats[data::kNumMaterials];
@@ -295,6 +340,7 @@ int main(int argc, char** argv) {
     std::printf("\n");
   }
   test_cache();
+  test_ranges(dir, mats);
   test_peaks(mats, t, (argc >= 3) ? argv[2] : "ref/oracle/had_xs_peaks.csv");
   std::printf("%s: %d failures\n", fails == 0 ? "PASS" : "FAIL", fails);
   return fails == 0 ? 0 : 1;
