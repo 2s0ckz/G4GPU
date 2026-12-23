@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <vector>
 #include "core/step_hook.cuh"
 #include "g4/G4Flatten.hh"
@@ -23,6 +24,7 @@
 #include "host/neutron_upload.cuh"
 #include "host/lepton_lambda_upload.cuh"  // P44
 #include "host/pe_upload.cuh"
+#include "host/seats.hh"
 // P15's interaction pool as the host sees it: declared types, sizes, a builder - and no model
 // header. Until docs/RISK.md V233 this line included `interaction_apply.cuh`, the one header
 // that pulls in Bertini, the Binary cascade, FTFP and the at-rest chain, and through it every
@@ -252,6 +254,9 @@ struct EventSink {
   virtual void Event(int event_id, const double* scores, int n_scorers) = 0;
 };
 
+template <typename real_t, typename StepHook>
+struct SeatEngine;  // host/seat_table.cuh
+
 /// Owns the device-side scene and the track buffers, and runs events on them.
 ///
 /// @tparam StepHook a device functor called once per step of every track - the general
@@ -293,6 +298,10 @@ class TransportEngine {
   /// 8 GB card has free with a desktop running, which is not a hypothetical: it is how this
   /// was found.
   void Upload(const g4::FlatScene& scene, int batch_size = 0, int threads = 128);
+
+  /// The uploaded scene as a table of seats that a host program feeds: tracks in, reactions and hits out
+  /// (host/seats.hh). No BeamOn while the service lives. P49.
+  std::shared_ptr<seats::Service> Serve(const seats::Config& config);
 
   /// What Upload actually chose. Only meaningful after Upload.
   int ChosenBatch() const { return batch_; }
@@ -757,6 +766,9 @@ class TransportEngine {
   /// not written down here; see the function for why that is the right number and the only one
   /// that cannot go stale when a model's frame grows.
   void RaiseStackForInteractions();
+  void WireLaunch(had::HadronicWiring<real_t>& had_wiring, EmitterBooks& books, double* carried);
+  void LendSeats(SeatEngine<real_t, StepHook>* e, double* score, double* carried, int stride,
+                 unsigned int seed);
 
   /// How many interactions the run queued, and the largest number any one launch produced.
   /// The second is what a slot count is chosen against; see the report.

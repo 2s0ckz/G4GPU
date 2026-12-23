@@ -626,6 +626,7 @@ class SeatService final : public Service, private Outside {
   // ---------------------------------------------------------------- the loop thread
 
   void run() {
+    table_.begin_thread();
     for (;;) {
       std::uint64_t seen;
       {

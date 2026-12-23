@@ -91,6 +91,7 @@ class SeatTable final : public seats::Table {
   SeatTable(const SeatEngine<real_t, StepHook>& e, const seats::Tuning& tune, double fraction,
             int live_events)
       : e_(e), tune_(tune), keyed_(seat_env("G4GPU_SORT_KEYS", 1)) {
+    G4GPU_CUDA_CHECK(cudaGetDevice(&device_));
     carve(fraction, live_events);
     streams();
     thresholds();
@@ -139,6 +140,7 @@ class SeatTable final : public seats::Table {
 
   // ---------------------------------------------------------------- what the loop asks
 
+  void begin_thread() override { G4GPU_CUDA_CHECK(cudaSetDevice(device_)); }
   ll seats() const override { return n_seats_; }
   ll reserve() const override { return n_reserve_; }
 
@@ -1120,7 +1122,7 @@ class SeatTable final : public seats::Table {
 
   SeatEngine<real_t, StepHook> e_;
   seats::Tuning tune_;
-  int keyed_;
+  int keyed_, device_ = 0;
   const char* broken_ = nullptr;
 
   DeviceTracks<real_t> table_, staging_, captain_staging_;

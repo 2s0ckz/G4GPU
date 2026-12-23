@@ -50,6 +50,9 @@ class Table {
  public:
   virtual ~Table() = default;
 
+  /// The calling thread will run the loop from here on.
+  virtual void begin_thread() {}
+
   virtual ll seats() const = 0;
   virtual ll reserve() const = 0;
   virtual void census(Census* c) = 0;

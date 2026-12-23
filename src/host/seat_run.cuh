@@ -1,11 +1,22 @@
 // The standalone engine on the seat scheduler: a window of events goes in, and every shower of it ends, of
 // whatever size, at whatever table. docs/RISK.md V1000-V1004.
 #pragma once
+#include <memory>
 #include <string>
 
+#include "host/seat_service.hh"
 #include "host/seat_table.cuh"
 
 namespace g4gpu::host {
+
+inline seats::Tuning seat_tuning() {
+  seats::Tuning t;
+  seat_grants(&t);
+  t.launch_cap = seat_env("G4GPU_SEATS_LAUNCH", static_cast<int>(t.launch_cap));
+  t.ready_target = seat_env("G4GPU_SEATS_READY", static_cast<int>(t.ready_target));
+  t.admit_first = seat_env("G4GPU_SEATS_ADMIT", static_cast<int>(t.admit_first));
+  return t;
+}
 
 /// The loop's outside when there are no host threads: a window of primaries already on the device, whose
 /// events keep the score column the two-copy loop gave them.
@@ -13,7 +24,7 @@ template <typename real_t, typename StepHook>
 class SeatRun final : public seats::Outside {
  public:
   explicit SeatRun(const SeatEngine<real_t, StepHook>& e)
-      : tune_(tuning()), table_(e, tune_, fraction(), 0), loop_(table_, *this, config(e.seed), tune_) {}
+      : tune_(seat_tuning()), table_(e, tune_, fraction(), 0), loop_(table_, *this, config(e.seed), tune_) {}
 
   /// Runs `n` events to their end. False when it stopped; `why` says at what.
   bool window(const Primary<real_t>* prim, int n, unsigned int key_base) {
@@ -56,14 +67,6 @@ class SeatRun final : public seats::Outside {
   double host_seconds(seats::Work) override { return 0; }
 
  private:
-  static seats::Tuning tuning() {
-    seats::Tuning t;
-    seat_grants(&t);
-    t.launch_cap = seat_env("G4GPU_SEATS_LAUNCH", static_cast<int>(t.launch_cap));
-    t.ready_target = seat_env("G4GPU_SEATS_READY", static_cast<int>(t.ready_target));
-    t.admit_first = seat_env("G4GPU_SEATS_ADMIT", static_cast<int>(t.admit_first));
-    return t;
-  }
   static double fraction() {
     const char* v = std::getenv("G4GPU_SEAT_FRACTION");
     return (v != nullptr && v[0] != '\0') ? std::atof(v) : 1.0;
@@ -85,9 +88,45 @@ class SeatRun final : public seats::Outside {
   std::string stuck_;
 };
 
+/// A table with the service in front of it. The table goes last: the service's thread works in it.
+template <typename real_t, typename StepHook>
+struct SeatServer {
+  SeatTable<real_t, StepHook> table;
+  seats::SeatService service;
+  SeatServer(const SeatEngine<real_t, StepHook>& e, const seats::Config& c, const seats::Tuning& t)
+      : table(e, t, c.seat_fraction, c.open_events), service(table, c, t, seats::SeatService::Limits{}) {}
+};
+
+/// The first of the arena goes to the hits when the caller scores for itself: room for one deposit from every
+/// step of a full launch.
+template <typename real_t, typename StepHook>
+std::shared_ptr<seats::Service> serve_seats(SeatEngine<real_t, StepHook> e, const seats::Config& config) {
+  const seats::Tuning t = seat_tuning();
+  if (config.scoring == seats::Scoring::kHits) {
+    if constexpr (std::is_same<StepHook, StepTap<real_t>>::value) {
+      const std::size_t most = e.arena_bytes / 16 / sizeof(DepositRecord<real_t>);
+      const std::size_t n = std::min<std::size_t>(most, static_cast<std::size_t>(t.launch_cap) + 65536);
+      const std::size_t bytes = TrackSlab::align_up(n * sizeof(DepositRecord<real_t>));
+      e.hook.deposits = reinterpret_cast<DepositRecord<real_t>*>(e.arena);
+      e.hook.deposit_capacity = static_cast<int>(n);
+      e.hook.deposits_everywhere = true;
+      e.arena += bytes;
+      e.arena_bytes -= bytes;
+    } else {
+      std::printf("\nFATAL: hits are the stock hook's; an engine with its own hook scores sums.\n");
+      std::exit(3);
+    }
+  }
+  if (config.seat_bytes > 0) { e.arena_bytes = std::min(e.arena_bytes, config.seat_bytes); }
+  auto s = std::make_shared<SeatServer<real_t, StepHook>>(e, config, t);
+  return std::shared_ptr<seats::Service>(s, &s->service);
+}
+
 // The stock engine's, in a unit of its own (host/transport_run_seats.cu).
 #ifndef G4GPU_SEATS_UNIT
 extern template class SeatRun<double, StepTap<double>>;
+extern template std::shared_ptr<seats::Service> serve_seats<double, StepTap<double>>(
+    SeatEngine<double, StepTap<double>>, const seats::Config&);
 #endif
 
 }  // namespace g4gpu::host
