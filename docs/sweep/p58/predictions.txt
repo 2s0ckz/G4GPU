@@ -42,3 +42,7 @@ lead, 10000 MeV: weighted mean +1.00 +- 0.29 before, predicted +0.66 +- 0.29 aft
 OUTSIDE LEAD: rows V1082 should move by more than 0.1%, of those measured so far
 row, all in %                        P59 port vs G4  R: levels      K: beam       I: P52        S: secondary  D     | port change    | predicted vs G4       | need, port events
 z_neutron_10_G4_BONE_COMPACT_ICRU     +1.07 +- 0.17  0.974 +- 0.021  0.00 +- 0.00  0.00 +- 0.00  0.00 +- 0.00 0.000 | -0.97 +- 0.02 | +0.09 +- 0.17 (+0.5 s) | 0.3M, 0 min
+z_neutron_30_G4_BONE_COMPACT_ICRU     +0.16 +- 0.16  0.106 +- 0.011  0.00 +- 0.00  0.00 +- 0.00  0.00 +- 0.00 0.000 | -0.11 +- 0.01 | +0.05 +- 0.16 (+0.3 s) | 45.4M, 2 min
+alpha_100_G4_BONE_COMPACT_ICRU        +1.65 +- 1.30  0.127 +- 0.082  0.00 +- 0.00  0.00 +- 0.00  0.00 +- 0.00 0.000 | -0.13 +- 0.08 | +1.52 +- 1.31 (+1.2 s) | 692.7M, 147 min
+neutron_300_G4_Al                     +0.64 +- 0.37  0.171 +- 0.006  0.00 +- 0.00  0.00 +- 0.00  0.00 +- 0.00 0.000 | -0.17 +- 0.01 | +0.47 +- 0.37 (+1.3 s) | 23.3M, 4 min
+neutron_1000_G4_Al                    +0.28 +- 0.37  0.114 +- 0.006  0.00 +- 0.00  0.00 +- 0.00  0.00 +- 0.00 0.000 | -0.11 +- 0.01 | +0.16 +- 0.37 (+0.4 s) | 41.8M, 29 min
