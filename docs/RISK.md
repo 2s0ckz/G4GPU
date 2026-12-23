@@ -22479,3 +22479,67 @@ lead is no class of its own in any case - its photons run at the photon class's 
 5. The muons at 10 GeV, -3.1% in lead against -0.6% in water (P46's radiative losses: Z^2, so lead
    is where it is largest).
 6. The Cs M3 edge node (V356): measure zero, recorded.
+
+### V358: P59's plan - P27's 702 rows rerun on the port side on the landed tree (main 3d85f1b, the gate ba78's own exampleB1), against Geant4's 702 box rows and 214 serial rows reused from P27 unchanged (every one passes the 5% start-up rule, none rerun), tiers 1, 2, 3, 4 in that order, the lock pause committed as an option and run at 0
+
+**WHY.** P27 (V336-V341) compared 630 rows of 702 with QBBC as it ships on main 04eda72: 549
+inside 3 sigma, 81 outside (V340), 72 lead rows without a port dose. Four packages then fixed
+causes, each on its own branch and each rerunning only its own rows: P45 (V342-V345, the nucleus
+at the face), P46 (V346-V349, the muon's delta ray and radiative final states), P44 (V350-V353,
+the 10 um range floor for every species and the e+- integral approach) and P43 (V354-V357, every
+element to Z = 98: lead runs). Their counts do not add - P43's lead rows were measured without
+P44's and P46's fixes, and no branch reran the rows the others touched. This package reruns the
+whole matrix on one binary, the tree they all landed on, so that one table replaces four.
+
+**THE MATRIX** is P27's, unchanged (`tools/p27_sweep.ps1 -Plan`): tier 1, 21 species x 100 MeV
+to 10 GeV x water, bone (210 rows); tier 2, 21 x 300 MeV, 1, 10 GeV x air, Al, PE, lead (252);
+tier 3, the 23 other species the gun fires at 1 GeV x water, bone (46); tier 4, the low end from
+1 um before the trapezoid's face (194). 702 rows. P27's diagnostic rows (oxygen and nitrogen
+gas, the ions fired from inside) are not in the matrix and are not rerun.
+
+**THE PORT SIDE.** The gate's binary: `D:\g4gpu\examples\B1\exampleB1.exe` as ba78 built it from
+3d85f1b (2026-11-24 11:17, md5 a085ca7d754456eae18717b6f387a818), copied to the worktree's
+examples\B1 and out\p59\bin; no build, no ptxas. Every run as P27's driver makes it (V336):
+CUDA_VISIBLE_DEVICES=1, G4GPU_HADRONIC_STAGE=final, every other G4GPU_ variable removed, the
+default live-track count, batches of 1,000,000 for EM runs past a million, out\gpu.lock per
+run, the host killed past 6 GB. The start counts are P27's class curves (saturation.csv: EM
+2,000,000, hadrons 800,000, light ions 400,000, nuclei 50,000), and the counting rules are
+P27's: doubled until the rate at 2N is no more than 3% above the rate at N, then doubled while
+the rms is above 1% (45 min and 5 min caps); a failed count is never repeated.
+
+**THREE CHANGES TO THE DRIVER**, committed as options and not as physics (05070af):
+- `-LockPauseSec` (default 0): a pause before every take of out\gpu.lock. P27's
+  driver re-took the lock within milliseconds of releasing it, so no other package queued on the
+  lock could get the card while a sweep ran.
+- `-LockName` (default P27; P59 ran P59): the package the lock file names.
+- `-DrainBoundTracks` (default 1000): a run whose drain loop abandoned at least that many tracks
+  at its 20,000-iteration bound is booked "drain-bound", which the driver treats as it treats the
+  pool FATAL: no count at or above it is tried again, and the row's dose is its largest clean
+  run. P43's lead neutron rows (1 GeV at 1.6M events, 10 GeV at 800k) and He3 10 GeV/n at 400k
+  abandoned 6.7 million tracks, the whole pool, and read -26% to -76%. P27's driver would have
+  taken that truncated run as the row's dose. One or two abandoned tracks (a stuck track, P27's
+  twelve rows) stay "ok". -Report adds each row's failed runs to its ledger column.
+
+**THE GEANT4 SIDE: REUSED, NONE RERUN.** For every one of the 702 keys, the last box row of
+`docs/sweep/p27/runs.csv` that is ok, not a pilot, and has init / User1 < 5% (P27's rule) is in
+`out\p59\runs.csv` (702 box rows). The same applies to the serial rows (214: one energy per species
+per material, every tier-3 row). Every key has one, so no Geant4 row is rerun and ref/b1mat is not
+built. The lead rows are P27's: P43 stored the same rows in runs_p43.csv. Comparing them on
+(key, events, dose), the only entries that differ are its pilots and one kaon+ 300 MeV run that
+failed the 5% rule and was rerun. P44, P45 and P46 reran only the port side. So the comparison is
+the same Geant4 rows P27 and the four packages used, on the same Geant4 11.1.1 build.
+
+**THE ESTIMATE.** The P27 port runs off lead: 592 runs and 9.2 h (tier 1), 478 and 7.9 h (tier 2),
+107 and 3.9 h (tier 3), 792 and 4.4 h (tier 4). P43's lead port runs: 200 runs and 17.6 h,
+measured on a shared machine. That is about 43 h of port runs. P46's muon is 0.57-0.76x slower
+above 1 GeV, which adds to the muon rows. A 60 s pause before each of about 2,100 takes would add
+about 35 h. The pause exists so that a shared card can be taken between runs, and P59 is the
+card's only user for the whole rerun. So the lead ruled (2026-12-21 17:50) that the driver runs
+with -LockPauseSec 0, and the option stays committed with its default of 0. The first row's
+three runs (gamma 100 MeV in water at 2M, 4M and 8M) were taken with the 60 s pause. The driver
+was then stopped during a pause, with no run in flight, and restarted at 0. It resumed from
+runs.csv, so no run was repeated or lost.
+
+**THE ORDER:** tier 1 (water, bone), tier 2 (air, Al, PE, lead), tier 3, tier 4. Each tier's
+-Report is written as it closes (V359: tiers 1-2; V360: tiers 3-4; V361: the table; V362: closed).
+Started 2026-12-21 17:46; restarted with no pause at 17:51.
