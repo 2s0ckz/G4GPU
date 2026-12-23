@@ -65,6 +65,8 @@ class Table {
   virtual void step_wide(const WideItem* w, int n) = 0;
   virtual void step(const StepPlan& p) = 0;
   virtual void finish_steps() = 0;
+  /// What went wrong that cannot: a buffer over its end, a species without a kernel. Null when nothing.
+  virtual const char* broken() const { return nullptr; }
 
   // ---- products waiting for seats
   virtual ll staged() const = 0;
@@ -271,7 +273,8 @@ class SeatLoop {
     t_.finish_steps();
     want_captain_ = wants_captain(plan, ready, n_wide < c.n_wide, tune_);
 
-    reactions(c, plan);
+    if (t_.broken() == nullptr) { reactions(c, plan); }
+    if (t_.broken() != nullptr) { return end(Stop::kInternal, Track{}, t_.broken()); }
     if (!check_long_tracks()) { return false; }
 
     // Hits go to the host as far as it has room, and an event is complete only when none of its
