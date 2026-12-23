@@ -419,9 +419,10 @@ __host__ __device__ inline bool secondary_is_nucleus(
 
 template <typename real_t>
 __host__ __device__ inline real_t definition_mass_of(
-    const physics::hadronic::HadSecondary<real_t>& s) {
+    const physics::hadronic::HadSecondary<real_t>& s, int test_p58) {
   if (secondary_is_nucleus(s)) {
-    return (s.definition_mass > real_t(0)) ? s.definition_mass
+    return (s.definition_mass > real_t(0) && !(test_p58 & data::kTestLevelsPaid))
+               ? s.definition_mass
                                            : static_cast<real_t>(deex::nuclear_mass(s.a, s.z));
   }
   const ParticleType t = particle_type_of_pdg(s.pdg);
@@ -575,13 +576,8 @@ __host__ __device__ __noinline__ bool run_arm_ftfp(
   return false;
 }
 
-/// `G4CascadeInterface::ApplyYourself`, with `usePreCompoundDeexcitation()`.
-///
-/// That choice is every instance QBBC's inelastic chain builds: `theBERT` and `theBERT1` in
-/// `G4HadronInelasticQBBC::ConstructProcess` and the kaon/hyperon one in
-/// `G4HadronicBuilder::BuildFTFP_BERT` all call it. The only `kCascade` instance in the whole
-/// physics list is the muon's at-rest one, which is `stopping::at_rest`'s and not this
-/// function's - `stopping_deexcite_choice` picks it there.
+/// `G4CascadeInterface::ApplyYourself`, with the de-excitation its QBBC instance was given: see
+/// the body. The at-rest instances are `stopping::at_rest`'s (`stopping_deexcite_choice`).
 template <typename real_t, typename Rng>
 __host__ __device__ __noinline__ bool run_arm_bertini(
     const physics::hadronic::HadProjectile<real_t>& proj,
@@ -599,7 +595,9 @@ __host__ __device__ __noinline__ bool run_arm_bertini(
   // evaporators hardly do - and 39 MeV of fragment energy against 3.6: the lead rows' kaon- 1 GeV
   // +6.3%, kaon+ +4.3% (docs/RISK.md V359, V1081). `qbbc_bertini_range` has carried the right
   // answer, checked against the dump, since P10 (V118); this arm did not read it.
-  const bert::DeexciteChoice deexcite = bert::qbbc_bertini_range(proj.pdg).range.deexcite;
+  const bert::DeexciteChoice deexcite =
+      (lt.test_p58 & data::kTestKaonPreco) ? bert::DeexciteChoice::kPreCompound
+                                           : bert::qbbc_bertini_range(proj.pdg).range.deexcite;
   const bert::ApplyResult r = bert::apply_yourself<real_t, kInteractionSecondaryCap>(
       proj, tgt, s.fs, deexcite, par, lim, s.bert_model, s.co_global,
       s.co_out, s.co_dex, s.co_tmp, s.epo, s.bert_ws, lt, fpool, pws,
@@ -823,7 +821,7 @@ __host__ __device__ __noinline__ InteractionOutcome run_inelastic(
       return out;  // the model refused by name; `out.refusal` says which
     }
     for (int i = 0; i < s.fs.n_secondaries; ++i) {
-      s.pdg_mass[i] = definition_mass_of<real_t>(s.fs.secondaries[i]);
+      s.pdg_mass[i] = definition_mass_of<real_t>(s.fs.secondaries[i], lt.test_p58);
     }
     real_t delta_e = real_t(0);
     const physics::hadronic::CheckResultVerdict v =
@@ -1428,7 +1426,7 @@ __host__ __device__ __noinline__ InteractionOutcome run_emextra(
       return out;
     }
     for (int i = 0; i < s.fs.n_secondaries; ++i) {
-      s.pdg_mass[i] = definition_mass_of<real_t>(s.fs.secondaries[i]);
+      s.pdg_mass[i] = definition_mass_of<real_t>(s.fs.secondaries[i], lt.test_p58);
     }
     real_t delta_e = real_t(0);
     const physics::hadronic::CheckResultVerdict v =

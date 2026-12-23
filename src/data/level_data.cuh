@@ -87,7 +87,14 @@ struct LevelTable {
   int n_managers = 0;
   int n_levels = 0;
   int n_transitions = 0;
+  /// TEST SWITCH, 0 in every run but a study: brings one of P58's two fixed faults back, so that a
+  /// dose row can be put down to one change without a second build. Set by G4GPU_TEST_P58 in
+  /// `upload_level_data`. It rides here because the table reaches every interaction arm by
+  /// reference and these four bytes were padding. docs/RISK.md V1081, V1082.
+  int test_p58 = 0;
 };
+inline constexpr int kTestKaonPreco = 1;  ///< kaons and hyperons de-excite with PreCompound
+inline constexpr int kTestLevelsPaid = 2; ///< a long-lived level is paid out as kinetic energy
 
 // ---------------------------------------------------------------------------------------------
 // Device-callable accessors: G4NuclearLevelData, G4LevelManager and G4NucLevel.

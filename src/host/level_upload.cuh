@@ -31,6 +31,7 @@
 #pragma once
 
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 #include "data/level_data.cuh"
@@ -104,6 +105,18 @@ inline LevelTableOwner upload_level_data(data::LevelTableStorage& storage, int z
   own.view.n_managers = host.n_managers;
   own.view.n_levels = host.n_levels;
   own.view.n_transitions = host.n_transitions;
+  if (const char* env = std::getenv("G4GPU_TEST_P58")) {
+    const std::string v = env;
+    if (v != "kaon" && v != "levels" && v != "both") {
+      std::printf("\nFATAL: G4GPU_TEST_P58=%s; it takes kaon, levels or both\n", env);
+      std::exit(1);
+    }
+    own.view.test_p58 = (v == "kaon")     ? data::kTestKaonPreco
+                        : (v == "levels") ? data::kTestLevelsPaid
+                                          : data::kTestKaonPreco | data::kTestLevelsPaid;
+    std::printf("\n*** G4GPU_TEST_P58=%s: A FAULT P58 FIXED IS SWITCHED BACK ON - this dose is "
+                "wrong on purpose (docs/RISK.md V1081, V1082)\n", env);
+  }
 
   if (verbose) {
     std::printf("level data: %.2f MB - %d managers, %d levels (%zu B each), %d transitions "

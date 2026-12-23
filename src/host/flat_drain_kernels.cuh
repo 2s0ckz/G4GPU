@@ -482,10 +482,10 @@ __device__ inline bool flat_check_and_mix(bf::FlatCascade<N, P, C>& c,
                                           FlatEntry& en,
                                           const had::PendingInteraction<double>& q,
                                           physics::hadronic::HadFinalState<double, kCap>& fs,
-                                          double* pdg_mass) {
+                                          double* pdg_mass, int test_p58) {
   using real_t = double;
   for (int i = 0; i < fs.n_secondaries; ++i) {
-    pdg_mass[i] = had::definition_mass_of<real_t>(fs.secondaries[i]);
+    pdg_mass[i] = had::definition_mass_of<real_t>(fs.secondaries[i], test_p58);
   }
   const fhp::HadProjectile<real_t> proj = flat_projectile(q);
   const fhp::FatalEnergyCheckLevels<real_t> levels{};
@@ -564,7 +564,7 @@ __global__ void flat_tail(FlatArgs<Pol> a, Scene<double> scene, TrackBuffer<doub
       return;  // back to the flat stages, or handed to the thread path
     }
     if (!flat_check_and_mix<Pol, had::kInteractionSecondaryCap>(c, en, q, slot->fs,
-                                                                 slot->pdg_mass)) {
+                                                                 slot->pdg_mass, had.level_data.test_p58)) {
       return;
     }
     outc = flat_outcome<Pol>(en, slot->fs.n_secondaries);
@@ -644,7 +644,7 @@ __device__ __noinline__ int flat_grow_tail(typename Pol::Big& b, FlatEntry& en,
   }
   if (!Pol::big_pack(b, *slot, pool, had.level_data, pws)) { return 2; }
   if (!flat_check_and_mix<Pol, had::kInteractionSecondaryCap>(b.c, en, q, slot->fs,
-                                                              slot->pdg_mass)) {
+                                                              slot->pdg_mass, had.level_data.test_p58)) {
     return (b.c.stage == bf::kStThread) ? 2 : 1;
   }
   const had::InteractionOutcome outc = flat_outcome<Pol>(en, slot->fs.n_secondaries);
@@ -782,7 +782,10 @@ __global__ void flat_tail_pool(FlatArgs<Pol> a, TailArgs<Pol> t, had::HadronicWi
   auto& fa = deex::flat::tail_fs(e);
   had::copy_final_state<double>(e.model_fs, fa.fs);
   const had::PendingInteraction<double>& q = a.q[en.qi];
-  if (!flat_check_and_mix<Pol, Pol::Tail::caps::kFs>(c, en, q, fa.fs, fa.pdg_mass)) { return; }
+  if (!flat_check_and_mix<Pol, Pol::Tail::caps::kFs>(c, en, q, fa.fs, fa.pdg_mass,
+                                                     had.level_data.test_p58)) {
+    return;
+  }
   e.ready = deex::flat::kTailFinalState;
 }
 

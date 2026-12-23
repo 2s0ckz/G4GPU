@@ -161,7 +161,7 @@ void run_share(const Case& c, unsigned seed, int slot_index, int n_threads, cons
         continue;
       }
       for (int i = 0; i < slot.fs.n_secondaries; ++i) {
-        slot.pdg_mass[i] = had::definition_mass_of<real_t>(slot.fs.secondaries[i]);
+        slot.pdg_mass[i] = had::definition_mass_of<real_t>(slot.fs.secondaries[i], 0);
       }
     } else if (c.kind == 'R') {
       had::CompositionScratch<real_t> sc{};

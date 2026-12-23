@@ -731,7 +731,7 @@ int main() {
               ++cell.ran;
               // FillResult, then the balance.
               for (int i = 0; i < slot.fs.n_secondaries; ++i) {
-                slot.pdg_mass[i] = had::definition_mass_of<real_t>(slot.fs.secondaries[i]);
+                slot.pdg_mass[i] = had::definition_mass_of<real_t>(slot.fs.secondaries[i], 0);
               }
               slot.filled = hp::fill_result<real_t, had::kInteractionSecondaryCap,
                                             had::kInteractionSecondaryCap>(
@@ -1100,7 +1100,14 @@ int main() {
   // one ran (Geant4: none in 60,000 kaon interactions). (b) A residual left on a level longer than
   // 1 ns keeps its excitation in its DEFINITION (`GetIon(Z, A, eexc)`), so FillResult adds nothing
   // to its kinetic energy. docs/RISK.md V1081-V1083.
-  std::printf("\n-- 5b. one interaction at a time on lead --\n");
+  //
+  // Run twice. With `LevelTable::test_p58` set the two old faults must COME BACK - which proves the
+  // study switch, and proves on every run that the assertions of the first pass can fail.
+  for (const int faults : {0, data::kTestKaonPreco | data::kTestLevelsPaid}) {
+  std::printf("\n-- 5b. one interaction at a time on lead%s --\n",
+              faults != 0 ? ", BOTH OLD FAULTS SWITCHED BACK ON" : "");
+  data::LevelTable lt5 = lt;
+  lt5.test_p58 = faults;
   {
     data::Material<real_t> lead{};
     lead.n_elements = 1;
@@ -1137,7 +1144,7 @@ int main() {
           const hp::MaterialComposition<real_t> mc =
               had::material_composition_of<real_t>(lead, sc);
           stop::AtRestResult ar;
-          oc = had::run_at_rest<real_t>(proj, mc, slot, pool.view, 0, lt, pool.view.fermi,
+          oc = had::run_at_rest<real_t>(proj, mc, slot, pool.view, 0, lt5, pool.view.fermi,
                                         had::NuclearMassMeV(), rng, ar);
         } else {
           hp::ModelChoice st;
@@ -1148,19 +1155,19 @@ int main() {
           switch (m) {
             case had::InelasticModel::kFtfp:
               oc = had::run_inelastic<real_t, had::InelasticModel::kFtfp>(
-                  proj, sh.t, lead, xs, x, slot, pool.view, 0, lt, pool.view.fermi, 0, 0, rng);
+                  proj, sh.t, lead, xs, x, slot, pool.view, 0, lt5, pool.view.fermi, 0, 0, rng);
               break;
             case had::InelasticModel::kBertini:
               oc = had::run_inelastic<real_t, had::InelasticModel::kBertini>(
-                  proj, sh.t, lead, xs, x, slot, pool.view, 0, lt, pool.view.fermi, 0, 0, rng);
+                  proj, sh.t, lead, xs, x, slot, pool.view, 0, lt5, pool.view.fermi, 0, 0, rng);
               break;
             case had::InelasticModel::kBinary:
               oc = had::run_inelastic<real_t, had::InelasticModel::kBinary>(
-                  proj, sh.t, lead, xs, x, slot, pool.view, 0, lt, pool.view.fermi, 0, 0, rng);
+                  proj, sh.t, lead, xs, x, slot, pool.view, 0, lt5, pool.view.fermi, 0, 0, rng);
               break;
             case had::InelasticModel::kLightIon:
               oc = had::run_inelastic<real_t, had::InelasticModel::kLightIon>(
-                  proj, sh.t, lead, xs, x, slot, pool.view, 0, lt, pool.view.fermi, 0, 0, rng);
+                  proj, sh.t, lead, xs, x, slot, pool.view, 0, lt5, pool.view.fermi, 0, 0, rng);
               break;
             default:
               break;
@@ -1190,6 +1197,15 @@ int main() {
                   "(%.1f MeV of E*), %lld of them given E* as kinetic energy\n",
                   sh.name, ran, electrons, levels, e_level, moved);
       const std::string who = std::string("5b ") + sh.name + ": ";
+      if (faults != 0) {
+        const bool strange = sh.t == ParticleType::kKaonMinus || sh.t == ParticleType::kKaonPlus
+                             || sh.t == ParticleType::kLambda;
+        if (strange && electrons == 0) { fail(who + "the kaon switch did not reach the cascade"); }
+        if (sh.levels == 1 && sh.e > real_t(0) && moved != levels) {
+          fail(who + "the level switch did not reach the mass-shell step");
+        }
+        continue;
+      }
       if (ran < sh.n * 9 / 10) { fail(who + "fewer than 90% of the interactions ran"); }
       if (sh.electrons == 0 && electrons != 0) {
         fail(who + "conversion electrons from a cascade whose own evaporators emit none - the "
@@ -1205,6 +1221,7 @@ int main() {
                    "energy; their definition's mass already holds it");
       }
     }
+  }
   }
 
   // ============================================================================================
