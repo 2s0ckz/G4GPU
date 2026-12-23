@@ -22936,15 +22936,15 @@ P52 and P58 started. "Same" is no change beyond the statistics.
 | row | port / Geant4 before | sigma | predicted after |
 |---|--:|--:|---|
 | triton 100 MeV/n, water | -1.19 +/- 0.13% | -9.3 | -0.15 (Geant4's switch: 1.04), inside +/- 0.4 |
-| triton 100 MeV/n, bone | -1.29 +/- 0.13% | -9.9 | inside +/- 0.4, by analogy with water |
+| triton 100 MeV/n, bone | -1.29 +/- 0.13% | -9.9 | -0.15 (switch: 1.15 +/- 0.14), inside +/- 0.4 |
 | deuteron 100 MeV/n at the face, water | +0.35 +/- 0.06% | +5.9 | +0.13 (switch: 0.22), inside +/- 0.25 |
 | deuteron 100 MeV/n at the face, bone | +0.25 +/- 0.06% | +4.1 | inside +/- 0.2 |
 | triton 100 MeV/n at the face, water | +0.19 +/- 0.07% | +2.6 | inside +/- 0.2 |
 | mu- 100 MeV, bone | +0.24 +/- 0.04% | +6.7 | -0.04 (switch: 0.28), inside +/- 0.12 |
 | mu- 300 MeV, lead | +0.13 +/- 0.03% | +4.1 | -0.02 (switch: 0.15), inside +/- 0.10 |
 | kaon- 100 MeV, water | +0.01 +/- 0.28% | 0.0 | 0 to -0.5 (switch: 0.49 +/- 0.29) |
-| pi+ 300 MeV, bone | -0.47 +/- 0.13% | -3.7 | no prediction: Geant4's switch not yet measured |
-| C12 300 MeV/n, water | +0.96 +/- 0.27% | +3.6 | no prediction: the same |
+| pi+ 300 MeV, bone | -0.47 +/- 0.13% | -3.7 | +0.03 (switch: 0.50 +/- 0.15), inside +/- 0.4 |
+| C12 300 MeV/n, water | +0.96 +/- 0.27% | +3.6 | no prediction: Geant4's switch not measured before the build. V1043 cannot close it: GenericIon's dE/dx is 1.4e-4 off there, and an alpha of the same energy per nucleon has its range off by 2.4e-4 |
 | proton 300 MeV, water | +0.13 +/- 0.08% | +1.6 | same |
 | proton 1 GeV, water | +0.03 +/- 0.20% | +0.1 | same |
 | pi+ 300 MeV, water | -0.20 +/- 0.22% | -0.9 | same |
@@ -22988,7 +22988,21 @@ all 40. The e+- table has always had its join (`data::brems_boundary`).
 He3, d, t and the nuclei take their tables from the alpha's neighbours above by scaling, so all of them
 move; an ion's change is GenericIon's.
 
-@@PRED43@@
+**What it should do to a dose, written before the build.** Nothing that these runs can see but at the end
+of a range. The four rows at 100 MeV/n in water are the most exposed: the beam stops in front of the
+trapezoid's far side and the dose depends steeply on the energy. Measured on the port before, energy
+raised by 2%: alpha +19.5%, He3 +11.5%, C12 +10.6%, Fe56 +1.7% (each about +/- 1.5 to 2). The range
+corrections there are +6e-4 for the alpha and -9e-4 for GenericIon's scaled species, so:
+
+| row, 100 MeV/n in water | predicted change | the row's own statistics |
+|---|--:|--:|
+| alpha | +0.3% | 0.8% |
+| He3 | -0.3% | 0.9% |
+| C12 | -0.3% | 0.9% |
+| Fe56 | under 0.1% | 0.7% |
+
+He3's +2.5% in P59's table is therefore NOT explained by this (it was 1.9 sigma). Every row in V1042
+moves by less than 0.05% from it.
 
 ### V922: the e+- Urban transport length is now read from Geant4's own table form; the old 240-bin table was up to 2.5% (water) and 25% (e+ in lead) off just above 10 MeV
 
