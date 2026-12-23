@@ -22891,3 +22891,16 @@ the dose that comes from positrons above 10 MeV, itself perhaps a sixth. So:
 These are estimates of an effect too small for the sweep, not measurements. `test_electron_hi` and
 `test_ion_msc` give the same output with either table, line for line. Not run: `test_lepton_transport` and
 `test_emextra_transport` (device), and any dose.
+
+**THE TEST THAT DECIDES IT, AND ITS CRITERION, WRITTEN BEFORE THE FIRST RUN.** One lepton of 14 MeV, e+ on one line and
+e- on the other, at right angles on 1.1 mm of `G4_Pb` in `G4_Galactic`; the angle to the beam at which the PRIMARY
+leaves the far face, its secondaries discarded. The reference is Geant4 11.1.1's QBBC (`ref/urban/exit_angle.cc`,
+1,000,000 of each, the direction of the first post-step point outside the slab), the port the same number.
+
+1. For each particle three numbers: the fraction that leaves the far face, the mean cosine of those, and a chi-square of
+   the cosine's distribution in 40 equal bins of 0 to 1. Each as standard deviations of the statistical error of both
+   sides together. PASS: all six within 3.5. (Chance alone fails one of six in 0.3% of tests.)
+2. The old table, run through the same test, must miss the e+ mean by more than 10 of them. If it does not, the
+   test cannot decide the fix, whatever the new table does.
+3. If the new table fails, the fix is not taken as shown right by the length alone: the cause has to be found.
+4. Prediction: e+ 0.71 against 0.68, about 80 standard deviations at this size; e- moves by under 0.005.
