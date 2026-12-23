@@ -30,6 +30,13 @@ class SeatService final : public Service, private Outside {
     ll primaries = 65536;     ///< submitted tracks waiting for a seat
     ll host_tracks = 65536;   ///< `kHostTrack` tracks waiting for their event's thread
     ll hits = 1 << 20;        ///< hits on the host, not yet drained
+    /// Answers wait here until the table has room. Past `answers` tracks no more reactions are set out for
+    /// the consumers; what they hold already is still taken, up to `answers_most`, a named stop
+    /// (`Stop::kHostFull`). A branch's hits stop the run at twice `hits`. With these every container
+    /// here is bounded whatever the caller does: at the defaults about 1 GB in all, and 0.1 in use.
+    ll answers = 1 << 18, answers_most = 1 << 20;
+    ll taken = 65536;         ///< requests and branches the consumers may hold between them
+    ll posted = 16384;        ///< requests of one kind set out for them
     /// Beats an unasked-for branch waits before its tracks go back to the table.
     int branch_beats = 4096;
   };
@@ -49,6 +56,10 @@ class SeatService final : public Service, private Outside {
 
   /// One beat on the caller's thread; for `own_thread` false.
   bool pump() {
+    {
+      Lock l(m_);
+      if (over_) { return false; }  // a stop from the caller's side: nothing may be set out after it
+    }
     const bool moved = loop_.beat();
     after_beat();
     return moved;
@@ -227,6 +238,7 @@ class SeatService final : public Service, private Outside {
         ++i;
       }
     }
+    rank_kinds(s.order.first_to_last, kNumWork, ratio_, true);  // as given until there are measurements
     for (Work w : s.order.first_to_last) {
       if (w == Work::kNumWork || w == Work::kHostTrack || !(bit(w) & s.work)) { continue; }
       std::deque<Request>& q = posted_[static_cast<int>(w)];
@@ -303,7 +315,14 @@ class SeatService final : public Service, private Outside {
         ++n_hits_;
       }
       r->tracks.reserve(static_cast<std::size_t>(p.n) + (p.survives ? 1 : 0));
-      if (p.survives) { r->tracks.push_back(p.projectile); }
+      // The mark is the projectile's, whoever ran the reaction, and a survivor is no newer than it was.
+      const Track& was_track = was.request.projectile;
+      if (p.survives) {
+        r->tracks.push_back(p.projectile);
+        r->tracks.back().user = was_track.user;
+        r->tracks.back().flags =
+            (p.projectile.flags & ~kBornInEngine) | (was_track.flags & kBornInEngine);
+      }
       for (int i = 0; i < p.n; ++i) {
         Track t = p.products[i];
         if (t.key == 0) {
@@ -311,11 +330,12 @@ class SeatService final : public Service, private Outside {
           t.step = was.request.projectile.step - 1;  // the step that filed it
           t.child = was.request.projectile.child + static_cast<std::uint32_t>(i);
         }
+        t.user = was_track.user;
+        t.flags |= kBornInEngine;
         r->tracks.push_back(t);
       }
     }
-    push_result(std::move(r));
-    return Answer::kOk;
+    return push_result(std::move(r));
   }
 
   // ---------------------------------------------------------------- branches
@@ -394,12 +414,12 @@ class SeatService final : public Service, private Outside {
       e.hits.back().event = h->request.event;
     }
     n_hits_ += r.n_hits;
+    if (n_hits_ > 2 * limits_.hits) { return host_full(*h, "hits given back with branches"); }
     if (r.last) {
       taken_.erase(it);
       --consumers_[static_cast<std::size_t>(c)].held;
     }
-    push_result(std::move(h));
-    return Answer::kOk;
+    return push_result(std::move(h));
   }
 
   // ---------------------------------------------------------------- waiting
@@ -524,9 +544,24 @@ class SeatService final : public Service, private Outside {
     ++consumers_[static_cast<std::size_t>(c)].held;
   }
 
-  void push_result(std::unique_ptr<HostResult> r) {
+  Answer push_result(std::unique_ptr<HostResult> r) {
+    const ll n = static_cast<ll>(r->tracks.size());
+    if (rules_.host_bounded && answer_tracks_ + n > limits_.answers_most) {
+      return host_full(*r, "tracks in answers waiting for the table");
+    }
+    answer_tracks_ += n;
     if (r->captain) { results_.push_front(std::move(r)); } else { results_.push_back(std::move(r)); }
     wake_loop();
+    return Answer::kOk;
+  }
+  Answer host_full(const HostResult& r, const char* what) {
+    StopReport s;
+    s.stop = Stop::kHostFull;
+    s.track = r.request.projectile;
+    s.event_user = r.request.event_user;
+    std::snprintf(s.text, sizeof s.text, "more %s than the host's fixed share of memory holds", what);
+    stop_all(s);
+    return Answer::kFinished;
   }
 
   /// What `wait` answers, in `Ready`'s order.
@@ -659,12 +694,21 @@ class SeatService final : public Service, private Outside {
     Lock l(m_);
     return servers(w);
   }
-  int demand(Work w) override {
+  int demand(Work w, ll ahead) override {
     Lock l(m_);
     const ll here = static_cast<ll>(posted_[static_cast<int>(w)].size());
-    const ll most = (w == Work::kHostTrack) ? limits_.host_tracks
-                                            : static_cast<ll>(servers(w)) * tune_.posted_per_consumer;
+    ll most = (w == Work::kHostTrack) ? limits_.host_tracks
+                                      : static_cast<ll>(servers(w)) * tune_.posted_per_consumer;
+    if (most > 0 && w != Work::kHostTrack) { most = std::max(most, std::min(ahead, limits_.posted)); }
+    if (rules_.host_bounded && w != Work::kHostTrack
+        && (answer_tracks_ >= limits_.answers || static_cast<ll>(taken_.size()) >= limits_.taken)) {
+      most = 0;
+    }
     return static_cast<int>(std::max<ll>(0, most - here));
+  }
+  int posted(Work w) override {
+    Lock l(m_);
+    return static_cast<int>(posted_[static_cast<int>(w)].size());
   }
   void post(const Request* r, int n, bool urgent) override {
     Lock l(m_);
@@ -716,6 +760,7 @@ class SeatService final : public Service, private Outside {
       if (r->last && r->captain) {
         captain_id_ = 0;
       }
+      answer_tracks_ -= static_cast<ll>(r->tracks.size());
       results_.erase(it);
       break;
     }
@@ -730,6 +775,10 @@ class SeatService final : public Service, private Outside {
     for (int i = 0; i < n; ++i) { events_[static_cast<std::size_t>(h[i].event)].hits.push_back(h[i]); }
     n_hits_ += n;
     callers_.notify_all();
+  }
+  void ratios(const double* ratio) override {
+    Lock l(m_);
+    std::copy_n(ratio, kNumWork, ratio_);
   }
   double host_seconds(Work w) override {
     Lock l(m_);
@@ -779,6 +828,7 @@ class SeatService final : public Service, private Outside {
       h->request = pulled_[i]->request;
       h->branch = true;
       h->tracks = std::move(pulled_[i]->tracks);
+      answer_tracks_ += static_cast<ll>(h->tracks.size());
       results_.push_back(std::move(h));
       ++calls_;
       pulled_.erase(pulled_.begin() + static_cast<std::ptrdiff_t>(i));
@@ -833,10 +883,10 @@ class SeatService final : public Service, private Outside {
   std::deque<std::unique_ptr<HostResult>> results_;
   std::vector<Want> wants_;
   std::vector<std::unique_ptr<Pulled>> pulled_;
-  ll n_hits_ = 0;
+  ll n_hits_ = 0, answer_tracks_ = 0;
   std::uint64_t next_id_ = 0, captain_id_ = 0, announced_ = 0;
   std::uint64_t opened_ = 0, closed_ = 0, submitted_ = 0, refused_ = 0, no_room_ = 0;
-  double host_one_[kNumWork] = {}, host_total_[kNumWork] = {};
+  double host_one_[kNumWork] = {}, host_total_[kNumWork] = {}, ratio_[kNumWork] = {};
 
   SeatLoop loop_;
   std::thread thread_;

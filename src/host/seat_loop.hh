@@ -11,6 +11,7 @@
 //   A filed request holds no seat: it lives in the queue. So a full table holds only tracks that can step,
 //     and a captain can always be found in it.
 #pragma once
+#include <chrono>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -144,7 +145,10 @@ class Outside {
   virtual void next_primaries(ll n, std::vector<EventSlot>* e, std::vector<Track>* t) = 0;
   /// How many consumers serve this kind now, and how many more requests they could be given.
   virtual int consumers(Work w) = 0;
-  virtual int demand(Work w) = 0;
+  /// Never fewer than a few for each consumer; more when `ahead` says a device round is coming.
+  virtual int demand(Work w, ll ahead) = 0;
+  /// Requests set out for the consumers that none has taken yet.
+  virtual int posted(Work w) = 0;
   virtual void post(const Request* r, int n, bool urgent) = 0;
   /// Untouched requests to put back in the device's queues.
   virtual void recalled(std::vector<Request>* out) = 0;
@@ -155,6 +159,9 @@ class Outside {
   virtual void hits(const Hit* h, int n) = 0;
   /// Called at the end of every beat: complete what is empty. `hits_clear`: none is left on the device.
   virtual void beat_done(Table& t, bool hits_clear) = 0;
+  /// Device time over thread time for one reaction of each shared kind, 0 while unknown: what the
+  /// consumers prefer (`rank_kinds`).
+  virtual void ratios(const double* ratio) = 0;
   /// Measured seconds of one reaction on the host, 0 while unknown.
   virtual double host_seconds(Work w) = 0;
 };
@@ -179,6 +186,7 @@ class SeatLoop {
     ++beats_;
     moved_ = false;
     take_back();
+    if (stop_.stop != Stop::kNone) { return false; }
     Census& c = census_;
     t_.census(&c);
     if (c.free + c.used != t_.seats()) {
@@ -530,50 +538,61 @@ class SeatLoop {
     const bool idle = plan.n == 0;
     const StepRoom room = t_.room();
     const bool crowded = room.free[kRoomReactions] < plan.n || room.free[kRoomEmExtra] < plan.n;
+    QueueState q[kNumWork];
+    double ratio[kNumWork] = {};
     for (int k = 0; k < kNumWork; ++k) {
       const Work w = static_cast<Work>(k);
-      ll waiting = t_.filed(w);
-      Ledger::Queue& q = t_.books.queue[k];
-      q.deepest = std::max<std::uint64_t>(q.deepest, waiting);
-      if (waiting == 0) {
-        age_[k] = 0;
-        continue;
+      q[k].waiting = t_.filed(w);
+      q[k].width = std::max<ll>(1, t_.react_width(w));
+      q[k].cost = cost_[k];
+      if (w != Work::kHostTrack && config_.side[k] != Side::kDeviceOnly) {
+        q[k].servers = o_.consumers(w);
+        q[k].first = static_cast<ll>(q[k].servers) * tune_.posted_per_consumer;
+        q[k].posted = o_.posted(w);
+        q[k].host_one = o_.host_seconds(w);
+        q[k].shared = config_.side[k] == Side::kShared && q[k].servers > 0;
+        q[k].retry = Now() - last_round_[k] > 100 * last_seconds_[k];
+        if (q[k].shared && q[k].host_one > 0) { ratio[k] = cost_[k].of_one() / q[k].host_one; }
       }
-      ++age_[k];
-      const Side side = (w == Work::kHostTrack) ? Side::kHostOnly : config_.side[k];
-      if (side != Side::kDeviceOnly) {
-        const int want = static_cast<int>(std::min<ll>(waiting, o_.demand(w)));
-        if (want > 0) {
-          requests_.resize(static_cast<std::size_t>(want));
-          const int got = t_.export_requests(w, want, low_first, requests_.data());
-          if (got > 0) {
-            o_.post(requests_.data(), got, false);
-            waiting -= got;
-            moved_ = true;
-          }
-        }
+      t_.books.queue[k].deepest = std::max<std::uint64_t>(t_.books.queue[k].deepest, q[k].waiting);
+      age_[k] = (q[k].waiting > 0) ? age_[k] + 1 : 0;
+    }
+    ll share[kNumWork], ahead[kNumWork];
+    rank_kinds(device_order_, kNumReactions, ratio, false);
+    o_.ratios(ratio);
+    split_reactions(q, device_order_, !idle, share, ahead);
+    // The threads' part goes out first: a device round is long, and nobody is served while it runs.
+    for (int k = 0; k < kNumWork; ++k) {
+      const Work w = static_cast<Work>(k);
+      if (w != Work::kHostTrack && config_.side[k] == Side::kDeviceOnly) { continue; }
+      const int want = static_cast<int>(std::min<ll>(q[k].waiting - share[k], o_.demand(w, ahead[k])));
+      if (want <= 0) { continue; }
+      requests_.resize(static_cast<std::size_t>(want));
+      const int got = t_.export_requests(w, want, low_first, requests_.data());
+      if (got > 0) {
+        o_.post(requests_.data(), got, false);
+        q[k].waiting -= got;
+        moved_ = true;
       }
-      if (side == Side::kHostOnly || waiting <= 0) { continue; }
-      ll mine = waiting;
-      const int servers = (side == Side::kShared) ? o_.consumers(w) : 0;
-      if (servers > 0) {
-        const double c_one = o_.host_seconds(w) / servers;
-        mine = device_share(waiting, c_one * static_cast<double>(waiting), 0.0, slowest_[k], c_one,
-                            device_one_[k], t_.react_width(w));
-        // Unmeasured: one launch each, to learn what a reaction costs.
-        if (c_one <= 0 || device_one_[k] <= 0) { mine = std::min(waiting, t_.react_width(w)); }
-      } else if (!(idle || crowded || waiting >= t_.react_width(w) || age_[k] > tune_.react_age)) {
-        continue;
+    }
+    for (int k = 0; k < kNumWork; ++k) {
+      const bool alone = k != static_cast<int>(Work::kHostTrack) && config_.side[k] != Side::kHostOnly
+                         && !q[k].shared;
+      ll n = share[k];
+      // The device's alone: all of it, once there is enough to be worth a launch or nothing else to do.
+      if (alone && (idle || crowded || q[k].waiting >= q[k].width || age_[k] > tune_.react_age)) {
+        n = q[k].waiting;
       }
-      if (mine <= 0) { continue; }
+      if (n <= 0) { continue; }
       double seconds = 0;
-      const ll done = t_.react(w, mine, low_first, &seconds);
+      const ll done = t_.react(static_cast<Work>(k), n, low_first, &seconds);
       if (done > 0) {
         moved_ = true;
         age_[k] = 0;
-        const double one = seconds / static_cast<double>(done);
-        device_one_[k] = (device_one_[k] > 0) ? 0.8 * device_one_[k] + 0.2 * one : one;
-        q.device_seconds += seconds;
+        cost_[k].add(done, seconds);
+        last_round_[k] = Now();
+        last_seconds_[k] = seconds;
+        t_.books.queue[k].device_seconds += seconds;
       }
     }
   }
@@ -624,7 +643,13 @@ class SeatLoop {
   std::vector<int> line_, reserve_free_, seat_list_;
 
   int age_[kNumWork] = {};
-  double device_one_[kNumWork] = {}, slowest_[kNumWork] = {};
+  static double Now() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+  }
+  RoundCost cost_[kNumWork];
+  double last_round_[kNumWork] = {}, last_seconds_[kNumWork] = {};
+  Work device_order_[kNumReactions] = {kDeviceOrder[0], kDeviceOrder[1], kDeviceOrder[2], kDeviceOrder[3],
+                                       kDeviceOrder[4], kDeviceOrder[5], kDeviceOrder[6]};
   std::vector<LongTrack> long_now_, long_before_;
 };
 

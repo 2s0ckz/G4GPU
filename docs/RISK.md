@@ -22911,3 +22911,49 @@ positron, 3 for what decays (mu+, kaons, eta). A launch that grants exactly that
 wide on a crowded table as one that grants three to all; a step that wants more is still redone.
 The counts come from few events in one geometry: they bound nothing, and nothing relies on them for being
 right - only for being fast.
+
+### V1003: What the hybrid's own queue taught this one - threads run dry in every device round unless their work is set out first, a device forty times slower than ten threads must take nothing, and answers waiting for the table had no limit
+
+P61 built the host half of the shared queue against this interface and sent back four faults of
+`SeatService` / `SeatLoop` as committed in 852d908.
+
+**The split.** `split_reactions` (host/seat_rules.hh) takes P61's form: both sides finish what waits at the
+same time, a round's fixed cost fitted from rounds of different size, the first round a probe (4), a later
+one at most four times the largest so far. Four things are new:
+
+- The loop has one thread and serves nobody while a device round runs. With two requests set out per
+  thread, ten threads at 5 ms beside a device of 20 ms + 0.5 ms a reaction took 40.4 s of virtual time
+  for 80,000 reactions, which is what the ten threads take alone. The threads' part now goes out before
+  the round starts, enough for one and a half times its length: 20.2 s, where the rates allow 20.1.
+- The device takes nothing if the most it could save is under a tenth of the wait. P61's failing
+  case (a round 200 ms, 20 ms more a reaction, ten threads): 40.7 s against 40.0 alone, and the 0.7 is
+  the probes that measured it. P61's own split lost 13%. A refused kind is looked at again when a
+  hundred times its last round has passed.
+- While all rounds of a kind had one size its whole cost is taken as the round's, not as the reaction's:
+  a card does 4 in the time of 400, and the other reading would keep it out for good.
+- **Who does what best** (`rank_kinds`): the threads prefer the shared kind with the largest device time per
+  thread time, the device the smallest, both measured in this run; two kinds trade places only when
+  they differ by a quarter. A kind that is not shared keeps the given order. When the device's
+  best kind still fills its round it takes no dearer one beside it. With V921's numbers for C12 at 1
+  GeV/n (Binary 98 us on the card and 0.55 ms on a thread, light-ion 68 us and 1.42 ms, half a
+  million of each, ten threads): 34.9 s, the best possible 31.9; light-ion first throughout 56.0; the
+  card alone 83.0.
+
+| threads | device | time | best the rates allow | threads alone |
+|--:|---|--:|--:|--:|
+| 1 | 20 ms + 0.5 ms | 3.86 s | 3.67 | 40.0 |
+| 4 | 20 ms + 0.5 ms | 29.64 s | 28.77 | 100.0 |
+| 10 | 20 ms + 0.5 ms | 20.21 s | 20.10 | 40.0 |
+| 10, three more kinds only they serve | 20 ms + 0.5 ms | 34.52 s | 30.00 | 50.0 |
+| 10 | 200 ms + 20 ms | 40.72 s | 39.03 | 40.0 |
+
+These are virtual times of the rule (tests/test_seats.cu, `Split`), not a run on a card.
+
+**Host memory.** An answer is never refused with "no room", so answers waiting for the table could grow
+without end. Past 262,144 waiting tracks no more reactions are set out; past 1,048,576, or past twice the
+hit limit given back with branches, the run ends as `Stop::kHostFull` naming the track. After any stop
+`pump` does nothing and every call answers `kFinished`. With the limit off the test's flood is
+taken in until the test gives up.
+
+**The mark.** The engine keeps 32 bits of `Track::user`; everything made of a track carries them, with
+`kBornInEngine`. In the 240 random runs 89,764 tracks came to the host, none with a wrong mark.

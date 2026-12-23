@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <cstdint>
 
+#include "host/seats.hh"
+
 namespace g4gpu::seats {
 
 using ll = long long;
@@ -33,6 +35,7 @@ struct Rules {
   bool wait_names_the_event = true;  ///< a wait on an event reports only its own host tracks
   bool branch_holds_event = true;  ///< an event's count holds for a branch until its last part
   bool wait_tells_the_owner = true;  ///< of its events' host tracks, whatever it waits for
+  bool host_bounded = true;        ///< answers waiting for the table have a limit, and a stop past it
 };
 
 struct Tuning {
@@ -165,22 +168,140 @@ inline ll plan_admission(ll waiting, ll ready, const Census& c, ll seats_free, l
                                    t.ready_target - ready}));
 }
 
-/// THE SHARE OF A SHARED QUEUE THE DEVICE TAKES, such that both sides finish together: with W the time the
-/// host would need for everything waiting, P the device's time for the steps already waiting, t its
-/// usual slowest member, and c and u the host's and the device's time for one reaction,
-/// g = (W - t - P) / (c + u). Not positive: the host keeps them all.
-inline ll device_share(ll waiting, double host_seconds_all, double device_steps_seconds,
-                       double slowest_seconds, double host_seconds_one, double device_seconds_one,
-                       ll workspaces, double longest_launch_seconds = 0.5) {
-  const double denom = host_seconds_one + device_seconds_one;
-  if (waiting <= 0 || workspaces <= 0 || !(denom > 0)) { return 0; }
-  const double g = (host_seconds_all - slowest_seconds - device_steps_seconds) / denom;
-  if (!(g > 0)) { return 0; }
-  ll n = (g >= static_cast<double>(waiting)) ? waiting : static_cast<ll>(g);
-  if (device_seconds_one > 0) {
-    n = std::min(n, std::max<ll>(1, static_cast<ll>(longest_launch_seconds / device_seconds_one)));
+/// Seconds of a device round = `fixed` + `each` n, fitted to the rounds so far with the old ones fading: one
+/// round's time says nothing about which part is fixed, two of different size do (P61's, hybrid/src/board.cc).
+struct RoundCost {
+  double fixed = 0, each = 0;
+  ll largest = 0;
+  void add(ll n, double seconds) {
+    if (n <= 0) { return; }
+    largest = std::max(largest, n);
+    const double x = static_cast<double>(n);
+    w_ = 0.95 * w_ + 1;
+    x_ = 0.95 * x_ + x;
+    y_ = 0.95 * y_ + seconds;
+    xx_ = 0.95 * xx_ + x * x;
+    xy_ = 0.95 * xy_ + x * seconds;
+    // Rounds of one size only: all of it is the round's, which is what a card does while there are threads to
+    // spare. Taken as the cost of each instead, one narrow probe would keep the card out for good.
+    each = 0;
+    fixed = y_ / w_;
+    const double det = w_ * xx_ - x_ * x_;
+    if (det > 1e-3 * w_ * xx_) {
+      each = std::max(0.0, (w_ * xy_ - x_ * y_) / det);
+      fixed = (y_ - each * x_) / w_;
+      if (fixed < 0) {
+        each = y_ / x_;
+        fixed = 0;
+      }
+    }
   }
-  return std::min({n, waiting, workspaces});
+  /// Seconds of one reaction in a round as large as the largest so far.
+  double of_one() const { return largest > 0 ? each + fixed / static_cast<double>(largest) : 0; }
+
+ private:
+  double w_ = 0, x_ = 0, y_ = 0, xx_ = 0, xy_ = 0;
+};
+
+/// One queue as `split_reactions` sees it.
+struct QueueState {
+  ll waiting = 0;          ///< in the device's queue
+  ll posted = 0;           ///< set out for the threads and not taken yet: theirs, but still to be done
+  int servers = 0;         ///< threads that serve the kind
+  ll first = 0;            ///< requests they are given before the device may try the kind
+  bool shared = false;     ///< Side::kShared and served: the only ones split
+  bool retry = false;      ///< long since the device's last round: worth a hundredth of the time to look again
+  double host_one = 0;     ///< seconds of one on a thread, 0 while unknown
+  RoundCost cost;
+  ll width = 1;            ///< entries the device would like in one round
+};
+
+/// The device's order among shared queues before anything is measured; `rank_kinds` then makes its own.
+inline constexpr int kNumReactions = kNumWork - 1;  ///< all but the host's tracks
+inline constexpr Work kDeviceOrder[kNumReactions] = {
+    Work::kBinary, Work::kLightIon, Work::kPhotoNuclear, Work::kLeptoNuclear,
+    Work::kAtRest, Work::kBertini,  Work::kFtfp};
+
+/// WHO DOES WHAT BEST. The threads prefer the kind with the largest device time per thread time, the device
+/// the smallest: `ratio[k]`, averages over the kind's reactions of this run, 0 while either is
+/// unmeasured. A fixed order cannot be right: Binary costs the card 21 to 170 us a reaction with the
+/// beam (P61, docs/RISK.md V921). Only the measured kinds trade places, among the places they hold,
+/// and two of them only when they differ by a quarter, so that the order does not flip every round.
+/// A kind's average decides and nothing about the reaction itself (C3).
+inline void rank_kinds(Work* order, int n, const double* ratio, bool dearest_first) {
+  int at[kNumWork], m = 0;
+  for (int i = 0; i < n; ++i) {
+    if (order[i] != Work::kNumWork && ratio[static_cast<int>(order[i])] > 0) { at[m++] = i; }
+  }
+  for (int pass = 0; pass < m; ++pass) {
+    for (int i = 0; i + 1 < m; ++i) {
+      Work& a = order[at[i]];
+      Work& b = order[at[i + 1]];
+      const double ra = ratio[static_cast<int>(a)], rb = ratio[static_cast<int>(b)];
+      if (dearest_first ? rb > 1.25 * ra : ra > 1.25 * rb) { std::swap(a, b); }
+    }
+  }
+}
+
+/// THE SPLIT OF THE SHARED QUEUES: `share[k]` reactions of kind k for the device now, such that both sides
+/// finish what waits at the same time. The threads need R = the sum over the kinds they serve of N h / p (h
+/// one reaction on a thread, p the threads); the device's rounds add up to D. Moving one reaction
+/// over takes h / p from R and adds d to D, so, in the device's order, g = (R - D - a) / (h / p + d) with a
+/// the round's fixed cost. A kind only the threads may run counts in R, so a queue full of Bertini
+/// sends the Binary to the device. (P61 found this form; docs/RISK.md V1003.)
+///
+/// NOTHING, when the most the device could save is under a tenth of the wait, (h / p) / (h / p + d) < 0.1. A
+/// round cannot be called back, so it can end after the threads have run dry, and P61 measured what that
+/// costs where the device is forty times slower than ten threads: 13%, to save 2.
+/// NO ROUND ON A GUESS: the first is a probe, a later one at most four times the largest so far.
+/// WHILE TRACKS WAIT TO STEP a round is opened only if it is worth its fixed cost or fills the width.
+/// `ahead[k]`: how many requests must be set out for the threads before the rounds start, since the loop can
+/// hand out none while one runs: what they can do in one and a half times the rounds' length, over
+/// all kinds and in proportion to what waits. Without it ten threads beside a fast device ran dry
+/// in every round, and together took as long as the threads alone (tests/test_seats.cu).
+inline constexpr ll kProbe = 4, kGrow = 4;
+inline void split_reactions(const QueueState* q, const Work* device_order, bool stepping_waits, ll* share,
+                            ll* ahead) {
+  double host = 0, device = 0;
+  bool enough = false;
+  for (int k = 0; k < kNumWork; ++k) {
+    share[k] = 0;
+    const double n = static_cast<double>(q[k].waiting + q[k].posted);
+    if (q[k].servers > 0) { host += n * q[k].host_one / q[k].servers; }
+  }
+  for (int i = 0; i < kNumReactions; ++i) {
+    const int k = static_cast<int>(device_order[i]);
+    const QueueState& s = q[k];
+    if (!s.shared || s.servers <= 0 || s.waiting <= 0) { continue; }
+    const bool probe = s.cost.largest == 0;
+    const ll most = std::min({s.waiting, probe ? kProbe : kGrow * s.cost.largest, s.width});
+    if (probe || s.host_one <= 0) {
+      // Unmeasured on one side: learn, a little at a time, after the threads have what they start on.
+      share[k] = std::max<ll>(0, std::min(most, s.waiting - std::max<ll>(0, s.first - s.posted)));
+      continue;
+    }
+    if (enough) { continue; }
+    const double h = s.host_one / s.servers, d = s.cost.each, a = s.cost.fixed;
+    if (h < 0.1 * (h + d)) {
+      if (s.retry) { share[k] = std::min({s.waiting, s.cost.largest, s.width}); }
+      continue;
+    }
+    const double g = (host - device - a) / (h + d);
+    const ll n = (g >= static_cast<double>(most)) ? most : static_cast<ll>(std::max(g, 0.0));
+    if (n <= 0 || (stepping_waits && static_cast<double>(n) * d < a && n < s.width)) { continue; }
+    share[k] = n;
+    host -= static_cast<double>(n) * h;
+    device += a + static_cast<double>(n) * d;
+    // More of this kind would still be right and the round is full: the next round is this kind's again, and
+    // the kinds the device does worse are the threads' meanwhile.
+    enough = n < s.waiting && static_cast<double>(n) < g - 1;
+  }
+  for (int k = 0; k < kNumWork; ++k) {
+    const ll rest = q[k].waiting - share[k] + q[k].posted;
+    ahead[k] = (host > 0 && rest > 0)
+                   ? static_cast<ll>(std::min(1.0, 1.5 * device / host) * static_cast<double>(rest)) + 1
+                   : 0;
+  }
 }
 
 /// Whether a captain is looked for: when something could not go for want of seats and what did go was

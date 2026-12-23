@@ -654,6 +654,8 @@ class ToyTable final : public Table {
     t.ekin = static_cast<double>(k.e);
     t.key = ChildKey(parent.key, step, i);
     t.parent_key = parent.key;
+    t.user = parent.user;
+    t.flags = kBornInEngine;
     return t;
   }
   static void order(std::vector<Entry>* q, bool low_first) {

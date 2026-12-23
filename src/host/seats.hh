@@ -70,7 +70,7 @@
 
 namespace g4gpu::seats {
 
-inline constexpr int kInterfaceVersion = 2;
+inline constexpr int kInterfaceVersion = 3;
 
 // ---------------------------------------------------------------- what travels
 
@@ -114,8 +114,11 @@ struct Track {
   std::uint32_t child = 0;
   /// A primary's place in the run, unique in the run: the caller numbers them.
   std::uint64_t serial = 0;
-  /// The caller's own mark (a Geant4 track id, a primary's index), carried unread and handed to the
-  /// track's children as `parent_user`.
+  /// The caller's own mark (the index of its record of the track it handed over). The engine keeps its LOW
+  /// 32 BITS, unread, and everything it makes of the track, in any generation, carries the same mark
+  /// with `kBornInEngine` set in `flags`; so does every product of a reaction a consumer served, whether
+  /// the consumer set them or not. A track given back with a branch keeps what the caller wrote.
+  /// `parent_user` is not used.
   std::uint64_t user = 0, parent_user = 0;
   /// Index of the volume in the standalone engine's flat scene, or -1 for "find it from the position".
   std::int32_t volume = -1;
@@ -138,6 +141,10 @@ struct Track {
   /// ion or muon that crosses in mid-flight takes them along. Not positive: none yet.
   double process_energy[4] = {-1, -1, -1, -1};
 };
+
+/// The bit of `Track::flags` that says the engine (or a server for it) made this track, set at birth and
+/// kept: with it a track handed over and its descendants can be told apart by their mark.
+inline constexpr std::uint32_t kBornInEngine = 1u << 4;
 
 /// The queues, one for each kind of work. A request sits in exactly one.
 enum class Work : int {
@@ -289,6 +296,10 @@ enum class Stop : int {
   kReactionFailed,
   /// The device or an invariant of the table failed (seats free + occupied != total).
   kInternal,
+  /// Answers of the consumers waiting for the table hold more tracks, or branches gave more hits, than
+  /// the service's fixed share of host memory. No answer is ever refused with "no room" (C4), so a
+  /// caller that floods it is stopped by name instead of filling the machine.
+  kHostFull,
   kNumStop
 };
 
@@ -428,8 +439,10 @@ inline std::string ledger_text(const Ledger& l, const Config& config) {
   return out;
 }
 
-/// Which of the waiting requests a consumer prefers. The default is the pull model's order:
-/// light-ion, Bertini, FTFP, at-rest and the rest, and last Binary, which the device does well.
+/// Which of the waiting requests a consumer prefers UNTIL BOTH SIDES HAVE BEEN MEASURED. From then on the
+/// shared kinds trade places by the device's time for one over a thread's, the dearest for the device
+/// first (`rank_kinds`, host/seat_rules.hh); a kind that is not shared is never measured on both sides, so a
+/// comparison run keeps this order throughout.
 struct Order {
   Work first_to_last[kNumWork] = {Work::kLightIon, Work::kBertini, Work::kFtfp, Work::kAtRest,
                                   Work::kPhotoNuclear, Work::kLeptoNuclear, Work::kBinary,

@@ -153,6 +153,16 @@ toy::Reference WalkEvent(const Case& c, int ev) {
   return r;
 }
 
+/// The mark: every track the host sees carries its primary's, and the born bit unless it IS that primary.
+long long g_marks = 0, g_bad_marks = 0;
+void MarkOk(const Case& c, const Track& t, std::uint64_t event_user) {
+  const bool primary = t.key == toy::PrimaryKey(c.seed, t.user);
+  const bool ok = t.user / static_cast<std::uint64_t>(c.primaries) == event_user
+                  && primary == ((t.flags & kBornInEngine) == 0);
+  ++g_marks;
+  g_bad_marks += ok ? 0 : 1;
+}
+
 /// A reaction as the toy's host would run it.
 void HostReacts(const Case& c, const Request& r, std::vector<Track>* out, Products* p) {
   const toy::Reaction x = toy::React(c.physics, static_cast<long long>(r.projectile.ekin),
@@ -191,6 +201,8 @@ void HostSteps(const Track& t, std::vector<Track>* back, Hit* hit) {
     n.parent_key = t.key;
     n.step = t.step - 1;
     n.child = 0;
+    n.user = t.user;
+    n.flags = kBornInEngine;
     back->push_back(n);
   }
 }
@@ -252,6 +264,7 @@ Outcome_ RunCase(const Case& c, const Rules& rules) {
         t.pdg = (o.sent % 2 == 0) ? 2112 : 22;
         t.ekin = static_cast<double>(c.energy);
         t.serial = static_cast<std::uint64_t>(o.number * c.primaries + o.sent);
+        t.user = t.serial;
         int taken = 0;
         s.submit(o.slot, &t, 1, &taken, &why);
         o.sent += taken;
@@ -272,6 +285,7 @@ Outcome_ RunCase(const Case& c, const Rules& rules) {
         moved = true;
         if (--w.turns > 0) { continue; }
         Products p;
+        MarkOk(c, w.held.back().projectile, w.held.back().event_user);
         HostReacts(c, w.held.back(), &tracks, &p);
         s.give(w.id, p);
         w.held.pop_back();
@@ -286,6 +300,7 @@ Outcome_ RunCase(const Case& c, const Rules& rules) {
           std::vector<Track> one;
           tracks.clear();
           for (int i = 0; i < w.b.n; ++i) {
+            MarkOk(c, w.branch[static_cast<std::size_t>(i)], w.b.event_user);
             HostSteps(w.branch[static_cast<std::size_t>(i)], &one, &h[static_cast<std::size_t>(i)]);
             tracks.insert(tracks.end(), one.begin(), one.end());
           }
@@ -812,6 +827,181 @@ void EnergyOrder() {
   Check(launches[1] < launches[0], "the energy order pays");
 }
 
+/// The split of a shared queue in virtual time: `threads` threads take one reaction after another, the
+/// device takes what `split_reactions` gives it, in rounds that cannot be called back. `n[k]` reactions
+/// of each kind, all waiting at the start. Returns the time the last one ends.
+struct SplitCase {
+  int threads;
+  double host, fixed, each;  ///< seconds: one on a thread; a device round and one more in it
+  ll n[kNumWork];
+  std::uint32_t device_may;  ///< kinds the device may take
+  double host_ion = 0, each_ion = 0;  ///< the light-ion kind's, where it is not the same
+  double on_host(int k) const { return (k == int(Work::kLightIon) && host_ion > 0) ? host_ion : host; }
+  double on_device(int k) const { return (k == int(Work::kLightIon) && each_ion > 0) ? each_ion : each; }
+};
+double SplitTime(const SplitCase& c, bool device, ll* taken, bool set_out_ahead = true, bool rank = true) {
+  Work device_order[kNumReactions];
+  std::copy(kDeviceOrder, kDeviceOrder + kNumReactions, device_order);
+  Order pull;
+  double ratio[kNumWork] = {};
+  ll table[kNumWork], posted[kNumWork] = {};
+  QueueState q[kNumWork];
+  for (int k = 0; k < kNumWork; ++k) { table[k] = c.n[k]; }
+  std::vector<double> until(static_cast<std::size_t>(c.threads), 0.0);
+  double now = 0, end = 0, busy_until = 0, host_one[kNumWork] = {}, last[kNumWork] = {}, took[kNumWork] = {};
+  for (int k = 0; k < kNumWork; ++k) { taken[k] = 0; }
+  for (;;) {
+    ll left = 0;
+    if (busy_until <= now) {  // the loop's thread is free: a beat
+      for (int k = 0; k < kNumWork; ++k) {
+        q[k].waiting = table[k];
+        q[k].posted = posted[k];
+        q[k].servers = c.threads;
+        q[k].host_one = host_one[k];
+        q[k].retry = now - last[k] > 100 * took[k];
+        q[k].width = 4096;
+        q[k].shared = device && ((c.device_may >> k) & 1u);
+        if (rank && q[k].shared && host_one[k] > 0) { ratio[k] = q[k].cost.of_one() / host_one[k]; }
+      }
+      rank_kinds(device_order, kNumReactions, ratio, false);
+      ll share[kNumWork], ahead[kNumWork];
+      split_reactions(q, device_order, false, share, ahead);
+      for (int k = 0; k < kNumWork; ++k) {
+        const ll most = set_out_ahead ? std::max<ll>(2LL * c.threads, std::min<ll>(ahead[k], 16384))
+                                      : 2LL * c.threads;
+        const ll give = std::min(table[k] - share[k], std::max<ll>(0, most - posted[k]));
+        table[k] -= give;
+        posted[k] += give;
+        if (share[k] <= 0) { continue; }
+        const double s = c.fixed + c.on_device(k) * static_cast<double>(share[k]);
+        table[k] -= share[k];
+        taken[k] += share[k];
+        q[k].cost.add(share[k], s);
+        busy_until = std::max(busy_until, now) + s;
+        last[k] = busy_until;
+        took[k] = s;
+        end = std::max(end, busy_until);
+      }
+    }
+    for (double& u : until) {
+      if (u > now) { continue; }
+      rank_kinds(pull.first_to_last, kNumWork, ratio, true);
+      for (Work w : pull.first_to_last) {
+        const int k = static_cast<int>(w);
+        if (posted[k] == 0) { continue; }
+        --posted[k];
+        u = now + c.on_host(k);
+        host_one[k] = c.on_host(k);
+        end = std::max(end, u);
+        break;
+      }
+    }
+    for (int k = 0; k < kNumWork; ++k) { left += table[k] + posted[k]; }
+    if (left == 0) { return end; }
+    double next = 1e300;
+    for (double u : until) { if (u > now) { next = std::min(next, u); } }
+    if (busy_until > now) { next = std::min(next, busy_until); }
+    now = next;
+  }
+}
+void Split() {
+  const std::uint32_t both = bit(Work::kBinary) | bit(Work::kLightIon);
+  const SplitCase cases[] = {
+      // P61's cases (hybrid/tests/test_board.cc): a fast device, then beside three thread-only kinds
+      {1, 5e-3, 20e-3, 0.5e-3, {4000, 4000}, both},
+      {4, 5e-3, 20e-3, 0.5e-3, {40000, 40000}, both},
+      {10, 5e-3, 20e-3, 0.5e-3, {40000, 40000}, both},
+      {10, 5e-3, 20e-3, 0.5e-3, {20000, 20000, 20000, 20000, 20000}, both},
+      {4, 5e-3, 200e-3, 0.5e-3, {200, 0}, both},        // little work, a dear round
+      {10, 5e-3, 200e-3, 20e-3, {40000, 40000}, both},  // the device is slower than the threads
+      {10, 5e-3, 20e-3, 0.5e-3, {0, 0, 40000}, both},   // nothing for the device
+  };
+  for (const SplitCase& c : cases) {
+    ll total = 0, may = 0, taken[kNumWork], none[kNumWork];
+    for (int k = 0; k < kNumWork; ++k) {
+      total += c.n[k];
+      if ((c.device_may >> k) & 1u) { may += c.n[k]; }
+    }
+    const double alone = SplitTime(c, false, none);
+    const double t = SplitTime(c, true, taken);
+    // The best any split could do with these rates, the device's rounds at full width.
+    const double h = c.host / c.threads, d = c.each + c.fixed / 4096;
+    const double best = std::max(static_cast<double>(total) * h * d / (h + d),
+                                 static_cast<double>(total - may) * h);
+    std::printf("  split: %2d threads at %.1f ms, device %3.0f ms + %4.1f ms each: %7.2f s, best %7.2f, the "
+                "threads alone %7.2f; %lld of %lld to the device\n", c.threads, 1e3 * c.host, 1e3 * c.fixed,
+                1e3 * c.each, t, best, alone, taken[0] + taken[1], total);
+    // What a round costs is learnt from one probe of each kind, and from nothing else.
+    int kinds = 0;
+    for (int k = 0; k < kNumWork; ++k) { kinds += (((c.device_may >> k) & 1u) && c.n[k] > 0) ? 1 : 0; }
+    const double probes = kinds * (2 * c.fixed + c.each * static_cast<double>(kProbe + kGrow * kProbe));
+    Check(t <= 1.02 * alone + probes, "sharing costs the threads no more than its probes");
+    Check(t <= 1.15 * best + probes || t <= 1.02 * alone + probes, "the split comes near what the rates allow");
+  }
+  ll taken[kNumWork];
+  // C12 at 1 GeV/n in water (docs/RISK.md V921): Binary 98 us on the card and 0.55 ms on a thread, light-ion
+  // 68 us and 1.42 ms. The given order sends the threads to the light-ion queue first.
+  const SplitCase c12 = {10, 0.55e-3, 0, 98e-6, {500000, 500000}, both, 1.42e-3, 68e-6};
+  const double fixed_order = SplitTime(c12, true, taken, true, false);
+  const double ranked = SplitTime(c12, true, taken);
+  std::printf("  split: C12 at 1 GeV/n, light-ion first %.2f s, by measured advantage %.2f s of 31.9 at best, the card alone "
+              "%.2f\n", fixed_order, ranked, 500000 * 166e-6);
+  Check(ranked < 1.15 * 31.9, "near the best there is, 31.9 s: the kind the card does worst goes to the threads");
+  Order o;
+  double r[kNumWork] = {};
+  r[int(Work::kLightIon)] = 0.10;
+  r[int(Work::kBinary)] = 0.12;  // within a quarter: stays where it is
+  rank_kinds(o.first_to_last, kNumWork, r, true);
+  Check(o.first_to_last[0] == Work::kLightIon, "a small difference does not turn the order");
+  r[int(Work::kBinary)] = 0.13;
+  rank_kinds(o.first_to_last, kNumWork, r, true);
+  Check(o.first_to_last[0] == Work::kBinary && o.first_to_last[1] == Work::kBertini
+            && o.first_to_last[6] == Work::kLightIon, "a clear one does, and the unmeasured stay put");
+  const double dry = SplitTime(cases[2], true, taken, false), fed = SplitTime(cases[2], true, taken);
+  std::printf("  split: with two requests a thread set out and no more, %.2f s instead of %.2f\n", dry, fed);
+  Check(dry > 1.5 * fed, "threads that are not given their work before a round run dry");
+}
+
+/// A caller that gives back tracks without end while the table has no room for them: every container has a
+/// limit, so it is stopped by name. Returns the most tracks that were waiting.
+bool FloodIsStopped(const Rules& rules, ll limit, ll* given) {
+  Case c;
+  c.physics.host_one_in = 1;
+  c.tuning.max_device_products = c.physics.react_max + 1;
+  Config config;
+  config.open_events = 1;
+  toy::ToyTable table(c.physics, c.sizes, c.tuning, 1, c.seed);
+  SeatService::Limits limits;
+  limits.answers_most = limit;
+  SeatService s(table, config, c.tuning, limits, false, rules);
+  EventSlot e = kNoEvent;
+  s.open_event(3, &e);
+  const Consumer me = s.attach(bit(Work::kHostTrack), Order{});
+  Track t;
+  t.pdg = 22;
+  t.ekin = 500;
+  int got = 0;
+  const char* why = "";
+  s.submit(e, &t, 1, &got, &why);
+  Track out;
+  Branch b;
+  for (int i = 0; i < 100 && s.take_branch(me, e, false, &out, 1, &b) != Answer::kOk; ++i) { s.pump(); }
+  const std::vector<Track> many(1000, out);
+  BranchResult r;
+  r.id = b.id;
+  r.back = many.data();
+  r.n_back = 1000;
+  r.last = false;
+  *given = 0;
+  while (*given < 20 * limit && s.give_branch(me, r) == Answer::kOk) { *given += 1000; }
+  if (s.stop_reason().stop != Stop::kHostFull) { return false; }
+  // After a stop nothing is set out or taken in again.
+  for (int i = 0; i < 100; ++i) {
+    if (s.pump() || s.give_branch(me, r) != Answer::kFinished) { return false; }
+  }
+  return s.stop_reason().event_user == 3;
+}
+
 void Waiting() {
   for (ll seats : {16LL, 200LL, 4000LL}) {
     Recorded("tests/data/e1gev_pb.tree", 8, seats);
@@ -836,11 +1026,20 @@ void Waiting() {
   r = Rules{};
   r.wait_names_the_event = false;
   Check(!WaitNamesTheEvent(r), "without the rule it reports another's");
+  ll given = 0;
+  Check(FloodIsStopped(Rules{}, 20000, &given) && given <= 20000, "a flood of answers is stopped by name");
+  r = Rules{};
+  r.host_bounded = false;
+  Check(!FloodIsStopped(r, 20000, &given) && given >= 400000, "without the limit it is taken in for ever");
+  Split();
 }
 
 void Rules_() {
   Waiting();
+  g_marks = g_bad_marks = 0;
   Check(CountFailures(Rules{}, "all rules", true) == 0, "every run finishes with the exact dose");
+  std::printf("  %lld tracks came to the host, %lld with a wrong mark\n", g_marks, g_bad_marks);
+  Check(g_marks > 1000 && g_bad_marks == 0, "every track carries its primary's mark and the born bit");
   struct Off {
     const char* name;
     bool Rules::*rule;
@@ -872,7 +1071,7 @@ int main(int argc, char** argv) {
     std::vector<std::vector<char>> pile;
     for (;;) { pile.emplace_back(10000000); }
   }
-  if (argc > 1) {  // one case, to look at
+  if (argc > 1 && std::string(argv[1]) != "split") {  // one case, to look at
     g_talk = true;
     const Case c = RandomCase(std::atoi(argv[1]));
     const auto t0 = std::chrono::steady_clock::now();
@@ -885,6 +1084,10 @@ int main(int argc, char** argv) {
                 ledger_text(r.ledger, Config{}).c_str(),
                 std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
     return 0;
+  }
+  if (argc > 1 && std::string(argv[1]) == "split") {
+    Split();
+    return g_fails;
   }
   LedgerCloses();
   Rules_();
