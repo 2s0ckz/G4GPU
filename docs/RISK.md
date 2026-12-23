@@ -22860,7 +22860,7 @@ false`). Geant4 against ITSELF, one switch moved, independent seeds, B1:
 | row | hadronic approach off | EM approach off | the port before P52, against Geant4 as it ships |
 |---|--:|--:|--:|
 | triton 100 MeV/n, water | -1.04% | | -1.19 +/- 0.13% |
-| deuteron 100 MeV/n at the face, water | +0.22 +/- 0.06% | @@NOEM@@ | +0.35 +/- 0.06% |
+| deuteron 100 MeV/n at the face, water | +0.22 +/- 0.06% | 0.00 +/- 0.06% | +0.35 +/- 0.06% |
 | mu- 100 MeV, bone | (no hadronic approach) | +0.28 +/- 0.04% | +0.24 +/- 0.04% |
 | mu- 300 MeV, lead | | +0.15 +/- 0.04% | +0.13 +/- 0.03% |
 | kaon- 1 GeV, lead | +0.26% | | +6.33%: another cause (P58) |
@@ -22920,11 +22920,9 @@ on purpose it fails: forgetting at every volume change (26 of 26 species wrong),
 
 ### V1042: P52's rows and rates
 
-**The range tables are excluded as the triton's cause, and are not exact.** Node by node against
-Geant4's stored ones, the port's range is off by 4e-5 for the muon in bone at 100 MeV and by 0.8-2.6e-4
-for the proton (which d and t read) at 100 MeV, falling with energy; -2.2 to -2.9e-3 for the alpha and
-+0.9e-3 for GenericIon at 100 MeV, from dE/dx nodes up to 1.6% off just above the 2 MeV hand-over
-between the two models. Too small for any row here; the alpha's is left by name.
+**The range tables are excluded as the triton's cause.** Before V1043 the port's range was off
+Geant4's by 4e-5 for the muon in bone at 100 MeV and by 0.8-2.6e-4 for the proton's, which d and t
+read: too small for any row here.
 
 **Before**, with new port seeds (multiples of 16777216) and Geant4's stored rows pooled with new runs
 on their own seeds, and **the prediction for the same row after**, written before the shared build of
@@ -22957,3 +22955,32 @@ The accepted-only queue alone is this build with `G4GPU_HADRON_INTEGRAL=0` again
 the triton in water must repeat -1.19% within 0.3. Speed: mu- 1 GeV in bone was 297,665 events/s with
 muPairProd's cross section integrated every step (P46) and 480,533 before P46; the table replaces the
 integral, so between the two and nearer the second.
+
+### V1043: the port's dE/dx tables did not join the two ionisation models at their boundary and Geant4's do - one factor, `1 + del/e`, and the first node above every hand-over was up to several per cent off; it is also the "undiagnosed charge-odd anomaly in air" (P52)
+
+`G4EmModelManager::FillDEDXVector` walks the grid and, at each hand-over from one model to the next at
+`elow`, sets `del = (dedx_low(elow)/dedx_high(elow) - 1)*elow` and multiplies the upper model by
+`1 + del/e` from there up. `build_hadron_range_table` evaluated the upper model bare. The signature in
+the comparison with Geant4's stored nodes: equal to 1e-10 at every node below the boundary, then an
+error falling exactly as 1/e.
+
+| | dE/dx at the first node above | range at 100 MeV | after the join, dE/dx and range |
+|---|--:|--:|--:|
+| alpha, water | +1.1% | -0.22% | 7e-10 |
+| GenericIon, water | -1.6% | +0.09% | 9e-6 (at a few keV; not traced) |
+| proton, water (d, t, sigma+ read it) | +0.14% | -0.008% | 6e-10 |
+| mu-, bone | +0.6% | -0.004% | 5e-9 |
+
+Over tests/test_hadron_range.cu's 14,100 points (25 species, four materials, 1 keV to 10 GeV, against
+`G4EmCalculator::GetDEDX` and `GetRange`) every band is now 0.000 or 0.001%. That test's comments
+called two things unexplained: the wide model-boundary band, and an antiproton, K- and mu- in air 4-25%
+off, blamed on a missing charge-odd term (V7, V46's note). Both were this. The oscillator model
+and Bethe-Bloch disagree most for a negative particle in air, and a missing join shows the whole of it.
+Its limits had been set to the measured errors, up to 25%; the verdict is now 3e-5 for every species and
+fails without the join. tests/test_hadron_lambda.cu holds the 40 tables' nodes (1e-8) and fails on
+all 40. The e+- table has always had its join (`data::brems_boundary`).
+
+He3, d, t and the nuclei take their tables from the alpha's neighbours above by scaling, so all of them
+move; an ion's change is GenericIon's.
+
+@@PRED43@@
