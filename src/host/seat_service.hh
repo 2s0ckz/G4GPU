@@ -60,7 +60,15 @@ class SeatService final : public Service, private Outside {
       Lock l(m_);
       if (over_) { return false; }  // a stop from the caller's side: nothing may be set out after it
     }
-    const bool moved = loop_.beat();
+    bool moved = false;
+    try {
+      moved = loop_.beat();
+    } catch (const Fatal& f) {  // only where a host program has set a handler
+      StopReport s;
+      s.stop = Stop::kInternal;
+      std::snprintf(s.text, sizeof s.text, "%s", f.what());
+      loop_.stop_now(s);
+    }
     after_beat();
     return moved;
   }
@@ -626,7 +634,11 @@ class SeatService final : public Service, private Outside {
   // ---------------------------------------------------------------- the loop thread
 
   void run() {
-    table_.begin_thread();
+    try {
+      table_.begin_thread();
+    } catch (const Fatal&) {
+      // The first beat meets the same error and reports it.
+    }
     for (;;) {
       std::uint64_t seen;
       {

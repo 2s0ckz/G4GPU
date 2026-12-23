@@ -41,9 +41,10 @@ namespace g4gpu::host {
   do {                                                                                     \
     const cudaError_t err__ = (call);                                                      \
     if (err__ != cudaSuccess) {                                                            \
-      std::printf("CUDA error %s at %s:%d\n", cudaGetErrorString(err__), __FILE__,         \
-                  __LINE__);                                                               \
-      std::exit(1);                                                                        \
+      char why__[512];                                                                     \
+      std::snprintf(why__, sizeof why__, "CUDA error %s at %s:%d",                         \
+                    cudaGetErrorString(err__), __FILE__, __LINE__);                        \
+      ::g4gpu::seats::fatal(why__, 1);                                                     \
     }                                                                                      \
   } while (0)
 
@@ -398,6 +399,8 @@ class TransportEngine {
   const geom::Geometry<real_t>& geometry() const { return geom_; }
   const std::vector<data::Material<real_t>>& materials() const { return h_mats_; }
   int batch() const { return batch_; }
+  /// The photo- and lepto-nuclear tables on the device, as uploaded.
+  const had::EmExtraTables<real_t>& GetEmExtraTables() const { return emextra_tables_.view; }
 
   /// Energy deposit per voxel cell after the last BeamOn, in MeV, indexed by cell. Empty when
   /// no scorer asked for per-voxel scoring. Accumulated over the whole run rather than per

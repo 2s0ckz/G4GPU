@@ -119,7 +119,7 @@ std::shared_ptr<seats::Service> serve_seats(SeatEngine<real_t, StepHook> e, cons
       e.arena_bytes -= bytes;
     } else {
       std::printf("\nFATAL: hits are the stock hook's; an engine with its own hook scores sums.\n");
-      std::exit(3);
+      seats::leave(3);
     }
   }
   if (config.seat_bytes > 0) { e.arena_bytes = std::min(e.arena_bytes, config.seat_bytes); }

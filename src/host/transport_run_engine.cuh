@@ -496,7 +496,7 @@ void TransportEngine<real_t, StepHook>::RaiseStackForInteractions() {
                 want, stack_kernel_, need, cudaGetErrorString(e), double(f) / 1073741824.0,
                 double(t) / 1073741824.0, n_interaction_slots_,
                 double(interaction_bytes_) / 1048576.0);
-    std::exit(2);
+    seats::leave(2);
   }
   std::printf("device stack raised to %zu B a thread for the interaction kernels - %s's frame is "
               "%zu B - %.2f GB of %.2f GB left (docs/RISK.md V190, V196)\n",
@@ -521,6 +521,8 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     }
     threads_ = threads;
     n_scorers_ = std::max<int>(1, static_cast<int>(G4SDManager::GetSDMpointer()->Scorers().size()));
+    // A host program numbers its scorers itself and registers none here (P61).
+    for (const auto& v : scene.volumes) { n_scorers_ = std::max(n_scorers_, v.score_index + 1); }
 
     // The solid engine is mutually recursive, so the kernels need a real call stack; the 1 KB
     // default is not enough for one frame of the distance routine. Overflow surfaces as an
@@ -966,7 +968,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
                       "       is on the card.\n",
                       batch_, double(want) / 1073741824.0, mem_fraction_ * 100.0,
                       double(free_b) / 1073741824.0, double(safe) / 1073741824.0, lo);
-          std::exit(2);
+          seats::leave(2);
         }
       }
     }
@@ -1002,7 +1004,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
                     "       an int, and a track buffer's capacity is an int the whole way\n"
                     "       down. Lower -batch or -live.\n",
                     pool_, batch_, live_per_event_);
-        std::exit(2);
+        seats::leave(2);
       }
       arena_half_ = track_arena_half_bytes<real_t>(pool_);
       G4GPU_CUDA_CHECK(cudaMalloc(&d_track_arena_, arena_half_ * 2));
@@ -1018,7 +1020,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
           std::printf("\nFATAL: half the track arena measured %zu bytes but the pool carved\n"
                       "       from it did not fit. track_arena_half_bytes and\n"
                       "       allocate_track_buffer have diverged.\n", arena_half_);
-          std::exit(2);
+          seats::leave(2);
         }
         // The dispatch list: ONE array of pool_ ints, bucketed by species each iteration.
         // Sized at the whole pool because the buckets together are the whole pool - which is
@@ -1110,7 +1112,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
           "  cannot stand in for it. See physics/hadronic/neutron_wiring.cuh.\n",
           (neutron_tables_.sub.elastic != nullptr) ? "present" : "MISSING",
           (neutron_tables_.sub.capture != nullptr) ? "present" : "MISSING");
-      std::exit(2);
+      seats::leave(2);
     }
     if (d_neutron_xs_ != nullptr && level_tables_.view.n_managers == 0) {
       std::printf(
@@ -1121,7 +1123,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
           "  the real one, because G4PhotonEvaporation falls back to its continuum arm.\n"
           "  Either let SetNuclearLevelData stay on (the default since P8d) or resolve\n"
           "  G4LEVELGAMMADATA; see host/level_upload.cuh.\n");
-      std::exit(2);
+      seats::leave(2);
     }
 
     // The secondary arena. One entry per secondary created in a single kernel launch, so it is
@@ -1246,7 +1248,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
       if (!interaction_pool_.ok) {
         std::printf("\nFATAL: the interaction pool (%d slots) could not be built; see "
                     "host/interaction_pool_build.cuh.\n", n_interaction_slots_);
-        std::exit(1);
+        seats::leave(1);
       }
       // ---- P32: AS MANY SLOTS AS THE CARD HOLDS, NOT 128 (docs/RISK.md V285).
       //
@@ -1313,7 +1315,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
           if (!interaction_pool_.ok) {
             std::printf("\nFATAL: the interaction pool (%d slots) could not be built; see "
                         "host/interaction_pool_build.cuh.\n", n_interaction_slots_);
-            std::exit(1);
+            seats::leave(1);
           }
         }
         std::printf("interaction slots: %d, sized to the card - %.2f GB free before the pool, "
@@ -1783,7 +1785,7 @@ template <typename real_t, typename StepHook>
 std::shared_ptr<seats::Service> TransportEngine<real_t, StepHook>::Serve(const seats::Config& config) {
   const auto refuse = [](const char* why) {
     std::printf("\nFATAL: TransportEngine::Serve: %s\n", why);
-    std::exit(3);
+    seats::leave(3);
   };
   if (d_track_arena_ == nullptr) { refuse("the scene has not been uploaded."); }
   if (config.open_events < 1 || config.open_events > batch_) {
@@ -1884,7 +1886,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
               "  (Z, A) must have a nuclear mass. Refusing rather than stepping a nucleus of\n"
               "  unknown mass.\n",
               i, static_cast<unsigned int>(primaries[i].ion_za));
-          std::exit(2);
+          seats::leave(2);
         }
         // Every charged hadron is stepped from the hadron dE/dx and range tables. A scene
         // uploaded without them (b1_gpu_sched builds a gamma-only Scene deliberately) would
@@ -1903,7 +1905,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
               "  (event %d). step_hadron cannot advance a track without one, and dropping it\n"
               "  would look like a run that simply deposited nothing.\n",
               particle_name(p), i);
-          std::exit(2);
+          seats::leave(2);
         }
         continue;
       }
@@ -1920,14 +1922,14 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
             "  and the run would look like a result. Its energy is booked as carried away\n"
             "  when a decay makes one; as a primary there would be nothing else in the event.\n",
             particle_name(p), i);
-        std::exit(2);
+        seats::leave(2);
       }
       std::printf(
           "\nFATAL: \"%s\" (species %d) is not transported (event %d).\n"
           "  See G4RunManager::CheckSpecies for the current species set and what each\n"
           "  missing one needs. Refusing rather than transporting it as something it is not.\n",
           particle_name(p), static_cast<int>(p), i);
-      std::exit(2);
+      seats::leave(2);
     }
 
     // The primaries, uploaded a batch at a time. Sized once for the batch rather than for the
@@ -2363,7 +2365,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
         if (p != ParticleType::kGamma && p != ParticleType::kElectron && p != ParticleType::kPositron) {
           std::printf("\nFATAL: a primary %s: the seat scheduler (G4GPU_SCHED=seats) takes photons, electrons "
                       "and positrons only so far.\n", particle_name(p));
-          std::exit(3);
+          seats::leave(3);
         }
       }
       SeatEngine<real_t, StepHook> e;
@@ -2406,7 +2408,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
         const auto began = seat_run->ledger().steps;
         if (!seat_run->window(d_win_prim, n_batch, key_base_for(stream_pos, base))) {
           std::printf("\nFATAL: the seat scheduler stopped: %s\n", seat_run->why().c_str());
-          std::exit(3);
+          seats::leave(3);
         }
         st.track_steps += static_cast<long long>(seat_run->ledger().steps - began);
       } else {
@@ -2421,7 +2423,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
         std::printf("\nFATAL: %d primaries do not fit a pool of %d slots. Raise\n"
                     "       SetLiveTracksPerEvent (now %.1f per event) or lower the batch.\n",
                     n_first, tracks_[cur].view.capacity, live_per_event_);
-        std::exit(3);
+        seats::leave(3);
       }
       seed_from_primaries<real_t><<<(n_first + threads_ - 1) / threads_, threads_>>>(
           tracks_[cur].view, geom_, d_win_prim, n_first, key_base_for(stream_pos, base),
@@ -2686,7 +2688,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
                       "       %d tracks are live and the pool holds %d slots a side. Raise\n"
                       "       SetLiveTracksPerEvent (now %.1f per event) or lower the batch.\n",
                       n_live, cap_out, live_per_event_);
-          std::exit(3);
+          seats::leave(3);
         }
         st.throttled += n_live - total_step;
         st.track_steps += total_step;
@@ -2928,7 +2930,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
               std::printf("\nFATAL: species index %d has no stepping kernel, but %d tracks\n"
                           "       were sorted into its range. Add a case to the switch in\n"
                           "       TransportEngine::BeamOn.\n", sp, n_sp);
-              std::exit(3);
+              seats::leave(3);
           }
           if (forked) {
             G4GPU_CUDA_CHECK(cudaEventRecord(sp_done[sp], sst));
@@ -3099,7 +3101,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
                       "    slots than the whole pool holds, so a smaller batch cannot help.\n"
                       "    Raise SetLiveTracksPerEvent (currently %.1f per event).\n\n",
                       dropped, n_batch, batch_, live_per_event_);
-          std::exit(3);
+          seats::leave(3);
         }
         st.overflow += dropped;
       }
@@ -3591,7 +3593,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
                   "    batch. Call AllowDroppedTracks(true) if a short answer is genuinely\n"
                   "    what you want.\n\n",
                   st.overflow, live_per_event_);
-      if (!allow_dropped_) { std::exit(3); }
+      if (!allow_dropped_) { seats::leave(3); }
     }
     cudaEventDestroy(t0);
     cudaEventDestroy(t1);

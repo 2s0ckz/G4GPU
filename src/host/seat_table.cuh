@@ -550,9 +550,16 @@ class SeatTable final : public seats::Table {
     return n;
   }
 
-  ll hits_waiting() const override { return h_.hits - hits_taken_; }
+  ll hits_waiting() const override { return h_.hits - hits_taken_ + static_cast<ll>(own_hits_.size()); }
   int take_hits(seats::Hit* out, int max) override {
-    const int n = static_cast<int>(std::min<ll>({static_cast<ll>(max), hits_waiting(), static_cast<ll>(h_hits_.size())}));
+    if (!own_hits_.empty()) {
+      const int n = static_cast<int>(std::min<std::size_t>(own_hits_.size(), static_cast<std::size_t>(std::max(max, 0))));
+      std::copy(own_hits_.end() - n, own_hits_.end(), out);
+      own_hits_.resize(own_hits_.size() - static_cast<std::size_t>(n));
+      return n;
+    }
+    const int n = static_cast<int>(
+        std::min<ll>({static_cast<ll>(max), h_.hits - hits_taken_, static_cast<ll>(h_hits_.size())}));
     if (n <= 0) { return 0; }
     if constexpr (kStockHook) {
       G4GPU_CUDA_CHECK(cudaMemcpy(h_hits_.data(), e_.hook.deposits + hits_taken_,
@@ -585,20 +592,18 @@ class SeatTable final : public seats::Table {
     }
     return n;
   }
-  void deposit(const seats::Request& at, double edep, double) override {
+  void deposit(const seats::Request& at, double edep, double non_ionizing) override {
     const int v = at.projectile.volume;
     const int sc = (v >= 0 && v < static_cast<int>(score_of_.size())) ? score_of_[static_cast<std::size_t>(v)] : -1;
     if (sc < 0 || edep == 0) { return; }
-    deposits_.push_back({static_cast<long long>(sc) * e_.stride + at.event, edep});
-    if (deposits_.size() >= kDeposits) { flush_deposits(); }
+    add_deposit(sc, at.event, edep);
+    if (hit_places_ > 0) { own_hits_.push_back(hit_at(at, edep, non_ionizing)); }
   }
   int n_scores() const override { return e_.n_scorers; }
   void scores(seats::EventSlot e, double* out) override {
     flush_deposits();
-    for (int s = 0; s < e_.n_scorers; ++s) {
-      G4GPU_CUDA_CHECK(cudaMemcpy(out + s, e_.score + static_cast<std::size_t>(s) * e_.stride + e, sizeof(double),
-                                  cudaMemcpyDeviceToHost));
-    }
+    G4GPU_CUDA_CHECK(cudaMemcpy2D(out, sizeof(double), e_.score + e, sizeof(double) * e_.stride, sizeof(double),
+                                  static_cast<std::size_t>(e_.n_scorers), cudaMemcpyDeviceToHost));
   }
   double carried_away(seats::EventSlot e) override {
     double v = 0;
@@ -608,9 +613,8 @@ class SeatTable final : public seats::Table {
     return v;
   }
   void clear_event(seats::EventSlot e) override {
-    for (int s = 0; s < e_.n_scorers; ++s) {
-      G4GPU_CUDA_CHECK(cudaMemset(e_.score + static_cast<std::size_t>(s) * e_.stride + e, 0, sizeof(double)));
-    }
+    G4GPU_CUDA_CHECK(cudaMemset2D(e_.score + e, sizeof(double) * e_.stride, 0, sizeof(double),
+                                  static_cast<std::size_t>(e_.n_scorers)));
     if (e_.books.carried_away != nullptr) {
       G4GPU_CUDA_CHECK(cudaMemset(e_.books.carried_away + e, 0, sizeof(double)));
     }
@@ -744,7 +748,7 @@ class SeatTable final : public seats::Table {
   [[noreturn]] void too_small() {
     std::printf("\nFATAL: %.1f MB of device memory do not hold the seat table's fixed parts. It needs 60 MB.\n",
                 static_cast<double>(e_.arena_bytes) / 1048576.0);
-    std::exit(3);
+    seats::leave(3);
   }
   void streams() {
     G4GPU_CUDA_CHECK(cudaEventCreateWithFlags(&fork_, cudaEventDisableTiming));
@@ -1001,11 +1005,37 @@ class SeatTable final : public seats::Table {
     r->material = q.material;
     r->sigma_at_step_start = q.xs_at_step_start;
     r->ekin_pre = q.ekin_pre;
-    // The step's own continuous loss: the kernel that will not run would have scored it.
+    // The step's own continuous loss: the kernel that will not run would have scored it, and shown it to the hook.
     if (q.score_slot >= 0 && q.edep != real_t(0)) {
-      deposits_.push_back({static_cast<long long>(q.score_slot) * e_.stride + t.event, static_cast<double>(q.edep)});
-      if (deposits_.size() >= kDeposits) { flush_deposits(); }
+      add_deposit(q.score_slot, t.event, static_cast<double>(q.edep));
+      if (hit_places_ > 0) {
+        seats::Hit h = hit_at(*r, static_cast<double>(q.edep), static_cast<double>(q.non_ionizing));
+        h.pos_pre[0] = q.pos_pre.x;  h.pos_pre[1] = q.pos_pre.y;  h.pos_pre[2] = q.pos_pre.z;
+        h.length = q.true_length;
+        h.volume = q.volume_pre;
+        own_hits_.push_back(h);
+      }
     }
+  }
+  void add_deposit(int scorer, int event, double mev) {
+    deposits_.push_back({static_cast<long long>(scorer) * e_.stride + event, mev});
+    if (deposits_.size() >= kDeposits) { flush_deposits(); }
+  }
+  /// A deposit where the reaction is, for a caller that scores for itself.
+  static seats::Hit hit_at(const seats::Request& at, double edep, double non_ionizing) {
+    seats::Hit h;
+    h.event = at.event;
+    h.volume = at.projectile.volume;
+    h.pdg = at.projectile.pdg;
+    h.edep = edep;
+    h.non_ionizing = non_ionizing;
+    std::copy(at.projectile.pos, at.projectile.pos + 3, h.pos_pre);
+    std::copy(at.projectile.pos, at.projectile.pos + 3, h.pos_post);
+    h.ekin_pre = at.ekin_pre;
+    h.global_time = at.projectile.global_time;
+    h.weight = at.projectile.weight;
+    h.track_user = at.projectile.user;
+    return h;
   }
   Pending from_request(const seats::Request& r) {
     Pending q;
@@ -1182,6 +1212,7 @@ class SeatTable final : public seats::Table {
   std::vector<TrackState<real_t>> h_states_;
   std::vector<Pending> filed_[seats::kNumWork], h_items_;
   std::vector<SeatDeposit> deposits_;
+  std::vector<seats::Hit> own_hits_;  ///< what the device did not score: of a step that filed, of a host's answer
   std::vector<DepositRecord<real_t>> h_hits_;
   ll hits_taken_ = 0, hit_places_ = 0;
   Pending captain_item_{};
