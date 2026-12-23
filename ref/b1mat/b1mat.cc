@@ -64,8 +64,12 @@
 #include <unordered_map>
 #include <vector>
 
+#include "G4CascadeInterface.hh"
 #include "G4EmCalculator.hh"
 #include "G4Event.hh"
+#include "G4HadronicProcess.hh"
+#include "G4Ions.hh"
+#include "G4ProcessManager.hh"
 #include "G4EventManager.hh"
 #include "G4ParticleTable.hh"
 #include "G4ProductionCutsTable.hh"
@@ -335,6 +339,87 @@ class GunZPrimaryGeneratorAction : public B1::PrimaryGeneratorAction {
   G4Box* fEnvelope = nullptr;
 };
 
+// ---- /B1/fault/residual and /B1/fault/kaonPreco (P58, docs/RISK.md V1087): the port's two lead
+// faults, put into Geant4, so that a row's shift can be PREDICTED before the fixed port runs it.
+//
+// residual: an observer, no random number, no change to the dose B1 prints. A residual left on a
+// level longer than 1 ns is GetIon(Z, A, E*): the port paid E* out as the ion's kinetic energy
+// where it was made (V1082). The sum of E* over such ions born in the scoring trapezoid IS that
+// fault's extra dose, in the same events. It is not a dose Geant4 deposits.
+// kaonPreco: every kaon's and hyperon's G4CascadeInterface gets usePreCompoundDeexcitation(), the
+// call G4HadronInelasticQBBC.cc:139 makes for p/n and :144 for pions and nobody makes for these
+// (V1081). This one changes the events.
+G4bool gFaultResidual = false, gFaultKaonPreco = false;
+std::mutex gFaultMutex;
+double gFaultSum = 0, gFaultSum2 = 0, gFaultMass = 0;
+long long gFaultIons = 0, gFaultEvents = 0;
+struct FaultThread { G4int event = -1; double ev = 0, sum = 0, sum2 = 0; long long ions = 0, events = 0; };
+G4ThreadLocal FaultThread* tFault = nullptr;
+
+class FaultTrackingAction : public G4UserTrackingAction {
+ public:
+  void PreUserTrackingAction(const G4Track* t) override {
+    if (tFault == nullptr) { tFault = new FaultThread; }
+    FaultThread& f = *tFault;
+    const G4int ev = G4EventManager::GetEventManager()->GetConstCurrentEvent()->GetEventID();
+    if (ev != f.event) { Flush(f); f.event = ev; }
+    if (t->GetParentID() == 0) { return; }
+    const auto* ion = dynamic_cast<const G4Ions*>(t->GetParticleDefinition());
+    if (ion == nullptr || !(ion->GetExcitationEnergy() > 0.)) { return; }
+    if (t->GetVolume()->GetLogicalVolume()->GetName() != "Shape2") { return; }
+    f.ev += ion->GetExcitationEnergy() * t->GetWeight();
+    ++f.ions;
+  }
+  static void Flush(FaultThread& f) {
+    if (f.event < 0) { return; }
+    f.sum += f.ev; f.sum2 += f.ev * f.ev; f.ev = 0; ++f.events; f.event = -1;
+  }
+};
+
+class FaultRunAction : public B1::RunAction {
+ public:
+  void BeginOfRunAction(const G4Run* run) override {
+    B1::RunAction::BeginOfRunAction(run);
+    if (!gFaultKaonPreco || (IsMaster() && G4Threading::IsMultithreadedApplication())) { return; }
+    int n = 0;
+    for (const char* name : {"kaon+", "kaon-", "kaon0L", "kaon0S", "lambda", "sigma+", "sigma-", "xi0",
+                             "xi-", "omega-"}) {
+      auto* pv = G4ParticleTable::GetParticleTable()->FindParticle(name)->GetProcessManager()->GetProcessList();
+      for (std::size_t i = 0; i < pv->size(); ++i) {
+        auto* hp = dynamic_cast<G4HadronicProcess*>((*pv)[static_cast<G4int>(i)]);
+        if (hp == nullptr || hp->GetProcessSubType() != 121) { continue; }  // fHadronInelastic
+        for (auto* m : hp->GetHadronicInteractionList()) {
+          auto* c = dynamic_cast<G4CascadeInterface*>(m);
+          if (c != nullptr) { c->usePreCompoundDeexcitation(); ++n; }
+        }
+      }
+    }
+    if (n != 10) {
+      G4ExceptionDescription d;
+      d << "/B1/fault/kaonPreco reached " << n << " of 10 particles";
+      G4Exception("FaultRunAction", "b1mat001", FatalException, d);
+    }
+  }
+  void EndOfRunAction(const G4Run* run) override {
+    B1::RunAction::EndOfRunAction(run);
+    if (tFault == nullptr) { return; }
+    FaultTrackingAction::Flush(*tFault);
+    std::lock_guard<std::mutex> lock(gFaultMutex);
+    gFaultSum += tFault->sum; gFaultSum2 += tFault->sum2;
+    gFaultIons += tFault->ions; gFaultEvents += tFault->events;
+    gFaultMass = G4LogicalVolumeStore::GetInstance()->GetVolume("Shape2")->GetMass();
+    *tFault = FaultThread{};
+  }
+};
+
+void PrintFault() {
+  const double n = static_cast<double>(gFaultEvents);
+  const double rms = std::sqrt(std::max(0., gFaultSum2 - gFaultSum * gFaultSum / n));
+  G4cout << "\nFAULT residual events " << gFaultEvents << " ions " << gFaultIons << " MeV "
+         << std::setprecision(9) << gFaultSum / MeV << " extra_Gy " << gFaultSum / gFaultMass / gray
+         << " rms_Gy " << rms / gFaultMass / gray << " kaonPreco " << gFaultKaonPreco << G4endl;
+}
+
 // B1::ActionInitialization's two methods with the generator above in Build().
 class GunZActionInitialization : public G4VUserActionInitialization {
  public:
@@ -343,7 +428,8 @@ class GunZActionInitialization : public G4VUserActionInitialization {
   }
   void Build() const override {
     SetUserAction(new GunZPrimaryGeneratorAction);
-    auto* runAction = gTape ? new TapeRunAction : new B1::RunAction;
+    const G4bool fault = gFaultResidual || gFaultKaonPreco;
+    auto* runAction = gTape ? new TapeRunAction : fault ? new FaultRunAction : new B1::RunAction;
     SetUserAction(runAction);
     auto* eventAction = new B1::EventAction(runAction);
     SetUserAction(eventAction);
@@ -353,6 +439,7 @@ class GunZActionInitialization : public G4VUserActionInitialization {
       SetUserAction(new TapeTrackingAction);
     } else {
       SetUserAction(new B1::SteppingAction(eventAction));
+      if (gFaultResidual) { SetUserAction(new FaultTrackingAction); }
     }
   }
 };
@@ -382,6 +469,16 @@ class MaterialMessenger : public G4UImessenger {
     fTapeOn->SetGuidance("Split Shape2's deposit by first-generation process; before init.");
     fTapeOn->AvailableForStates(G4State_PreInit);
     fTapeOn->SetToBeBroadcasted(false);
+    fFaultDir = new G4UIdirectory("/B1/fault/");
+    fFaultDir->SetGuidance("The port's lead faults put into Geant4 (P58, docs/RISK.md V1087); off.");
+    fFaultRes = new G4UIcmdWithoutParameter("/B1/fault/residual", this);
+    fFaultRes->SetGuidance("Sum E* of long-lived residuals born in Shape2 (observer); before init.");
+    fFaultRes->AvailableForStates(G4State_PreInit);
+    fFaultRes->SetToBeBroadcasted(false);
+    fFaultK = new G4UIcmdWithoutParameter("/B1/fault/kaonPreco", this);
+    fFaultK->SetGuidance("PreCompound de-excitation for the kaons' and hyperons' Bertini; before init.");
+    fFaultK->AvailableForStates(G4State_PreInit);
+    fFaultK->SetToBeBroadcasted(false);
     fTables = new G4UIcmdWithoutParameter("/B1/tape/tables", this);
     fTables->SetGuidance("Print G4EmCalculator's muon tables (after a /run/beamOn).");
     fTables->AvailableForStates(G4State_Idle);
@@ -389,6 +486,9 @@ class MaterialMessenger : public G4UImessenger {
   }
   ~MaterialMessenger() override {
     delete fTables;
+    delete fFaultK;
+    delete fFaultRes;
+    delete fFaultDir;
     delete fTapeOn;
     delete fTapeDir;
     delete fGunZ;
@@ -404,6 +504,8 @@ class MaterialMessenger : public G4UImessenger {
       G4cout << "/B1/gun/z: the gun fires from z = " << gGunZ / mm << " mm" << G4endl;
     }
     if (cmd == fTapeOn) { gTape = true; }
+    if (cmd == fFaultRes) { gFaultResidual = true; }
+    if (cmd == fFaultK) { gFaultKaonPreco = true; }
     if (cmd == fTables) { PrintMuonTables(); }
   }
 
@@ -416,6 +518,9 @@ class MaterialMessenger : public G4UImessenger {
   G4UIdirectory* fTapeDir = nullptr;
   G4UIcmdWithoutParameter* fTapeOn = nullptr;
   G4UIcmdWithoutParameter* fTables = nullptr;
+  G4UIdirectory* fFaultDir = nullptr;
+  G4UIcmdWithoutParameter* fFaultRes = nullptr;
+  G4UIcmdWithoutParameter* fFaultK = nullptr;
 };
 
 }  // namespace
@@ -440,6 +545,7 @@ int main(int argc, char** argv) {
   runManager->SetUserInitialization(new GunZActionInitialization());
   G4UImanager::GetUIpointer()->ApplyCommand(G4String("/control/execute ") + argv[1]);
   if (gTape) { PrintTape(); }
+  if (gFaultResidual) { PrintFault(); }
   delete messenger;
   delete runManager;
   return 0;
