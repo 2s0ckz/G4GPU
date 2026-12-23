@@ -1,0 +1,301 @@
+// P52 (docs/RISK.md V1040-): the discrete rates of muons, hadrons and ions - the lambda tables of
+// `em/hadron_lambda.cuh` against Geant4 11.1.1's own, the integral approach's branches against its
+// three functions, and the hadronic peaks against `G4HadXSHelper`'s.
+//
+// ORACLES
+//   ref/oracle/g4tables/Lambda.*.asc   ref/b1mat/store_lambda_tables.mac (see test_lepton_lambda.cu)
+//   ref/oracle/had_xs_peaks.csv        ref/b1mat's `/B1/had/peaks` after a /run/beamOn, serial, the
+//                                      lines that start `had_peaks`
+//
+//   tests\test_hadron_lambda.exe [dir of the .asc files] [had_xs_peaks.csv]
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <map>
+#include <memory>
+#include <random>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "core/particle.cuh"
+#include "data/materials.cuh"
+#include "host/hadron_lambda_upload.cuh"
+#include "physics/em/hadron_lambda.cuh"
+
+using namespace g4gpu;
+using real_t = double;
+
+struct G4Vec {
+  int type = 0;
+  std::vector<double> e, v;
+};
+
+static bool read_table(const std::string& path, std::vector<G4Vec>& out) {
+  std::ifstream f(path);
+  if (!f) { return false; }
+  int nvec = 0;
+  f >> nvec;
+  for (int i = 0; i < nvec; ++i) {
+    double emin = 0, emax = 0;
+    int nbin = 0, n = 0;
+    G4Vec v;
+    f >> v.type >> emin >> emax >> nbin >> n;
+    for (int j = 0; j < n; ++j) {
+      double e = 0, x = 0;
+      f >> e >> x;
+      v.e.push_back(e);
+      v.v.push_back(x);
+    }
+    out.push_back(v);
+  }
+  return static_cast<bool>(f);
+}
+
+static const char* kNames[] = {"air", "water", "a150", "bone"};
+static int fails = 0;
+
+/// One stored table against the port's vectors; @p before(m, e) is what the port drew with until
+/// P52: the model at the energy asked for. The table's values between nodes are the port's own
+/// interpolation of Geant4's nodes, so the second column is what a step sees change.
+template <typename Before>
+static void compare(const std::string& dir, const char* name, const em::LepLamVec<real_t>* port,
+                    bool spline, double tol, Before before) {
+  std::vector<G4Vec> g;
+  if (!read_table(dir + "/Lambda." + name + ".asc", g)
+      || g.size() != static_cast<std::size_t>(data::kNumMaterials)) {
+    std::printf("FAIL %s: no table in %s\n", name, dir.c_str());
+    ++fails;
+    return;
+  }
+  for (int m = 0; m < data::kNumMaterials; ++m) {
+    const em::LepLamVec<real_t>& v = port[m];
+    const G4Vec& w = g[static_cast<std::size_t>(m)];
+    double we = 0, wv = 0, wv_e = 0;
+    const bool count = (v.n == static_cast<int>(w.e.size()));
+    for (int j = 0; count && j < v.n; ++j) {
+      const double de = std::fabs(v.e[j] / w.e[j] - 1.0);
+      const double dv = (w.v[j] > 0) ? std::fabs(v.v[j] / w.v[j] - 1.0) : std::fabs(v.v[j]);
+      we = std::fmax(we, de);
+      if (dv > wv) { wv = dv; wv_e = w.e[j]; }
+    }
+    // Between the nodes, and against the model, over 1 MeV - 100 GeV above the first node.
+    double wb = 0, wb_e = 0, wb1 = 0;
+    for (double e = std::fmax(1.0, v.e[0] * 1.0001); e < 1e5; e *= 1.013) {
+      const double t = v.value(e, std::log(e));
+      const double b = before(m, e);
+      if (!(t > 0)) { continue; }
+      const double d = b / t - 1.0;
+      if (std::fabs(d) > std::fabs(wb)) { wb = d; wb_e = e; }
+      if (e > v.e[1] && std::fabs(d) > std::fabs(wb1)) { wb1 = d; }
+    }
+    const bool ok = count && we < 2e-9 && wv < tol && v.spline == spline;
+    if (!ok) { ++fails; }
+    std::printf("%s %-20s %-5s %3d nodes (G4 %3zu): energy %.1e, value %.1e at %-9.4g | the old rate "
+                "over the table: %+.2f%% at %.4g, %+.2f%% above the first bin\n",
+                ok ? "pass" : "FAIL", name, kNames[m], v.n, w.e.size(), we, wv, wv_e, 100 * wb,
+                wb_e, 100 * wb1);
+  }
+}
+
+/// `G4VEnergyLossProcess::ComputeLambdaForScaledEnergy`, `G4VEmProcess::ComputeIntegralLambda` and
+/// `G4HadronicProcess::UpdateCrossSectionAndMFP`, copied branch by branch with DBL_MAX as they have
+/// it, so that the port's version is held against the text and not against itself.
+struct G4Cache {
+  double mfp = DBL_MAX, inv = 1.0 / 0.8;
+  void increasing(double e) { if (e * inv < mfp) { mfp = e; } }
+  void had_decreasing(double e) {
+    if (e < mfp && mfp > 1.0) { mfp = std::max(e * 0.8, 1.0); }
+  }
+  void one_peak(double e, double epeak) {
+    if (e <= epeak) {
+      if (e * inv < mfp) { mfp = e; }
+    } else if (e < mfp) {
+      mfp = std::max(epeak, e * 0.8);
+    }
+  }
+  void two_peaks(double e, const em::LepTwoPeaks<double>& x) {
+    if (e <= x.e1peak) { if (e * inv < mfp) { mfp = e; } return; }
+    if (e <= x.e1deep) {
+      if (mfp >= x.e1deep || e <= mfp) { mfp = std::max(x.e1peak, e * 0.8); }
+      return;
+    }
+    if (e <= x.e2peak) { if (e * inv < mfp) { mfp = e; } return; }
+    if (e <= x.e2deep) {
+      if (mfp >= x.e2deep || e <= mfp) { mfp = std::max(x.e2peak, e * 0.8); }
+      return;
+    }
+    if (e <= x.e3peak) { if (e * inv < mfp) { mfp = e; } return; }
+    if (e <= mfp) { mfp = std::max(x.e3peak, e * 0.8); }
+  }
+};
+
+static void test_cache() {
+  std::mt19937_64 g(20261223);
+  std::uniform_real_distribution<double> u(0.0, 1.0);
+  long steps = 0, wrong = 0, held = 0, reset = 0;
+  const em::XsShape shapes[4] = {em::XsShape::kIncreasing, em::XsShape::kDecreasing,
+                                 em::XsShape::kOnePeak, em::XsShape::kTwoPeaks};
+  for (int t = 0; t < 40000; ++t) {
+    const em::XsShape sh = shapes[t % 4];
+    double k[5];
+    double e0 = 1.0;
+    for (double& x : k) { e0 *= std::exp(3.0 * u(g)); x = (u(g) < 0.1) ? DBL_MAX : e0; }
+    for (int i = 1; i < 5; ++i) { if (k[i - 1] == DBL_MAX) { k[i] = DBL_MAX; } }
+    const em::LepTwoPeaks<double> pk{k[0], k[1], k[2], k[3], k[4]};
+    G4Cache ref;
+    double cached = 0.0, e = std::exp(14.0 * u(g));
+    for (int s = 0; s < 60 && e > 1e-3; ++s) {
+      const double was = ref.mfp;
+      switch (sh) {
+        case em::XsShape::kIncreasing: ref.increasing(e); break;
+        case em::XsShape::kDecreasing: ref.had_decreasing(e); break;
+        case em::XsShape::kOnePeak: ref.one_peak(e, k[0]); break;
+        default: ref.two_peaks(e, pk); break;
+      }
+      const double got = em::integral_energy<double>(sh, k[0], pk, e, 1.0, cached);
+      ++steps;
+      if (got != ref.mfp || cached != ref.mfp) { ++wrong; }
+      if (ref.mfp == was) { ++held; }
+      if (u(g) < 0.05) { ref.mfp = DBL_MAX; cached = 0.0; ++reset; }  // PostStepDoIt, a new material
+      e *= 1.0 - 0.25 * u(g) * u(g);
+    }
+  }
+  const bool ok = (wrong == 0) && held > steps / 10 && reset > 1000;
+  if (!ok) { ++fails; }
+  std::printf("%s the cached energy against Geant4's three functions: %ld steps, %ld differ (%ld kept "
+              "the value, %ld resets)\n", ok ? "pass" : "FAIL", steps, wrong, held, reset);
+}
+
+/// The hadronic peaks and every species' type against `/B1/had/peaks`.
+static void test_peaks(const data::Material<real_t>* mats, em::HadronLambdaTables<real_t>& t,
+                       const char* path) {
+  static_assert(static_cast<int>(em::XsShape::kIncreasing)
+                        == static_cast<int>(physics::hadronic::HadXsType::kIncreasing)
+                    && static_cast<int>(em::XsShape::kTwoPeaks)
+                           == static_cast<int>(physics::hadronic::HadXsType::kTwoPeaks),
+                "one enumeration of shapes");
+  if (!host::build_hadronic_peaks<real_t>(mats, data::kNumMaterials, t)) {
+    std::printf("FAIL: no G4PARTICLEXSDATA\n");
+    ++fails;
+    return;
+  }
+  std::ifstream f(path);
+  const std::map<std::string, ParticleType> species = {
+      {"proton", ParticleType::kProton}, {"anti_proton", ParticleType::kAntiProton},
+      {"pi+", ParticleType::kPionPlus}, {"pi-", ParticleType::kPionMinus},
+      {"kaon+", ParticleType::kKaonPlus}, {"kaon-", ParticleType::kKaonMinus},
+      {"deuteron", ParticleType::kDeuteron}, {"triton", ParticleType::kTriton},
+      {"He3", ParticleType::kHe3}, {"alpha", ParticleType::kAlpha},
+      {"GenericIon", ParticleType::kGenericIon}, {"anti_deuteron", ParticleType::kAntiDeuteron},
+      {"anti_triton", ParticleType::kAntiTriton}, {"anti_He3", ParticleType::kAntiHe3},
+      {"anti_alpha", ParticleType::kAntiAlpha}, {"sigma+", ParticleType::kSigmaPlus},
+      {"sigma-", ParticleType::kSigmaMinus}, {"xi-", ParticleType::kXiMinus},
+      {"omega-", ParticleType::kOmegaMinus}};
+  const std::map<std::string, int> mat = {{"G4_AIR", 0}, {"G4_WATER", 1}, {"G4_A-150_TISSUE", 2},
+                                          {"G4_BONE_COMPACT_ICRU", 3}};
+  int types = 0, peaks = 0, bad = 0;
+  double worst = 0;
+  std::string line;
+  while (std::getline(f, line)) {
+    std::vector<std::string> c;
+    std::stringstream ss(line);
+    for (std::string x; std::getline(ss, x, ',');) { c.push_back(x); }
+    if (c.size() < 12) { continue; }
+    const int sub = std::stoi(c[3]);
+    const auto it = species.find(c[1]);
+    if (it == species.end() || (sub != 111 && sub != 121)) { continue; }
+    const int m = mat.at(c[5]);
+    const ParticleType p = it->second;
+    const bool ion = (p == ParticleType::kGenericIon);  // asked of an O16, as the stepper does
+    em::XsShape sh = static_cast<em::XsShape>(static_cast<int>(had::inelastic_xs_type<real_t>(
+        had::inelastic_projectile<real_t>(p, ion ? 8 : 0, ion ? 16 : 0))));
+    double ref[6];
+    for (int k = 0; k < 6; ++k) {
+      ref[k] = std::stod(c[static_cast<std::size_t>(6 + k)]);
+      if (ref[k] < 0) { ref[k] = DBL_MAX; }
+    }
+    const int row = em::hadron_peak_row(p);
+    if (row >= 0) {
+      const em::HadXsPeaks<real_t>& h = (sub == 111) ? t.elastic[row] : t.inelastic[row];
+      sh = h.shape;
+      const auto& k = h.peaks[m];
+      const double got[6] = {k.e1peak, k.e1deep, k.e2peak, k.e2deep, k.e3peak, h.epeak[m]};
+      for (int j = 0; j < 6; ++j) {
+        const bool used = (sh == em::XsShape::kTwoPeaks) ? (j < 5) : (j == 5);
+        if (!used) { continue; }
+        ++peaks;
+        const double d = (got[j] == ref[j]) ? 0.0 : std::fabs(got[j] / ref[j] - 1.0);
+        worst = std::fmax(worst, d);
+        if (d > 1e-12) {
+          ++bad;
+          std::printf("  %s %s %s: peak %d is %.8g, Geant4 %.8g\n", c[1].c_str(), c[2].c_str(),
+                      c[5].c_str(), j, got[j], ref[j]);
+        }
+      }
+    }
+    ++types;
+    if (static_cast<int>(sh) != std::stoi(c[4])) {
+      ++bad;
+      std::printf("  %s %s: shape %d, Geant4 %s\n", c[1].c_str(), c[2].c_str(),
+                  static_cast<int>(sh), c[4].c_str());
+    }
+  }
+  const bool ok = (bad == 0) && types == 19 * 2 * 4 && peaks == 3 * 2 * 4 * 5 + 2 * 4;
+  if (!ok) { ++fails; }
+  std::printf("%s hadronic cross sections: %d shapes and %d peaks against G4HadronicProcess's, %d "
+              "differ, worst %.1e\n", ok ? "pass" : "FAIL", types, peaks, bad, worst);
+}
+
+int main(int argc, char** argv) {
+  const std::string dir = (argc >= 2) ? argv[1] : "ref/oracle/g4tables";
+  data::Material<real_t> mats[data::kNumMaterials];
+  data::build_b1_materials<real_t>(mats);
+  static em::HadronLambdaTables<real_t> t;
+  const real_t range_cut = 0.7;
+  if (!em::build_hadron_lambda_tables<real_t>(mats, data::kNumMaterials, range_cut, t)) {
+    std::printf("FAIL: build\n");
+    return 1;
+  }
+  const char* ioni[em::kNumHadIoniRows] = {"hIoni.proton", "hIoni.anti_proton", "hIoni.pi+",
+                                           "hIoni.pi-", "hIoni.kaon+", "hIoni.kaon-", "muIoni.mu+",
+                                           "muIoni.mu-", "ionIoni.alpha", "ionIoni.GenericIon"};
+  for (int r = 0; r < em::kNumHadIoniRows; ++r) {
+    const ParticleType p = em::hadron_ioni_row_species(r);
+    compare(dir, ioni[r], t.ioni[r], true,
+            // 3e-9 is the bone cut's last printed digit; the alpha's HeEffChargeSquare in air, at the
+            // nodes below 8 MeV, is 6e-7 off (not traced: a millionth of that rate).
+            (p == ParticleType::kAlpha) ? 1e-6 : 3e-9, [&](int m, double e) {
+      return (p == ParticleType::kGenericIon)
+                 ? em::heavy_ioni_row_xs<real_t>(mats[m], p, e, mats[m].cut_electron, e <= 2.0)
+                 : em::hadron_delta_xs<real_t>(mats[m], p, e, mats[m].cut_electron, 1e30);
+    });
+  }
+  const char* coul[em::kNumHadCoulRows] = {"CoulombScat.proton", "CoulombScat.anti_proton",
+                                           "CoulombScat.pi+", "CoulombScat.kaon+", "CoulombScat.mu+"};
+  for (int r = 0; r < em::kNumHadCoulRows; ++r) {
+    const ParticleType p = em::hadron_coul_row_species(r);
+    compare(dir, coul[r], t.coul[r], false, 2e-9, [&](int m, double e) {
+      return em::coulomb_xs_per_volume<real_t>(mats[m], p, e, em::coulomb_secondary_cut(range_cut),
+                                               -1.0, -1.0);
+    });
+  }
+  compare(dir, "muBrems.mu+", t.mu_brem, false, 2e-9, [&](int m, double e) {
+    return em::mu_brem_xs<real_t>(mats[m], ParticleType::kMuonPlus, e, mats[m].cut_gamma);
+  });
+  compare(dir, "muPairProd.mu+", t.mu_pair, false, 2e-9, [&](int m, double e) {
+    return em::mu_pair_xs<real_t>(mats[m], ParticleType::kMuonPlus, e, mats[m].cut_positron);
+  });
+  for (int r = 0; r < em::kNumHadIoniRows; ++r) {
+    std::printf("%-20s shape %d, peak MeV:", ioni[r], static_cast<int>(t.ioni_shape[r]));
+    for (int m = 0; m < data::kNumMaterials; ++m) {
+      if (t.ioni_epeak[r][m] >= DBL_MAX) { std::printf(" none"); }
+      else { std::printf(" %.6g", t.ioni_epeak[r][m]); }
+    }
+    std::printf("\n");
+  }
+  test_cache();
+  test_peaks(mats, t, (argc >= 3) ? argv[2] : "ref/oracle/had_xs_peaks.csv");
+  std::printf("%s: %d failures\n", fails == 0 ? "PASS" : "FAIL", fails);
+  return fails == 0 ? 0 : 1;
+}
