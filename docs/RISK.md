@@ -22848,3 +22848,66 @@ seeds", the "five seeds" of V66 and V96 and the like. A paired before-and-after 
 says what the change did on those showers, with fewer independent samples than it claims.
 **Until it is fixed:** seeds that are multiples of 16777216 with at most that many events a run, or several
 `/run/beamOn` in one process, which continue the stream. The fix and the reruns are P64's.
+
+### V1000: the scheduler's interface - every way a run could be cut short is an answer to the caller or a stop with a name (P49)
+
+`src/host/seats.hh`, version 2: the contract C1-C7 in its header is the text. What is worth repeating here:
+a reaction's side is fixed before its first random number and a server that fails cannot pass it on (up to
+12 sigma when that was done); the ledger counts every track in once and out once, and says so at the end
+of a run; `refuse_failed_reactions`, the one drop chosen by an outcome, is off, prints its count and energy
+when on, and no proof may use it.
+
+### V1001: the scheduler's rules finish every shower the host can build, exactly, down to a table of 12 seats; each rule taken away hangs, overflows or loses energy (P49)
+
+`tests/test_seats.cu` runs the engine's own loop (`src/host/seat_loop.hh`, `seat_service.hh`) over a toy
+table. Each event is compared with a plain recursion of its tree: the energy, in integers, and a sum over
+(key, step) of every step taken. The second was needed: energy alone was right in every one of 40 runs (of 61) whose
+host products had wrong keys.
+
+| rule taken away | of 240 random runs |
+|---|---|
+| none | 0 fail |
+| the captain | 129: 107 stall, 22 do not end |
+| the captain's own queue place and buffer | 108 |
+| an event's count held to a reaction's last portion | 40 wrong |
+| a queue place before a step that may file | 64 overflow |
+| a hit place before a step that may score | 55 overflow |
+| an event not done before its hits are drained | 39 wrong |
+| its count held to a branch's last part | 35 wrong |
+
+Directed tests: requests posted for a consumer that leaves for good return to the device; an event's thread
+is told of that event's host tracks whatever it waits for (P61's hang: 11 of 60 tracks submitted without
+it); a wait on one event does not report another's; a track that stands still is named. Lowest energy
+first above half full is a matter of speed: 30 times fewer launches in the test's showers.
+Showers recorded from Geant4 (V1002) go through 16, 200 and 4,000 seats, on either side; a 560 GeV iron
+shower of 505,545 tracks goes through 6,000.
+
+Not shown by this: anything about the CUDA table, which must keep the same promises to the loop.
+
+### V1002: the scheduler's fixed numbers against Geant4 11.1.1's own showers - no step in 77 million makes more than 3 children, no ancestry leaves more than 483 waiting (P49)
+
+`ref/p49trees`: one particle into a cube, QBBC, default cuts, counted by an observer;
+`docs/sweep/p49/shower_counts.txt` has every histogram, `cases.txt` the runs. Both KILL lines of the
+design are far off: "over 1% of steps make more than 3 children" (none did) and "an ancestry with more
+than 100,000 unfinished siblings".
+
+| beam | events | tracks an event | most children of a step | most products of a reaction | longest captain's line |
+|---|--:|--:|--:|--:|--:|
+| e- 10 GeV, lead | 200 | 15,442 | 2 | 11 | 19 |
+| gamma 10 GeV, lead | 200 | 15,429 | 2 | 17 | 22 |
+| e- 10 GeV, water | 100 | 18,054 | 2 | 6 | 17 |
+| neutron 1 GeV, lead | 400 | 952 | 3 | 52 | 53 |
+| neutron 10 GeV, lead | 100 | 9,265 | 3 | 116 | 117 |
+| proton 10 GeV, lead | 100 | 9,261 | 3 | 106 | 108 |
+| proton 100 GeV, lead | 20 | 112,606 | 3 | 138 | 140 |
+| He3 10 GeV/n, lead | 40 | 27,387 | 3 | 187 | 193 |
+| Fe56 10 GeV/n, aluminium | 10 | 507,918 | 3 | 166 | 204 |
+| Fe56 10 GeV/n, lead | 6 | 491,654 | 3 | 401 | 483 |
+
+The line is as long as the largest reaction and little more, so the reserve could be ten times smaller than
+the design's million; it is one reaction's products that size it (a stop at `kMaxProducts` = 65,536).
+By species the most is 1 child for an electron, a neutron, a proton and every nucleus, 2 for a photon and a
+positron, 3 for what decays (mu+, kaons, eta). A launch that grants exactly that is up to three times as
+wide on a crowded table as one that grants three to all; a step that wants more is still redone.
+The counts come from few events in one geometry: they bound nothing, and nothing relies on them for being
+right - only for being fast.

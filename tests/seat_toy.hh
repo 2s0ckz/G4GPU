@@ -51,7 +51,72 @@ struct StepResult {
   std::vector<Kid> kids;
 };
 
+/// A shower recorded from Geant4 11.1.1 (ref/p49trees): which step of which track made what. A track's key
+/// is its place in the file plus one, so the same pure functions of (key, step) read it back.
+struct Tree {
+  struct Node {
+    std::int32_t parent, born_step, steps, pdg;
+    float mev;
+    std::int32_t reaction;
+  };
+  std::vector<Node> node;
+  std::vector<int> first, kid;  ///< the children of i are kid[first[i] .. first[i + 1])
+  bool load(const char* path) {
+    std::FILE* f = std::fopen(path, "rb");
+    if (f == nullptr) { return false; }
+    Node n;
+    while (std::fread(&n, sizeof n, 1, f) == 1) { node.push_back(n); }
+    std::fclose(f);
+    first.assign(node.size() + 1, 0);
+    for (const Node& c : node) {
+      if (c.parent >= 0) { ++first[static_cast<std::size_t>(c.parent) + 1]; }
+    }
+    for (std::size_t i = 1; i < first.size(); ++i) { first[i] += first[i - 1]; }
+    kid.resize(node.size());
+    std::vector<int> at(first.begin(), first.end() - 1);
+    for (std::size_t i = 0; i < node.size(); ++i) {
+      if (node[i].parent >= 0) {
+        kid[static_cast<std::size_t>(at[static_cast<std::size_t>(node[i].parent)]++)] = static_cast<int>(i);
+      }
+    }
+    return !node.empty();
+  }
+  /// The children `key` made in `step` (from 0): [a, b) in `kid`.
+  void born(u64 key, std::uint32_t step, int* a, int* b) const {
+    const std::size_t i = static_cast<std::size_t>(key - 1);
+    const auto begin = kid.begin() + first[i], end = kid.begin() + first[i + 1];
+    const auto by_step = [&](int k, int s) { return node[static_cast<std::size_t>(k)].born_step < s; };
+    const int s = static_cast<int>(step) + 1;
+    *a = static_cast<int>(std::lower_bound(begin, end, s, by_step) - kid.begin());
+    *b = static_cast<int>(std::lower_bound(begin, end, s + 1, by_step) - kid.begin());
+  }
+  long long energy(int i) const {
+    return 1 + static_cast<long long>(1000.0 * static_cast<double>(node[static_cast<std::size_t>(i)].mev));
+  }
+};
+inline const Tree* g_tree = nullptr;  ///< set by a test before its runs, null for made-up showers
+
+inline StepResult StepTree(const Tree& tree, long long e, u64 key, std::uint32_t step) {
+  StepResult r;
+  int a, b;
+  tree.born(key, step, &a, &b);
+  r.deposit = 1;
+  r.e_after = e;
+  r.alive = static_cast<int>(step) + 1 < tree.node[static_cast<std::size_t>(key - 1)].steps;
+  if (b > a && tree.node[static_cast<std::size_t>(tree.kid[static_cast<std::size_t>(a)])].reaction != 0) {
+    r.react = true;
+    r.alive = false;
+    return r;
+  }
+  for (int k = a; k < b; ++k) {
+    const int c = tree.kid[static_cast<std::size_t>(k)];
+    r.kids.push_back({tree.node[static_cast<std::size_t>(c)].pdg, tree.energy(c)});
+  }
+  return r;
+}
+
 inline StepResult StepTrack(const Physics& ph, std::int32_t pdg, long long e, u64 key, std::uint32_t step) {
+  if (g_tree != nullptr) { return StepTree(*g_tree, e, key, step); }
   StepResult r;
   u64 h = Mix(key ^ Mix(step + 1));
   if (pdg == 99) {
@@ -102,9 +167,16 @@ inline StepResult StepTrack(const Physics& ph, std::int32_t pdg, long long e, u6
 }
 
 inline u64 ChildKey(u64 parent, std::uint32_t step, std::uint32_t child) {
+  if (g_tree != nullptr) {
+    int a, b;
+    g_tree->born(parent, step, &a, &b);
+    return static_cast<u64>(g_tree->kid[static_cast<std::size_t>(a) + child]) + 1;
+  }
   return Mix(Mix(parent) ^ (static_cast<u64>(step) << 32 | child) ^ 0xABCDull) | 1ull;
 }
-inline u64 PrimaryKey(u64 seed, u64 serial) { return Mix(Mix(seed) ^ serial) | 1ull; }
+inline u64 PrimaryKey(u64 seed, u64 serial) {
+  return g_tree != nullptr ? 1 : Mix(Mix(seed) ^ serial) | 1ull;
+}
 
 /// A reaction's products from the projectile's key and step: the same on either side in this toy, so
 /// that the exact dose does not depend on the side. In the engine they differ (C3).
@@ -116,6 +188,17 @@ struct Reaction {
 };
 inline Reaction React(const Physics& ph, long long e, u64 key, std::uint32_t step) {
   Reaction r;
+  if (g_tree != nullptr) {
+    int a, b;
+    g_tree->born(key, step, &a, &b);
+    for (int k = a; k < b; ++k) {
+      const int c = g_tree->kid[static_cast<std::size_t>(k)];
+      r.kids.push_back({g_tree->node[static_cast<std::size_t>(c)].pdg, g_tree->energy(c)});
+    }
+    r.survives = static_cast<int>(step) + 1 < g_tree->node[static_cast<std::size_t>(key - 1)].steps;
+    r.e_after = e;
+    return r;
+  }
   u64 h = Mix(key ^ Mix(step + 77) ^ 0x5151ull);
   if (h % 16 == 0) {
     r.declined = true;
@@ -219,7 +302,11 @@ class ToyTable final : public Table {
   bool score_hits = false;
   ll most_live_event = 0;
 
-  static int SpeciesOf(std::int32_t pdg) { return pdg == 22 ? 0 : pdg == 11 ? 1 : pdg == 2112 ? 2 : 3; }
+  /// 2: whatever may file a reaction (in a recorded shower a photon can too).
+  static int SpeciesOf(std::int32_t pdg) {
+    if (g_tree != nullptr) { return pdg == 11 ? 1 : 2; }
+    return pdg == 22 ? 0 : pdg == 11 ? 1 : pdg == 2112 ? 2 : 3;
+  }
   static int BandOf(double e) {
     int b = 0;
     for (long long v = static_cast<long long>(e); v > 1 && b < kEnergyBands - 1; v >>= 1) { ++b; }

@@ -1,0 +1,126 @@
+### e10_pb
+== pdg 11 10000 MeV G4_Pb 200 events, 3088473 tracks, 5183337 steps, 658 reactions
+children per step: 5182679, mean 0.5953, above 3: 0 = 0.00000%
+  0:2345771 1:2588740 2:248168
+  most: 2, gamma by conv
+products per reaction: 658, mean 4.8587, above 3: 551 = 83.73860%
+  0:2 2:5 3:100 4:155 5:200 6:132 7:46 8:13 9:2 10:2 11:1
+  most: 11, gamma 12.200926 MeV
+captain's line: 19 at most
+### e10_w
+== pdg 11 10000 MeV G4_WATER 100 events, 1805422 tracks, 4065553 steps, 217 reactions
+children per step: 4065336, mean 0.4439, above 3: 0 = 0.00000%
+  0:2284898 1:1756132 2:24306
+  most: 2, gamma by conv
+products per reaction: 217, mean 2.6636, above 3: 70 = 32.25806%
+  0:43 2:25 3:79 4:61 5:7 6:2
+  most: 6, gamma 73.469462 MeV
+captain's line: 17 at most
+### fe56_al
+== pdg 1000260560 560000 MeV G4_Al 10 events, 5079175 tracks, 12279514 steps, 70744 reactions
+children per step: 12208770, mean 0.3896, above 3: 0 = 0.00000%
+  0:7542357 1:4577487 2:87581 3:1345
+  most: 3, mu+ by Decay
+products per reaction: 70744, mean 4.5584, above 3: 50276 = 71.06751%
+  0:11313 2:255 3:8900 4:22559 5:9317 6:6606 7:3588 8:2675 9:1451 10:862 11:631 12:478 13:355 14:302 15:271 16:210 17:169 18:144 19:113 20:99 21:73 22:64 23:47 24:38
+  most: 166, Fe56 552692.220088 MeV
+captain's line: 204 at most
+### fe56_pb
+== pdg 1000260560 560000 MeV G4_Pb 6 events, 2949925 tracks, 16598175 steps, 103989 reactions
+children per step: 16494186, mean 0.1443, above 3: 0 = 0.00000%
+  0:14298607 1:2011993 2:183095 3:491
+  most: 3, mu+ by Decay
+products per reaction: 103989, mean 5.4839, above 3: 79882 = 76.81774%
+  0:8183 2:1173 3:14751 4:24385 5:22528 6:14577 7:6255 8:2879 9:1703 10:1213 11:863 12:709 13:543 14:427 15:378 16:353 17:312 18:267 19:220 20:208 21:196 22:195 23:159 24:155
+  most: 401, Fe56 536695.352255 MeV
+captain's line: 483 at most
+### g10_pb
+== pdg 22 10000 MeV G4_Pb 200 events, 3085869 tracks, 5180214 steps, 680 reactions
+children per step: 5179534, mean 0.5951, above 3: 0 = 0.00000%
+  0:2344922 1:2586852 2:247760
+  most: 2, gamma by conv
+products per reaction: 680, mean 4.8485, above 3: 562 = 82.64706%
+  0:1 2:6 3:111 4:167 5:211 6:119 7:39 8:17 9:2 10:2 12:3 15:1 17:1
+  most: 17, gamma 69.884761 MeV
+captain's line: 22 at most
+### he3_pb
+== pdg 1000020030 30000 MeV G4_Pb 40 events, 1095473 tracks, 6324825 steps, 39489 reactions
+children per step: 6285336, mean 0.1401, above 3: 0 = 0.00000%
+  0:5473999 1:742512 2:68638 3:187
+  most: 3, mu+ by Decay
+products per reaction: 39489, mean 5.4467, above 3: 30182 = 76.43141%
+  0:3202 2:509 3:5596 4:9325 5:8429 6:5432 7:2366 8:1137 9:635 10:454 11:338 12:263 13:193 14:153 15:176 16:143 17:121 18:103 19:77 20:83 21:69 22:86 23:72 24:54
+  most: 187, He3 29329.114359 MeV
+captain's line: 193 at most
+### mu10_pb
+== pdg 13 10000 MeV G4_Pb 200 events, 596792 tracks, 1070507 steps, 165 reactions
+children per step: 1070342, mean 0.5567, above 3: 0 = 0.00000%
+  0:506822 1:531164 2:32356
+  most: 2, mu- by muPairProd
+products per reaction: 165, mean 4.3394, above 3: 116 = 70.30303%
+  0:22 2:1 3:26 4:45 5:35 6:19 7:10 8:2 11:1 13:1 14:1 18:1 25:1
+  most: 25, pi- 0.000000 MeV
+captain's line: 26 at most
+### n10_pb
+== pdg 2112 10000 MeV G4_Pb 100 events, 926520 tracks, 5327588 steps, 34565 reactions
+children per step: 5293023, mean 0.1390, above 3: 0 = 0.00000%
+  0:4615363 1:619872 2:57611 3:177
+  most: 3, mu+ by Decay
+products per reaction: 34565, mean 5.5199, above 3: 26604 = 76.96803%
+  0:2672 2:416 3:4873 4:8080 5:7499 6:4751 7:2052 8:1039 9:553 10:442 11:309 12:250 13:190 14:137 15:140 16:126 17:91 18:87 19:69 20:60 21:76 22:63 23:54 24:48
+  most: 116, neutron 9999.999491 MeV
+captain's line: 117 at most
+### n10_w
+== pdg 2112 10000 MeV G4_WATER 60 events, 458095 tracks, 1102255 steps, 3924 reactions
+children per step: 1098331, mean 0.4052, above 3: 0 = 0.00000%
+  0:659895 1:432015 2:6240 3:181
+  most: 3, mu+ by Decay
+products per reaction: 3924, mean 3.3122, above 3: 1789 = 45.59123%
+  0:1697 2:22 3:416 4:713 5:337 6:179 7:139 8:95 9:68 10:42 11:26 12:22 13:25 14:23 15:19 16:22 17:17 18:18 19:23 20:5 21:10 22:3 23:3
+  most: 23, proton 7508.720849 MeV
+captain's line: 34 at most
+### n14_pb
+== pdg 2112 14 MeV G4_Pb 2000 events, 53391 tracks, 228191 steps, 3210 reactions
+children per step: 224981, mean 0.1543, above 3: 0 = 0.00000%
+  0:192666 1:29924 2:2391
+  most: 2, gamma by conv
+products per reaction: 3210, mean 5.1978, above 3: 2918 = 90.90343%
+  0:13 2:16 3:263 4:664 5:881 6:930 7:346 8:79 9:15 10:1 11:1 13:1
+  most: 13, neutron 13.974158 MeV
+captain's line: 13 at most
+### n1_pb
+== pdg 2112 1000 MeV G4_Pb 400 events, 380757 tracks, 2241191 steps, 18079 reactions
+children per step: 2223112, mean 0.1239, above 3: 0 = 0.00000%
+  0:1969201 1:232437 2:21428 3:46
+  most: 3, mu+ by Decay
+products per reaction: 18079, mean 5.8038, above 3: 14430 = 79.81636%
+  0:707 2:223 3:2719 4:4444 5:3944 6:2491 7:1158 8:528 9:317 10:209 11:154 12:146 13:89 14:77 15:60 16:79 17:72 18:68 19:42 20:42 21:52 22:42 23:41 24:39
+  most: 52, neutron 1000.000000 MeV
+captain's line: 53 at most
+### p100_pb
+== pdg 2212 100000 MeV G4_Pb 20 events, 2252127 tracks, 11451004 steps, 59013 reactions
+children per step: 11391991, mean 0.1712, above 3: 0 = 0.00000%
+  0:9595825 1:1642269 2:153578 3:319
+  most: 3, mu+ by Decay
+products per reaction: 59013, mean 5.1129, above 3: 42863 = 72.63315%
+  0:7209 2:750 3:8191 4:13357 5:12397 6:7729 7:3267 8:1504 9:817 10:600 11:434 12:359 13:274 14:200 15:197 16:195 17:156 18:127 19:100 20:102 21:113 22:81 23:110 24:65
+  most: 138, proton 99111.891301 MeV
+captain's line: 140 at most
+### p10_pb
+== pdg 2212 10000 MeV G4_Pb 100 events, 926133 tracks, 5203440 steps, 33881 reactions
+children per step: 5169559, mean 0.1430, above 3: 0 = 0.00000%
+  0:4488542 1:622982 2:57867 3:168
+  most: 3, mu+ by Decay
+products per reaction: 33881, mean 5.5138, above 3: 26220 = 77.38851%
+  0:2493 2:388 3:4780 4:8160 5:7255 6:4670 7:2086 8:1025 9:530 10:410 11:284 12:250 13:187 14:153 15:118 16:110 17:97 18:100 19:63 20:62 21:66 22:49 23:57 24:43
+  most: 106, proton 9542.789985 MeV
+captain's line: 108 at most
+### pim_c
+== pdg -211 50 MeV G4_C 5000 events, 287768 tracks, 923200 steps, 15610 reactions
+children per step: 907590, mean 0.1986, above 3: 0 = 0.00000%
+  0:727926 1:179100 2:564
+  most: 2, gamma by conv
+products per reaction: 15610, mean 6.5689, above 3: 9585 = 61.40295%
+  0:3178 2:852 3:1995 4:3785 5:772 6:205 7:98 8:60 9:56 10:82 11:150 12:251 13:346 14:519 15:708 16:691 17:617 18:526 19:389 20:271 21:41 22:14 23:4
+  most: 23, pi- 0.000000 MeV
+captain's line: 25 at most

@@ -15,6 +15,33 @@
 #include "host/seat_service.hh"
 #include "seat_toy.hh"
 
+// THE TEST ENDS ITSELF AT 500 MB. A run with a rule taken away may pile up tracks without end, and the
+// machine is shared: everything allocated is counted, and past the limit the process says so and ends.
+#include <cstdlib>
+#include <malloc.h>
+#include <new>
+static std::atomic<long long> g_allocated{0};
+static void* Counted(std::size_t n) {
+  void* p = std::malloc(n);
+  if (p == nullptr) { throw std::bad_alloc(); }
+  if ((g_allocated += static_cast<long long>(_msize(p))) > 500000000LL) {
+    std::fputs("test_seats: RAN AWAY: more than 500 MB allocated\n", stdout);
+    std::fflush(stdout);
+    std::_Exit(3);
+  }
+  return p;
+}
+static void Uncount(void* p) {
+  if (p != nullptr) { g_allocated -= static_cast<long long>(_msize(p)); }
+  std::free(p);
+}
+void* operator new(std::size_t n) { return Counted(n); }
+void* operator new[](std::size_t n) { return Counted(n); }
+void operator delete(void* p) noexcept { Uncount(p); }
+void operator delete[](void* p) noexcept { Uncount(p); }
+void operator delete(void* p, std::size_t) noexcept { Uncount(p); }
+void operator delete[](void* p, std::size_t) noexcept { Uncount(p); }
+
 namespace {
 int g_fails = 0;
 void Check(bool ok, const char* what) {
@@ -548,6 +575,43 @@ bool WaitNamesTheEvent(const Rules& rules) {
   return there && s.wait(me, w) == Ready::kTimeout;
 }
 
+/// Showers recorded from Geant4 11.1.1: many of the same one at once through a table of `seats`, all on the
+/// device and then all on the host.
+void Recorded(const char* path, int events, ll seats) {
+  toy::Tree tree;
+  if (!tree.load(path)) {
+    Check(false, (std::string("cannot read ") + path + " (run from the repository's root)").c_str());
+    return;
+  }
+  toy::g_tree = &tree;
+  for (Side side : {Side::kDeviceOnly, Side::kHostOnly}) {
+    Case c;
+    c.side = side;
+    c.consumers = side == Side::kHostOnly ? 4 : 0;
+    c.events = events;
+    c.open = 4;
+    c.primaries = 2;
+    c.sizes.seats = seats;
+    c.energy = tree.energy(0);
+    c.tuning.max_device_products = 860;
+    c.sizes.staging = 1000;
+    c.sizes.queue = 64;
+    c.tuning.react_age = 4;
+    c.tuning.thin = std::min<ll>(64, seats / 8);
+    const Outcome_ o = RunCase(c, Rules{});
+    Check(o.why.empty(), (std::string(path) + ": " + o.why).c_str());
+    std::printf("  %-24s %7d tracks a shower, %6lld seats, %s: %llu steps in %llu launches, %llu captains, "
+                "reserve %llu\n", path, static_cast<int>(tree.node.size()), seats,
+                side == Side::kHostOnly ? "host  " : "device",
+                static_cast<unsigned long long>(o.ledger.steps),
+                static_cast<unsigned long long>(o.ledger.launches),
+                static_cast<unsigned long long>(o.ledger.captains),
+                static_cast<unsigned long long>(o.ledger.peak_reserve));
+    std::fflush(stdout);
+  }
+  toy::g_tree = nullptr;
+}
+
 /// The only consumer attaches, lets requests be posted for it, takes none and leaves for good. The device
 /// must get them back.
 bool FinishesWithoutItsConsumer(const Rules& rules) {
@@ -749,6 +813,11 @@ void EnergyOrder() {
 }
 
 void Waiting() {
+  for (ll seats : {16LL, 200LL, 4000LL}) {
+    Recorded("tests/data/e1gev_pb.tree", 8, seats);
+    Recorded("tests/data/n1_pb.tree", 8, seats);
+    Recorded("tests/data/p10_pb.tree", 4, seats);
+  }
   EnergyOrder();
   Check(FinishesWithoutItsConsumer(Rules{}), "requests nobody is left to take go back to the device");
   Rules f;
@@ -795,6 +864,14 @@ void Rules_() {
 }  // namespace
 
 int main(int argc, char** argv) {
+  if (argc > 3) {  // a recorded shower of one's own: <file> <events> <seats>
+    Recorded(argv[1], std::atoi(argv[2]), std::atoll(argv[3]));
+    return g_fails;
+  }
+  if (argc > 1 && std::string(argv[1]) == "runaway") {  // the cap itself, shown to work
+    std::vector<std::vector<char>> pile;
+    for (;;) { pile.emplace_back(10000000); }
+  }
   if (argc > 1) {  // one case, to look at
     g_talk = true;
     const Case c = RandomCase(std::atoi(argv[1]));
