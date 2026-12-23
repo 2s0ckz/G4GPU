@@ -22543,3 +22543,283 @@ runs.csv, so no run was repeated or lost.
 **THE ORDER:** tier 1 (water, bone), tier 2 (air, Al, PE, lead), tier 3, tier 4. Each tier's
 -Report is written as it closes (V359: tiers 1-2; V360: tiers 3-4; V361: the table; V362: closed).
 Started 2026-12-21 17:46; restarted with no pause at 17:51.
+
+### V359: P59's tiers 1 and 2 - 447 of 460 compared rows inside 3 sigma, every row off lead inside but four; nine of lead's 61 with a dose are outside, and V356's cause for its kaons (Bertini refusals) is wrong by name
+
+**TIER 1** (21 species x 100 MeV-10 GeV x water, bone; 2026-12-21 17:51 to 12-22 03:25): 210 rows,
+210 with a dose, **206 inside 3 sigma** (P27: 199). **TIER 2** (21 x 300 MeV, 1, 10 GeV x air, Al, PE,
+lead; to 12-23 05:15): 252 rows, 250 with a dose, **241 inside** (P27: 135 of 189 without lead; P43: 48
+of 61 in lead): all 189 rows in air, aluminium and polyethylene, and 52 of 61 in lead. Every port rms is
+under 1%. Per row: docs/sweep/p27/rerun/tier1.md and tier2.md (dose, rms, sigma, the whole rate curve,
+ledgers) and compare.csv (sigma before and after, one line a row).
+
+| row | before (P27; lead: P43) | after | cause | package |
+|---|--:|--:|---|---|
+| triton 100 MeV/n, water | -7.15 | -1.51% (-7.15) | the triton's range: a Bragg peak inside the trapezoid (V340) | the triton range |
+| triton 100 MeV/n, bone | -6.75 | -1.41% (-6.87) | the same | the triton range |
+| kaon- 100 MeV, water | +3.31 | +1.99% (+3.13) | not known; not the refusals (below) | P58 |
+| mu- 100 MeV, bone | +2.71 (P46: +3.0) | +0.28% (+3.12) | not known, an edge row; the muon stops in the trapezoid (V348) | P52 |
+| kaon- 1 GeV, lead | +15.14 | +6.33% (+15.21) | not known; not the refusals | P58 |
+| kaon- 300 MeV, lead | +12.77 | +4.06% (+12.85) | not known; not the refusals | P58 |
+| kaon+ 1 GeV, lead | +12.36 | +4.33% (+12.47) | not known; not the refusals | P58 |
+| neutron 300 MeV, lead | +7.82 | +2.63% (+5.51) | not known | P58 |
+| pi- 300 MeV, lead | +5.17 | +1.30% (+5.23) | not known | P58 |
+| kaon+ 300 MeV, lead | +4.16 | +0.61% (+4.09) | not known; not the refusals | P58 |
+| deuteron 1 GeV/n, lead | +3.92 | +1.90% (+3.73) | not known | P58 |
+| triton 300 MeV/n, lead | +3.74 | +1.02% (+3.58) | not known | P58 |
+| mu- 300 MeV, lead | +1.69 | +0.19% (+3.02) | not known, an edge row; P46's muon now runs in lead | P52 |
+
+**ONE SEED.** No macro of P27, P43-P46 or P59 sets a seed, and `G4RunManager`'s default is 0xF00D: the
+port's rows of every sweep draw the same primaries and start the same track keys, and a run of 2N
+events contains the run of N. On a row whose physics did not change, "before" and "after" are therefore
+one sample measured twice (the anti_xi0 row even repeats the same single refused interaction, 3.97164
+MeV) and the Geant4 row is the same one too. An unchanged sigma says that nothing regressed; it is NOT
+a second measurement of the miss. For the 5-15 sigma rows that changes nothing; for a row at 3 sigma it
+does (V360 repeats two of them on new seeds). A track's key is `seed ^ position`, so a new seed that
+differs only in low bits permutes the same keys: reseed above bit 24.
+
+**V356's CAUSE FOR LEAD'S KAONS IS WRONG.** V356 and V357 (item 4) put kaon+- at 300 MeV and 1 GeV in
+lead down to Bertini's refusals (P10), whose disposal deposits the refused hadron's kinetic energy where
+it stands. The refusals are there, and their energy is far too small. The kinetic-energy columns are
+the port's own ledger (SIZE, and WHERE: what the disposal put inside the trapezoid):
+
+| row | excess, MeV an event | interactions refused | their kinetic energy, MeV an event | of it deposited in the trapezoid | share of the excess | share with 494 MeV rest mass each |
+|---|--:|--:|--:|--:|--:|--:|
+| kaon+ 300 MeV, Pb | 0.494 | 38 in 1.6M | 0.00083 | 0.00083 | 0.2% | 2.5% |
+| kaon+ 1 GeV, Pb | 4.38 | 61 in 1.6M | 0.0047 | 0.0043 | 0.1% | 0.5% |
+| kaon- 300 MeV, Pb | 3.92 | 404 in 800k | 0.104 | 0.097 | 2.5% | 9.0% |
+| kaon- 1 GeV, Pb | 8.05 | 294 in 800k | 0.312 | 0.300 | 3.7% | 6.1% |
+| kaon- 100 MeV, water | 0.078 | 56 in 1.6M | 0.0020 | 0 (all outside it) | 0% | 25% |
+
+The share is an upper bound: it assumes that none of the refused energy would have been deposited had
+the interaction been made. The last column adds a kaon's rest mass for each refusal, all of it in the
+trapezoid, which is more than a real final state could leave. It covers disposed energy and nothing
+else: a kaon cross section or a final state that is wrong without refusing would not show in it. So P57
+is the disposal alone and is worth at most a few per cent of these excesses; the kaon rows go to P58
+with the cause not known.
+
+**LEAD'S HADRON ROWS, EVERY ONE** (port - QBBC, sigma in brackets), for P58:
+
+| species | 300 MeV (/n) | 1 GeV (/n) | 10 GeV (/n) |
+|---|--:|--:|--:|
+| pi+ | +0.20% (+0.8) | +0.35% (+0.9) | -0.09% (-0.1) |
+| pi- | +1.30% (+5.2) | +0.65% (+1.7) | -0.20% (-0.2) |
+| kaon+ | +0.61% (+4.1) | +4.33% (+12.5) | +0.27% (+0.3) |
+| kaon- | +4.06% (+12.8) | +6.33% (+15.2) | +0.70% (+0.8) |
+| proton | +0.26% (+1.6) | +0.71% (+2.2) | +1.04% (+1.2) |
+| anti_proton | +0.10% (+0.2) | +0.89% (+1.8) | +0.80% (+0.9) |
+| neutron | +2.63% (+5.5) | +1.05% (+2.0) | +0.96% (+1.1) |
+| anti_neutron | +1.01% (+1.9) | +1.15% (+2.0) | +2.06% (+2.2) |
+| deuteron | +0.24% (+1.1) | +1.90% (+3.7) | +2.93% (+2.9) |
+| triton | +1.02% (+3.6) | -0.38% (-0.7) | +2.07% (+2.0) |
+| He3 | +0.03% (+0.1) | +0.86% (+2.0) | +0.40% (+0.4) |
+| alpha | -0.13% (-0.5) | +0.67% (+1.3) | +0.40% (+0.4) |
+| C12 | +0.62% (+1.0) | +0.58% (+0.8) | +0.32% (+0.3) |
+| O16 | +0.95% (+0.9) | +0.23% (+0.3) | +1.36% (+1.4) |
+| Si28 | +0.93% (+0.8) | -0.18% (-0.2) | +0.19% (+0.2) |
+| Fe56 | +2.53% (+2.3) | -0.75% (-0.7) | -1.22% (-1.2) |
+
+Over the ten hadrons (pi+ to triton) 27 of 30 rows are high; the weighted means are +0.79 +- 0.08%,
++1.89 +- 0.14% and +0.99 +- 0.29% at 300 MeV, 1 and 10 GeV, and without the eight rows outside 3 sigma
+still +0.27 +- 0.11%, +0.64 +- 0.17%, +0.99 +- 0.29%. The six nuclei: +0.11 +- 0.17%, +0.53 +- 0.26%,
++0.25 +- 0.41%. The same hadrons in aluminium and polyethylene average between -0.14% and +0.09%, none
+of the six means past 1.4 sigma. So the excess belongs to lead (or to high Z), it is common to hadrons,
+and the kaons carry something more, largest at 1 GeV and gone at 10 GeV.
+
+**WHAT THE FOUR PACKAGES' FIXES DID TOGETHER.** Muons at 10 GeV in lead, which P43 ran without P46:
+-23.9 and -25.0 sigma -> -0.4 and -0.6. Air: P27's 48 rows outside -> 0. Neutron 1 GeV in lead: +1.05%
+(+2.0) on 800,000 events. P46's two muon rows at 300 MeV in air: inside.
+
+**ROWS WITHOUT A DOSE: 2** - the photon and the electron at 10 GeV in lead, the pool FATAL at every count
+from 2,000,000 down to 125,000 (P49; V362's test makes both run). **ROWS THAT STAND ON A SMALLER COUNT**
+because a larger one was abandoned by the drain loop's 20,000-iteration bound (P49; the truncated dose is
+never the row's): neutron 1 GeV Pb (1.6M abandoned 6,694,723 tracks; the row is 800,000 events), neutron
+10 GeV Pb (800,000; the row 400,000), He3 10 GeV/n Pb (400,000; the row 200,000), Fe56 10 GeV/n Al
+(200,000; the row 100,000). V362 has the pool's and the paging guard's stops.
+
+**THE LEDGERS.** Every non-zero group is one already numbered. Bertini's refusals by name (P10; 1-404 a
+run, kaon- 300 MeV in lead the most; P57). An ion's delta-ray channel, counted per step (V260). Charm and
+bottom hadrons FTFP makes, which have no track (P23a, P23b). Refused at-rest captures of pi-/kaon- (P12;
+at most 4 a run). The Binary cascade or light-ion reaction past its final state's capacity (P20): Fe56
+1 GeV/n in lead 270 interactions in 100,000 events (50 MeV an event of the 10,934 MeV the trapezoid takes, 0.5%) and
+Si28 1 GeV/n in lead 83 in 200,000. One to three tracks abandoned a run on 15 rows of 460.
+
+### V360: P59's tiers 3 and 4 - 235 of 240 rows inside 3 sigma, every low-end air and lead row among them; and tier 3's two misses repeated on new seeds on both sides
+
+**TIER 3** (the 23 other species the gun fires, 1 GeV x water, bone; 12-23 05:15 to 09:09): 46 rows, 46
+with a dose, **44 inside 3 sigma** (P27: 43). **TIER 4** (10 keV-100 MeV, the gun 1 um before the
+trapezoid; to 13:42): 194 rows, 194 with a dose, **191 inside** (P27: 172 of 185 without lead; P43: 7 of
+9 in lead). Per row: docs/sweep/p27/rerun/tier3.md and tier4.md.
+
+| row | before (P27) | after | cause | package |
+|---|--:|--:|---|---|
+| omega- 1 GeV, bone | +3.28 | +0.80% (+3.13) | the repeat: a real +0.5% (+7.7), cause not known | new |
+| anti_xi0 1 GeV, water | -3.37 | -1.13% (-3.33) | the repeat: Geant4's old row; -0.17% (-1.6) on new seeds | none |
+| neutron 10 MeV, bone, at the face | +6.76 (P44: +6.12) | +1.07% (+6.12) | not known; water at 10 MeV is +0.07%, so one of bone's heavier elements | the neutron +1.2-1.6% rows |
+| kaon+ 100 MeV, water, at the face | +3.59 | +0.31% (+3.72) | not known; no refusal in the run | P58 |
+| deuteron 100 MeV/n, water, at the face | +3.02 | +0.30% (+3.02) | not known, an edge row; bone +0.23% (+2.35), triton water +0.27% (+2.37) | the triton range |
+
+What moved inside since P27: e- and e+ at 100 keV in air (-22.1, -20.0 -> -0.6, -0.1: P44), C12 and Fe56
+at 1 MeV/n (-567 to -839 -> +1.1 to +1.6: P45), **e- and e+ at 100 keV entering lead (+66.1, +11.5 -> +0.2,
++1.4)**, and four edge rows. The lead electrons are the news: V356 left them undiagnosed "for the EM
+owner", and no package had rerun them with P44's fix in the binary. P44 removed the 10 um range floor and
+gave e+- Geant4's lambda tables; one of the two was the cause, and this sweep does not say which.
+Uranium's +15.6% (V356) has not been rerun.
+
+**THE FULLY STOPPED LOW-END BEAMS ARE ONE MEASUREMENT.** A 1 MeV/n nucleus leaves all its energy in the
+trapezoid, so its dose counts the primaries that hit it, and with one seed they are the same primaries:
+C12 in water and in bone and Fe56 in bone read the same +0.127% (+1.06 sigma) on 51.2M events. They
+agree with Geant4, but they are not three independent agreements.
+
+**THE LEDGERS.** Tier 3: Bertini's refusals (P10; omega- in bone the most, 49 in 1.6M events) and one lambda track
+abandoned. Tier 4: ten rows, at most four refused at-rest captures each (P12) and Bertini's refusals.
+
+**THE TWO TIER 3 MISSES AGAIN, ON NEW SEEDS ON BOTH SIDES** (the lead's order; not in the sweep's rows
+or count). P27's and P59's port rows share the seed 0xF00D (V359). The port: four runs of 1.6M events a row
+on seeds 285212672, 570425344, 855638016 and 1140850688, which differ from the default and each other
+above bit 24, so no track key is shared. Geant4: P27's own ref/b1mat build on ten workers,
+`/random/setSeeds 285212672 9001`, 8M events (omega-) and 12M (anti_xi0), about ten minutes each.
+
+| row | sample | port, Gy an event (events) | QBBC, Gy an event (events) | diff | sigma |
+|---|---|--:|--:|--:|--:|
+| omega- 1 GeV, bone | the sweep's | 3.4747e-12 +- 0.10% (1.6M) | 3.4470e-12 +- 0.24% (292,240) | +0.80% | +3.1 |
+| | new alone | 3.4793e-12 +- 0.05% (6.4M) | 3.4611e-12 +- 0.05% (8.0M) | **+0.52%** | **+7.7** |
+| | combined | 3.4784e-12 +- 0.05% (8.0M) | 3.4606e-12 +- 0.04% (8.29M) | +0.51% | +8.1 |
+| anti_xi0 1 GeV, water | the sweep's | 3.0081e-12 +- 0.16% (1.6M) | 3.0424e-12 +- 0.30% (488,520) | -1.13% | -3.3 |
+| | new alone | 3.0114e-12 +- 0.10% (4.8M) | 3.0166e-12 +- 0.06% (12.0M) | **-0.17%** | **-1.6** |
+| | combined | 3.0106e-12 +- 0.08% (6.4M) | 3.0177e-12 +- 0.06% (12.5M) | -0.23% | -2.3 |
+
+**omega- is a real port excess, +0.5%.** **anti_xi0 was mostly Geant4's old row**, which stood 2.8 sigma
+above its own new one; the new rows agree. (Its port sample is three seeds: the fourth gave the NaN below.)
+omega- in water reads the same way (+0.58%, +2.1). Where to look first: the omega-'s own in-flight
+inelastic interaction, its cross section and Bertini's final state. anti_omega-, which has the same
+decay modes and lifetime, agrees in both materials (+0.03%, -0.02%, each +- 0.29%), which speaks, weakly, against the decay; a
+1 GeV omega- decays in flight within centimetres, so stopping is not the first suspect. Its kaon-
+daughters are the second: kaon- itself reads +0.43% (+1.6) at 1 GeV in bone. The run's 49 Bertini
+refusals carry 1% of the excess as kinetic energy left in the trapezoid, and at most a third with every
+omega-'s rest mass added. This is a pointer and not a diagnosis; no queued package has it: new.
+
+**A NaN DOSE, NEW.** The anti_xi0 run on seed 1140850688 printed "Cumulated dose per run ... : -nan(ind)
+picoGy rms = 0 picoGy", exit code 0, no warning and nothing in the ledger to say why.
+It is one event, and it repeats:
+- **Smallest bad count: 1,136,680.** `/run/beamOn 1136679` gives 3.42441 uGy, `/run/beamOn 1136680` the NaN,
+  so the event with index 1,136,679 makes it, alone.
+- **One event is enough** (nan/nan_final_a.mac): a first run of 1,136,679 photons of 10 keV moves both random
+  streams to where that event found them (a track key is seed ^ position, and B1's gun draws two host
+  numbers an event for any particle); then `/gun/particle anti_xi0` and `/run/beamOn 1` print the NaN after
+  213 track-steps. That event has two queued interactions, no Binary cascade, no refusal and three
+  neutrinos (nu_e, nu_mu, anti_nu_mu).
+- **Not a pool or race effect.** It came back in every run that held the event: twice alone at the default batch, once alone at
+  `G4GPU_BATCH=1000`, among 12,500 events at 1000 a batch, in the full prefix at the automatic batch and at
+  `G4GPU_BATCH=100000`, twice in the run's second half. Every run without the event was clean. So it is
+  arithmetic on that event's numbers.
+- **The run:** `exampleB1.exe <macro>`, the gate ba78's binary (`out\p59\bin\exampleB1.exe`, a copy of
+  `D:\g4gpu\examples\B1\exampleB1.exe`, md5 a085ca7d754456eae18717b6f387a818); CUDA_VISIBLE_DEVICES=1 (the Titan
+  V), G4GPU_HADRONIC_STAGE=final, no other G4GPU_ variable. Logs, macros and the bisection:
+  docs/sweep/p27/rerun/nan/.
+- **How often.** 2,151 port logs (the sweep's 2,140, the pool test's 3, the repeat's 8), every printed quantity
+  searched for nan and inf: this run is the only hit.
+
+**Two defects, then: (1) that event's NaN; (2) the port prints it with exit code 0 and no warning**, so a script that
+reads the exit code books the run as good.
+
+### V361: the acceptance sweep on one binary - 682 of 700 compared rows inside 3 sigma of QBBC as it ships, two rows without a dose, and README's throughput re-timed on a quiet machine
+
+| tier | rows | with a dose | inside 3 sigma | outside | before, on the same rows |
+|---|--:|--:|--:|--:|---|
+| 1: 21 species x 100 MeV-10 GeV x water, bone | 210 | 210 | 206 | 4 | 199 (P27) |
+| 2: 21 species x 300 MeV, 1, 10 GeV x air, Al, PE | 189 | 189 | 189 | 0 | 135 (P27) |
+| 2: the same in lead | 63 | 61 | 52 | 9 | 48 of 61 (P43) |
+| 3: the other 23 species, 1 GeV x water, bone | 46 | 46 | 44 | 2 | 43 (P27) |
+| 4: the low end, 10 keV-100 MeV, the gun at the trapezoid | 185 | 185 | 182 | 3 | 172 (P27) |
+| 4: photons and e+- in lead | 9 | 9 | 9 | 0 | 7 (P43) |
+| all | 702 | 700 | **682** | 18 | 604 of 700 (549 + 55) |
+
+The 18 rows are V359's thirteen and V360's five; the two without a dose are the 10 GeV photon and
+electron in lead (P49). The sweep's own rows only: the reseeded repeat (V360) and the pool test (V362)
+are not in the count. Chance alone puts 1.9 of 700 independent rows past 3 sigma. Off lead the rms of
+the sigmas is 1.32, 0.94, 1.31 and 1.20 in tiers 1 to 4 (one would be ideal; tier 1's carries the two
+triton rows), and in lead 3.27.
+
+**README'S THROUGHPUT TABLE**, the same rows and method (events/s at the first saturated count; Geant4's
+serial and box rows are P27's), with no other work on the machine:
+
+| class | beam (trapezoid) | port, saturated | per core | box | x core | x box |
+|---|---|--:|--:|--:|--:|--:|
+| photons | 1 GeV (bone) | 451,959 | 9,123 | 57,230 | 49.5 | 7.9 |
+| photons, low end | 1 MeV (water, gun at the face) | 4,192,030 | 158,712 | 255,316 | 26.4 | 16.4 |
+| electrons | 1 GeV (bone) | 139,461 | 3,883 | 27,382 | 35.9 | 5.1 |
+| electrons, low end | 1 MeV (water, at the face) | 4,320,200 | 120,090 | 239,875 | 36.0 | 18.0 |
+| muons | mu- 1 GeV (bone) | 297,665 | 13,529 | 76,828 | 22.0 | 3.9 |
+| protons | 1 GeV (bone) | 55,018 | 4,451 | 30,994 | 12.4 | 1.8 |
+| protons, low end | 10 MeV (water, at the face) | 1,472,200 | 119,739 | 239,089 | 12.3 | 6.2 |
+| pions | pi+ 1 GeV (bone) | 23,945 | 3,645 | 27,893 | 6.6 | 0.86 |
+| kaons | kaon+ 1 GeV (bone) | 34,562 | 5,815 | 38,422 | 5.9 | 0.90 |
+| antiprotons | 1 GeV (bone) | 9,126 | 2,546 | 19,378 | 3.6 | 0.47 |
+| neutrons | 1 GeV (bone) | 27,580 | 4,615 | 34,528 | 6.0 | 0.80 |
+| light ions | alpha 1 GeV/n (bone) | 9,407 | 1,236 | 10,247 | 7.6 | 0.92 |
+| light ions | deuteron 1 GeV/n (bone) | 13,039 | 2,290 | 18,361 | 5.7 | 0.71 |
+| light ions, low end | alpha 10 MeV/n (water, at the face) | 1,633,870 | 94,250 | 228,464 | 17.3 | 7.2 |
+| GCR nuclei | C12 1 GeV/n (bone) | 2,387 | 359 | 2,921 | 6.7 | 0.82 |
+| GCR nuclei | Fe56 1 GeV/n (bone) | 525 | 42.5 | 330 | 12.4 | 1.6 |
+| GCR nuclei, low end | C12 10 MeV/n (water, at the face) | 1,772,220 | 109,103 | 241,611 | 16.2 | 7.3 |
+
+Every class but the muon's is where P27 had it: over every row and count both sweeps ran, the median
+ratio of the rates is 0.98-1.00 for the core species. The muon is at 0.71-0.72x over its rows and 0.62x
+on README's row (480,533 -> 297,665), and P46's number, taken on a shared machine, was 297,578: the cost is P46's
+per-step pair integral and not the machine. The remedy is P52's (lambda tables). Memguard logged no
+paging ALERT and stopped no run, so no row was re-timed or repeated.
+
+### V362: P59 closed - two rows without a dose, both of which run with a differently shaped pool; what the engine stopped, and the causes ranked
+
+**WITHOUT A DOSE (P49): 2.** gamma 10 GeV and e- 10 GeV in lead: "no track can be stepped without
+overrunning the pool" at 2M, 1M, 500k, 250k and 125k events.
+
+**THE TEST OF THE POOL'S SHAPE** (the lead's, after tier 4; NON-DEFAULT POOL SETTINGS, not in the
+headline): `G4GPU_BATCH=10000` with `G4GPU_LIVE_PER_EVENT=600`, for those processes only.
+
+| run | events | dose an event, port | QBBC | diff | sigma | events/s | x box |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| gamma 10 GeV, lead | 125,000 | 5.8295e-11 Gy +- 0.24% | 5.8086e-11 +- 0.30% | +0.36% | +0.9 | 3,138 | 4.8 |
+| e- 10 GeV, lead | 125,000 | 6.4028e-11 Gy +- 0.23% | 6.3877e-11 +- 0.28% | +0.24% | +0.7 | 2,371 | 4.1 |
+| e- 1 GeV, lead (the check) | 250,000 | 7.4516e-12 Gy +- 0.15% | 7.4499e-12 +- 0.24% | +0.02% | +0.1 | 8,292 | 1.8 |
+
+Both rows run at the first setting tried and agree with QBBC. The check's dose and rms are the default
+run's to every printed digit, so the setting changes the schedule and not the physics; it costs a factor
+of three there (24,865 ev/s at the default). The pool is not larger: 6,000,000 slots a side against the
+default's 6,696,864. What changed is that at most 10,000 events are in flight and the rest are seeded as
+slots free, where the default seeds up to 1.67M events, and all 125,000 of a small run, at the first
+iteration. That is why fewer events never helped. The port does not print its peak of live tracks; the
+10 GeV runs deferred 4.6M and 7.4M track-steps for room and the 1 GeV run none, so the two 10 GeV
+showers did fill the 6M slots at times and 600 an event is not generous. All raw lines: pooltest.csv.
+
+**STOPPED BY THE ENGINE, 82 RUNS**, each with its count and message in engine_refusals.csv:
+
+| what stopped it | runs | where |
+|---|--:|---|
+| pool FATAL | 59 | gamma, e+- at 300 MeV-10 GeV in lead, Al, PE, bone; at 10 GeV every hadron in lead but the neutron and antineutron, and p, pbar in Al; kaon- and pbar at 300 MeV-1 GeV in lead; pbar 100 MeV; alpha 1 and 10 GeV/n; kaon- 1-30 MeV in bone |
+| paging guard | 16 | pi+ and kaon+ at 3.2M events, e- 10 GeV at 4M |
+| the drain loop's 20,000 iterations | 4 | neutron 1 and 10 GeV in Pb, He3 10 GeV/n in Pb, Fe56 10 GeV/n in Al |
+| the driver's 6 GB host cap | 3 | tier 4 at 102M and 128M events |
+
+Off the two rows above, each stops only a larger count than the row stands on. 35 rows did not reach the
+3% saturation rule: 32 for one of these stops, and three because the driver's count ended first (Fe56 1 and 10 GeV/n
+and Si28 10 GeV/n in lead, 14-69 ev/s). Every row with a dose is under 1% rms. No species was refused.
+Geant4 rows rerun for the sweep: none.
+
+**THE CAUSES, RANKED** (18 rows outside, 2 without a dose):
+
+| cause | rows | largest sigma | package |
+|---|--:|--:|---|
+| hadrons in lead high, common to 27 of 30 rows, the kaons most | 8 | +15.2 | P58 |
+| the triton's (and perhaps the deuteron's) range near 100 MeV/n | 3 | -7.2 | the triton range |
+| neutrons in bone at 10 MeV | 1 | +6.1 | the neutron +1.2-1.6% rows |
+| kaons off lead: kaon- 100 MeV and kaon+ 100 MeV in water | 2 | +3.7 | P58 |
+| muons at the edge: 100 MeV bone, 300 MeV lead | 2 | +3.1 | P52 |
+| tier 3's two edge rows | 2 | -3.3 | omega-: new; anti_xi0: a fluctuation (V360) |
+| no dose: the pool FATAL | 2 | - | P49 |
+
+Closed by this sweep: V340's gas rows, its 1 MeV/n nuclei and its muons, V357's items 1 (the 100 keV
+electron at lead's face; uranium not rerun) and 5 (muons at 10 GeV in lead). Shrunk: item 4, the
+Bertini disposal (P57), worth at most a few per cent of the kaon excess (V359). P49's drain bound
+costs no row its dose, only the larger counts.

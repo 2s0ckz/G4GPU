@@ -511,3 +511,19 @@
 | Fe56_10000_G4_Al | 178.8 | 25,000: 178, 50,000: 171, 100,000: 179 (NOT SATURATED) | 23.0* | 222.1 | 7.8 | 0.80 | 0.26 |
 | Fe56_10000_G4_POLYETHYLENE | 275.7 | 50,000: 276, 100,000: 281 | 29.2* | 281.0 | 9.4 | 0.98 | 0.26 |
 | Fe56_10000_G4_Pb | 14.0 | 50,000: 14 (NOT SATURATED) | 4.2* | 39.0 | 3.4 | 0.36 | 0.27 |
+
+## outside 3 sigma: 9 of 250 compared, all lead; two rows without a dose (docs/RISK.md V359)
+
+| row | before (P43) | now | cause | package |
+|---|--:|--:|---|---|
+| kaon-_1000_G4_Pb | +15.14 | +15.21 | not known; not the Bertini refusals (V359) | P58 |
+| kaon-_300_G4_Pb | +12.77 | +12.85 | the same | P58 |
+| kaon+_1000_G4_Pb | +12.36 | +12.47 | the same | P58 |
+| neutron_300_G4_Pb | +7.82 | +5.51 | not known | P58 |
+| pi-_300_G4_Pb | +5.17 | +5.23 | not known | P58 |
+| kaon+_300_G4_Pb | +4.16 | +4.09 | not known; not the Bertini refusals (V359) | P58 |
+| deuteron_1000_G4_Pb | +3.92 | +3.73 | not known | P58 |
+| triton_300_G4_Pb | +3.74 | +3.58 | not known | P58 |
+| mu-_300_G4_Pb | +1.69 | +3.02 | not known, an edge row | P52 |
+
+No dose: gamma_10000_G4_Pb and e-_10000_G4_Pb, the pool FATAL at every count (P49; V362).

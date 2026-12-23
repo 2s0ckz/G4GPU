@@ -395,3 +395,11 @@
 | z_neutron_10_G4_BONE_COMPACT_ICRU | 576,737.0 | 800,000: 576,737, 1,600,000: 543,240 | 45,328.9 | 170,914.2 | 12.7 | 3.37 | 0.29 |
 | z_neutron_30_G4_WATER | 525,525.0 | 800,000: 491,500, 1,600,000: 525,525, 3,200,000: 517,050 | 20,290.0* | 201,959.3 | 25.9 | 2.60 | 0.03 |
 | z_neutron_30_G4_BONE_COMPACT_ICRU | 447,303.0 | 800,000: 426,991, 1,600,000: 447,303, 3,200,000: 444,173 | 18,672.1* | 186,073.0 | 24.0 | 2.40 | 0.03 |
+
+## outside 3 sigma: 3 of 194 (docs/RISK.md V360)
+
+| row | before (P27) | now | cause | package |
+|---|--:|--:|---|---|
+| z_neutron_10_G4_BONE_COMPACT_ICRU | +6.76 | +6.12 | not known; water agrees | the neutron +1.2-1.6% rows |
+| z_kaon+_100_G4_WATER | +3.59 | +3.72 | not known; no refusal | P58 |
+| z_deuteron_100_G4_WATER | +3.02 | +3.02 | not known, an edge row | the triton range |

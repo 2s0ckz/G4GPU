@@ -1046,3 +1046,87 @@ antiprotons, anti-neutrons, pi+, the light ions and the four nuclei at every ene
 
 The port's lead rates are in lead.md but not in README's table: they ran beside other packages'
 compiles and sweeps.
+
+## P59: the sweep rerun on the landed tree, 2026-12-21/23
+
+P27's 702 rows again, the port side whole on main 3d85f1b (the gate ba78's own exampleB1, with P43 to P46
+all in it), against P27's Geant4 rows, which all pass its 5% start-up rule and were reused. One table
+on one binary replaces P27's and the four packages' own. docs/RISK.md V358 (the plan), V359 (tiers 1-2),
+V360 (tiers 3-4), V361 (the count, the timing), V362 (closed); every row in
+`docs/sweep/p27/rerun/tier<N>.md`, every run in `runs.csv`, the sigmas before and after in
+`compare.csv`, every run the engine stopped in `engine_refusals.csv`.
+
+| tier | rows | with a dose | inside 3 sigma | outside | before, on the same rows |
+|---|--:|--:|--:|--:|---|
+| 1: 21 species x 100 MeV-10 GeV x water, bone | 210 | 210 | 206 | 4 | 199 |
+| 2: 21 species x 300 MeV, 1, 10 GeV x air, Al, PE | 189 | 189 | 189 | 0 | 135 |
+| 2: the same in lead | 63 | 61 | 52 | 9 | 48 |
+| 3: the other 23 species, 1 GeV x water, bone | 46 | 46 | 44 | 2 | 43 |
+| 4: the low end, the gun at the trapezoid | 185 | 185 | 182 | 3 | 172 |
+| 4: photons and e+- in lead | 9 | 9 | 9 | 0 | 7 |
+| all | 702 | 700 | 682 | 18 | 604 |
+
+**The 18 outside** (port - QBBC, sigma now, sigma before):
+
+| row | diff | now | before | package |
+|---|--:|--:|--:|---|
+| kaon- 1 GeV, lead | +6.33% | +15.2 | +15.1 | P58 |
+| kaon- 300 MeV, lead | +4.06% | +12.9 | +12.8 | P58 |
+| kaon+ 1 GeV, lead | +4.33% | +12.5 | +12.4 | P58 |
+| triton 100 MeV/n, water | -1.51% | -7.2 | -7.2 | the triton range |
+| triton 100 MeV/n, bone | -1.41% | -6.9 | -6.8 | the triton range |
+| neutron 10 MeV, bone, at the face | +1.07% | +6.1 | +6.8 | the neutron +1.2-1.6% rows |
+| neutron 300 MeV, lead | +2.63% | +5.5 | +7.8 | P58 |
+| pi- 300 MeV, lead | +1.30% | +5.2 | +5.2 | P58 |
+| kaon+ 300 MeV, lead | +0.61% | +4.1 | +4.2 | P58 |
+| deuteron 1 GeV/n, lead | +1.90% | +3.7 | +3.9 | P58 |
+| kaon+ 100 MeV, water, at the face | +0.31% | +3.7 | +3.6 | P58 |
+| triton 300 MeV/n, lead | +1.02% | +3.6 | +3.7 | P58 |
+| anti_xi0 1 GeV, water | -1.13% | -3.3 | -3.4 | none: -1.6 on new seeds (below) |
+| kaon- 100 MeV, water | +1.99% | +3.1 | +3.3 | P58 |
+| omega- 1 GeV, bone | +0.80% | +3.1 | +3.3 | new: +7.7 on new seeds (below) |
+| mu- 100 MeV, bone | +0.28% | +3.1 | +2.7 | P52 |
+| deuteron 100 MeV/n, water, at the face | +0.30% | +3.0 | +3.0 | the triton range |
+| mu- 300 MeV, lead | +0.19% | +3.0 | +1.7 | P52 |
+
+No cause is established for any of them; the package is where to look. Three things the table hides:
+- **Lead's hadron dose is high in general**, 27 of the 30 rows from pi+ to the triton (+0.8%, +1.9% and
+  +1.0% at 300 MeV, 1 and 10 GeV, weighted), while aluminium and polyethylene average zero; V359 has every row.
+- **The kaons in lead are not Bertini's refusals**, as V356 and the P43 section above say: the refused
+  energy is 0.1 to 4% of the excess.
+- **"Before" and "after" share one seed** and one Geant4 row, so a sigma that did not move is not a
+  second measurement of the miss (V359). Repeated on new seeds on both sides, omega- in bone
+  stands (+0.52%, +7.7 sigma; new) and anti_xi0 in water does not (-0.17%, -1.6) (V360). One of the eight new port
+  runs printed a NaN dose with exit code 0 (V360).
+
+**No dose:** the 10 GeV photon and electron in lead, the pool FATAL at every count (P49). With
+`G4GPU_BATCH=10000` and `G4GPU_LIVE_PER_EVENT=600`, a test outside the count, both run and agree (+0.36%,
++0.9 sigma; +0.24%, +0.7 sigma), and e- 1 GeV in lead gives its default dose to the digit at a third
+of the rate (V362). Four rows stand on a smaller count because the drain loop's bound abandoned the larger one.
+
+**The electron at 100 keV into lead agrees now** (+5.6% and +66 sigma in P43, +0.02% here; e+ +0.5% ->
++0.06%): P44's fix, which P43's binary did not have. Uranium has not been rerun.
+
+**Timing**, on a machine with nothing else running (P27's method, P27's Geant4 rows):
+
+| class | beam (trapezoid) | port, saturated | per core | box | x core | x box |
+|---|---|--:|--:|--:|--:|--:|
+| photons | 1 GeV (bone) | 451,959 | 9,123 | 57,230 | 49.5 | 7.9 |
+| photons, low end | 1 MeV (water, gun at the face) | 4,192,030 | 158,712 | 255,316 | 26.4 | 16.4 |
+| electrons | 1 GeV (bone) | 139,461 | 3,883 | 27,382 | 35.9 | 5.1 |
+| electrons, low end | 1 MeV (water, at the face) | 4,320,200 | 120,090 | 239,875 | 36.0 | 18.0 |
+| muons | mu- 1 GeV (bone) | 297,665 | 13,529 | 76,828 | 22.0 | 3.9 |
+| protons | 1 GeV (bone) | 55,018 | 4,451 | 30,994 | 12.4 | 1.8 |
+| protons, low end | 10 MeV (water, at the face) | 1,472,200 | 119,739 | 239,089 | 12.3 | 6.2 |
+| pions | pi+ 1 GeV (bone) | 23,945 | 3,645 | 27,893 | 6.6 | 0.86 |
+| kaons | kaon+ 1 GeV (bone) | 34,562 | 5,815 | 38,422 | 5.9 | 0.90 |
+| antiprotons | 1 GeV (bone) | 9,126 | 2,546 | 19,378 | 3.6 | 0.47 |
+| neutrons | 1 GeV (bone) | 27,580 | 4,615 | 34,528 | 6.0 | 0.80 |
+| light ions | alpha 1 GeV/n (bone) | 9,407 | 1,236 | 10,247 | 7.6 | 0.92 |
+| light ions | deuteron 1 GeV/n (bone) | 13,039 | 2,290 | 18,361 | 5.7 | 0.71 |
+| light ions, low end | alpha 10 MeV/n (water, at the face) | 1,633,870 | 94,250 | 228,464 | 17.3 | 7.2 |
+| GCR nuclei | C12 1 GeV/n (bone) | 2,387 | 359 | 2,921 | 6.7 | 0.82 |
+| GCR nuclei | Fe56 1 GeV/n (bone) | 525 | 42.5 | 330 | 12.4 | 1.6 |
+| GCR nuclei, low end | C12 10 MeV/n (water, at the face) | 1,772,220 | 109,103 | 241,611 | 16.2 | 7.3 |
+
+Only the muon's class moved from P27: 0.62x at 1 GeV in bone, P46's pair-production integral on every step.

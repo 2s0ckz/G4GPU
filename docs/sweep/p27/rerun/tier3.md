@@ -99,3 +99,10 @@
 | anti_He3_1000_G4_BONE_COMPACT_ICRU | 3,085.1 | 800,000: 3,085, 1,600,000: 3,057 | 920.7 | 7,462.5 | 3.4 | 0.41 | 0.28 |
 | anti_alpha_1000_G4_WATER | 3,350.1 | 800,000: 3,350, 1,600,000: 3,261 | 952.7 | 7,583.8 | 3.5 | 0.44 | 0.28 |
 | anti_alpha_1000_G4_BONE_COMPACT_ICRU | 2,629.1 | 800,000: 2,629, 1,600,000: 2,575 | 800.7 | 6,431.6 | 3.3 | 0.41 | 0.28 |
+
+## outside 3 sigma: 2 of 46 (docs/RISK.md V360)
+
+| row | before (P27) | now | on new seeds, both sides | package |
+|---|--:|--:|--:|---|
+| omega-_1000_G4_BONE_COMPACT_ICRU | +3.28 | +3.13 | +0.52% (+7.7): real, cause not known | new |
+| anti_xi0_1000_G4_WATER | -3.37 | -3.33 | -0.17% (-1.6): Geant4's old row | none |

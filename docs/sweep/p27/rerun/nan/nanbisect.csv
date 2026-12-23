@@ -1,0 +1,31 @@
+skip,events,batch,exit,nan,dose_line
+800000,800000,0,0,True, Cumulated dose per run, in scoring volume : -nan(ind) picoGy rms = 0 picoGy
+800000,400000,0,0,True, Cumulated dose per run, in scoring volume : -nan(ind) picoGy rms = 0 picoGy
+800000,200000,0,0,False, Cumulated dose per run, in scoring volume : 603.123 nanoGy rms = 2.79395 nanoGy
+1000000,100000,0,0,False, Cumulated dose per run, in scoring volume : 298.86 nanoGy rms = 1.96454 nanoGy
+1100000,50000,0,0,True, Cumulated dose per run, in scoring volume : -nan(ind) picoGy rms = 0 picoGy
+1100000,25000,0,0,False, Cumulated dose per run, in scoring volume : 74.484 nanoGy rms = 977 picoGy
+1125000,12500,0,0,True, Cumulated dose per run, in scoring volume : -nan(ind) picoGy rms = 0 picoGy
+1125000,6250,0,0,False, Cumulated dose per run, in scoring volume : 17.9721 nanoGy rms = 475.36 picoGy
+1131250,3125,0,0,False, Cumulated dose per run, in scoring volume : 9.08607 nanoGy rms = 328.167 picoGy
+1134375,1562,0,0,False, Cumulated dose per run, in scoring volume : 5.123 nanoGy rms = 266.15 picoGy
+1135937,781,0,0,True, Cumulated dose per run, in scoring volume : -nan(ind) picoGy rms = 0 picoGy
+1135937,390,0,0,False, Cumulated dose per run, in scoring volume : 1.157 nanoGy rms = 141.253 picoGy
+1136327,195,0,0,False, Cumulated dose per run, in scoring volume : 440.399 picoGy rms = 62.1687 picoGy
+1136522,98,0,0,False, Cumulated dose per run, in scoring volume : 331.894 picoGy rms = 70.7789 picoGy
+1136620,49,0,0,False, Cumulated dose per run, in scoring volume : 174.479 picoGy rms = 39.2088 picoGy
+1136669,24,0,0,True, Cumulated dose per run, in scoring volume : -nan(ind) picoGy rms = 0 picoGy
+1136669,12,0,0,True, Cumulated dose per run, in scoring volume : -nan(ind) picoGy rms = 0 picoGy
+1136669,6,0,0,False, Cumulated dose per run, in scoring volume : 5.79836 picoGy rms = 3.10563 picoGy
+1136675,3,0,0,False, Cumulated dose per run, in scoring volume : 0 picoGy rms = 0 picoGy
+1136678,1,0,0,False, Cumulated dose per run, in scoring volume : 1.03023 picoGy rms = 0 picoGy
+1136679,1,0,0,True, Cumulated dose per run, in scoring volume : -nan(ind) picoGy rms = 0 picoGy
+1136679,1,0,0,True, Cumulated dose per run, in scoring volume : -nan(ind) picoGy rms = 0 picoGy
+1136679,1,0,0,True, Cumulated dose per run, in scoring volume : -nan(ind) picoGy rms = 0 picoGy
+1136679,1,1000,0,True, Cumulated dose per run, in scoring volume : -nan(ind) picoGy rms = 0 picoGy
+DONE bad event in [1136679, 1136679]
+1125000,12500,1000,0,True, Cumulated dose per run, in scoring volume : -nan picoGy rms = 0 picoGy
+0,1136679,0,0,False, Cumulated dose per run, in scoring volume : 3.42441 microGy rms = 6.65308 nanoGy
+0,1136680,0,0,True, Cumulated dose per run, in scoring volume : -nan(ind) picoGy rms = 0 picoGy
+0,1136680,100000,0,True, Cumulated dose per run, in scoring volume : -nan(ind) picoGy rms = 0 picoGy
+DONE extra

@@ -1,0 +1,11 @@
+/B1/det/material G4_WATER
+/run/initialize
+/control/verbose 0
+/run/verbose 1
+/random/setSeeds 1140850688 9001
+/gun/particle gamma
+/gun/energy 0.01 MeV
+/run/beamOn 1136679
+/gun/particle anti_xi0
+/gun/energy 1000 MeV
+/run/beamOn 1

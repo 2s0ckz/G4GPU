@@ -427,3 +427,12 @@
 | Fe56_3000_G4_BONE_COMPACT_ICRU | 190.4 | 50,000: 190, 100,000: 181 | 26.2* | 250.0 | 7.3 | 0.76 | 0.28 |
 | Fe56_10000_G4_WATER | 279.0 | 50,000: 271, 100,000: 279, 200,000: 276 | 29.2* | 281.5 | 9.6 | 0.99 | 0.26 |
 | Fe56_10000_G4_BONE_COMPACT_ICRU | 200.9 | 50,000: 201, 100,000: 198 | 25.3* | 247.8 | 7.9 | 0.81 | 0.26 |
+
+## outside 3 sigma: 4 of 210 (docs/RISK.md V359)
+
+| row | before (P27) | now | cause | package |
+|---|--:|--:|---|---|
+| triton_100_G4_WATER | -7.15 | -7.15 | the triton's range (V340) | the triton range |
+| triton_100_G4_BONE_COMPACT_ICRU | -6.75 | -6.87 | the same | the triton range |
+| kaon-_100_G4_WATER | +3.31 | +3.13 | not known; not the Bertini refusals (V359) | P58 |
+| mu-_100_G4_BONE_COMPACT_ICRU | +2.71 | +3.12 | not known, an edge row | P52 |

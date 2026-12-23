@@ -114,55 +114,48 @@ ion-inelastic chain (RISK V232).
 
 ### Throughput
 
-**Measured by P27's acceptance sweep (2026-11-21/22, docs/RISK.md V339, docs/B1_SWEEP.md).** One
-Titan V against one i9-10850K, example B1 with the scoring trapezoid's material set, QBBC as it
-ships on both sides. "port": events/s at the row's first saturated count (the count doubled until
-the rate rose by no more than 3%). "per core": Geant4 serial, events / User. "box": Geant4 on ten
-workers (the ten physical cores), events / Real, its start-up measured inside the timer and under
-5% of User. Every row is a line of `docs/sweep/p27/runs.csv`; 549 of the sweep's 630 compared rows
-agreed with Geant4 inside 3 sigma when the sweep ran, and the 81 that did not are named in V340.
+**Measured by the acceptance sweep, rerun whole on the landed tree (P59, 2026-12-21/23, docs/RISK.md
+V358-V362, docs/B1_SWEEP.md).** One Titan V against one i9-10850K, example B1 with the scoring
+trapezoid's material set, QBBC as it ships on both sides. "port": events/s at the row's first saturated
+count (the count doubled until the rate rose by no more than 3%). "per core": Geant4 serial, events /
+User. "box": Geant4 on ten workers (the ten physical cores), events / Real, its start-up measured
+inside the timer and under 5% of User. The Geant4 rows are P27's (2026-11-21/22). Every row is a line of
+`docs/sweep/p27/rerun/runs.csv`.
 
-**The four packages that answered V340 (2026-11-23/24, V342-V357), each proved on its own branch
-against the same Geant4 rows:** P45 and P44 found the port stopping any charged track with less than
-10 um of residual range where it stood, a floor `G4VEnergyLossProcess` does not have - it left a 1 MeV/n
-nucleus in the envelope 1 um before the trapezoid (C12 and Fe56 from -839 sigma to inside 1) and killed
-the recoil protons a 1 MeV neutron makes on an air cavity's water wall (the air dose from -85% to +1.4%;
-61 of the 63 air rows at 300 MeV-10 GeV inside 3 sigma, from 15); P44 also gave the e+- discrete rates
-Geant4's lambda tables with the integral approach (e- 100 keV in air from -1.5% to -0.05%), which moved
-the gates at the fourth digit (V351: exampleB1 426.028 -> 426.118 pGy). P46 found the muon's delta
-rays drawn from `G4BetheBlochModel` instead of `G4MuBetheBlochModel` and `muBrems`/`muPairProd` never
-sampled: 36 of the 38 muon rows inside 3 sigma, from 22, at the cost of the muon rate above 1 GeV
-(the row below; V348 names the remedy). P43 lifted the photoelectric table's 12-shell cap and every
-per-Z cap, so every element to Z = 98 loads (Geant4 11.1.1 itself holds Z < 99) exact to 4e-16, and
-ran P27's 72 lead rows: 70 have a dose and 55 are inside 3 sigma, every photon row among them; the
-lead rows outside (kaons on Bertini-refusal disposal, neutrons and pions at 300 MeV-1 GeV, the slow
-electron at a high-Z face, the 10 GeV rows at the engine's limits) are V357's list. The four counts
-do not add: each branch was swept alone, and P43's lead rows ran without P44's and P46's fixes. The
-sweep is rerun whole on this tree next; until it is, V340's 81 and the four packages' own tables are
-the record.
+**682 of the sweep's 700 compared rows agree with Geant4 inside 3 sigma**, at about 1% statistics a side or better:
+44 species as primaries, 10 keV to 10 GeV (per nucleon for a nucleus), in water, bone, air, aluminium,
+polyethylene and lead. By tier: 206 of 210 (100 MeV-10 GeV in water and bone), 189 of 189 (air, Al,
+PE), 52 of 61 (lead), 44 of 46 (the rarer species at 1 GeV), 191 of 194 (the low end). Two rows have no
+dose: a 10 GeV photon or electron in lead stops on the track pool's FATAL at the default settings; both run,
+and agree, with 10,000 events in flight (V362). Of the 18 rows outside, eight are hadrons in lead, whose dose is
+high in 27 of 30 rows (up to +6.3%, kaon- at 1 GeV; cause not known), two the triton at 100 MeV/n
+(-1.4 and -1.5%), one the 10 MeV neutron in bone (+1.1%), and seven lie between 3.0 and 3.8 sigma; V359 and
+V360 name each. This replaces P27's count (549 of 630, V340) and the separate counts of the four
+packages that answered it (P43-P46, V342-V357).
 
 | class | beam (trapezoid) | port, saturated | per core | box | x core | x box |
 |---|---|--:|--:|--:|--:|--:|
-| photons | 1 GeV (bone) | 438,577 | 9,123 | 57,230 | 48.1 | 7.7 |
-| photons, low end | 1 MeV (water, gun at the face) | 4,392,360 | 158,712 | 255,316 | 27.7 | 17.2 |
-| electrons | 1 GeV (bone) | 139,040 | 3,883 | 27,382 | 35.8 | 5.1 |
-| electrons, low end | 1 MeV (water, at the face) | 4,312,980 | 120,090 | 239,875 | 35.9 | 18.0 |
-| muons | mu- 1 GeV (bone), after P46 (V348: 480,533 before) | 297,578 | 13,529 | 76,828 | 22.0 | 3.9 |
-| protons | 1 GeV (bone) | 55,806 | 4,451 | 30,994 | 12.5 | 1.8 |
-| protons, low end | 10 MeV (water, at the face) | 1,496,920 | 119,739 | 239,089 | 12.5 | 6.3 |
-| pions | pi+ 1 GeV (bone) | 24,507 | 3,645 | 27,893 | 6.7 | 0.88 |
-| kaons | kaon+ 1 GeV (bone) | 34,253 | 5,815 | 38,422 | 5.9 | 0.89 |
-| antiprotons | 1 GeV (bone) | 9,200 | 2,546 | 19,378 | 3.6 | 0.47 |
-| neutrons | 1 GeV (bone) | 27,233 | 4,615 | 34,528 | 5.9 | 0.79 |
-| light ions | alpha 1 GeV/n (bone) | 9,350 | 1,236 | 10,247 | 7.6 | 0.91 |
-| light ions | deuteron 1 GeV/n (bone) | 12,967 | 2,290 | 18,361 | 5.7 | 0.71 |
-| light ions, low end | alpha 10 MeV/n (water, at the face) | 1,597,510 | 94,250 | 228,464 | 16.9 | 7.0 |
-| GCR nuclei | C12 1 GeV/n (bone) | 2,423 | 359 | 2,921 | 6.8 | 0.83 |
-| GCR nuclei | Fe56 1 GeV/n (bone) | 530 | 42.5 | 330 | 12.5 | 1.6 |
-| GCR nuclei, low end | C12 10 MeV/n (water, at the face) | 1,843,060 | 109,103 | 241,611 | 16.9 | 7.6 |
+| photons | 1 GeV (bone) | 451,959 | 9,123 | 57,230 | 49.5 | 7.9 |
+| photons, low end | 1 MeV (water, gun at the face) | 4,192,030 | 158,712 | 255,316 | 26.4 | 16.4 |
+| electrons | 1 GeV (bone) | 139,461 | 3,883 | 27,382 | 35.9 | 5.1 |
+| electrons, low end | 1 MeV (water, at the face) | 4,320,200 | 120,090 | 239,875 | 36.0 | 18.0 |
+| muons | mu- 1 GeV (bone) | 297,665 | 13,529 | 76,828 | 22.0 | 3.9 |
+| protons | 1 GeV (bone) | 55,018 | 4,451 | 30,994 | 12.4 | 1.8 |
+| protons, low end | 10 MeV (water, at the face) | 1,472,200 | 119,739 | 239,089 | 12.3 | 6.2 |
+| pions | pi+ 1 GeV (bone) | 23,945 | 3,645 | 27,893 | 6.6 | 0.86 |
+| kaons | kaon+ 1 GeV (bone) | 34,562 | 5,815 | 38,422 | 5.9 | 0.90 |
+| antiprotons | 1 GeV (bone) | 9,126 | 2,546 | 19,378 | 3.6 | 0.47 |
+| neutrons | 1 GeV (bone) | 27,580 | 4,615 | 34,528 | 6.0 | 0.80 |
+| light ions | alpha 1 GeV/n (bone) | 9,407 | 1,236 | 10,247 | 7.6 | 0.92 |
+| light ions | deuteron 1 GeV/n (bone) | 13,039 | 2,290 | 18,361 | 5.7 | 0.71 |
+| light ions, low end | alpha 10 MeV/n (water, at the face) | 1,633,870 | 94,250 | 228,464 | 17.3 | 7.2 |
+| GCR nuclei | C12 1 GeV/n (bone) | 2,387 | 359 | 2,921 | 6.7 | 0.82 |
+| GCR nuclei | Fe56 1 GeV/n (bone) | 525 | 42.5 | 330 | 12.4 | 1.6 |
+| GCR nuclei, low end | C12 10 MeV/n (water, at the face) | 1,772,220 | 109,103 | 241,611 | 16.2 | 7.3 |
 
 The electron's 1 GeV rate is at 1,000,000 events: past ~1.6M a 1 GeV electron run stops on the
-pool's FATAL at the default live-track count (V336). Geant4's box is 7.9x one core on Fe56 and only
+pool's FATAL at the default live-track count (V336). The muon's rate is 0.62x what P27 measured (480,533):
+P46's pair-production integral on every step above 850 MeV (V348 names the remedy). Geant4's box is 7.9x one core on Fe56 and only
 1.6x one core on a 1 MeV photon, where its event dispatch costs as much as the event. "Gun at the
 face" is tier 4's `/B1/gun/z 39.999 mm`, 1 um upstream of the trapezoid.
 
