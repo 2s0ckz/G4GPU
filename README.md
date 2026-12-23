@@ -82,6 +82,14 @@ other seeds give 426.191, 426.908, 427.485 and 427.287 pGy — 0.97, 0.39, 0.08 
 spread of about 1 σ that straddles zero, which is what agreement between two Monte Carlos looks
 like and is the only thing a single number here can mean. The gate is 3 σ.
 
+**Correction (2026-12-23, RISK V363): those four seeds are not independent of the default one.** The
+port makes an event's random key as `seed ^ event number`, so two seeds that differ only in their low
+bits run the same showers in another order (0xF00D and 4 share 98% of them at 2,000,000 events), and
+only the gun's start points differ. The spread above can therefore understate the real one, and so can
+the mean of five seeds below. A single run's dose and error bar, and every comparison with Geant4,
+are not affected: inside one run every event has its own key. Until this is fixed, take seeds that
+are multiples of 16777216, with at most that many events a run, or give one run more events.
+
 Every figure in that table was re-taken by P14d on the engine this README describes — WentzelVI
 dispatched for e± above 100 MeV and the continuous loss in `G4VEnergyLossProcess::AlongStepDoIt`'s
 shape (RISK V95, V96). The B1 row is the one that moved: −0.071 ± 0.0045 pGy on the mean of

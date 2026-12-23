@@ -22823,3 +22823,28 @@ Closed by this sweep: V340's gas rows, its 1 MeV/n nuclei and its muons, V357's 
 electron at lead's face; uranium not rerun) and 5 (muons at 10 GeV in lead). Shrunk: item 4, the
 Bertini disposal (P57), worth at most a few per cent of the kaon excess (V359). P49's drain bound
 costs no row its dose, only the larger counts.
+
+### V363: two port seeds that differ only in low bits replay the same showers - a run's own error bar and every comparison with Geant4 stand, an average over seeds does not (found by P59, confirmed by the lead; NOT FIXED here)
+
+`src/host/transport_run_engine.cuh` makes a primary's track key as `seed ^ (key_base + i)`. Over the
+events 0..N-1 an XOR with a small constant only permutes the keys, so two runs whose seeds differ below
+the bits N spans draw the same set of showers in another order. Shared keys, counted:
+
+| seeds | events | shared |
+|---|--:|--:|
+| 1 and 2 | 1,000,000 | 100% |
+| 0xF00D and 12345 | 1,000,000 | 98.3% |
+| 0xF00D and 4 | 2,000,000 | 98.4% |
+| 0xF00D and 20261121 (P27's second seed) | 16,000,000 | 0% |
+| 16777216 and 33554432 | 16,000,000 | 0% |
+
+A gun that draws host random numbers (B1's) still starts the shared showers from other points, so the
+doses differ and the fault does not show as two equal numbers.
+
+**What stands:** every single run's dose and rms (its keys are distinct), every comparison with Geant4,
+P27's second-seed reruns, V360's reseeded repeat (its seeds differ above bit 24).
+**What does not:** any spread or mean over small seeds read as independent runs - README's "four other
+seeds", the "five seeds" of V66 and V96 and the like. A paired before-and-after over the same seeds still
+says what the change did on those showers, with fewer independent samples than it claims.
+**Until it is fixed:** seeds that are multiples of 16777216 with at most that many events a run, or several
+`/run/beamOn` in one process, which continue the stream. The fix and the reruns are P64's.
