@@ -22944,7 +22944,7 @@ P52 and P58 started. "Same" is no change beyond the statistics.
 | mu- 300 MeV, lead | +0.13 +/- 0.03% | +4.1 | -0.02 (switch: 0.15), inside +/- 0.10 |
 | kaon- 100 MeV, water | +0.01 +/- 0.28% | 0.0 | 0 to -0.5 (switch: 0.49 +/- 0.29) |
 | pi+ 300 MeV, bone | -0.47 +/- 0.13% | -3.7 | +0.03 (switch: 0.50 +/- 0.15), inside +/- 0.4 |
-| C12 300 MeV/n, water | +0.96 +/- 0.27% | +3.6 | no prediction: Geant4's switch not measured before the build. V1043 cannot close it: GenericIon's dE/dx is 1.4e-4 off there, and an alpha of the same energy per nucleon has its range off by 2.4e-4 |
+| C12 300 MeV/n, water | +0.96 +/- 0.27% | +3.6 | +0.36 +/- 0.45 (switch: off minus on +0.60 +/- 0.36, one run each of 500,000). V1043 does not reach it: GenericIon's dE/dx is 1.4e-4 off there and the range of an alpha of the same energy per nucleon 2.4e-4 |
 | proton 300 MeV, water | +0.13 +/- 0.08% | +1.6 | same |
 | proton 1 GeV, water | +0.03 +/- 0.20% | +0.1 | same |
 | pi+ 300 MeV, water | -0.20 +/- 0.22% | -0.9 | same |
@@ -22983,7 +22983,8 @@ off, blamed on a missing charge-odd term (V7, V46's note). Both were this. The o
 and Bethe-Bloch disagree most for a negative particle in air, and a missing join shows the whole of it.
 Its limits had been set to the measured errors, up to 25%; the verdict is now 3e-5 for every species and
 fails without the join. tests/test_hadron_lambda.cu holds the 40 tables' nodes (1e-8) and fails on
-all 40. The e+- table has always had its join (`data::brems_boundary`).
+all 40. tests/test_ion_transport.cu had it a third time: the scaled nuclei's dE/dx and range were 3.7% (Ca40)
+and 2.0% (Pb208) off in air under limits of 5%. They are 9.5e-6 and 7.2e-6 now, limits 3e-5. The e+- table has always had its join (`data::brems_boundary`).
 
 He3, d, t and the nuclei take their tables from the alpha's neighbours above by scaling, so all of them
 move; an ion's change is GenericIon's.
@@ -23003,6 +23004,60 @@ corrections there are +6e-4 for the alpha and -9e-4 for GenericIon's scaled spec
 
 He3's +2.5% in P59's table is therefore NOT explained by this (it was 1.9 sigma). Every row in V1042
 moves by less than 0.05% from it.
+
+### V1044: the relativistic bremsstrahlung cross section was 0.11% high at 100 TeV under a 0.5% limit - Geant4 interpolates its LPM functions linearly between nodes 0.01 apart, and the port evaluated them and said that is the same (P52)
+
+Found by asking, after V1043, which other tests hold a limit above their own error without a cause.
+`tests/test_brems_rel.cu` compares nine-digit numbers of `G4eBremsstrahlungRelModel` and allowed 0.5%; the
+cross section was off by 1.079e-3 at 1e8 MeV in bone, growing with the energy, and the dE/dx not at all.
+
+`GetLPMFunctions` reads G(s) and phi(s) off a table of 201 nodes below s = 2, and above it an asymptotic
+form with 0.01190476 and 0.0230655 where the node function has 0.011905 and 0.023065. The port's comment
+said evaluating directly "gives the same values without a table". It does not: below s = 0.01 the
+chord from zero stands in for 6s(1 - pi s). Now `em::lpm_functions_of_s`, the two nodes evaluated in place.
+After: cross section 3.5e-9, dE/dx 1.4e-8 (the file's digits); the limit is 2e-8 and the old
+function fails it. It enters where the LPM effect is on; the change is 7e-6 at 27 GeV and 1.2e-4 at
+840 GeV in bone, so no beam of the gate or the sweep should move by more than a last digit.
+
+`sample_pair_production` read the same function above 100 GeV, which docs/PORTED.md 4.1 had by name. It now
+reads the pair model's own table, as the rate has since P26, and the other function is gone. The sampled
+energy split has NO comparison with Geant4 above 100 GeV: what holds it is that the rate and the sampler
+call one function, and the rate is compared.
+
+### V1045: which tests hold a limit wider than their own error - the list, after V1043 passed under one (P52)
+
+Every `tests/*.cu` of build_all was searched for a relative limit above 1e-3 or a comment that sizes one by
+what was measured, and main's programs were run for the error they see now. These five had no cause behind the limit:
+
+| test, quantity | limit was | error seen | cause | now |
+|---|--:|--:|---|---|
+| `test_hadron_range`, `test_chargeodd`: dE/dx, range | to 25% | to 25% | V1043's join | `test_hadron_range` 3e-5 |
+| `test_ion_transport`: scaled nuclei's dE/dx, range | 5% | 3.7%, 2.0% | V1043's join | 3e-5 |
+| `test_brems_rel`: photon cross section | 0.5% | 0.108% | V1044's LPM table | 2e-8 |
+| `test_fluctuation`: the Glandz mean | 1% | 0.65% | none: noise. The reason written there was wrong | 4.5 standard errors |
+| `test_ion_transport` 7: loss in 1 um of water, C12 and Fe56 at 1 MeV/n | 5% | 2.8%, 1.3% | the reference was three Geant4 tracks; against 181 and 182 the port is -0.4% and -0.1% | 1.5% |
+
+Still wider than the error, or not explained, largest first. Nothing below was changed.
+
+| test, quantity | limit | seen | cause written down? |
+|---|--:|--:|---|
+| `test_bic_apply`: cascade energy balance against Geant4's mean | 0.5 MeV | 0.16 MeV | HALF: the port balances to 1e-11 and Geant4's own mean does not, on C12 at 800 MeV; why is not known |
+| `test_bic_apply`: one event's balance (n 800 MeV on Al27, event 1290) | 0.05 MeV | 0.047 MeV | NO: a de-excitation 47 keV light, no electron emitted |
+| `test_ion_delta`: mean transfer against Geant4's draws | 5% | not printed | NO: a fixed 5% where a standard error belongs |
+| `test_hadron_delta`: alpha's delta energy budget | 2% | 1.39% | yes, and checked here: Geant4 scales the rate by the effective charge and the loss not |
+| `test_fluctuation`: walked path against the range | 1% | 0.72% | yes: a fluctuating walk overshoots a CSDA range, Geant4's too |
+| `test_fluctuation`: Gaussian variance | 3% | 0.60% | yes: noise (0.07% with 100 times the draws) |
+| `test_emextra_wiring`: 1 - P9 at Geant4's nodes | 0.5% | 0.43% | yes: the port's EM sum there is the models', Geant4's its lambda tables |
+| `test_electron_hi`: Wentzel mean free path between nodes | 0.5% | 0.20% | yes: a spline against its own model |
+| `test_electron_hi`: range inverse; `test_hadron_range` the same | 0.2%; to 1.5% | 0.048%; 1.30% | yes: two independent splines, or V46's chord |
+| `test_electron_hi`: e+- dE/dx, range, 0.1-1 keV | 3%, 5% | 0.005% | stale limit |
+| `test_electron_hi`: Urban's mean free path at 100 MeV | 1% | under 0.0001% | V80, being fixed by P61 |
+| `test_electron_hi`: delta and brems rates against Geant4's lambda tables | NONE | 43-100% near threshold | yes, but stale: the stepper has read those tables since V351 (`test_lepton_lambda`) |
+| `test_electron`: ESTAR 10%, Bhabha 15%, range 5% | as said | 0.8%, -, under 0.01% | stale limits; `test_electron_hi` holds the same tables |
+| `test_corrections`, `test_hadron`, `test_hadron_radiative`, `test_muon` | 1% | 0.0003% or less | stale limits |
+| `compare_depth.ps1`: R80, plateau, falloff width | 0.5 mm, 1%, 0.15 mm | 0.063 mm, 0.10%, 0.036 mm | a guard; the figures are those build_all.bat records |
+
+The Bertini, FTF and strange-particle tests compare to 1e-9 or in standard errors and are not listed.
 
 ### V922: the e+- Urban transport length is now read from Geant4's own table form; the old 240-bin table was up to 2.5% (water) and 25% (e+ in lead) off just above 10 MeV
 

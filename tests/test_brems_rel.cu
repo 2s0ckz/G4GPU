@@ -117,8 +117,11 @@ int main() {
     }
   }
 
-  int fails = (worst_xs > 0.005 || worst_dedx > 0.005) ? 1 : 0;
-  if (fails) { printf("\n  FAIL: exceeds 0.5%%\n"); }
+  // Transcribed arithmetic against a file of nine digits. The limit was 0.5% until P52 and hid 0.11% in
+  // the cross section: the LPM functions evaluated where Geant4 interpolates (docs/RISK.md V1044).
+  printf("\n  worst: cross section %.3e, dE/dx %.3e (limit 2e-8)\n", worst_xs, worst_dedx);
+  int fails = (worst_xs > 2e-8 || worst_dedx > 2e-8) ? 1 : 0;
+  if (fails) { printf("\n  FAIL: exceeds 2e-8\n"); }
   if (compared == 0) {
     printf("\n  FAIL: no oracle rows compared\n");
     ++fails;

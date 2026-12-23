@@ -2203,9 +2203,8 @@ keeps the parameterised total.
 G(s) and phi(s), with coefficients rounded to six digits (0.415827 for 0.415827397755, -0.160723
 for -0.16072300849123999, 0.011905 for 0.01190476, 0.023065 for 0.0230655) and evaluated
 directly - where `G4PairProductionRelModel::GetLPMFunctions` interpolates its own table of them
-at ds = 0.01. The pair model's own are `pair_get_lpm_functions` since P26; the rate uses them,
-and on the bremsstrahlung ones it was 6.4e-7 off at 100 TeV. The sampler is not switched here:
-it moves every conversion above 100 GeV in every run, and no B1 beam has one.
+at ds = 0.01. The pair model's own are `pair_get_lpm_functions` since P26 for the rate, and since P52 for the
+sampler too: the other function is deleted (docs/RISK.md V1044).
 
 ### 4.2 The alpha's fluctuation model - found here, now fixed
 

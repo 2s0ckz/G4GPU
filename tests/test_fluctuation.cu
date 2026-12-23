@@ -60,7 +60,7 @@ int main() {
     const double energies[] = {1.0, 10.0, 100.0, 1000.0};
     const double steps[] = {0.05, 0.5, 5.0};
     constexpr int kN = 200000;
-    double worst_g = 0, worst_l = 0;
+    double worst_g = 0, worst_l = 0, worst_z = 0;
     std::string where_g, where_l;
     int npoints = 0;
     for (int mi = 0; mi < data::kNumMaterials; ++mi) {
@@ -76,13 +76,19 @@ int main() {
 
           Philox<real_t> rng(static_cast<uint32_t>(mi * 131 + int(e)),
                              static_cast<uint32_t>(L * 1000), 11u);
-          double sum = 0;
+          double sum = 0, sum2 = 0;
           for (int i = 0; i < kN; ++i) {
-            sum += em::sample_fluctuation(mats[mi], pd, real_t(e), tcut, tmax, real_t(L), mean,
-                                          real_t(1), rng);
+            const double v = em::sample_fluctuation(mats[mi], pd, real_t(e), tcut, tmax,
+                                                    real_t(L), mean, real_t(1), rng);
+            sum += v;
+            sum2 += v * v;
           }
           const double got = sum / kN;
           const double dev = got / mean - 1;
+          const double err = std::sqrt(std::fmax(sum2 / kN - got * got, 0.0) / kN);
+          // A mean loss under 10 eV is returned as it came: no spread, and the difference is 0.
+          const double zval = (err > 1e-12 * mean) ? (got - mean) / err : 0.0;
+          if (std::fabs(zval) > std::fabs(worst_z)) { worst_z = zval; }
 
           // Which branch the model took, printed because the two have different failure
           // modes and a table of numbers with no branch column is unreadable when one of
@@ -114,28 +120,23 @@ int main() {
       std::printf("  FAIL: nothing sampled\n");
       ++fails;
     }
-    // Two limits, because the two branches preserve the mean to different accuracy and one
-    // number over both would hide which.
+    // Both branches preserve the mean EXACTLY, so both are held to the sampling error. The Gaussian is
+    // truncated symmetrically; in SampleGlandz the excitations give a1*e1 = (1 - rate)*mean, and the
+    // ionisations a3 times the mean of 1/E^2 between e0 and tcut, which is rate*mean, with or without
+    // the Gaussian that stands in for the bulk of them.
     //
-    // The Gaussian branch is exact by construction - it draws from a distribution centred on
-    // the mean and truncates symmetrically - so 0.1% is a Monte Carlo limit on 2e5 samples.
-    //
-    // The Glandz branch is not, and this is a property of Geant4's model rather than of the
-    // transcription. It builds the loss out of a Poisson number of excitations at a fixed
-    // energy plus a Poisson number of ionisations drawn from 1/E^2; where the mean loss is
-    // only a few times the excitation energy, that discretisation cannot land on the mean
-    // exactly. The worst case here is air over 50 um at 100 MeV, where the whole mean loss is
-    // 26 eV against an 85 eV excitation quantum - a step that in a real geometry would be a
-    // sliver of a gas gap. 1% is what that costs, measured; a transcription error moves it by
-    // far more, which is what the limit is for.
+    // Until P52 this said the Glandz branch cannot land on the mean, by its excitation quantum, and
+    // allowed 1% for it. That was a guess that fitted: the worst point (air, 50 um, 100 MeV, -0.65%)
+    // is 200,000 draws of a 1/E^2 tail whose spread is about twice its mean; 100 times the
+    // draws give +0.080% there, 1.7 standard errors.
+    std::printf("    worst in its own standard errors: %+.2f (limit 4.5)\n\n", worst_z);
+    if (std::fabs(worst_z) > 4.5) {
+      std::printf("  FAIL: a mean is off by %+.2f standard errors\n", worst_z);
+      ++fails;
+    }
     if (std::fabs(worst_g) > 0.001) {
       std::printf("  FAIL: the Gaussian branch's mean is off by %+.3f%%, limit 0.1%%\n",
                   100 * worst_g);
-      ++fails;
-    }
-    if (std::fabs(worst_l) > 0.01) {
-      std::printf("  FAIL: the Glandz branch's mean is off by %+.3f%%, limit 1%%\n",
-                  100 * worst_l);
       ++fails;
     }
   }
