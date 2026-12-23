@@ -1,14 +1,14 @@
-# predict.pl : each row's predicted shift from the fixes, written BEFORE the fixed port runs.
+# perl predict.pl, in this directory : each row's predicted shift from the fixes, written BEFORE the fixed port runs.
 #   R = sum of E* of long-lived residuals / dose (V1082, same events)     from the r runs
 #   K = dose with PreCompound kaons / Geant4's stored row - 1  (V1081)    from the rk runs
 #   D = the refusals' deposit inside the scoring volume (V1085), 0..its whole share: half +- half/sqrt3
 # predicted port change (now vs P59) = -(R+K+D); predicted deviation from Geant4 = P59's - (R+K+D).
 use strict; my %u=(femtoGy=>1e-15,picoGy=>1e-12,nanoGy=>1e-9,microGy=>1e-6,milliGy=>1e-3,Gy=>1); my %rho=(G4_Pb=>11.35,G4_WATER=>1,G4_BONE_COMPACT_ICRU=>1.85);
-my (%g,%o,%disp,%q); my %cmpn; { open my $c,"<","../../docs/sweep/p27/rerun/compare.csv"; local $/="\n"; <$c>; while(<$c>){ my @c=map{s/"//gr} split /,/; $cmpn{$c[1]}=$c[4]; } }
-open my $f,'<','../../docs/sweep/p27/rerun/runs.csv'; <$f>;
+my (%g,%o,%disp,%q); my %cmpn; { open my $c,"<","../p27/rerun/compare.csv"; local $/="\n"; <$c>; while(<$c>){ my @c=map{s/"//gr} split /,/; $cmpn{$c[1]}=$c[4]; } }
+open my $f,'<','../p27/rerun/runs.csv'; <$f>;
 while(<$f>){ my @c=split/,/; my($s,$k,$n,$d,$r)=@c[0,2,8,9,10]; next unless $d && $r; $g{$k}=[$n,$d,$r] if $s eq 'box' && (!$g{$k}||$n>$g{$k}[0]);
   if($s eq 'port' && $n==($cmpn{$k}//-1)){ $o{$k}=[$n,$d,$r]; $disp{$k}=0; $disp{$k}+=$1 while /\d+ ([0-9.e+]+) MeV WHERE: of the refused/g; } }
-for my $file (glob 'pred/*.done'){ local(@ARGV)=$file; my $l=<>; my($k,$n,$fl)=split ' ',$l; next if $k eq 'smoke';
+open my $fr,'<','fault_runs.txt' or die; while(my $l=<$fr>){ my($k,$n,$fl)=split ' ',$l; next if $k eq 'smoke';
   my($d,$du,$e,$eu)=$l=~/volume :\s*(\S+)\s+(\S+)\s+rms\s*=\s*(\S+)\s+(\S+)/; my($x,$xe)=$l=~/extra_Gy (\S+) rms_Gy (\S+)/; push @{$q{$k}{$fl}},[$n,$d*$u{$du},$e*$u{$eu},$x,$xe]; }
 my $m1; printf "%-34s %-16s %-14s %-14s %-12s | %-15s | %-16s\n",'row','P59 port vs G4','R: levels','K: kaon model','D: refused','port change','predicted vs G4';
 my($W,%S); 
