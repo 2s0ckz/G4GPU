@@ -3066,6 +3066,15 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
       G4GPU_CUDA_CHECK(cudaMemcpy(h_score.data(), d_win_score,
                                   sizeof(double) * n_scorers_ * stride,
                                   cudaMemcpyDeviceToHost));
+      // P49: every event's scores as doubles, to compare two schedulers event by event and not by a sum.
+      if (const char* dump = std::getenv("G4GPU_EVENT_SCORES"); dump != nullptr && dump[0] != '\0') {
+        if (std::FILE* f = std::fopen(dump, base == 0 ? "wb" : "ab")) {
+          for (int sc = 0; sc < n_scorers_; ++sc) {
+            std::fwrite(h_score.data() + static_cast<size_t>(sc) * stride, sizeof(double), n_batch, f);
+          }
+          std::fclose(f);
+        }
+      }
       // The carried-away ledger, brought back with the scores and appended to the run-length
       // vector. Accumulated on the host per event rather than reduced on the device because the
       // per-event number is the one that means anything - see RunStats::carried_away - and the
