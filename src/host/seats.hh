@@ -59,6 +59,8 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <string>
 
 namespace g4gpu::seats {
 
@@ -105,8 +107,13 @@ struct Track {
   /// The caller's own mark (a Geant4 track id, a primary's index), carried unread and handed to the
   /// track's children as `parent_user`.
   std::uint64_t user = 0, parent_user = 0;
-  /// Index of the volume in the engine's scene, or -1 for "find it from the position".
+  /// Index of the volume in the standalone engine's flat scene, or -1 for "find it from the position".
   std::int32_t volume = -1;
+  /// The hybrid's geometry names a touchable by one 64-bit path number (0: find it from the position)
+  /// and keeps 8 bytes of navigation state between steps: the daughter just left, whether the track is
+  /// leaving, the zero-step count. The scheduler carries both unread; the navigator owns their bits.
+  std::uint64_t volume_path = 0;
+  std::uint64_t nav_state = 0;
   /// The process state that must cross with a track taken between two of its steps (multiple
   /// scattering's frozen step limits, the neutron general process's interaction length, whether
   /// the next step starts on a boundary). A new track leaves `has_state` false.
@@ -164,7 +171,7 @@ enum class Outcome : int {
   kReacted = 0,   ///< the projectile is replaced by `n` products and, if `survives`, itself
   kNoReaction,    ///< the process declined (the integral approach's rejection); nothing changed
   /// The server cannot run it and no other may (C3). The run ends with `Stop::kReactionFailed` naming
-  /// the reaction, unless `Config::refuse_failed_reactions` books it as a named refusal.
+  /// the reaction. `Config::refuse_failed_reactions` books it instead and drops it: see there.
   kFailed
 };
 
@@ -186,7 +193,8 @@ inline constexpr int kMaxProducts = 65536;
 /// A deposit, one per step that left energy in a scored volume.
 struct Hit {
   EventSlot event = kNoEvent;
-  std::int32_t volume = -1;
+  std::int32_t volume = -1;    ///< the standalone scene's index
+  std::uint64_t volume_path = 0;  ///< the touchable, as `Track::volume_path`: where the step began
   std::int64_t cell = -1;      ///< the voxel cell of a voxel volume, else -1
   std::int32_t pdg = 0;
   double edep = 0, non_ionizing = 0;
@@ -269,12 +277,24 @@ struct StopReport {
 /// Printed at the end of a run and returned by `finish`. Counts, not estimates.
 struct Ledger {
   std::uint64_t events_opened = 0, events_closed = 0;
+  // EVERY TRACK IS COUNTED IN ONCE AND OUT ONCE.
+  //   in:  `submitted` or `born`. A secondary the engine cannot step, and a neutrino it only books,
+  //        ARE born - the physics made them - and go straight out again under their own line.
+  //   out: `ended`, `left`, `branched`, `carried`, `refused_at_birth`, or a queue's `failed`.
+  // A track that only changes state is in neither. A PROJECTILE THAT SURVIVES its reaction is the same
+  // track going on: not born, not ended; only its products are born. A `kNoReaction` answer is
+  // counted in its queue's `by_host` (or `by_device`) and `no_reaction` and touches no track line. A
+  // projectile that does not survive is `ended`. A track refused by `submit` never came in and is
+  // outside the sum, in `refused_at_submit`.
   std::uint64_t submitted = 0;          ///< tracks taken by `submit`
   std::uint64_t born = 0;               ///< children of steps, products, tracks back from a branch
   std::uint64_t ended = 0;              ///< tracks that ended in the table
   std::uint64_t left[static_cast<int>(Left::kNumLeft)] = {};
   std::uint64_t branched = 0;           ///< tracks handed out in branches
-  std::uint64_t refused = 0;            ///< tracks refused by name, at `submit` or at birth
+  std::uint64_t carried = 0;            ///< neutrinos: energy booked as leaving, never stepped
+  std::uint64_t refused_at_birth = 0;   ///< born of a species or level the engine cannot step
+  std::uint64_t refused_at_submit = 0;  ///< never taken: the caller kept them
+  double refused_at_birth_mev = 0;
   std::uint64_t steps = 0;
   std::uint64_t launches = 0, narrow_launches = 0;  ///< narrow: limited by free seats
   std::uint64_t wide_steps = 0;         ///< steps redone because they made more children than granted
@@ -286,18 +306,20 @@ struct Ledger {
     std::uint64_t products = 0;
     std::uint64_t redone = 0;           ///< device reactions run again with more room
     std::uint64_t deepest = 0;
+    double failed_mev = 0;              ///< kinetic energy of the failed ones' projectiles
     double device_seconds = 0, host_seconds = 0, waited_seconds = 0;
   } queue[kNumWork];
 
   /// C7: every track is accounted for once.
   bool closes() const {
-    std::uint64_t out = ended + branched;
+    std::uint64_t out = ended + branched + carried + refused_at_birth;
     for (std::uint64_t n : left) { out += n; }
-    bool ok = (submitted + born == out) && events_opened == events_closed;
+    bool ok = events_opened == events_closed;
     for (const Queue& q : queue) {
+      out += q.failed;
       ok = ok && (q.filed == q.by_device + q.by_host);
     }
-    return ok;
+    return ok && submitted + born == out;
   }
 };
 
@@ -321,12 +343,66 @@ struct Config {
   /// Steps without progress after which one track is called stuck. Per track, never per run: a
   /// history ends when it ends.
   std::uint32_t stuck_steps = 1000000;
+  /// Goes on without a reaction its server failed (`Outcome::kFailed`), losing it with its energy.
+  /// THAT IS A DROP CHOSEN BY HOW THE REACTION TURNED OUT, which biases what is left, so it is off, no
+  /// test or proof of this project may turn it on, and `ledger_text` says at the end of every run that
+  /// had it on how many were lost and how much energy went with them, zero included.
   bool refuse_failed_reactions = false;
   std::uint64_t seed = 0;
 };
 
-/// Which of the waiting requests a consumer prefers. The default order of the kinds is the pull model's:
-/// light-ion, Bertini, FTFP, at-rest and the rest, and Binary, which the device does well, last.
+/// The ledger as text, for the end of a run. Zero lines are left out, except the one `config` asked for
+/// by letting failed reactions be dropped.
+inline std::string ledger_text(const Ledger& l, const Config& config) {
+  std::string out;
+  char line[512];
+  const auto put = [&](const char* format, auto... a) {
+    std::snprintf(line, sizeof line, format, a...);
+    out += line;
+  };
+  static const char* const kName[kNumWork] = {"Binary",   "light-ion",      "Bertini",
+                                              "FTFP",     "at-rest",        "photo-nuclear",
+                                              "lepto-nuclear", "host track"};
+  const auto u = [](std::uint64_t n) { return static_cast<unsigned long long>(n); };
+  put("ledger: %s\n", l.closes() ? "closes" : "*** DOES NOT CLOSE ***");
+  put("  events %llu opened, %llu closed\n", u(l.events_opened), u(l.events_closed));
+  put("  tracks in: %llu submitted + %llu born\n", u(l.submitted), u(l.born));
+  put("  tracks out: %llu ended, %llu left the world, %llu left for the host, "
+      "%llu in branches, %llu neutrinos booked, %llu refused at birth (%.6g MeV)\n",
+      u(l.ended), u(l.left[0]), u(l.left[1]), u(l.branched), u(l.carried),
+      u(l.refused_at_birth), l.refused_at_birth_mev);
+  if (l.refused_at_submit > 0) {
+    put("  %llu tracks refused by submit and left with the caller\n",
+        u(l.refused_at_submit));
+  }
+  put("  %llu steps in %llu launches (%llu narrowed by free seats), %llu wide steps "
+      "redone, %llu captains with %llu steps\n",
+      u(l.steps), u(l.launches), u(l.narrow_launches), u(l.wide_steps), u(l.captains),
+      u(l.captain_steps));
+  put("  seats: %llu of %llu used at most, reserve %llu of %llu\n",
+      u(l.peak_seats), u(l.seats), u(l.peak_reserve), u(l.reserve));
+  std::uint64_t failed = 0;
+  double failed_mev = 0;
+  for (int w = 0; w < kNumWork; ++w) {
+    const Ledger::Queue& q = l.queue[w];
+    failed += q.failed;
+    failed_mev += q.failed_mev;
+    if (q.filed == 0) { continue; }
+    put("  %-13s %llu filed = %llu device + %llu host; %llu no reaction, "
+        "%llu products, %llu redone, deepest %llu\n",
+        kName[w], u(q.filed), u(q.by_device), u(q.by_host), u(q.no_reaction), u(q.products),
+        u(q.redone), u(q.deepest));
+  }
+  if (config.refuse_failed_reactions || failed > 0) {
+    put("  *** REACTIONS DROPPED BECAUSE THEIR SERVER FAILED: %llu, with %.6g MeV of "
+        "projectiles. A drop chosen by the outcome biases the rest. ***\n",
+        u(failed), failed_mev);
+  }
+  return out;
+}
+
+/// Which of the waiting requests a consumer prefers. The default is the pull model's order:
+/// light-ion, Bertini, FTFP, at-rest and the rest, and last Binary, which the device does well.
 struct Order {
   Work first_to_last[kNumWork] = {Work::kLightIon, Work::kBertini, Work::kFtfp, Work::kAtRest,
                                   Work::kPhotoNuclear, Work::kLeptoNuclear, Work::kBinary,
