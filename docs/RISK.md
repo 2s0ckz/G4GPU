@@ -24848,8 +24848,44 @@ run has its window and refill, never less than 86 MB free.
 digit printed; 20,000 protons compared event by event, 0 beyond 1e-9. Four processes each, alternating, plan against 8fa5d53:
 3,000,000 photons 1.00 +- 0.02 in the loop and 0.993 +- 0.007 a process, protons on lead 1.02 +- 0.02, both beside compilers on all
 cores; to be repeated on a quiet machine.
-Of the refused rows, at their full size with the plan, port over Geant4's dose of the sweep: kaon+ 300 MeV in air 0.997 +- 0.004 and in
-lead 1.0006 +- 0.0012, 1 GeV in water 0.9995; e- 10 GeV in air 1.0004. The others follow.
+
+**All sixteen refused rows finish**, at default settings and at the sweep's number of events, one run each on a new seed. "Middle" is B1's
+own place of the gun, "face" has it at the face of the scoring volume, as the sweep had. Dose of the port over Geant4's of the sweep:
+
+| beam | material, gun | events | ratio | events/s |
+|---|---|--:|--:|--:|
+| e- 10 GeV | water, middle | 4,000,000 | 0.9995 +- 0.0016 | 160,000 |
+| e- 10 GeV | air, middle | 4,000,000 | 1.0004 +- 0.0016 | 212,000 |
+| kaon+ 1 GeV | water, middle | 3,200,000 | 0.9996 +- 0.0018 | 17,100 |
+| kaon+ 300 MeV | air, middle | 3,200,000 | 0.9971 +- 0.0042 | 32,200 |
+| kaon+ 300 MeV | lead, middle | 3,200,000 | 1.0005 +- 0.0013 | 5,100 |
+| kaon+ 1 MeV | water, face | 3,200,000 | 0.9986 +- 0.0021 | 26,500 |
+| kaon+ 3 MeV | bone, face | 3,200,000 | 1.0013 +- 0.0017 | 15,300 |
+| kaon+ 30 MeV | water, face | 3,200,000 | 1.0016 +- 0.0011 | 15,400 |
+| kaon+ 30 MeV | bone, face | 3,200,000 | 1.0009 +- 0.0012 | 14,600 |
+| kaon+ 100 MeV | water, face | 3,200,000 | 1.0001 +- 0.0007 | 34,800 |
+| pi+ 3 MeV | water, face | 3,200,000 | 1.0016 +- 0.0011 | 419,000 |
+| pi+ 3 MeV | bone, face | 3,200,000 | 1.0007 +- 0.0012 | 445,000 |
+| pi+ 10 MeV | water, face | 3,200,000 | 1.0004 +- 0.0010 | 208,000 |
+| pi+ 10 MeV | bone, face | 3,200,000 | 1.0008 +- 0.0011 | 185,000 |
+| pi+ 30 MeV | water, face | 3,200,000 | 1.0015 +- 0.0012 | 48,600 |
+| pi+ 30 MeV | bone, face | 3,200,000 | 1.0019 +- 0.0013 | 40,200 |
+
+No row is beyond 1.5 sigma, but twelve of sixteen lie above 1. Taken as independent, the six pi+ rows are +0.11 +- 0.05% together and all
+sixteen +0.07 +- 0.03%. Geant4's rows of the sweep share their primaries (V1091), so the true errors of these means are larger; how much
+is not known.
+
+**It is the plan that does it.** Fourteen of the rows (not e- 10 GeV in water and kaon+ 1 MeV) also ran with V1126 alone, which leaves the flat pools
+out for beams that gain nothing by them: all fourteen were still refused at the raise of the stack.
+
+**The rates were taken on a busy machine** and are no reference. Two kinds of row are slower than in the sweep for reasons of their own, neither
+of them the plan. *Pions of 30 MeV:* V1126 builds the flat pools for pions above 30 MeV only, and had measured pions at 5 and 300. In water, face,
+1,600,000 events, order A B B A: 32.1 and 33.5 s as the rule has it, 15.0 and 15.1 s with the pools (`G4GPU_CASCADE_FLAT=1`). The rule still
+stands as it was; where between 5 and 30 MeV a pion begins to gain is not measured. *Kaons:* kaon+ of 3 MeV in bone, 1,600,000 events, P59's program and this one in the order A B B A: 31.8 and
+32.3 s against 68.0 and 62.1 s, all of the difference in one kernel, `run_interaction<kBertini>` (2.1 s against 31 to 37 s for some hundred
+reactions). A slow kaon can leave its nucleus almost unexcited; Geant4's cascade then finds its energy balance broken and starts over, up to
+100 times 20, and one such reaction takes a thread of the card about a second while its launch waits (found by P61). Since V1081 the port
+does this as Geant4 does; before, it was fast and wrong.
 
 **Three cures that were tried and dropped.** Loading every kernel just before the window is sized gives the exact number, but the slots
 have taken the code's place by then, no window fits beside the stack, and 3,000,000 photons of 6 MeV took 9% longer without the refill.
