@@ -260,8 +260,25 @@ function Invoke-Port([pscustomobject]$row, [long]$n) {
   $log = Join-Path $logDir ("{0}_port_{1}.log" -f $row.Key, $n)
   if ($LockPauseSec -gt 0) { Start-Sleep -Seconds $LockPauseSec }
   $wait = 0
-  while (Test-Path $gpuLock) { $wait++; if ($wait -eq 1) { Write-Host "  waiting for out\gpu.lock: $(Get-Content $gpuLock -TotalCount 1)" }; Start-Sleep -Seconds 30 }
-  Set-Content -Path $gpuLock -Value ("{0} {1} {2} {3}" -f $LockName, $row.Key, $n, (Get-Date -Format "yyyy-MM-dd HH:mm:ss"))
+  $text = "{0} {1} {2} {3}" -f $LockName, $row.Key, $n, (Get-Date -Format "yyyy-MM-dd HH:mm:ss")
+  # TAKEN IN ONE STEP (CreateNew fails if the file exists). A test and a write after it let two programs onto the card: on 2026-12-24 at
+  # 17:52 two locks were taken within a second, and the second program found 3 of 12 GB. Then wait until the program before has left the
+  # card, and see that the lock still names this run: another script may write without looking.
+  while ($true) {
+    while (Test-Path $gpuLock) {
+      $wait++
+      if ($wait -eq 1) { Write-Host "  waiting for out\gpu.lock: $(Get-Content $gpuLock -TotalCount 1 -ErrorAction SilentlyContinue)" }
+      Start-Sleep -Seconds 30
+    }
+    try { $fs = [IO.File]::Open($gpuLock, "CreateNew", "Write", "Read") } catch { continue }
+    $b = [Text.Encoding]::ASCII.GetBytes("$text`r`n"); $fs.Write($b, 0, $b.Length); $fs.Close()
+    for ($w = 0; $w -lt 60; $w++) {
+      if ([int](& nvidia-smi -i 1 --query-gpu=memory.used --format=csv,noheader,nounits) -lt 1500) { break }
+      Start-Sleep -Seconds 2
+    }
+    if ((Get-Content $gpuLock -TotalCount 1 -ErrorAction SilentlyContinue) -eq $text) { break }
+    Write-Host "  out\gpu.lock was written over: $(Get-Content $gpuLock -TotalCount 1 -ErrorAction SilentlyContinue)"
+  }
   $peak = 0.0; $killed = $false; $sw = [Diagnostics.Stopwatch]::StartNew()
   try {
     Clear-PortEnv
