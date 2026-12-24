@@ -24295,3 +24295,18 @@ What an elastic scattering leaves below 1 keV Geant4 deposits in one more step a
 away; the test adds the two.
 
 **Broken:** the charge at 1.25 times the kept energy, 8 steps fail; Urban's limit asked with the loss's limit alone, 265.
+
+### V1069: e- of 1 GeV in water, +0.37% in the sweep: the electromagnetic part agrees (P52)
+
+100 mm of water in B1, Gy per event in the scoring volume. Photo- and electronuclear off on both sides (`G4GPU_PHOTON_NUCLEAR=0`,
+`G4GPU_ELECTRO_NUCLEAR=0`; `/physics_lists/em/GammaNuclear false`, `ElectroNuclear false`): port 2.29233e-12 +- 0.026% (16
+million, two seeds), Geant4 11.1.1 2.29211e-12 +- 0.072% (2.0 million): +0.01 +- 0.08%.
+
+**The rule for the row with them on, written on Dec 24, 01:40, before the runs it is about.** Known then: Geant4's stored rows
+2.28870e-12 +- 0.122% (695,680 events) and 2.29893e-12 +- 0.233% (190,280, serial), the first 200,000 events of the new one,
+2.29103e-12 +- 0.23%, and the old sweep's port row, 2.29679e-12 +- 0.026%; of the port as it is now, nothing.
+- Geant4: both stored rows and 20 new pieces of 100,000 (`8800000+1013i`, i = 1 to 20), total dose over total events. None is left
+  out; a piece that crashes is named and run again with the same seed.
+- Port: 16 million with seeds 90 and 91, the frozen binary.
+- The row is closed if the two differ by less than 2.5 sigma with a combined error of 0.1% or less. If not, the search starts with
+  the numbers of photo- and electronuclear interactions per event.
