@@ -949,11 +949,9 @@ class SeatTable final : public seats::Table {
   static T* take(TrackSlab* s, std::size_t n) {
     return static_cast<T*>(s->take(sizeof(T) * n));
   }
+  /// A seat costs what a slot of the pool costs, by the same function, and its place in the free list.
   static std::size_t bytes_for(ll seats) {
-    std::size_t b = 0;
-    TrackBuffer<real_t> dry;
-    allocate_track_buffer(dry, static_cast<int>(seats), &b);
-    return b + TrackSlab::align_up(sizeof(int) * static_cast<std::size_t>(seats));
+    return track_arena_half_bytes<real_t>(seats) + TrackSlab::align_up(sizeof(int) * static_cast<std::size_t>(seats));
   }
   void carve(double fraction, int live_events) {
     TrackSlab slab;
