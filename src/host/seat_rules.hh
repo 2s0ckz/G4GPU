@@ -73,7 +73,8 @@ struct Tuning {
   int react_age = 256;
   /// More tracks than one device reaction can publish: `had::kInteractionSecondaryCap` is 856, and the
   /// projectile. A reaction starts only with this much room left in the staging buffer.
-  int max_device_products = 1024;
+  static constexpr int kDeviceProducts = 1024;  ///< host/interaction_pool_build.cuh holds it against the models' cap
+  int max_device_products = kDeviceProducts;
   /// Beats between two looks at the tracks with very many steps.
   long long watch_beats = 65536;
   Tuning() {

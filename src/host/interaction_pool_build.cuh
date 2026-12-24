@@ -21,11 +21,17 @@
 #include "data/level_data.cuh"
 #include "host/device_select.cuh"
 #include "host/paging_guard.cuh"
+#include "host/seat_rules.hh"
 #include "physics/hadronic/deexcitation/fermi_breakup.cuh"
 #include "physics/hadronic/interaction_apply.cuh"
 #include "physics/hadronic/interaction_pool.cuh"
 
 namespace g4gpu::host {
+
+// The seats' engine knows no model's header and the models know no seats; this file is where both numbers can be seen. A
+// reaction starts only with this much room for its tracks: its products at their cap, and the projectile.
+static_assert(had::kInteractionSecondaryCap + 1 <= seats::Tuning::kDeviceProducts,
+              "a reaction can hand over more tracks than the seats keep room for: raise Tuning::max_device_products");
 
 // =============================================================================================
 // P3's Fermi break-up pool, on the device
