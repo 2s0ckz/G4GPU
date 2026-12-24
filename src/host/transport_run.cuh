@@ -37,8 +37,8 @@
 
 namespace g4gpu::host {
 
-/// What `__trap` comes back as. Nothing but `rng_stream_ended` (core/rng.cuh) traps on purpose.
-inline constexpr cudaError_t kTrapError = cudaErrorIllegalInstruction;
+/// What `rng_stream_ended` (core/rng.cuh) comes back as: the one assertion in a kernel of src/.
+inline constexpr cudaError_t kRngStreamError = cudaErrorAssert;
 
 #define G4GPU_CUDA_CHECK(call)                                                             \
   do {                                                                                     \
@@ -46,7 +46,7 @@ inline constexpr cudaError_t kTrapError = cudaErrorIllegalInstruction;
     if (err__ != cudaSuccess) {                                                            \
       std::printf("CUDA error %s at %s:%d\n", cudaGetErrorString(err__), __FILE__,         \
                   __LINE__);                                                               \
-      if (err__ == ::g4gpu::host::kTrapError) {                                                  \
+      if (err__ == ::g4gpu::host::kRngStreamError) {                                       \
         std::printf("%s", ::g4gpu::kRngStreamEnded);                                       \
         std::exit(::g4gpu::kExitRngStream);                                                \
       }                                                                                    \

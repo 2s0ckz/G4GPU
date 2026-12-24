@@ -23371,11 +23371,16 @@ CALCULATED for a real step: the check is some 0.15 ps a draw averaged over the c
 far less. On the host a draw takes 1.09 to 1.11 times as long with the check and 0.99 to 1.02 without
 (measured, 401 alternating pairs); four other ways to write it cost the same.
 
-**Not done yet**: nvcc's front end takes the factory's unit and the gamma unit (`-ptx`), and the trap is in
-both. ptxas has compiled the generator in the bench only, and the engine has not run with it. With the next
-full build: ptxas's time and memory per unit, and the B1 photon rate, before and after. That the stop arrives
-on the card as `cudaErrorIllegalInstruction`, by which `G4GPU_CUDA_CHECK` names it, is read from CUDA's
-documentation and not seen.
+**On the card the stop is an assertion.** It was `__trap`, expected back as cudaErrorIllegalInstruction from
+CUDA's documentation; run on the Titan V, a trap came back as cudaErrorLaunchFailure, which any fault can
+be, and the run would have ended without the name. An assertion comes back as cudaErrorAssert, prints its
+text, and `G4GPU_CUDA_CHECK` ends the run with exit code 5: seen with a kernel of 32 threads, the last
+block's four draws passing and a fifth stopping. No other kernel in `src/` asserts. The table above is the
+trap's; with the assertion the four figures of its first column are 0.997, 1.042, 1.002 and 0.997, and
+the bench kernel has 64 registers instead of 39.
+
+**Not done yet**: the engine has not run with it. With the next full build: ptxas's time and memory per
+unit, and the B1 photon rate, before and after.
 
 ### V1124: the shared keys and the sweep's error bars: 117 of 700 could be more than 5% too small, one verdict sits on its line, omega- in bone and kaon+ in water stand (P64)
 

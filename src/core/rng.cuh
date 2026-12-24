@@ -108,11 +108,17 @@ inline constexpr const char* kRngStreamEnded =
     "       the program stops. A step or a nucleus has made more draws than src/core/rng.cuh allows it;\n"
     "       that is a loop that does not end, or a limit to widen there (docs/RISK.md V1123).\n";
 
-/// No draw is handed out and nothing goes on. On the card the kernel traps and the next CUDA call
-/// reports it; `G4GPU_CUDA_CHECK` gives that error this name.
-__host__ __device__ inline void rng_stream_ended() {
-#ifdef __CUDA_ARCH__
-  __trap();
+/// No draw is handed out and nothing goes on. On the card it is an assertion and not `__trap`: a trap came
+/// back as the general cudaErrorLaunchFailure, which names nothing, an assertion as cudaErrorAssert with
+/// this text on stderr. Nothing else in src/ asserts in a kernel, so `G4GPU_CUDA_CHECK` can give that error
+/// this name and exit code.
+__host__ __device__ __noinline__ inline void rng_stream_ended() {
+#if defined(__CUDA_ARCH__) && defined(_WIN32)
+  _wassert(L"a random stream was drawn past its last block (docs/RISK.md V1123)",
+           L"src/core/rng.cuh", 0u);
+#elif defined(__CUDA_ARCH__)
+  __assert_fail("a random stream was drawn past its last block (docs/RISK.md V1123)",
+                "src/core/rng.cuh", 0u, "rng_stream_ended");
 #else
   std::printf("\n%s", kRngStreamEnded);
   std::fflush(stdout);
