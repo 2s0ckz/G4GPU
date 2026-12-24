@@ -198,12 +198,16 @@ class Block : public G4VUserDetectorConstruction {
   }
 };
 
-struct Beam { const char* particle; double energy; int events; double z; double cosine; double x = 0.3; };
+struct Beam { const char* particle; double energy; int events; double z; double cosine; double x = 0.3; bool hurry = false; };
 /// The rows that are open, and electrons of a photon's energies near the face, some of them on their way out.
+/// CoulombScat of a lepton comes once in some 500 m: in the last four every fourth step of more than 100 MeV gets a number of its
+/// interaction lengths that ends it within 20 mm.
 const Beam kBeams[] = {{"e-", 1000, 30, -5, 1}, {"e+", 1000, 20, -5, 1}, {"e-", 100, 40, -5, 1}, {"e+", 100, 40, -5, 1},
                        {"e-", 6, 60, 1, 0.6}, {"e-", 3, 60, 0.3, -0.5}, {"e-", 1, 80, 0.2, -0.8}, {"e+", 3, 60, 1, 0.6},
                        {"e-", 0.3, 80, 0.1, 0.1}, {"e-", 0.05, 80, 0.01, -0.3}, {"e+", 0.2, 80, 99.95, 0.5},
-                       {"e-", 2, 40, 114, 0.5}, {"e-", 130, 20, 0, 1, 2000}, {"e+", 20, 40, -690, 0.2, 2000}};
+                       {"e-", 2, 40, 114, 0.5}, {"e-", 130, 20, 0, 1, 2000}, {"e+", 20, 40, -690, 0.2, 2000},
+                       {"e-", 1000, 30, -5, 1, 0.3, true}, {"e+", 1000, 30, -5, 1, 0.3, true}, {"e-", 300, 30, -5, 1, 0.3, true},
+                       {"e+", 200, 30, 0, 1, 2000, true}};
 const Beam* g_beam = nullptr;
 
 class Gun : public G4VUserPrimaryGeneratorAction {
@@ -217,15 +221,19 @@ class Gun : public G4VUserPrimaryGeneratorAction {
   }
 };
 
-void next_step(const G4Track& t) {
+void next_step(const G4Track& t, double previous = 0) {
   const int i = index_of(t);
   if (i < 0) { return; }
   ++g_tape.step;
   g_tape.start(kLengths);
   if (g_keep) { return; }
+  const double coul = g_proc[i].coul->GetCurrentInteractionLength();
   for (auto* p : {g_proc[i].ioni, g_proc[i].brem}) { p->*Open::left() = -1; p->mfpKinEnergy = DBL_MAX; }
   for (auto* p : {g_proc[i].annihil, g_proc[i].coul}) {
     if (p != nullptr) { p->*Open::left() = -1; p->mfpKinEnergy = DBL_MAX; }
+  }
+  if (g_beam->hurry && g_tape.step % 4 == 0 && previous > 0 && coul > 0 && coul < 1e30 && t.GetKineticEnergy() > 100) {
+    g_proc[i].coul->*Open::left() = (previous + 0.1 * static_cast<double>(1 + (g_tape.step * 7919) % 200)) / coul;
   }
 }
 class Tracking : public G4UserTrackingAction {
@@ -260,7 +268,7 @@ class Stepping : public G4UserSteppingAction {
       std::fprintf(g_out, "\n");
       for (int& n : g_tape.n) { n = 0; }
     }
-    next_step(t);
+    next_step(t, s->GetStepLength());
   }
 };
 

@@ -24144,8 +24144,12 @@ gas cavities were not measured.
 Not a difference: an electron of 1 keV or less leaves everything where it is. Geant4 takes one more step for it, without
 scattering, and `AlongStepDoIt` puts all of it into the volume the step began in.
 
-Not covered: CoulombScat of e- and e+ did not occur (one in some 500 m; its rate is V1061), nor the lepto-nuclear processes,
-switched off here. The interaction lengths are drawn anew every step; V1065 is about that.
+CoulombScat of e- and e+ comes once in some 500 m (its rate is V1061). Four more beams of 200 MeV to 1 GeV give it, every
+fourth step, a number of interaction lengths that ends it within 20 mm: 435 of them, 111 with a recoil nucleus above its cut,
+none different, among 18,310 more steps that are Geant4's too (49,236 now). With its cross section 2% low in the rejection one
+of them fails.
+
+Not covered: the lepto-nuclear processes, switched off here. The interaction lengths are drawn anew every step; V1065 is about that.
 
 **Broken:** the early return left out (5,400 steps differ), the ionisation's limit kept from scattering (178 draws), the
 displacement switched off again (18), the photons outside the world (76); for photons the selecting number times 0.998.
