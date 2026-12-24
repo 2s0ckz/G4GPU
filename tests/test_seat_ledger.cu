@@ -53,7 +53,7 @@ const Case kCases[] = {
     {23, "the captain's own track", RARE "-way 0", "G4GPU_SEATS=2000"},
     {24, "a child of the captain's", RARE "-way 0", "G4GPU_SEATS=2000"},
     {25, "a track from the captain's line into the table", RARE "-way 0", "G4GPU_SEATS=2000"},
-    {26, "a primary", RARE "-way 0", ""},
+    {26, "a primary", RARE "-way 0", "G4GPU_SEATS_LOSE_AT=1"},
     {28, "a track, when a scattered table is packed", RARE "-way 1", ""},
     {29, "the tracks left behind by a flowing launch", RARE "-way 2", ""},
     // Of a reaction.
