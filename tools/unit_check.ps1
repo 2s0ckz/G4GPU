@@ -122,11 +122,16 @@ foreach ($one in $Object) {
     $files = @(Get-ChildItem -LiteralPath $dir -Filter *.cubin | Sort-Object Name)
     if (-not $Tables) { foreach ($a in $want) { if (-not ($files | Where-Object { $_.Name -match "\.$a\.cubin$" })) { Refuse "no finished code for $a in $one" } } }
     if ($files.Count -eq 0) { Write-Output "unit_check: $one`: no finished code" }
+    # The linker leaves an empty piece in a program beside the real one. At least one piece for each card must have code.
+    $code = @{}
     foreach ($f in $files) {
       $said = [G4gpuUnit]::Read([IO.File]::ReadAllBytes($f.FullName), [bool]($Tables -or $Constants))
+      if (-not $Tables -and $said -eq "no code") { continue }
+      if ($f.Name -match '\.(sm_\w+)\.cubin$') { $code[$Matches[1]] = $true }
       if (-not $said.StartsWith('|')) { Refuse "$($f.Name): $said" }
       Write-Output "unit_check: $($f.Name): $($said.Substring(1))"
     }
+    if (-not $Tables) { foreach ($a in $want) { if (-not $code[$a]) { Refuse "no code for $a in $one" } } }
   } finally { Remove-Item -LiteralPath $dir -Recurse -Force -Confirm:$false }
 }
 exit 0

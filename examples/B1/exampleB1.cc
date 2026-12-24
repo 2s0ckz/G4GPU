@@ -81,7 +81,6 @@ G4int RunMacroWithB1Commands(const std::string& path, DetectorConstruction* dete
   while (std::fgets(line, sizeof line, f) != nullptr) {
     const std::string s = TrimLine(line);
     if (s.empty()) { continue; }
-    if (ui->GetVerbose() > 0) { ui->Echo(s); }
     G4int rc = detector->ApplyCommand(s);
     if (rc < 0) { rc = PrimaryGeneratorAction::ApplyCommand(s); }  // /B1/gun/z, tier 4
     if (rc < 0) { rc = ui->ApplyCommand(s); }

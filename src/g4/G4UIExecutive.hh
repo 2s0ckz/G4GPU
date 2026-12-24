@@ -84,4 +84,7 @@ class G4UIExecutive {
       ui->ApplyCommand(line);
     }
   }
+
+ private:
+  G4UIsession session_;  ///< there is one from here on, for /control/ifInteractive
 };

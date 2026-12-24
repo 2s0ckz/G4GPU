@@ -816,6 +816,77 @@ const Options& CurrentOptions() { return g_opt; }
 
 bool IsOpen() { return g_open; }
 
+/// What the window draws of a scene: volume styles, the geometry in float and the wireframe. Again whenever the run manager has built another scene.
+static void LoadScene(App& a, const g4::FlatScene& scene) {
+  std::vector<vis::VolumeStyle> styles(scene.volumes.size());
+  EdgeList edges;
+  for (std::size_t i = 0; i < scene.volumes.size(); ++i) {
+    const auto& st = scene.styles[i];
+    styles[i].r = static_cast<unsigned char>(st.r * 255);
+    styles[i].g = static_cast<unsigned char>(st.g * 255);
+    styles[i].b = static_cast<unsigned char>(st.b * 255);
+    // The alpha. Missing here for as long as the field existed, and because std::vector
+    // zero-initialises, every volume came out fully transparent - render_geometry skips a
+    // volume whose alpha is zero, so the viewer drew no solid geometry at all. The
+    // wireframe pass was unaffected, which is why it looked like a wireframe view.
+    styles[i].a = static_cast<unsigned char>(st.opacity * 255 + 0.5f);
+    // The world is left as wireframe: a solid world hides everything inside it.
+    styles[i].solid = st.visible && !st.wireframe && static_cast<int>(i) != scene.world;
+    // Every solid that can be said in lines, in the volume's OWN colour - see
+    // vis::EdgeList::AddVolume for both. It drew boxes only, and at 63% brightness.
+    //
+    // vis::pack_rgb, not ui::rgb: ui::rgb builds 0xAABBGGRR for the UI canvas and the
+    // framebuffer word is 0xAARRGGBB, so that spelling exchanged red and blue.
+    edges.AddVolume(scene.volumes[i],
+                    vis::pack_rgb(static_cast<int>(st.r * 255), static_cast<int>(st.g * 255),
+                                  static_cast<int>(st.b * 255)),
+                    scene.pool.aux.empty() ? nullptr : scene.pool.aux.data());
+  }
+  for (float* p : {a.ex0, a.ey0, a.ez0, a.ex1, a.ey1, a.ez1}) { cudaFree(p); }  // of the scene before
+  cudaFree(a.ergb);
+  cudaFree(a.d_styles);
+  CUDA_CHECK(cudaMalloc(&a.d_styles, sizeof(vis::VolumeStyle) * styles.size()));
+  CUDA_CHECK(cudaMemcpy(a.d_styles, styles.data(),
+                        sizeof(vis::VolumeStyle) * styles.size(), cudaMemcpyHostToDevice));
+
+  // The float copy the render pass walks, from the HOST pools rather than the device ones
+  // the engine uploaded - the conversion is arithmetic and the host is where the doubles
+  // are. The voxel arrays are handed over as they stand: cells are shorts and class layers
+  // are ints, so both precisions read the same bytes.
+  {
+    vis::HostGeometry hg{};
+    hg.volumes = scene.volumes.data();
+    hg.n_volumes = static_cast<int>(scene.volumes.size());
+    hg.world = scene.world;
+    hg.solids = scene.pool.solids.data();
+    hg.n_solids = static_cast<int>(scene.pool.solids.size());
+    hg.xforms = scene.pool.xforms.data();
+    hg.n_xforms = static_cast<int>(scene.pool.xforms.size());
+    hg.aux = scene.pool.aux.data();
+    hg.n_aux = static_cast<int>(scene.pool.aux.size());
+    hg.tri = scene.pool.tri.data();
+    hg.n_tri = static_cast<int>(scene.pool.tri.size());
+    hg.bvh = scene.pool.bvh.data();
+    hg.n_bvh = static_cast<int>(scene.pool.bvh.size());
+    a.render_geom.Build(hg, a.engine->geometry().voxels);
+  }
+
+  a.n_edges = static_cast<int>(edges.Size());
+  const size_t nb = sizeof(float) * a.n_edges;
+  CUDA_CHECK(cudaMalloc(&a.ex0, nb)); CUDA_CHECK(cudaMalloc(&a.ey0, nb));
+  CUDA_CHECK(cudaMalloc(&a.ez0, nb)); CUDA_CHECK(cudaMalloc(&a.ex1, nb));
+  CUDA_CHECK(cudaMalloc(&a.ey1, nb)); CUDA_CHECK(cudaMalloc(&a.ez1, nb));
+  CUDA_CHECK(cudaMalloc(&a.ergb, sizeof(unsigned int) * a.n_edges));
+  CUDA_CHECK(cudaMemcpy(a.ex0, edges.x0.data(), nb, cudaMemcpyHostToDevice));
+  CUDA_CHECK(cudaMemcpy(a.ey0, edges.y0.data(), nb, cudaMemcpyHostToDevice));
+  CUDA_CHECK(cudaMemcpy(a.ez0, edges.z0.data(), nb, cudaMemcpyHostToDevice));
+  CUDA_CHECK(cudaMemcpy(a.ex1, edges.x1.data(), nb, cudaMemcpyHostToDevice));
+  CUDA_CHECK(cudaMemcpy(a.ey1, edges.y1.data(), nb, cudaMemcpyHostToDevice));
+  CUDA_CHECK(cudaMemcpy(a.ez1, edges.z1.data(), nb, cudaMemcpyHostToDevice));
+  CUDA_CHECK(cudaMemcpy(a.ergb, edges.rgb.data(), sizeof(unsigned int) * a.n_edges,
+                        cudaMemcpyHostToDevice));
+}
+
 bool Open(const Options& opt) {
   if (g_open) { return true; }
   App& a = g_app;
@@ -896,79 +967,7 @@ bool Open(const Options& opt) {
   }
   a.font_bold.Build("Consolas", 15, true);
 
-  // ---- volume styles and wireframe
-  {
-    std::vector<vis::VolumeStyle> styles(scene.volumes.size());
-    EdgeList edges;
-    for (std::size_t i = 0; i < scene.volumes.size(); ++i) {
-      const auto& st = scene.styles[i];
-      styles[i].r = static_cast<unsigned char>(st.r * 255);
-      styles[i].g = static_cast<unsigned char>(st.g * 255);
-      styles[i].b = static_cast<unsigned char>(st.b * 255);
-      // The alpha. Missing here for as long as the field existed, and because std::vector
-      // zero-initialises, every volume came out fully transparent - render_geometry skips a
-      // volume whose alpha is zero, so the viewer drew no solid geometry at all. The
-      // wireframe pass was unaffected, which is why it looked like a wireframe view.
-      styles[i].a = static_cast<unsigned char>(st.opacity * 255 + 0.5f);
-      // The world is left as wireframe: a solid world hides everything inside it.
-      styles[i].solid = st.visible && !st.wireframe && static_cast<int>(i) != scene.world;
-      // Every solid that can be said in lines, in the volume's OWN colour - see
-      // vis::EdgeList::AddVolume for both. It drew boxes only, and at 63% brightness.
-      //
-      // vis::pack_rgb, not ui::rgb: ui::rgb builds 0xAABBGGRR for the UI canvas and the
-      // framebuffer word is 0xAARRGGBB, so that spelling exchanged red and blue.
-      edges.AddVolume(scene.volumes[i],
-                      vis::pack_rgb(static_cast<int>(st.r * 255), static_cast<int>(st.g * 255),
-                                    static_cast<int>(st.b * 255)),
-                      scene.pool.aux.empty() ? nullptr : scene.pool.aux.data());
-    }
-    CUDA_CHECK(cudaMalloc(&a.d_styles, sizeof(vis::VolumeStyle) * styles.size()));
-    CUDA_CHECK(cudaMemcpy(a.d_styles, styles.data(),
-                          sizeof(vis::VolumeStyle) * styles.size(), cudaMemcpyHostToDevice));
-
-    // The float copy the render pass walks, from the HOST pools rather than the device ones
-    // the engine uploaded - the conversion is arithmetic and the host is where the doubles
-    // are. The voxel arrays are handed over as they stand: cells are shorts and class layers
-    // are ints, so both precisions read the same bytes.
-    {
-      vis::HostGeometry hg{};
-      hg.volumes = scene.volumes.data();
-      hg.n_volumes = static_cast<int>(scene.volumes.size());
-      hg.world = scene.world;
-      hg.solids = scene.pool.solids.data();
-      hg.n_solids = static_cast<int>(scene.pool.solids.size());
-      hg.xforms = scene.pool.xforms.data();
-      hg.n_xforms = static_cast<int>(scene.pool.xforms.size());
-      hg.aux = scene.pool.aux.data();
-      hg.n_aux = static_cast<int>(scene.pool.aux.size());
-      hg.tri = scene.pool.tri.data();
-      hg.n_tri = static_cast<int>(scene.pool.tri.size());
-      hg.bvh = scene.pool.bvh.data();
-      hg.n_bvh = static_cast<int>(scene.pool.bvh.size());
-      const auto& gd = a.engine->geometry();
-      geom::VoxelStore<float> vf{};
-      vf.material = gd.voxels.material;
-      vf.count = gd.voxels.count;
-      vf.cls = gd.voxels.cls;
-      vf.class_layer = gd.voxels.class_layer;
-      a.render_geom.Build(hg, vf);
-    }
-
-    a.n_edges = static_cast<int>(edges.Size());
-    const size_t nb = sizeof(float) * a.n_edges;
-    CUDA_CHECK(cudaMalloc(&a.ex0, nb)); CUDA_CHECK(cudaMalloc(&a.ey0, nb));
-    CUDA_CHECK(cudaMalloc(&a.ez0, nb)); CUDA_CHECK(cudaMalloc(&a.ex1, nb));
-    CUDA_CHECK(cudaMalloc(&a.ey1, nb)); CUDA_CHECK(cudaMalloc(&a.ez1, nb));
-    CUDA_CHECK(cudaMalloc(&a.ergb, sizeof(unsigned int) * a.n_edges));
-    CUDA_CHECK(cudaMemcpy(a.ex0, edges.x0.data(), nb, cudaMemcpyHostToDevice));
-    CUDA_CHECK(cudaMemcpy(a.ey0, edges.y0.data(), nb, cudaMemcpyHostToDevice));
-    CUDA_CHECK(cudaMemcpy(a.ez0, edges.z0.data(), nb, cudaMemcpyHostToDevice));
-    CUDA_CHECK(cudaMemcpy(a.ex1, edges.x1.data(), nb, cudaMemcpyHostToDevice));
-    CUDA_CHECK(cudaMemcpy(a.ey1, edges.y1.data(), nb, cudaMemcpyHostToDevice));
-    CUDA_CHECK(cudaMemcpy(a.ez1, edges.z1.data(), nb, cudaMemcpyHostToDevice));
-    CUDA_CHECK(cudaMemcpy(a.ergb, edges.rgb.data(), sizeof(unsigned int) * a.n_edges,
-                          cudaMemcpyHostToDevice));
-  }
+  LoadScene(a, scene);
 
   // ---- trajectory buffer
   {
@@ -980,6 +979,10 @@ bool Open(const Options& opt) {
   // The UI log doubles as the macro echo, so a macro run shows in the panel.
   auto* uim = G4UImanager::GetUIpointer();
   uim->SetVisHandler(ApplyVisCommand);
+  rm->SetSceneListener([] {
+    LoadScene(g_app, G4RunManager::Instance()->GetScene());
+    ClearTracks(g_app);
+  });
   uim->SetOutputSink([](const G4String& s) { g_app.log.push_back(s); });
 
   if (opt.fixed_view) {
