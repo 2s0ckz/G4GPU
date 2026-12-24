@@ -46,6 +46,8 @@ struct Tape {
   std::uint64_t step = 0, x = 0;
   Part part = kLengths;
   double left[kSlots] = {};
+  double distance = 1e30;  ///< to the next interaction, in Geant4's step (mm)
+  mutable double handed = -1;  ///< the path Urban's limit was asked with
   int lengths = 0;
   int n[5] = {};
   __host__ __device__ void start(Part p) {
@@ -69,6 +71,17 @@ struct SubTape {
   Tape* t;
   __host__ __device__ real_t uniform() { return t->uniform(); }
 };
+
+/// Geant4 draws Urban's random limit only if the limit is shorter than the distance to the next interaction, and carries what
+/// is left of that distance to the next step. The port draws the distance anew in every step, so it must not let the limit
+/// know it (P64: 1.7% more photons in lead when it did), and hands over `max_step` alone. For one step to be Geant4's, the
+/// distance is put in here; the engine has no such argument.
+template <typename F>
+__host__ __device__ inline double limit_with_distance(const Tape& t, double t_path, F limit) {
+  t.handed = t_path;
+  const double d = t.distance < t_path ? t.distance : t_path, r = limit(d);
+  return r < d ? r : t_path;
+}
 }  // namespace
 
 namespace g4gpu::em {
@@ -143,7 +156,9 @@ __host__ __device__ inline double urban_step_limit_heavy<double, Tape>(const Urb
                                                                        double t_path, Tape& rng, double& tlimit) {
   rng.start(kLimit);
   SubTape s{&rng};
-  const double r = urban_step_limit_heavy(c, lambda0, facrange, kinetic, mass, range, safety, t_path, s, tlimit);
+  const double r = limit_with_distance(rng, t_path, [&](double d) {
+    return urban_step_limit_heavy(c, lambda0, facrange, kinetic, mass, range, safety, d, s, tlimit);
+  });
   rng.start(kPost);
   return r;
 }
@@ -449,7 +464,11 @@ int main(int argc, char** argv) {
     else { p.msc_tlimit = face ? em::kMscAtBoundary<real_t>() : (v(37) > 1e49 ? 0 : v(37)); }
     Tape t;
     t.step = step;
-    for (int k = 0; k < kSlots; ++k) { if (v(14 + 3 * k) >= 0) { t.left[t.lengths++] = v(14 + 3 * k); } }
+    for (int k = 0; k < kSlots; ++k) {
+      if (v(14 + 3 * k) < 0) { continue; }
+      t.left[t.lengths++] = v(14 + 3 * k);
+      t.distance = std::min(t.distance, v(14 + 3 * k) * v(15 + 3 * k));
+    }
 
     // The number of lengths goes in as exp(-left), and below 1e-8 the logarithm does not give it back to 1e-7. Those steps
     // still show whether Urban's limit was drawn or cut off by the interaction in front of it, which no other step does.
@@ -481,7 +500,21 @@ int main(int argc, char** argv) {
     real_t deposit = 0;
     bool queued = false;
     had_->cursor = had_->cursor_mu = 0;
+    TrackState<real_t> far = p;
     step_hadron(scene, p, type, had_->w, t, em_, deposit, r, vis::no_capture(), &queued);
+    double handed_far = -1;
+    if (t.handed >= 0) {  // the same step with every interaction far away
+      Tape u;
+      u.step = step;
+      u.lengths = t.lengths;
+      for (double& l : u.left) { l = 500; }
+      Emitter none;
+      StepReport<real_t> rest;
+      real_t nothing = 0;
+      bool no = false;
+      step_hadron(scene, far, type, had_->w, u, none, nothing, rest, vis::no_capture(), &no);
+      handed_far = u.handed;
+    }
     if (near) {
       ++rounded;
     } else {
@@ -495,6 +528,8 @@ int main(int argc, char** argv) {
       last.kept[2] = p.mfp_elastic();
       last.kept[3] = p.mfp_inelastic();
     }
+
+    if (t.handed >= 0) { check("limit does not know the distance", relative(t.handed, handed_far), 0); }
 
     // The rejection is the first number after the step; an interaction that happened drew more, or made something.
     const std::string mine = name_of(r.process);

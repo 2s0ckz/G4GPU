@@ -690,21 +690,13 @@ int main() {
       std::printf("  %s 20 MeV: escaped %.6f%%  deposited %.6e of E0  secondaries %.6f%%  "
                   "%.1f steps per track\n", pos ? "e+" : "e-", 100.0 * esc / e0,
                   edep / e0, 100.0 * sec / e0, double(steps) / kTracks);
-      // THE POSITRON'S 5.11% OF SECONDARIES IS A SECOND DEFECT, AND IT IS PINNED RATHER THAN
-      // TOLERATED: docs/RISK.md V97. `step_lepton`'s dying block is reached both by a track
-      // that fell below its cut and by one that LEFT THE WORLD, and it annihilates a positron
-      // in either case - so a positron that escapes emits two 511 keV photons it did not
-      // stop to make, outside the world, from rest mass that is still on the track. 1.022 MeV
-      // on a 20 MeV positron is exactly the 5.109989% printed above. It is not fixed here
-      // because it is not this package's change and it would move the same gate the continuous
-      // loss is being judged on; the number is asserted so that fixing it has to come through
-      // this line. Nothing scores outside the world, so it costs dose nowhere and work
-      // everywhere.
-      const double want_sec = pos ? kTracks * 2.0 * double(em::units_me<real_t>()) : 0.0;
-      if (std::fabs(sec - want_sec) > 1e-9 * e0) {
-        fail("%s through a vacuum made %.10g MeV of secondaries, expected %.10g - see "
-             "docs/RISK.md V97 for what the positron's 1.022 MeV per track is",
-             pos ? "e+" : "e-", sec, want_sec);
+      // A lepton that leaves the world makes nothing on the way out (docs/RISK.md V97, V1064 no. 4):
+      // G4SteppingManager::Stepping asks AtRest processes only of a track that is fStopButAlive. Until V1064 a positron
+      // was annihilated out there, 1.022 MeV a track. That one which stops in a medium still makes its pair is held
+      // by block 1, whose balance per track is E0 + 2 m_e c^2.
+      if (sec != 0.0) {
+        fail("%s through a vacuum made %.10g MeV of secondaries, expected none (docs/RISK.md V97, V1064)",
+             pos ? "e+" : "e-", sec);
       }
       // A positron that reaches the boundary carries its energy out exactly as an electron
       // does; it only annihilates if it STOPS, which in a vacuum it must not.
@@ -758,6 +750,7 @@ int main() {
       slab.msc = up(*set.urban);
       slab.wv_lepton = up(*set.wv);
       slab.lepton_lambda = up(*set.lambda);
+      slab.elements = host::upload_element_selectors<real_t>(set.mats, 2, real_t(0.7));
       slab.range_cut = real_t(0.7);
       constexpr int kBatch = 1 << 17, kBatches = 8;
       le::Exit* d_exit = nullptr;

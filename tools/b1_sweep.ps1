@@ -251,7 +251,7 @@ foreach ($b in $beams) {
   Remove-Item Env:\G4GPU_ION_INELASTIC -ErrorAction SilentlyContinue
   # AND THE NEUTRON'S SIDE OF THE SAME RULE. The Geant4 column above does NOT inactivate
   # `NeutronGeneralProc`, so its secondary neutrons scatter, capture AND react inelastically.
-  # The port's default hadronic stage is `kStage1`, where a neutron has `hadElastic` and
+  # The port's default hadronic stage was `kStage1` until V1126, where a neutron has `hadElastic` and
   # `nCapture` as separate processes and no inelastic sibling at all - so a proton beam compared
   # in the default configuration is a port whose secondary neutrons cannot react against a
   # Geant4 whose can. `kFinal` is `G4NeutronGeneralProcess` as QBBC actually builds it, and P15

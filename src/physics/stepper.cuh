@@ -894,6 +894,12 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     // `currentMinimalStep` as Geant4 hands it to the msc model: the interaction lengths and the ionisation's step
     // limit. Msc is before ionisation in the DoIt order, and `G4ProcessManager::CreateGPILvectors` makes the GPIL
     // order its reverse (V1064; the port had left `max_step` out).
+    //
+    // ONLY FOR A LIMIT THAT IS NOT RANDOM, which is WentzelVI's. Geant4 carries what is left of an interaction length to the
+    // next step; here the lengths are new at every step, and that gives the right rate only while nothing else that ends
+    // the step depends on them. Urban's limit is drawn, in Geant4 only where it is shorter than the interaction in front of
+    // it: with new lengths every interaction just inside it happens and some just outside as well, 1 to 4% too many
+    // (docs/RISK.md V1125). So Urban is asked with `max_step` alone, here and in step_hadron.
     const real_t d_others =
         fmin(fmin(fmin(fmin(d_delta, d_brem), fmin(d_annih, d_coul)), d_enuc), max_step);
 
@@ -918,7 +924,7 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     [[maybe_unused]] em::WentzelElementXs<real_t> els{};
     if (!wv_msc) {
       lambda0 = s.msc->lambda_at(mat, is_positron, p.ekin);
-      t_msc = em::urban_step_limit(uc, lambda0, p.ekin, range, safety, d_others, is_positron, rng,
+      t_msc = em::urban_step_limit(uc, lambda0, p.ekin, range, safety, max_step, is_positron, rng,
                                    p.msc_tlimit, p.msc_tlimitmin);
     } else if constexpr (em::kWentzelLeptonMscWired) {
       // OUT OF LINE, and `em/wentzel_msc.cuh`'s block above `wv_lepton_limit` says why: four
@@ -1958,7 +1964,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
 
     real_t t_msc = geom::kInfinity<real_t>();
     if (urban_msc) {
-      const auto lim = urban_hadron_limit(mm, pd, p.ekin, range, safety, t_other,
+      const auto lim = urban_hadron_limit(mm, pd, p.ekin, range, safety, fmin(max_step, range),  // not t_other: V1125
                                           s.processes.multiple_scattering, rng, p.msc_tlimit);
       urban_lambda0 = lim.lambda0;
       t_msc = lim.t_msc;

@@ -7,8 +7,10 @@
 // The order of the draws is not the port's (Geant4 scatters before it loses energy), so the numbers come in five
 // streams, one for each part of a step: the interaction lengths, multiple scattering's limit, its deflection, the loss, the
 // interaction. Three processes that do nothing stand between the real ones and change the stream. A new step draws its
-// interaction lengths anew, as the port does: the exponential law has no memory. With "keep" they are left as Geant4 keeps
-// them, with the energy its majorant was taken at; test_lepton_steps does not read that file.
+// interaction lengths anew, as the port does. The exponential law has no memory, but Urban's random limit has one: it is drawn
+// only if it is shorter than the distance to the next interaction (V1070). Single steps cannot show that, so the tests ask for
+// it apart. With "keep" the lengths are left as Geant4 keeps them, with the energy its majorant was taken at;
+// test_lepton_steps does not read that file.
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
@@ -180,7 +182,10 @@ class Marker : public G4VProcess {
   Part gpil_, doit_;
 };
 
-const char* const kNames[] = {"G4_AIR", "G4_WATER", "G4_BONE_COMPACT_ICRU"};
+/// The materials of the blocks a, b and c; with "metals" those of the second file.
+const char* const kNames[] = {"G4_WATER", "G4_BONE_COMPACT_ICRU", "G4_WATER"};
+const char* const kMetals[] = {"G4_Pb", "G4_Al", "G4_POLYETHYLENE"};
+const char* const* g_names = kNames;
 
 /// Air, with 100 mm of water from z = 0 and 30 mm of bone behind it, and a tank an electron of 100 MeV stops in.
 class Block : public G4VUserDetectorConstruction {
@@ -188,11 +193,11 @@ class Block : public G4VUserDetectorConstruction {
     auto* nist = G4NistManager::Instance();
     auto* w = new G4LogicalVolume(new G4Box("w", 3000, 1000, 1000), nist->FindOrBuildMaterial("G4_AIR"), "w");
     auto* top = new G4PVPlacement(nullptr, G4ThreeVector(), w, "w", nullptr, false, 0);
-    auto* a = new G4LogicalVolume(new G4Box("a", 100, 100, 50), nist->FindOrBuildMaterial("G4_WATER"), "a");
+    auto* a = new G4LogicalVolume(new G4Box("a", 100, 100, 50), nist->FindOrBuildMaterial(g_names[0]), "a");
     new G4PVPlacement(nullptr, G4ThreeVector(0, 0, 50), a, "a", w, false, 0);
-    auto* b = new G4LogicalVolume(new G4Box("b", 100, 100, 15), nist->FindOrBuildMaterial("G4_BONE_COMPACT_ICRU"), "b");
+    auto* b = new G4LogicalVolume(new G4Box("b", 100, 100, 15), nist->FindOrBuildMaterial(g_names[1]), "b");
     new G4PVPlacement(nullptr, G4ThreeVector(0, 0, 115), b, "b", w, false, 0);
-    auto* c = new G4LogicalVolume(new G4Box("c", 700, 700, 700), nist->FindOrBuildMaterial("G4_WATER"), "c");
+    auto* c = new G4LogicalVolume(new G4Box("c", 700, 700, 700), nist->FindOrBuildMaterial(g_names[2]), "c");
     new G4PVPlacement(nullptr, G4ThreeVector(2000, 0, 0), c, "c", w, false, 0);
     return top;
   }
@@ -208,6 +213,17 @@ const Beam kBeams[] = {{"e-", 1000, 30, -5, 1}, {"e+", 1000, 20, -5, 1}, {"e-", 
                        {"e-", 2, 40, 114, 0.5}, {"e-", 130, 20, 0, 1, 2000}, {"e+", 20, 40, -690, 0.2, 2000},
                        {"e-", 1000, 30, -5, 1, 0.3, true}, {"e+", 1000, 30, -5, 1, 0.3, true}, {"e-", 300, 30, -5, 1, 0.3, true},
                        {"e+", 200, 30, 0, 1, 2000, true}};
+/// In lead to z = 100, aluminium to 130 and polyethylene. 14 MeV is the energy of the slab of lead of V922.
+const Beam kMetalBeams[] = {{"e-", 14, 60, -1, 1}, {"e+", 14, 60, -1, 1}, {"e-", 20, 40, -1, 1}, {"e+", 20, 40, -1, 1},
+                            {"e-", 6, 60, -1, 1}, {"e+", 6, 60, -1, 1}, {"e-", 3, 60, 0.2, 0.6}, {"e+", 3, 60, 0.2, -0.5},
+                            {"e-", 1, 80, 0.1, 0.3}, {"e+", 1, 80, 0.1, -0.8}, {"e-", 0.2, 80, 0.01, -0.3}, {"e+", 0.1, 60, 0.01, 0.3},
+                            {"e-", 14, 60, 99, 1}, {"e+", 14, 60, 100.5, 1}, {"e-", 6, 60, 101, 0.7}, {"e+", 3, 60, 101, 0.7},
+                            {"e-", 1, 80, 129.8, 0.4}, {"e+", 0.3, 80, 129.9, -0.4},
+                            {"e-", 14, 40, -699, 1, 2000}, {"e+", 14, 40, -699, 1, 2000}, {"e-", 6, 40, -699, 1, 2000}, {"e+", 3, 60, -699, 1, 2000},
+                            {"e-", 1, 60, -699.9, 0.5, 2000}, {"e+", 0.2, 60, -699.9, -0.5, 2000},
+                            {"e-", 1000, 30, -5, 1}, {"e+", 1000, 30, -5, 1}, {"e-", 100, 40, 100.5, 1}, {"e+", 100, 40, 100.5, 1},
+                            {"e-", 100, 40, -699, 1, 2000}, {"e+", 300, 30, -699, 1, 2000},
+                            {"e-", 1000, 30, -5, 1, 0.3, true}, {"e+", 300, 30, -5, 1, 0.3, true}};
 const Beam* g_beam = nullptr;
 
 class Gun : public G4VUserPrimaryGeneratorAction {
@@ -284,6 +300,8 @@ T* model_of(G4VMultipleScattering* m) {
 int main(int argc, char** argv) {
   G4Random::setTheEngine(&g_tape);
   G4RunManager run;
+  const bool metals = argc > 2 && std::string(argv[2]) == "metals";
+  if (metals) { g_names = kMetals; }
   run.SetUserInitialization(new Block);
   run.SetUserInitialization(make_qbbc(argc > 2 && std::string(argv[2]) == "repair"));
   g_keep = argc > 2 && std::string(argv[2]) == "keep";
@@ -332,8 +350,16 @@ int main(int argc, char** argv) {
       std::printf("\n");
     }
   }
+  const auto* cuts = G4ProductionCutsTable::GetProductionCutsTable();
+  for (std::size_t i = 0; i < cuts->GetTableSize(); ++i) {
+    std::printf("cuts %s", cuts->GetMaterialCutsCouple(static_cast<G4int>(i))->GetMaterial()->GetName().c_str());
+    for (std::size_t k = 0; k < 3; ++k) { std::printf(" %.15g", (*cuts->GetEnergyCutsVector(k))[i]); }
+    std::printf("\n");
+  }
   g_ready = true;
-  for (const Beam& b : kBeams) {
+  std::vector<Beam> beams(std::begin(kBeams), std::end(kBeams));
+  if (metals) { beams.assign(std::begin(kMetalBeams), std::end(kMetalBeams)); }
+  for (const Beam& b : beams) {
     g_beam = &b;
     run.BeamOn(b.events);
   }

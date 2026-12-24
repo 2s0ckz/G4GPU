@@ -181,7 +181,9 @@ inline bool read_reference(const std::string& path, Sums (&ref)[2]) {
   return got == 2;
 }
 
-/// The six numbers of V922's criterion. Returns how many are more than 3.5 standard deviations off.
+/// The six numbers of V922's criterion and, since V1125, the mean energy at the exit: it was 7 standard deviations off with
+/// 400,000 tracks while the six agreed, because the photons were 1.7% too many. Returns how many of a particle's four are
+/// more than 3.5 standard deviations off.
 inline int compare(const char* name, const Sums& port, const Sums& ref) {
   const auto mean = [](const Sums& s, double sum) { return sum / static_cast<double>(s.through); };
   const auto var = [&](const Sums& s, double sum, double sum2) {  // of the mean
@@ -210,7 +212,7 @@ inline int compare(const char* name, const Sums& port, const Sums& ref) {
               "   energy %.4f / %.4f MeV (%+.1f)\n",
               name, fp, fr, zf, cp, cr, ec, (cp - cr) / ec, chi2, ndf, zx, ep, er, (ep - er) / ee);
   int bad = 0;
-  for (const double z : {zf, (cp - cr) / ec, zx}) {
+  for (const double z : {zf, (cp - cr) / ec, zx, (ep - er) / ee}) {
     if (!(std::fabs(z) <= 3.5)) { ++bad; }
   }
   return bad;

@@ -55,6 +55,8 @@ $env:G4GPU_LOSS_TABLES = "11.1.1"  # Geant4 as released is the other side (docs/
 # makes every worker print its own "End of Local Run" block holding its slice of the events.
 # Reading the first dose line in that output reads one thread's share.
 $env:G4FORCE_RUN_MANAGER_TYPE = "Serial"
+# The port's column is stage 1 by definition, and since V1126 that is no longer what the port does by itself.
+$env:G4GPU_HADRONIC_STAGE = "stage1"
 
 $here = $PSScriptRoot
 $root = Split-Path -Parent (Split-Path -Parent $here)
