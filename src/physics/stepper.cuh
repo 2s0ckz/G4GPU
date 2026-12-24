@@ -1340,6 +1340,9 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
           em.volume = p.volume;
           em.event = p.event;
           em.push(ParticleType::kGamma, gdir, k, p.event);
+          // The electron takes the momentum the photon left (G4SeltzerBergerModel.cc:302,
+          // G4eBremsstrahlungRelModel.cc:602). The nucleus' share is not in it, in either model.
+          p.dir = normalize(sqrt(p.ekin * (total_e + em::units_me<real_t>())) * p.dir - k * gdir);
           p.ekin -= k;
         }
       }
