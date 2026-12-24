@@ -23151,7 +23151,7 @@ time; the table not read by `step_lepton` - the second, by 49 sigma.
 
 Z^2 remains under `G4GPU_EM_INTEGRAL=0`, which has no tables.
 
-### V1051: every place where the port picks an element or an isotope, against Geant4 - six more G4EmElementSelector tables were missing, none of them worth a dose; conversion on hydrogen above 80 GeV was up to six times too frequent (P52)
+### V1051: every place where the port picks an element or an isotope, against Geant4 - six more G4EmElementSelector tables were missing, none of them worth a dose; conversion on hydrogen above 80 GeV was up to five times too frequent (P52)
 
 G4EmElementSelector is so coarse that its shares are not the cross sections at the energy: 14 bins from 0.1 keV
 to 100 TeV for Rayleigh, linear between them. The port weighed the elements at the energy for every model.
@@ -23174,8 +23174,8 @@ Hydrogen's share in percent, port before / Geant4:
 | isotope, CoulombScat | by abundance | the same (`SelectIsotopeNumber`) | same code | same code |
 | capture at rest | `G4ElementSelector` | the same | same code | same code |
 
-The rows "same code" were read against the source and are held by older tests (`test_sample_za`,
-`test_stopping`); no shares were measured for them here. One difference in the reading: a hyperon has no
+The rows "same code" were read against the source and are held by older tests (`test_hadronic_process`,
+`test_particlexs`, `test_isotopes`, `test_stopping`); no shares were measured for them here. One difference in the reading: a hyperon has no
 integral approach, and Geant4 then draws the element from the partial sums at the step's START, the port at its
 end.
 
@@ -23189,6 +23189,10 @@ the interactions are told one element and must make that element's final state. 
 muon's radiation without its table, Rayleigh with conversion's, conversion with the parameterisation: it fails
 each time. That `step_hadron` hands the muon's table on is read, not tested; `step_gamma` runs on the device only,
 so its call is tested up to `gamma_element`.
+
+**Geant4 11.5.0** has the same selector, grid and calls, reformatted. **The hybrid** steps leptons with this
+`step_lepton` but fills `LeptonLambdaTables` from the running Geant4 (hybrid/src/em_tables.cu), so it must also
+call `build_lepton_element_selectors`; without it a table says "no selectors" and eBrem falls back on Z^2.
 
 **None of this explains an open row.** kaon+ in water and omega- in bone lose energy by ionisation and by the
 strong interaction, whose elements were Geant4's already.

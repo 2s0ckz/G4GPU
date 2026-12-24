@@ -140,7 +140,7 @@ int main(int argc, char** argv) {
   ray.table_e = te.data();
   ray.table_v = tv.data();
   built = built && em::build_lepton_lambda_tables<real_t>(mats, data::kNumMaterials, sb, *t)
-          && em::build_lepton_element_selectors<real_t>(mats, data::kNumMaterials, ray, range_cut, *t)
+          && em::build_lepton_element_selectors<real_t>(mats, data::kNumMaterials, sb, ray, range_cut, *t)
           && em::build_hadron_lambda_tables<real_t>(mats, data::kNumMaterials, range_cut, *h);
   if (!built) {
     std::printf("FAIL: the tables could not be built\n");

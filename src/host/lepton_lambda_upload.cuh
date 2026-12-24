@@ -58,7 +58,7 @@ inline em::LeptonLambdaTables<real_t>* upload_lepton_lambda(const std::string& s
   }
   h_ray.table_e = ray_e.data();
   h_ray.table_v = ray_v.data();
-  if (!em::build_lepton_element_selectors<real_t>(h_mats, n_materials, h_ray, range_cut, h)) {
+  if (!em::build_lepton_element_selectors<real_t>(h_mats, n_materials, h_sb, h_ray, range_cut, h)) {
     std::printf("FATAL: element selectors could not be built\n");
     std::exit(1);
   }

@@ -1336,10 +1336,10 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
       const data::Material<real_t>& mm = s.materials[mat];
       // The element comes from the model's G4EmElementSelector (V1050). Z^2 * n, which stood here, gave
       // hydrogen 3% of water's photons where Geant4 gives it 7, and its photons are the softest. It is
-      // left for G4GPU_EM_INTEGRAL=0 alone, which has no tables at all.
+      // left for a run without the selectors: G4GPU_EM_INTEGRAL=0.
       const real_t u_elm = rng.uniform();
       int ie = 0;
-      if (llt != nullptr) {
+      if (llt != nullptr && llt->brem_elm[0][0][mat].n > 0) {
         ie = llt->brem_element(mat, is_positron, p.ekin, u_elm);
       } else {
         real_t tot = real_t(0), acc = real_t(0);

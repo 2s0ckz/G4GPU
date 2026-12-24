@@ -397,29 +397,6 @@ __host__ inline bool build_lepton_lambda_tables(const data::Material<real_t>* ma
               out.brem[p][m])) {
         return false;
       }
-      // Each model's selectors over its own range; MinPrimaryEnergy is the gamma cut for both, and the
-      // factor that joins the two at 1 GeV is the same for every element.
-      const double gcut = static_cast<double>(mat.cut_gamma);
-      const double split = data::kSeltzerBergerLimit<double>();
-      const auto sb_xs = [&](int i, double e) {
-        const int z = static_cast<int>(mat.z[i] + real_t(0.5));
-        const int zi = sb.z_to_index[z];
-        if (zi < 0 || !(gcut < e)) { return 0.0; }
-        const real_t t = static_cast<real_t>(e), total = t + units::electron_mass_c2<real_t>();
-        const real_t dc = data::migdal_constant<real_t>() * mat.electron_density * total * total;
-        return static_cast<double>(real_t(z) * real_t(z)
-                                   * data::sb_xsection(sb.elements[zi], t, mat.cut_gamma, dc, pos));
-      };
-      const auto rel_xs = [&](int i, double e) {
-        const real_t t = static_cast<real_t>(e);
-        return static_cast<double>(
-            rel_brem_xs_per_atom(mat, static_cast<int>(mat.z[i] + real_t(0.5)), t, mat.cut_gamma, t));
-      };
-      if (!build_element_selector<real_t>(mat, 1e-3, split, gcut, sb_xs, out.brem_elm[p][0][m])
-          || !build_element_selector<real_t>(mat, split, kEmParamMaxKinEnergy, gcut, rel_xs,
-                                             out.brem_elm[p][1][m])) {
-        return false;
-      }
     }
     // eIoni: fEmOnePeak (G4VEnergyLossProcess's default), and fEmIncreasing if no couple peaks.
     out.ioni_type[p] = find_cross_section_max<real_t>(out.ioni[p], n, out.ioni_epeak[p])
@@ -438,11 +415,14 @@ __host__ inline bool build_lepton_lambda_tables(const data::Material<real_t>* ma
   return true;
 }
 
-/// The element selectors of the photon's two models that take one from a table, and of the leptons'
-/// CoulombScat (docs/RISK.md V1051). G4LivermorePhotoElectricModel asks the MATERIAL and not the couple, so it
+/// The element selectors of eBrem's two models, of the photon's two that have one and of the leptons'
+/// CoulombScat (docs/RISK.md V1050, V1051). Apart from the lambda tables because the hybrid fills those from
+/// the running Geant4 and must call this as well: without it eBrem falls back on Z^2 and the others on the
+/// cross sections at the energy. G4LivermorePhotoElectricModel asks the MATERIAL and not the couple, so it
 /// has no selector and `step_gamma` weighs its elements at the energy, as Geant4 does; Compton takes none.
 template <typename real_t>
 __host__ inline bool build_lepton_element_selectors(const data::Material<real_t>* mats, int n,
+                                                    const data::SBTableSet<real_t>& sb,
                                                     const data::RayleighTable<real_t>& ray, real_t range_cut,
                                                     LeptonLambdaTables<real_t>& out) {
   const auto zi = [](const data::Material<real_t>& m, int i) { return static_cast<int>(m.z[i] + real_t(0.5)); };
@@ -468,6 +448,32 @@ __host__ inline bool build_lepton_element_selectors(const data::Material<real_t>
                                           out.coul_elm[p][m]);
     }
     if (!ok) { return false; }
+    for (int p = 0; p < 2; ++p) {
+      const bool pos = (p == 1);
+      // Each model's selectors over its own range; MinPrimaryEnergy is the gamma cut for both, and the
+      // factor that joins the two at 1 GeV is the same for every element.
+      const double gcut = static_cast<double>(mat.cut_gamma);
+      const double split = data::kSeltzerBergerLimit<double>();
+      const auto sb_xs = [&](int i, double e) {
+        const int z = static_cast<int>(mat.z[i] + real_t(0.5));
+        const int zi = sb.z_to_index[z];
+        if (zi < 0 || !(gcut < e)) { return 0.0; }
+        const real_t t = static_cast<real_t>(e), total = t + units::electron_mass_c2<real_t>();
+        const real_t dc = data::migdal_constant<real_t>() * mat.electron_density * total * total;
+        return static_cast<double>(real_t(z) * real_t(z)
+                                   * data::sb_xsection(sb.elements[zi], t, mat.cut_gamma, dc, pos));
+      };
+      const auto rel_xs = [&](int i, double e) {
+        const real_t t = static_cast<real_t>(e);
+        return static_cast<double>(
+            rel_brem_xs_per_atom(mat, static_cast<int>(mat.z[i] + real_t(0.5)), t, mat.cut_gamma, t));
+      };
+      if (!build_element_selector<real_t>(mat, 1e-3, split, gcut, sb_xs, out.brem_elm[p][0][m])
+          || !build_element_selector<real_t>(mat, split, kEmParamMaxKinEnergy, gcut, rel_xs,
+                                             out.brem_elm[p][1][m])) {
+        return false;
+      }
+    }
   }
   return true;
 }

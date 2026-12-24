@@ -144,9 +144,19 @@ void count_leptons(const data::Material<real_t>* mats) {
   auto urban = std::make_unique<em::UrbanTable<real_t>>();
   auto wv = std::make_unique<em::WentzelLeptonTable<real_t>>();
   auto lt = std::make_unique<em::LeptonLambdaTables<real_t>>();
+  static data::RayleighTable<real_t> ray{};
+  std::vector<real_t> ray_e, ray_v;
   if (!data::load_sb_tables<real_t>(host::default_sb_dir(), zs, nz, sb)
-      || !em::build_lepton_lambda_tables<real_t>(mats, data::kNumMaterials, sb, *lt)) {
+      || !em::build_lepton_lambda_tables<real_t>(mats, data::kNumMaterials, sb, *lt)
+      || !data::load_rayleigh<real_t>(host::default_rayl_dir(), zs, nz, ray, ray_e, ray_v)) {
     std::printf("  FAIL: the e+- tables\n");
+    ++g_fails;
+    return;
+  }
+  ray.table_e = ray_e.data();
+  ray.table_v = ray_v.data();
+  if (!em::build_lepton_element_selectors<real_t>(mats, data::kNumMaterials, sb, ray, real_t(0.7), *lt)) {
+    std::printf("  FAIL: the e+- element selectors\n");
     ++g_fails;
     return;
   }
