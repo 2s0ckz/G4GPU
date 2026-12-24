@@ -199,13 +199,17 @@ int main(int argc, char** argv) {
     const int streams = count(nf, " factory_stream(key_lo,"),
               keyed = count(nf, ", tag, job.run, job.event);");
     const int asked = count("/physics/hadronic/bic/flat/cascade_flat.cuh", "tag, c.rng)")
-                      + count("/physics/hadronic/bic/flat/ion_flat.cuh", ", c.rng)");
+                      + count("/physics/hadronic/bic/flat/ion_flat.cuh", "2 * t, c.rng)")
+                      + count("/physics/hadronic/bic/flat/ion_flat.cuh", "2 * t + 1, c.rng)");
+    const int passed_on = count("/physics/hadronic/bic/flat/cascade_flat.cuh", "r.run = rng.run_key();")
+                          * count("/physics/hadronic/bic/flat/cascade_flat.cuh",
+                                  "r.event = rng.event_word();");
     char msg[160];
     std::snprintf(msg, sizeof msg, "%d generators from a track, %d built by hand", sites, without);
     check(sites == 8 && without == 0, msg);
     std::snprintf(msg, sizeof msg, "the nucleus factory: %d streams, %d keyed, %d requests keyed",
                   streams, keyed, asked);
-    check(streams == 4 && keyed == 4 && asked == 3, msg);
+    check(streams == 4 && keyed == 4 && asked == 3 && passed_on == 1, msg);
   }
 
   std::printf("6. tracks of one run that share a key\n");

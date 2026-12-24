@@ -23345,9 +23345,19 @@ over the grid of edges, and with any one of the five fields (seven for the facto
 37,500 of them are; the window's base; the last block's four draws, and the program that stops at the
 fifth, for both streams. `tests/test_seeds.cu` reads the sources for a generator built by hand from a
 track's key.
-**Not done yet**: nvcc has not compiled this and nothing has run on a card. `tests/test_seeds.cu` in its new
-form has not been run, and neither test has been run against the sources with the fix taken out. That the
-stop arrives on the card as `cudaErrorIllegalInstruction`, by which `G4GPU_CUDA_CHECK` names it, is read
+Each fix taken out of the sources in turn, `test_rng_layout` fails: the event, the window's base, the
+purpose or the tag left out (counters met twice), no stop (the fifth draw comes), 14 bits (the trial
+budget). `test_seeds` fails with one generator built by hand, one factory stream without the event, a
+request that does not pass it on, and with the seed left out of the key (86 of 100 pairs share all).
+
+**What it costs, on the host** (one process, old and new in turn, 401 pairs, other jobs running, so the
+ratios and not the times are the result): a draw takes 1.09 to 1.11 times as long, 1.04 when a step makes
+one draw. All of it is the check for the end: without that line the ratio is 0.99 to 1.02, so the event word
+is free there. Four other ways to write the check cost the same.
+
+**Not done yet**: nvcc's front end takes the factory's unit and the gamma unit (`-ptx`), and the trap is in
+both; ptxas has not compiled them, nothing has run on a card, and the check's cost there is not known. That
+the stop arrives on the card as `cudaErrorIllegalInstruction`, by which `G4GPU_CUDA_CHECK` names it, is read
 from CUDA's documentation and not seen.
 
 ### V1124: the shared keys and the sweep's error bars: 117 of 700 could be more than 5% too small, one verdict sits on its line, omega- in bone and kaon+ in water stand (P64)
