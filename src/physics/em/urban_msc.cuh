@@ -729,8 +729,9 @@ __host__ __device__ inline real_t urban_tlimitmin(const UrbanCoeffs<real_t>& c, 
 /// safety) has no limit from scattering, and its first step is still to come: rangeinit is the range where the track
 /// first can reach one, not where it was born. The port had neither until V1064.
 ///
-/// @param t_path   what everything else allows, the step function's limit included: along the step the lengths are asked for
-///                 in the reverse of the DoIt order (G4ProcessManager::CreateGPILvectors), ionisation before scattering
+/// @param t_path   the step function's limit: ionisation is asked for its length before scattering (the reverse of the DoIt
+///                 order, G4ProcessManager::CreateGPILvectors). NOT the distances to the interactions, though Geant4's has
+///                 them in it: this limit is random and must not depend on lengths drawn anew at every step (V1125)
 template <typename real_t, typename Rng>
 __host__ __device__ inline real_t urban_step_limit(const UrbanCoeffs<real_t>& c, real_t lambda0,
                                                    real_t kinetic, real_t range, real_t safety, real_t t_path,
@@ -790,7 +791,7 @@ __host__ __device__ inline real_t urban_step_limit(const UrbanCoeffs<real_t>& c,
 ///                                          : tPathLength;
 ///
 /// @param t_path   the step length proposed by everything else, which Geant4 passes in as
-///                 currentMinimalStep and this function only ever shortens
+///                 currentMinimalStep and this function only ever shortens. Without the interactions (V1125)
 /// @param tlimit   the carried state; see kMscAtBoundary for the three cases
 /// @return the limited TRUE path length
 /// Inlined here and not in the kernel: its one transport caller is `urban_hadron_limit` in
