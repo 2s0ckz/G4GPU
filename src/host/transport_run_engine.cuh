@@ -1830,8 +1830,10 @@ std::shared_ptr<seats::Service> TransportEngine<real_t, StepHook>::Serve(const s
     seats::leave(3);
   };
   if (d_track_arena_ == nullptr) { refuse("the scene has not been uploaded."); }
-  if (config.open_events < 1 || config.open_events > batch_) {
-    refuse("Config::open_events must be from 1 to the batch the engine was uploaded with.");
+  const int rows = config.sum_non_ionizing ? 2 : 1;
+  if (config.open_events < 1 || config.open_events > batch_ / rows) {
+    refuse("Config::open_events must be from 1 to the batch the engine was uploaded with, or half of it "
+           "with Config::sum_non_ionizing.");
   }
   SeatEngine<real_t, StepHook> e;
   G4GPU_CUDA_CHECK(cudaMemset(d_score_, 0, sizeof(double) * n_scorers_ * batch_));
@@ -1839,6 +1841,7 @@ std::shared_ptr<seats::Service> TransportEngine<real_t, StepHook>::Serve(const s
     G4GPU_CUDA_CHECK(cudaMemset(d_carried_away_, 0, sizeof(double) * batch_));
   }
   LendSeats(&e, d_score_, d_carried_away_, config.open_events, static_cast<unsigned int>(config.seed));
+  if (config.sum_non_ionizing) { e.books.non_ionizing_rows = n_scorers_; }
   return serve_seats(e, config);
 }
 

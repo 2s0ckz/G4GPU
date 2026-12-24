@@ -326,6 +326,7 @@ __device__ __forceinline__ void run_interaction_entry(
     if (vcell >= 0 && voxel_score != nullptr) {
       atomicAdd(&voxel_score[vcell], static_cast<double>(edep));
     }
+    books.add_non_ionizing(score, q.score_slot, batch, p.event, srep.non_ionizing);
   }
   // NO `traj.add` HERE. The step's trajectory segment was recorded by the STEPPER, before the
   // enqueue: `step_hadron` calls it after the boundary handling and `step_neutral` after the
@@ -577,6 +578,7 @@ __global__ void run_emextra_drain(Scene<real_t> scene, const had::PendingInterac
       if (vcell >= 0 && voxel_score != nullptr) {
         atomicAdd(&voxel_score[vcell], static_cast<double>(edep));
       }
+      books.add_non_ionizing(score, q.score_slot, batch, p.event, srep.non_ionizing);
     }
 
     DeviceStep<real_t> ds{};

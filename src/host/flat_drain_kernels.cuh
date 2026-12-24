@@ -438,6 +438,7 @@ __device__ __noinline__ void flat_emit(
     if (vcell >= 0 && voxel_score != nullptr) {
       atomicAdd(&voxel_score[vcell], static_cast<double>(edep));
     }
+    books.add_non_ionizing(score, q.score_slot, batch, p.event, srep.non_ionizing);
   }
   DeviceStep<real_t> ds{};
   ds.species = q.species;

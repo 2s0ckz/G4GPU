@@ -997,6 +997,14 @@ class SeatTable final : public seats::Table {
     return w;
   }
 
+  /// For a step done again: its first attempt booked what the emitter books. What it scores it scores now.
+  EmitterBooks redo_books() const {
+    EmitterBooks b;
+    b.refuse_strange = e_.books.refuse_strange;
+    b.non_ionizing_rows = e_.books.non_ionizing_rows;
+    return b;
+  }
+
   void launch(int sp, const int* list, int n, const SeatGrants& g, const had::HadronicWiring<real_t>& w,
               const EmitterBooks& b, const vis::TrajectoryBuffer& traj, cudaStream_t s) {
     TrackBuffer<real_t> out = table_.view;
@@ -1279,6 +1287,9 @@ class SeatTable final : public seats::Table {
     // The step's own continuous loss: the kernel that will not run would have scored it, and shown it to the hook.
     if (q.score_slot >= 0 && q.edep != real_t(0)) {
       add_deposit(q.score_slot, t.event, static_cast<double>(q.edep));
+      if (e_.books.non_ionizing_rows > 0 && q.non_ionizing != real_t(0)) {
+        add_deposit(q.score_slot + e_.books.non_ionizing_rows, t.event, static_cast<double>(q.non_ionizing));
+      }
       if (hit_places_ > 0) {
         seats::Hit h = hit_at(*r, static_cast<double>(q.edep), static_cast<double>(q.non_ionizing));
         h.pos_pre[0] = q.pos_pre.x;  h.pos_pre[1] = q.pos_pre.y;  h.pos_pre[2] = q.pos_pre.z;

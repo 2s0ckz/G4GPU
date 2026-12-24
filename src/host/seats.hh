@@ -391,6 +391,9 @@ struct Config {
   /// its worker threads; the standalone engine to what its score memory allows.
   int open_events = 0;
   Scoring scoring = Scoring::kSums;
+  /// `scores` gives a second number for each scorer, after all the first ones: the non-ionizing part of its
+  /// deposit (G4Step::GetNonIonizingEnergyDeposit). Takes twice the score rows, so half the open events.
+  bool sum_non_ionizing = false;
   /// Device bytes for the seats, 0 for "what the card has free, less what the run needs besides".
   /// `seat_fraction` scales the result and exists for tests: a run at 0.01 must give the same doses.
   std::size_t seat_bytes = 0;
@@ -534,7 +537,7 @@ class Service {
   /// The next completed event, any (`event == kNoEvent`) or the one named. `kNothing` if there is none.
   virtual Answer event_done(EventSlot event, EventDone* out) = 0;
 
-  /// One sum per scorer of a COMPLETED event, in the scene's scorer order. MeV.
+  /// One sum per scorer of a COMPLETED event, in the scene's scorer order (two with `sum_non_ionizing`). MeV.
   virtual Answer scores(EventSlot event, double* out, int n) = 0;
 
   /// Moves up to `max` hits of `event` (`kNoEvent`: of any) to `out`. A completed event may be closed

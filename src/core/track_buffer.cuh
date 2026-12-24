@@ -1132,6 +1132,15 @@ struct EmitterBooks {
   /// which is what lets ONE engine measure both the refusal counts the strange tracks retire
   /// and the share of the dose they carry (docs/RISK.md V240, V244). `G4GPU_STRANGE_TRACKS=0`.
   bool refuse_strange = false;
+  /// Rows of `score` between a scorer's deposits and its non-ionizing part (G4Step::GetNonIonizingEnergyDeposit);
+  /// 0: nobody asked for that part (seats::Config::sum_non_ionizing). P49.
+  int non_ionizing_rows = 0;
+  template <typename real_t>
+  __device__ void add_non_ionizing(double* score, int slot, int stride, int event, real_t mev) const {
+    if (non_ionizing_rows > 0 && mev != real_t(0)) {
+      atomicAdd(&score[static_cast<size_t>(slot + non_ionizing_rows) * stride + event], static_cast<double>(mev));
+    }
+  }
 };
 
 /// Adapter giving the physics models the push() signature they already expect.
