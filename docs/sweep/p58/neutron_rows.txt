@@ -1,4 +1,4 @@
-The rows of P62's list (docs/sweep/p27/neutron_rows.csv, V977): neutrons repaired on both sides. Written on 2026-12-24 at 15:50, before the first run.
+The rows of P62's list (docs/sweep/p27/neutron_rows.csv, V977): neutrons repaired on both sides. Written on 2026-12-24 at 15:28, before the first run.
 
 Port: ba89_bin/exampleB1.exe (engine ff638c6, md5 732e0778), G4GPU_NEUTRONS=repaired, G4GPU_LOSS_TABLES=11.1.1. Geant4: 11.1.1 with /B1/had/neutronSeparate.
 Both sides new, each with the seeds tools/p27_sweep.ps1 makes from the row's name, so every row is a measurement of its own and rows may be averaged.
