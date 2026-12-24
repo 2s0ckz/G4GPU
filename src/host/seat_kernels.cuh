@@ -30,6 +30,25 @@ struct CaptainBlock {
   int seat, bucket;
 };
 
+/// Adds the warp's taking lanes to a counter each bucket has, and returns each lane's own place. ONE ATOMIC FOR
+/// EACH BUCKET A WARP HOLDS: every beat passes over every ready track, all of them go to a handful of counters, and
+/// an atomic for each made the pass cost more than the steps. Every lane of the warp must call it.
+__device__ inline int warp_places(bool take, int bucket, int* counter) {
+  const int lane = threadIdx.x & 31;
+  int place = 0;
+  for (unsigned int left = __ballot_sync(0xffffffffu, take); left != 0u;) {
+    const int lead = __ffs(left) - 1;
+    const int b = __shfl_sync(0xffffffffu, bucket, lead);
+    const unsigned int same = __ballot_sync(0xffffffffu, take && bucket == b);
+    int at = 0;
+    if (lane == lead) { at = atomicAdd(&counter[b], __popc(same)); }
+    at = __shfl_sync(0xffffffffu, at, lead);
+    if ((same >> lane) & 1u) { place = at + __popc(same & ((1u << lane) - 1u)); }
+    left &= ~same;
+  }
+  return place;
+}
+
 /// Scans seats [0, top): lists the free ones, counts the ready ones by launch order key, lists the wide ones.
 /// THE FREE LIST KEEPS THE LOW SEATS FIRST, near enough (blocks start in order): seats are filled from
 /// the bottom, so `last_used` comes down with the population and the scan stays short.
@@ -56,14 +75,12 @@ __global__ void seat_scan(TrackBuffer<real_t> t, int top, const geom::Volume<rea
     if ((threadIdx.x & 31) == 0) { atomicAdd(&out->n_new, __popc(b)); }
     if (in && !is_free && (s & kSeatNew) != 0) { t.species[i] = s & ~kSeatNew; }
   }
-  if (!in || is_free || (s & kSeatCaptain) != 0) { return; }
-  const int sp = species_index(static_cast<ParticleType>(s & kSeatSpeciesMask));
-  if (sp < 0) {
-    atomicAdd(&out->unknown, 1);
-    return;
-  }
-  const int key = sort_subkey(t, volumes, i, keyed);
-  const int need = (s >> kSeatNeedShift) & kSeatNeedMask;
+  const bool ordinary = in && !is_free && (s & kSeatCaptain) == 0;
+  const int sp = ordinary ? species_index(static_cast<ParticleType>(s & kSeatSpeciesMask)) : 0;
+  if (sp < 0) { atomicAdd(&out->unknown, 1); }
+  const bool known = ordinary && sp >= 0;
+  const int key = known ? sort_subkey(t, volumes, i, keyed) : 0;
+  const int need = known ? (s >> kSeatNeedShift) & kSeatNeedMask : 0;
   if (need > 0) {
     const int at = atomicAdd(&out->n_wide, 1);
     if (at < seats::kWideList) {
@@ -72,9 +89,8 @@ __global__ void seat_scan(TrackBuffer<real_t> t, int top, const geom::Volume<rea
       wide[at].band = key % kSortEnergyBins;
       wide[at].need = need;
     }
-    return;
   }
-  atomicAdd(&out->counts[sp * kSortKeys + key], 1);
+  warp_places(known && need == 0, sp * kSortKeys + key, out->counts);
 }
 
 /// Writes the seats a launch steps, in launch order: a bucket's places are [cursor, end) and the tracks that
@@ -87,14 +103,12 @@ template <typename real_t>
 __global__ void seat_layout(TrackBuffer<real_t> t, int top, const geom::Volume<real_t>* volumes, int keyed,
                             SeatLayout* l, int* list) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= top) { return; }
-  const int s = t.species[i];
-  if (s < 0 || (s >> kSeatNeedShift) != 0) { return; }  // free, wide or the captain's
-  const int sp = species_index(static_cast<ParticleType>(s));
-  if (sp < 0) { return; }
-  const int b = sp * kSortKeys + sort_subkey(t, volumes, i, keyed);
-  const int at = atomicAdd(&l->cursor[b], 1);
-  if (at < l->end[b]) { list[at] = i; }
+  const int s = (i < top) ? t.species[i] : kFreeSeat;
+  const bool ordinary = s >= 0 && (s >> kSeatNeedShift) == 0;  // not free, wide or the captain's
+  const int sp = ordinary ? species_index(static_cast<ParticleType>(s)) : -1;
+  const int b = (sp >= 0) ? sp * kSortKeys + sort_subkey(t, volumes, i, keyed) : 0;
+  const int at = warp_places(sp >= 0, b, l->cursor);
+  if (sp >= 0 && at < l->end[b]) { list[at] = i; }
 }
 
 /// Test only (G4GPU_SEATS_SPREAD): the free list in a scattered order, so that tracks end up all over the

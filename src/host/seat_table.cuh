@@ -78,6 +78,98 @@ struct SeatEngine {
   }
 };
 
+/// `G4GPU_LOOP_PROFILE=1`: the time of each part of a beat by CUDA events, as the two-copy loop's own profile
+/// has it, so that the two can be laid side by side. The events are read after the beat's one synchronising copy.
+/// `G4GPU_LOOP_PROFILE_CSV=<path>` writes a row a beat. A profiled run's wall clock is not a rate.
+struct SeatProfile {
+  enum Part : int { kLayOut = 0, kSeated, kWide, kSteps, kScan, kParts };
+  bool on = false;
+  std::FILE* csv = nullptr;
+  std::vector<cudaEvent_t> ev;
+  int used = 0;
+  int part[64] = {};
+  double ms[kParts] = {}, wall = 0;
+  long long calls[kParts] = {}, items[kParts] = {}, beats = 0, seats_seen = 0;
+  long long bin_beats[4] = {}, bin_steps[4] = {};
+  double bin_wall[4] = {}, bin_step_ms[4] = {};
+  long long ready = 0, steps = 0;  // this beat's
+  std::chrono::steady_clock::time_point t0;
+
+  void init() {
+    const char* v = std::getenv("G4GPU_LOOP_PROFILE");
+    on = v != nullptr && v[0] != '\0' && v[0] != '0';
+    if (!on) { return; }
+    ev.resize(128);
+    for (cudaEvent_t& e : ev) { G4GPU_CUDA_CHECK(cudaEventCreate(&e)); }
+    if (const char* path = std::getenv("G4GPU_LOOP_PROFILE_CSV")) { csv = std::fopen(path, "w"); }
+    if (csv != nullptr) { std::fprintf(csv, "beat,seats,ready,steps,layout,seated,wide,step,scan,wall\n"); }
+    t0 = std::chrono::steady_clock::now();
+  }
+  ~SeatProfile() {
+    for (cudaEvent_t e : ev) { cudaEventDestroy(e); }
+    if (csv != nullptr) { std::fclose(csv); }
+  }
+  void begin() {
+    if (on && used < 64) { G4GPU_CUDA_CHECK(cudaEventRecord(ev[static_cast<std::size_t>(2 * used)], 0)); }
+  }
+  void end(Part p, long long n) {
+    if (!on || used >= 64) { return; }
+    G4GPU_CUDA_CHECK(cudaEventRecord(ev[static_cast<std::size_t>(2 * used + 1)], 0));
+    part[used++] = p;
+    ++calls[p];
+    items[p] += n;
+  }
+  /// After the beat's read-back.
+  void close(long long seats) {
+    if (!on) { return; }
+    double of[kParts] = {};
+    for (int i = 0; i < used; ++i) {
+      float m = 0;
+      G4GPU_CUDA_CHECK(cudaEventSynchronize(ev[static_cast<std::size_t>(2 * i + 1)]));
+      G4GPU_CUDA_CHECK(cudaEventElapsedTime(&m, ev[static_cast<std::size_t>(2 * i)],
+                                            ev[static_cast<std::size_t>(2 * i + 1)]));
+      of[part[i]] += m;
+      ms[part[i]] += m;
+    }
+    used = 0;
+    const auto now = std::chrono::steady_clock::now();
+    const double w = std::chrono::duration<double, std::milli>(now - t0).count();
+    t0 = now;
+    wall += w;
+    ++beats;
+    seats_seen += seats;
+    const int b = (steps < 1000) ? 0 : (steps < 100000) ? 1 : (steps < 500000) ? 2 : 3;
+    ++bin_beats[b];
+    bin_steps[b] += steps;
+    bin_wall[b] += w;
+    bin_step_ms[b] += of[kSteps];
+    if (csv != nullptr) {
+      std::fprintf(csv, "%lld,%lld,%lld,%lld,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n", beats, seats, ready, steps,
+                   of[kLayOut], of[kSeated], of[kWide], of[kSteps], of[kScan], w);
+    }
+    ready = steps = 0;
+  }
+  void report() const {
+    if (!on || beats == 0) { return; }
+    static const char* const kName[kParts] = {"lay out", "seat and admit", "wide steps", "steps", "scan"};
+    double gpu = 0;
+    for (double m : ms) { gpu += m; }
+    std::printf("\n== seat loop profile (G4GPU_LOOP_PROFILE) ==\n  %lld beats, wall %.1f ms: %.1f ms of GPU "
+                "in the timed parts, %.1f ms outside them; %.0f seats passed over a beat\n",
+                beats, wall, gpu, wall - gpu, static_cast<double>(seats_seen) / beats);
+    for (int p = 0; p < kParts; ++p) {
+      if (calls[p] == 0) { continue; }
+      std::printf("  %-16s %8lld spans %10.1f ms %14lld items %10.2f ns an item\n", kName[p], calls[p], ms[p],
+                  items[p], items[p] > 0 ? 1e6 * ms[p] / static_cast<double>(items[p]) : 0.0);
+    }
+    static const char* const kBin[4] = {"under 1,000", "to 100,000", "to 500,000", "more"};
+    for (int b = 0; b < 4; ++b) {
+      std::printf("  steps a beat %-12s %6lld beats %14lld steps %10.1f ms wall %10.1f ms of steps\n", kBin[b],
+                  bin_beats[b], bin_steps[b], bin_wall[b], bin_step_ms[b]);
+    }
+  }
+};
+
 inline int seat_env(const char* name, int otherwise) {
   const char* v = std::getenv(name);
   return (v != nullptr && v[0] != '\0') ? std::atoi(v) : otherwise;
@@ -116,6 +208,7 @@ class SeatTable final : public seats::Table {
       seats::leave(3);
     }
     G4GPU_CUDA_CHECK(cudaGetDevice(&device_));
+    prof_.init();
     carve(fraction, live_events);
     streams();
     thresholds();
@@ -180,6 +273,7 @@ class SeatTable final : public seats::Table {
     c->clear();
     c->free = h_.n_free + (n_seats_ - top_);
     c->used = n_seats_ - c->free;
+    prof_.ready = c->used;
     c->n_wide = std::min(h_.n_wide, seats::kWideList);
     c->wide_total = h_.n_wide;
     for (int i = 0; i < c->n_wide; ++i) { c->wide[i] = h_wide_[static_cast<std::size_t>(i)]; }
@@ -226,9 +320,11 @@ class SeatTable final : public seats::Table {
       n_of_[sp] = at - base_[sp];
     }
     G4GPU_CUDA_CHECK(cudaMemcpy(d_layout_, &h_layout_, sizeof h_layout_, cudaMemcpyHostToDevice));
+    prof_.begin();
     seat_layout<real_t><<<blocks(top_), kBlock>>>(table_.view, static_cast<int>(top_),
                                                  e_.scene.geometry.volumes, keyed_, d_layout_, d_list_);
     G4GPU_CUDA_CHECK(cudaGetLastError());
+    prof_.end(SeatProfile::kLayOut, top_);
   }
 
   void line_to_table(const int* reserve_seats, int n) override {
@@ -243,8 +339,10 @@ class SeatTable final : public seats::Table {
     if (n <= 0) { return; }
     seated_ += n;
     staged_ -= n;
+    prof_.begin();
     seat_move<real_t><<<blocks(n), kBlock>>>(staging_.view, nullptr, static_cast<int>(staged_), false,
                                             table_.view, grant(n), static_cast<int>(n), 0);
+    prof_.end(SeatProfile::kSeated, n);
     set_staged();
   }
 
@@ -267,9 +365,11 @@ class SeatTable final : public seats::Table {
   void seed(const Primary<real_t>* prim, int first, ll n, unsigned int key_base) {
     seated_ += n;
     books.submitted += static_cast<std::uint64_t>(n);
+    prof_.begin();
     seat_seed<real_t><<<blocks(n), kBlock>>>(table_.view, grant(n), e_.scene.geometry, prim, first,
                                             static_cast<int>(n), key_base, e_.seed);
     G4GPU_CUDA_CHECK(cudaGetLastError());
+    prof_.end(SeatProfile::kSeated, n);
     live_fresh_ = false;
   }
 
@@ -301,18 +401,21 @@ class SeatTable final : public seats::Table {
     placed_ += seat;
     upload(d_wide_list_, list, static_cast<int>(h_wide_list_.size()));
     const had::HadronicWiring<real_t> quiet = quieted(e_.wiring);
+    prof_.begin();
     for (const Run& r : runs) {
       SeatGrants g = seat_source();
       g.first = 0;
       g.offset = d_wide_list_ + n + r.offset;
       launch(r.sp, d_wide_list_ + r.first, r.n, g, quiet, EmitterBooks{}, vis::TrajectoryBuffer{}, 0);
     }
+    prof_.end(SeatProfile::kWide, n);
   }  // counted in `books.steps` by their first attempt
 
   void step(const seats::StepPlan& p) override {
     int launching = 0;
     for (int n : n_of_) { launching += (n > 0) ? 1 : 0; }
     const bool forked = launching > 1;
+    prof_.begin();
     if (forked) { G4GPU_CUDA_CHECK(cudaEventRecord(fork_, 0)); }
     if (e_.sec.cursor != nullptr) { G4GPU_CUDA_CHECK(cudaMemsetAsync(e_.sec.cursor, 0, sizeof(int))); }
     for (int sp = 0; sp < kNumTrackSpecies; ++sp) {
@@ -328,13 +431,17 @@ class SeatTable final : public seats::Table {
         G4GPU_CUDA_CHECK(cudaStreamWaitEvent(0, done_[sp], 0));
       }
     }
+    prof_.end(SeatProfile::kSteps, p.n);
+    prof_.steps = p.n;
     books.steps += static_cast<std::uint64_t>(p.n);
   }
+  void report_profile() const { prof_.report(); }
 
   void finish_steps() override {
     if (placed_ > h_.n_free) { top_ = std::min(n_seats_, top_ + placed_ - h_.n_free); }
     placed_ = 0;
     scan();
+    prof_.close(top_);
     tally(std::min(h_.emx_cursor, e_.wiring.emx_queue.capacity)
           + std::min(h_.queue_cursor, e_.wiring.queue.capacity));
     if (h_.fault > 0) { broken_ = "a step filed a reaction and was short of seats"; }
@@ -734,6 +841,15 @@ class SeatTable final : public seats::Table {
     const ll staging = std::clamp<ll>(slots / 48, 8 * tune_.max_device_products, 262144);
     alloc(&staging_, staging, &slab);
     alloc(&captain_staging_, 2 * tune_.max_device_products, &slab);
+    // QUEUES OF OUR OWN, with a place for every step of a full launch that may file: a full queue turns a
+    // reaction into a refusal in the kernels, so the plan never lets more such steps go than there are places.
+    // The engine's 131,072 places for photonuclear reactions held every launch of photons above 2 MeV to that
+    // number, of which about one in a thousand files anything.
+    const int places = static_cast<int>(std::clamp<ll>(slots / 16, 4096, 1 << 20));
+    for (auto* q : {&e_.wiring.emx_queue, &e_.wiring.queue}) {
+      q->items = take<Pending>(&slab, static_cast<std::size_t>(places));
+      q->capacity = places;
+    }
     d_captain_items_ = take<Pending>(&slab, 2);
     d_states_ = take<TrackState<real_t>>(&slab, kTransfer);
     d_wide_list_ = take<int>(&slab, 2 * seats::kWideList + kNumTrackSpecies + 1);
@@ -947,10 +1063,12 @@ class SeatTable final : public seats::Table {
   }
   void scan() {
     G4GPU_CUDA_CHECK(cudaMemsetAsync(&d_block_->n_free, 0, sizeof(SeatBlock) - offsetof(SeatBlock, n_free)));
+    prof_.begin();
     seat_scan<real_t><<<blocks(std::max<ll>(top_, 1)), kBlock>>>(table_.view, static_cast<int>(top_),
                                                                e_.scene.geometry.volumes, keyed_, d_block_,
                                                                d_free_, d_wide_);
     G4GPU_CUDA_CHECK(cudaGetLastError());
+    prof_.end(SeatProfile::kScan, top_);
     G4GPU_CUDA_CHECK(cudaMemcpy(&h_, d_block_, sizeof h_, cudaMemcpyDeviceToHost));
     new_ += h_.n_new;
     if (d_spread_ == nullptr) {
@@ -1243,6 +1361,7 @@ class SeatTable final : public seats::Table {
   std::vector<int> h_wide_list_, h_captain_list_, h_live_, h_owed_, score_of_;
   std::vector<TrackState<real_t>> h_states_;
   std::vector<Pending> filed_[seats::kNumWork], h_items_;
+  SeatProfile prof_;
   std::vector<SeatDeposit> deposits_;
   std::vector<seats::Hit> own_hits_;  ///< what the device did not score: of a step that filed, of a host's answer
   std::vector<DepositRecord<real_t>> h_hits_;

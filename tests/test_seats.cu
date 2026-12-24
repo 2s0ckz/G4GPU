@@ -455,6 +455,7 @@ Case RandomCase(int i) {
     c.host_hits = 1 + pick(64);
   }
   c.branches = c.physics.host_one_in == 0 && pick(3) == 0;
+  if (pick(2) == 0) { c.tuning.working_set = 1 + pick(static_cast<int>(c.sizes.seats)); }
   return c;
 }
 

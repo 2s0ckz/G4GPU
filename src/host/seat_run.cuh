@@ -12,9 +12,12 @@ namespace g4gpu::host {
 inline seats::Tuning seat_tuning() {
   seats::Tuning t;
   seat_grants(&t);
-  t.launch_cap = seat_env("G4GPU_SEATS_LAUNCH", static_cast<int>(t.launch_cap));
-  t.ready_target = seat_env("G4GPU_SEATS_READY", static_cast<int>(t.ready_target));
+  // Everything that is ready steps while the table has room: the order costs no digit and a pass over tracks
+  // that then do not step is a pass for nothing. The queues hold the steps that may file to a million.
+  t.launch_cap = seat_env("G4GPU_SEATS_LAUNCH", 1 << 22);
+  t.ready_target = seat_env("G4GPU_SEATS_READY", 1 << 21);
   t.admit_first = seat_env("G4GPU_SEATS_ADMIT", static_cast<int>(t.admit_first));
+  t.working_set = seat_env("G4GPU_SEATS_SET", 1 << 21);
   return t;
 }
 
@@ -48,6 +51,7 @@ class SeatRun final : public seats::Outside {
       stuck_ = "the ledger does not close: a track was lost or counted twice";
       return false;
     }
+    table_.report_profile();
     return true;
   }
   std::string why() const { return stuck_.empty() ? stop_text(loop_.stop()) : stuck_; }

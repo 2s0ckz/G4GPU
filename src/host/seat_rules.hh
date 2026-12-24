@@ -61,6 +61,7 @@ struct Tuning {
   /// New primaries are let in while fewer tracks than this are ready to step.
   ll ready_target = 1 << 20;
   ll admit_first = 20000;          ///< then at most doubled each beat
+  ll working_set = 1ll << 40;      ///< see `comfortable`
   /// A launch below this was narrowed badly enough to look for a captain.
   ll thin = 1024;
   /// Requests posted ahead for each thread that serves them.
@@ -119,6 +120,10 @@ struct StepRoom {
   }
 };
 
+/// The population the plan works towards: half the table, or `working_set` where the table is larger. A track
+/// more in the table is a track more that every beat passes over, and past a few full launches it buys nothing.
+inline ll comfortable(ll seats_total, const Tuning& t) { return std::min(seats_total / 2, t.working_set); }
+
 struct StepPlan {
   ll take[kStepSpecies][kEnergyBands];
   ll n = 0;            ///< steps
@@ -136,7 +141,7 @@ inline StepPlan plan_steps(const Census& c, ll seats_free, ll seats_total, const
                            const Tuning& t, const Rules& rules) {
   StepPlan p;
   for (auto& s : p.take) { std::fill(s, s + kEnergyBands, 0); }
-  p.low_first = rules.lowest_energy_first && c.used > seats_total / 2;
+  p.low_first = rules.lowest_energy_first && c.used > comfortable(seats_total, t);
   ll left[kNumRooms];
   for (int k = 0; k < kNumRooms; ++k) { left[k] = room.free[k]; }
   ll cap = t.launch_cap;
@@ -183,9 +188,10 @@ inline ll plan_seating(ll waiting, ll seats_free, ll seats_total, bool steps_pos
 /// one giant shower would then hold back every event after it.
 inline ll plan_admission(ll waiting, ll ready, const Census& c, ll seats_free, ll seats_total,
                          ll last_admitted, const Tuning& t) {
-  if (waiting <= 0 || ready >= t.ready_target || c.used >= seats_total / 2) { return 0; }
+  const ll full = comfortable(seats_total, t);
+  if (waiting <= 0 || ready >= t.ready_target || c.used >= full) { return 0; }
   const ll ramp = std::max(t.admit_first, 2 * last_admitted);
-  return std::max<ll>(0, std::min({waiting, ramp, seats_total / 2 - c.used, seats_free,
+  return std::max<ll>(0, std::min({waiting, ramp, full - c.used, seats_free,
                                    t.ready_target - ready}));
 }
 

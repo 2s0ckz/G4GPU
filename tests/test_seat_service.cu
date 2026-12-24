@@ -51,7 +51,7 @@ seats::Track Submitted(const Primary<double>& p, int pdg, int serial) {
 
 /// One thread: `open` events in flight, the run's events `me`, `me + of`, ...
 void Serve(seats::Service& s, const std::vector<Primary<double>>& prim, int pdg, int me, int of, int open,
-           bool hits, int keyed, unsigned int seed, const std::vector<int>& scorer_of, int scorers, bool wrong,
+           bool hits, int keyed, unsigned int seed, const std::vector<int>& scorer_of, int scorers, int swapped,
            std::vector<double>* dose,
            std::vector<int>* bad_marks) {
   const int n = static_cast<int>(prim.size());
@@ -65,7 +65,7 @@ void Serve(seats::Service& s, const std::vector<Primary<double>>& prim, int pdg,
       seats::EventSlot e;
       if (s.open_event(static_cast<std::uint64_t>(next), &e) != seats::Answer::kOk) { break; }
       seats::Track t = Submitted(prim[static_cast<std::size_t>(next)], pdg, next);
-      if (wrong && next == 5) { t.serial = 4; }
+      if (next == swapped) { t.serial = static_cast<std::uint64_t>(next) ^ 1u; }
       if (keyed > 0) {  // the same key said outright, by a newborn that carries its parent's step number
         t.key = seed ^ static_cast<unsigned int>(next);
         t.step = 5;
@@ -180,6 +180,11 @@ int main(int argc, char** argv) {
     Keep keep;
     std::vector<double> sum, sq;
     engine.BeamOn(n, prim.data(), kSeed, sum, sq, vis::TrajectoryBuffer{}, &keep, 0);
+    // An event that reaches a scorer: with any other the swap goes unseen (event 5, the first choice, did).
+    int swapped = -1;
+    for (std::size_t i = 0; wrong && swapped < 0 && i < keep.dose.size(); ++i) {
+      if (keep.dose[i] > 0) { swapped = static_cast<int>(i) / keep.scorers; }
+    }
     for (const int way : {0, 1, 2}) {
       const bool hits = way == 1;
       const int keyed = (way == 2) ? (parent_step ? 2 : 1) : 0;
@@ -196,7 +201,7 @@ int main(int argc, char** argv) {
         std::vector<std::thread> t;
         for (int k = 0; k < 4; ++k) {
           t.emplace_back(Serve, std::ref(*service), std::cref(prim), b.pdg, k, 4, 1000, hits, keyed, kSeed,
-                         std::cref(scorer_of), keep.scorers, wrong, &dose, &marks);
+                         std::cref(scorer_of), keep.scorers, swapped, &dose, &marks);
         }
         for (std::thread& x : t) { x.join(); }
         service->finish(&ledger);
