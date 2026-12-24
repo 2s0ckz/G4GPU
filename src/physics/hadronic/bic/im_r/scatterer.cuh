@@ -118,6 +118,9 @@ __host__ __device__ inline double scatterer_cross_section(
                                       ref.collision.xsec);
   }
   if (channel != 1) { return 0.0; }
+  if (is_other_meson(pdg1) || is_other_meson(pdg2)) {
+    return other_meson_cross_section(pdg1, pdg2, pdg1_mass, pdg2_mass, (p1 + p2).mag(), ref.meson.xsec);
+  }
   if (mb == nullptr || !mb->built) {
     ref.meson_baryon = true;
     ref.pdg1 = pdg1;

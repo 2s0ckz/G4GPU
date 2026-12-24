@@ -334,6 +334,42 @@ __host__ __device__ inline int meson_baryon_select(const double* partial, Rng& r
   return -1;
 }
 
+/// A meson that is no pion: rho, omega, eta, K, K*, f2, the daughters of the cascade's resonances. Of the composite's two
+/// components only the elastic one is in charge, so its 32-point buffer holds nothing but `G4XMesonBaryonElastic` at the
+/// nodes, and the two nodes around sqrt(s) are computed when they are asked for: a buffer for each such meson
+/// would be 20 more tables for collisions that are rare. `G4XPDGElastic` begins at 2 GeV/c, so there are none below 1.5 GeV
+/// of kinetic energy or so. docs/RISK.md V961.
+///
+/// The node puts the kinetic energy on the lighter one, which for an f2 or a phi is the nucleon.
+__host__ __device__ inline bool is_other_meson(int pdg) {
+  const int c = (pdg < 0) ? -pdg : pdg;
+  return c > 100 && c < 1000000 && (c / 1000) % 10 == 0 && (c / 10) % 100 != 0 && c != kPdgPiPlus && c != kPdgPiZero;
+}
+
+__host__ __device__ __noinline__ inline double other_meson_cross_section(int pdg1, int pdg2, double m1, double m2,
+                                                                         double sqrt_s, XsecRefusal& ref) {
+  int i = 0;
+  double above = 0.0;
+  for (; i < kBufferPoints; ++i) {
+    above = buffer_sqrt_s(m1, m2, i);
+    if (above > sqrt_s) { break; }
+  }
+  if (i == kBufferPoints) { return 0.0; }  // above the grid: y1 is still 0
+  if (i == 0) { i = 1; }
+  const double m_pi = 139.5701 * u::MeV<double>();  // G4PionPlus.cc
+  const double m_p = u::proton_mass_c2<double>();
+  const double x1 = buffer_sqrt_s(m1, m2, i - 1);
+  const double x2 = buffer_sqrt_s(m1, m2, i);
+  const auto node = [&](double x) {
+    return x_meson_baryon_elastic(pdg1, pdg2, m1, m2, LorentzVector(Vec3d{0.0, 0.0, 0.0}, x),
+                                  LorentzVector(Vec3d{0.0, 0.0, 0.0}, 0.0), m_pi, m_p, ref);
+  };
+  const double y1 = node(x1);
+  if (y1 < 0.01 * millibarn()) { return 0.0; }
+  const double sigma = y1 + (sqrt_s - x1) * (node(x2) - y1) / (x2 - x1);
+  return (sigma < 0.0) ? 0.0 : sigma;
+}
+
 }  // namespace g4gpu::bic::imr
 
 #endif

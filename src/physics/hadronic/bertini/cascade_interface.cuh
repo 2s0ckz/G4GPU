@@ -200,16 +200,13 @@ __host__ __device__ inline void collider_deexcite(
       for (int i = 0; i < st.n_products; ++i) {
         const deex::DeexProduct& p = pws.products[i];
         // `addOutgoingParticles(G4ReactionProductVector*)` splits on whether the definition has
-        // an INUCL type code: nucleons, pions, kaons and gammas become outgoing PARTICLES and
-        // everything with A > 1 becomes an outgoing NUCLEUS. The momenta arrive in Geant4's MeV.
+        // an INUCL type code, and d, t, He3 and alpha HAVE one (G4InuclElementaryParticle::type): they
+        // become outgoing PARTICLES like the nucleons, are sorted with them and may be tuned in
+        // `setOnShell`; everything heavier becomes an outgoing NUCLEUS (docs/RISK.md V963). The
+        // momenta arrive in Geant4's MeV.
         const LV mom(p.momentum.v * 0.001, p.momentum.e * 0.001);
         const int type = inucl_type_from_pdg(p.pdg);
-        if (p.a > 1 || (p.a == 1 && type == 0)) {
-          if (!co_add_nucleus(global_out, nuclei_fill(mom, p.a, p.z, 0.0))) {
-            res.refusal = InterfaceRefusal::kOverflow;
-            return;
-          }
-        } else if (type != 0) {
+        if (type != 0) {
           if (!co_add_particle(dex_out, type, inucl_store_momentum(mom, type))) {
             res.refusal = InterfaceRefusal::kOverflow;
             return;
@@ -528,8 +525,8 @@ __host__ __device__ inline ApplyResult apply_yourself(
     }
     s.pdg = pdg;
     s.z = static_cast<int>(inucl_type_row(type).charge);
-    s.a = inucl_names_baryon(type);
-    s.mass = real_t(inucl_particle_mass(type) * 1000.0);
+    s.a = inucl_type_row(type).baryon;
+    s.mass = real_t(global_out.particles[i].mass * 1000.0);
     s.kin_energy = real_t(global_out.particles[i].ekin * 1000.0);
     s.direction = Vec3<real_t>{real_t(global_out.particles[i].momentum.v.x),
                                real_t(global_out.particles[i].momentum.v.y),

@@ -275,25 +275,27 @@ inline constexpr int kBufferPoints = kCompositePoints;  // 32
 ///
 /// `aT = theT[tt]*GeV` goes on whichever definition has the smaller PDG mass; the other stays at
 /// rest. Both positions and times are zero and never read.
-__host__ __device__ inline void buffer_sqrt_s_grid(double m_a, double m_b, double* out) {
-  for (int tt = 0; tt < kBufferPoints; ++tt) {
-    const double a_t = composite_T()[tt] * u::GeV<double>();
-    double a_e = m_a;
-    double b_e = m_b;
-    double a_p = 0.0;
-    double b_p = 0.0;
-    if (m_a <= m_b) {
-      a_e += a_t;
-      a_p = std::sqrt(a_e * a_e - m_a * m_a);
-    } else {
-      b_e += a_t;
-      b_p = std::sqrt(b_e * b_e - m_b * m_b);
-    }
-    // Both momenta are along +z, so the sum's invariant mass is built from the scalar sum.
-    const double e = a_e + b_e;
-    const double p = a_p + b_p;
-    out[tt] = std::sqrt(e * e - p * p);
+__host__ __device__ inline double buffer_sqrt_s(double m_a, double m_b, int tt) {
+  const double a_t = composite_T()[tt] * u::GeV<double>();
+  double a_e = m_a;
+  double b_e = m_b;
+  double a_p = 0.0;
+  double b_p = 0.0;
+  if (m_a <= m_b) {
+    a_e += a_t;
+    a_p = std::sqrt(a_e * a_e - m_a * m_a);
+  } else {
+    b_e += a_t;
+    b_p = std::sqrt(b_e * b_e - m_b * m_b);
   }
+  // Both momenta are along +z, so the sum's invariant mass is built from the scalar sum.
+  const double e = a_e + b_e;
+  const double p = a_p + b_p;
+  return std::sqrt(e * e - p * p);
+}
+
+__host__ __device__ inline void buffer_sqrt_s_grid(double m_a, double m_b, double* out) {
+  for (int tt = 0; tt < kBufferPoints; ++tt) { out[tt] = buffer_sqrt_s(m_a, m_b, tt); }
 }
 
 /// `G4CrossSectionBuffer::CrossSection` - the linear search, the three index branches, the

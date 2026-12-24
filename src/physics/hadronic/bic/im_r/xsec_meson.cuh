@@ -21,14 +21,10 @@
 // `pLab` the PDG fit is read at is built from the real kinematics and the reference masses. The
 // species enter only through the ratio.
 //
-// **And the ratio is exactly 1 for every pair this channel can see.** `G4XAqmTotal` depends on
-// nothing but the quark content: the number of strange quarks, the number of non-strange ones,
-// and whether each particle has exactly two. Every meson the cascade produces is a pion (2
-// non-strange partons) and every baryon is a nucleon, a Delta or an N* (3 non-strange partons),
-// so `nMesons` is 1 and both strangeness ratios are 0 for the real pair and for the dummy pair
-// alike, and the two AQM cross sections are the same number. MEASURED against the oracle over
-// every species pair the channel accepts. The ratio is still computed here, because it is what
-// the class computes and because a release that gave BIC a kaon would make it stop being 1.
+// **The ratio is 1 for a pion, and for every meson without strange quarks.** `G4XAqmTotal` depends on nothing but
+// the quark content: the number of strange quarks, the number of others, and whether a particle has two. The cascade
+// also makes rho, omega, eta, K, K* and f2, as daughters of its resonances; they are in charge here like a pion
+// (docs/RISK.md V961). A kaon's ratio is (1 - 0.4)^1.5.
 //
 // ## Two things in G4XAqmTotal that are wrong and cannot bite here
 //
@@ -36,8 +32,7 @@
 // `G4double sRatio1 = sTrk1 / qTrk1;` - so a Lambda (one strange quark, two non-strange) gets
 // 1/2 = 0 where the physical ratio is 0.5, and the `(1 - 0.4*sRatio)` suppression is skipped
 // entirely. Only a particle with at least as many strange quarks as non-strange - a kaon, a Xi,
-// an Omega - gets a non-zero ratio. Every species this cascade reaches has `sTrk = 0`, so the
-// division is 0/3 either way.
+// an Omega - gets a non-zero ratio. A phi has no non-strange quark, so its ratio stays 0.
 //
 // **`G4XAqmElastic` raises a dimensioned quantity to a non-integer power.**
 // `sigma = 0.39 * powA(sigmaTot, 1.5)` with `sigmaTot` in Geant4's internal area units, about
@@ -49,10 +44,7 @@
 //
 // ## REFUSED, by name
 //
-//   * **every strange or heavy species.** `parton_counts` answers for the nucleons, the three
-//     pions and the non-strange baryon resonances, and refuses anything else by PDG code rather
-//     than guessing a quark content. A kaon reaching this file would otherwise silently get
-//     `nq = 0, ns = 0` and an AQM cross section of 40 mb.
+//   * a code with no quark digits, a lepton say. The gamma has its own case below.
 //   * `G4XAqmTotal`'s **gamma** case, which `G4XMesonBaryonElastic` tests for separately and
 //     answers with a zero cross section. That branch IS transcribed, because the test is on the
 //     LIGHTER of the two tracks and a photon is lighter than a pion.
@@ -77,6 +69,7 @@ enum : int { kPdgPiZero = 111, kPdgGamma = 22 };
 __host__ __device__ inline bool parton_counts(int pdg, int& nq, int& ns, XsecRefusal& ref) {
   nq = 0;
   ns = 0;
+  bool n_bad = false;
   switch (pdg) {
     case kPdgProton:
     case kPdgNeutron:
@@ -92,22 +85,20 @@ __host__ __device__ inline bool parton_counts(int pdg, int& nq, int& ns, XsecRef
     default:
       break;
   }
-  // The non-strange baryon resonances: Delta(1232) and every Delta* and N* the collision tree
-  // produces. They are three light quarks like the nucleon, and their PDG codes are the ones
-  // G4CollisionMesonBaryonToResonance looks up by number. Recognised by the rule the encodings
-  // follow rather than by a list of fifty: a baryon's code has |code| >= 1000 with the last
-  // digit 2J+1, and the three quark digits are all 1 or 2 for a non-strange one.
-  int c = (pdg < 0) ? -pdg : pdg;
-  if (c >= 1000) {
-    c /= 10;  // drop 2J+1
-    const int q3 = c % 10;
-    const int q2 = (c / 10) % 10;
-    const int q1 = (c / 100) % 10;
-    if (q1 >= 1 && q1 <= 2 && q2 >= 1 && q2 <= 2 && q3 >= 1 && q3 <= 2) {
-      nq = 3;
-      return true;
+  // Every other hadron, by the quark digits of its code: nq2 nq3 of a meson, nq1 nq2 nq3 of a baryon, before the last digit 2J+1
+  // and behind the digits of its excitation. K0L and K0S, 130 and 310, are one s and one d there too.
+  const int c = ((pdg < 0) ? -pdg : pdg) / 10;
+  const int digit[3] = {c % 10, (c / 10) % 10, (c / 100) % 10};
+  const int n = (digit[2] != 0) ? 3 : 2;
+  for (int i = 0; i < n; ++i) {
+    if (digit[i] == 0 || digit[i] > 6) {
+      nq = ns = 0;
+      n_bad = true;
+      break;
     }
+    if (digit[i] == 3) { ++ns; } else { ++nq; }
   }
+  if (!n_bad) { return true; }
   ref.pair = true;
   ref.pdg1 = pdg;
   return false;

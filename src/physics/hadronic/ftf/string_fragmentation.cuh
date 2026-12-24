@@ -88,6 +88,9 @@ struct StringsWorkspace {
   /// it entered the corrector, which after the resonance resampling is NOT its PDG mass. The
   /// corrector scales momenta and recomputes energies from THESE, so they have to be kept.
   real_t mass[kMaxOut];
+  /// The mass a hadron had when its G4KineticTrack was made: its definition's, before the resonance got a mass of its own. The
+  /// constructor computes the widths of the decay channels from it, and Set4Momentum leaves them (docs/RISK.md V970).
+  double width_mass[kMaxOut];
   int n_out = 0;
 
   int attempts = 0;            ///< FragmentStrings' `attempts`, for the report
@@ -306,6 +309,7 @@ __host__ __device__ inline void ftf_fragment_strings(
                 static_cast<real_t>(d->mass), static_cast<real_t>(d->width),
                 static_cast<real_t>(d->minmass) + real_t(10.0) * units::MeV<real_t>(),
                 static_cast<real_t>(d->mass) + real_t(5.0) * static_cast<real_t>(d->width), rng);
+            ws->width_mass[h] = ws->out[h].momentum.mag();
             const Vec3d p3 = ws->out[h].momentum.v;
             ws->out[h].momentum =
                 Vec4(p3, std::sqrt(g4gpu::mag2(p3) + static_cast<double>(new_mass) *

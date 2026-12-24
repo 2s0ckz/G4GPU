@@ -52,9 +52,8 @@ enum CollisionGenerator : int {
 /// The cross-section buffers `G4CollisionComposite` caches, one entry per pair of particle
 /// DEFINITIONS, owned by the caller because a device kernel cannot allocate one inside the call.
 ///
-/// The set is bounded by the two `IsInCharge`s named in the file header: the only pairs that
-/// reach a composite are (nucleon, nucleon) - four of them - and (pion, nucleon) - six. Nothing
-/// else in the cascade is in charge of anything, so nothing else needs a buffer.
+/// Two nucleons, four pairs, and a pion and a nucleon, six. The other mesons are in charge of an elastic collision too and have no
+/// buffer here: imr::other_meson_cross_section.
 inline constexpr int kNNPairs = 4;
 inline constexpr int kMesonPairs = 6;
 
@@ -166,7 +165,7 @@ __host__ __device__ inline void schedule_decay(BicCascadeState& st, imr::Collisi
                                                int index, Rng& rng, KineticDecayRefusal& dref) {
   const CascadeTrack& t = st.lists.pool[index];
   if (!kinetic_decay_is_short_lived(t.pdg)) { return; }
-  const double life = kinetic_decay_residual_lifetime(t.pdg, t.momentum, rng, dref);
+  const double life = kinetic_decay_residual_lifetime(t.pdg, t.momentum, rng, dref, t.width_mass);
   if (life < 0.0) { return; }
   imr::ScatterRefusal cref;
   colls.add(st.current_time + life, index, -1, kGenDecay, cref);
@@ -348,7 +347,7 @@ __host__ __device__ inline CollisionProducts collision_final_state(
     in.creator_model_id = pro.creator_model_id;
     DecayTrack products[imr::kDecayMaxDaughters];
     KineticDecayRefusal dref;
-    const int n = kinetic_decay_one(in, products, rng, dref);
+    const int n = kinetic_decay_one(in, products, rng, dref, pro.width_mass);
     if (dref.any()) {
       ref.unknown_species = ref.unknown_species || dref.unknown_species;
       ref.refused_pdg = dref.refused_pdg;
@@ -441,6 +440,13 @@ __host__ __device__ inline CollisionProducts collision_final_state(
                                         CascadeSpecies::iso3_of(pro.pdg),
                                         CascadeSpecies::iso3_of(tgt.pdg), buf.meson[slot], rng,
                                         sref);
+  } else if (imr::is_other_meson(pro.pdg)) {
+    if (dead(nullptr)) {
+      out.empty_final_state = true;
+      return out;
+    }
+    fs = imr::other_meson_final_state(pro.pdg, tgt.pdg, pro.momentum, tgt.momentum, pro.actual_mass(), tgt.actual_mass(),
+                                      pro.pdg_mass, tgt.pdg_mass, rng, sref);
   } else {
     const int slot = ensure_nn_buffer(buf, chans, n_chan, pro.pdg, tgt.pdg, pro.pdg_mass,
                                       tgt.pdg_mass, ref);
@@ -469,6 +475,7 @@ __host__ __device__ inline CollisionProducts collision_final_state(
     if (elastic) {
       // A COPY of the entrance track, momentum replaced. Everything else is inherited.
       t = (i == 0) ? pro : tgt;
+      if (i == 0 && t.width_mass == 0.0 && imr::is_other_meson(t.pdg)) { t.width_mass = pro.actual_mass(); }
       t.momentum = fs.p[i];
     } else {
       t = CascadeTrack{};

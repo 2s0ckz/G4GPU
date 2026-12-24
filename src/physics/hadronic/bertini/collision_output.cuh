@@ -129,7 +129,7 @@ struct InuclNucleus {
 /// before `setMass`), so what is preserved across the call is |p|, not the energy - the momentum
 /// is put on the new mass shell.
 __host__ __device__ inline void nuclei_set_excitation(InuclNucleus& n, double e_MeV) {
-  const double emass = inucl_nuclei_mass(n.a, n.z) + e_MeV * 0.001;
+  const double emass = inucl_nuclei_mass(n.a, n.z) + e_MeV / 1000.0;
   const double ekin_new =
       (n.ekin == 0.0) ? 0.0
                       : std::sqrt(emass * emass + n.ekin * (2.0 * n.mass + n.ekin)) - emass;
@@ -150,7 +150,7 @@ __host__ __device__ inline InuclNucleus nuclei_fill(const LV& mom, int a, int z,
   n.a = a;
   n.z = z;
   n.mass = inucl_nuclei_mass(a, z);
-  n.momentum = inucl_store_momentum_mass(mom, n.mass, &n.ekin);
+  n.momentum = inucl_store_momentum_mass(mom, n.mass, &n.ekin, &n.mass);
   n.excitons.clear();
   nuclei_set_excitation(n, exc_MeV);
   return n;
@@ -160,7 +160,7 @@ __host__ __device__ inline InuclNucleus nuclei_fill(const LV& mom, int a, int z,
 /// the dynamical mass it stores against is the one the nucleus already has (ground state plus
 /// whatever excitation was set), not the ground-state mass.
 __host__ __device__ inline void nuclei_set_momentum(InuclNucleus& n, const LV& mom) {
-  n.momentum = inucl_store_momentum_mass(mom, n.mass, &n.ekin);
+  n.momentum = inucl_store_momentum_mass(mom, n.mass, &n.ekin, &n.mass);
 }
 
 // =============================================================================================
@@ -172,7 +172,13 @@ struct OutgoingParticle {
   int type = 0;
   LV momentum;
   double ekin = 0.0;   ///< the STORED kinetic energy, which is what G4ParticleLargerEkin reads
+  double mass = 0.0;   ///< the dynamical mass in GeV, up to 10 keV and more off the definition's (V963)
 };
+
+/// G4InuclParticle::setMomentum on a particle of the list.
+__host__ __device__ inline void co_set_momentum(OutgoingParticle& p, const LV& mom) {
+  p.momentum = inucl_store_momentum_mass(mom, p.mass, &p.ekin, &p.mass);
+}
 
 /// G4CollisionOutput's three lists, with capacities.
 ///
@@ -232,7 +238,8 @@ __host__ __device__ inline bool co_add_particle(CollisionOutput& o, int type, co
   OutgoingParticle& p = o.particles[o.n_particles++];
   p.type = type;
   p.momentum = mom;
-  p.ekin = inucl_stored_kinetic_energy(mom, type);
+  p.mass = inucl_particle_mass(type);
+  inucl_store_momentum_mass(mom, p.mass, &p.ekin, &p.mass);
   return true;
 }
 
@@ -320,8 +327,8 @@ __host__ __device__ inline int co_total_strangeness(const CollisionOutput& o) {
 /// setRemainingExitationEnergy - the total excitation still carried by the output, in GeV.
 __host__ __device__ inline void co_set_remaining_excitation(CollisionOutput& o) {
   o.eex_rest = 0.0;
-  for (int i = 0; i < o.n_nuclei; ++i) { o.eex_rest += o.nuclei[i].exc_MeV * 0.001; }
-  if (o.has_recoil_fragment) { o.eex_rest += o.recoil_fragment.excitation * 0.001; }
+  for (int i = 0; i < o.n_nuclei; ++i) { o.eex_rest += o.nuclei[i].exc_MeV / 1000.0; }
+  if (o.has_recoil_fragment) { o.eex_rest += o.recoil_fragment.excitation / 1000.0; }
 }
 
 // =============================================================================================
@@ -465,7 +472,7 @@ __host__ __device__ inline void balance_collide(CascadeBalance& b, const Balance
     }
   }
   if (nelec > 0) {
-    b.initial += LV(Vec3d{0.0, 0.0, 0.0}, el_mass * 0.001);
+    b.initial += LV(Vec3d{0.0, 0.0, 0.0}, el_mass / 1000.0);
     b.initial_charge -= nelec;
   }
 
@@ -572,7 +579,7 @@ __host__ __device__ inline deex::Fragment recoil_make_fragment(const RecoilState
   deex::Fragment f;
   f.z = r.z;
   f.a = r.a;
-  const double frag_mass = inucl_nuclei_mass(r.a, r.z) + r.excitation_MeV * 0.001;
+  const double frag_mass = inucl_nuclei_mass(r.a, r.z) + r.excitation_MeV / 1000.0;
   const LV mom = lv_set_vect_m(r.momentum.v, frag_mass);
   // `SetMomentum(fragMom*GeV)` - the fragment is in Geant4's MeV from here on.
   f.set_za_and_momentum(LV(mom.v * 1000.0, mom.e * 1000.0), r.z, r.a);
@@ -858,8 +865,7 @@ __host__ __device__ inline void co_set_on_shell(CollisionOutput& o, const LV& bu
     for (int ip = o.n_particles - 1; ip >= 0; --ip) {
       if (o.particles[ip].ekin + enc > 0.0) {
         const LV last = o.particles[ip].momentum + o.mom_non_cons;
-        o.particles[ip].momentum = inucl_store_momentum(last, o.particles[ip].type,
-                                                        &o.particles[ip].ekin);
+        co_set_momentum(o.particles[ip], last);
         break;
       }
     }
@@ -886,7 +892,7 @@ __host__ __device__ inline void co_set_on_shell(CollisionOutput& o, const LV& bu
   bool need_hard_tuning = true;
   // See note 1: `/ GeV` where the comment asks for MeV, so this is a MILLIONTH of the imbalance
   // in MeV. Transcribed as written - `* 1000.0` would be the intended conversion.
-  const double encMeV = o.mom_non_cons.e * 0.001;
+  const double encMeV = o.mom_non_cons.e / 1000.0;
   if (o.has_recoil_fragment) {
     const double eex = o.recoil_fragment.excitation;
     if (eex > 0.0 && eex + encMeV >= 0.0) {
@@ -922,10 +928,8 @@ __host__ __device__ inline void co_set_on_shell(CollisionOutput& o, const LV& bu
   LV mom1 = o.particles[t1].momentum;
   LV mom2 = o.particles[t2].momentum;
   if (!co_tune_selected_pair(mom1, mom2, axis, o.mom_non_cons)) { return; }
-  o.particles[t1].momentum = inucl_store_momentum(mom1, o.particles[t1].type,
-                                                  &o.particles[t1].ekin);
-  o.particles[t2].momentum = inucl_store_momentum(mom2, o.particles[t2].type,
-                                                  &o.particles[t2].ekin);
+  co_set_momentum(o.particles[t1], mom1);
+  co_set_momentum(o.particles[t2], mom2);
 
   out_mom = co_total_momentum(o);
   // std::sort(outgoingParticles, G4ParticleLargerEkin()) - descending STORED kinetic energy.
@@ -989,9 +993,7 @@ __host__ __device__ inline void co_boost_to_lab(CollisionOutput& o, const Lorent
                                                 bool& undefined) {
   undefined = false;
   for (int i = 0; i < o.n_particles; ++i) {
-    o.particles[i].momentum =
-        inucl_store_momentum(co_boost_one(o.particles[i].momentum, lc, undefined),
-                             o.particles[i].type, &o.particles[i].ekin);
+    co_set_momentum(o.particles[i], co_boost_one(o.particles[i].momentum, lc, undefined));
   }
   // std::sort(outgoingParticles, G4ParticleLargerEkin()) - here, between the two loops.
   for (int i = 1; i < o.n_particles; ++i) {

@@ -707,8 +707,8 @@ __host__ __device__ inline void nm_initialize_cascad_nucleus(
   if (!(double(ab) < kMaxAForCascad)) { return; }   // compound nucleus; both lists stay empty
   if (ab > BertiniWorkspace::kMaxIonBulletA) { return; }
 
-  const double benb = inucl_binding_energy(ab, zb) * 0.001 / double(ab);
-  const double bent = inucl_binding_energy(at, zt) * 0.001 / double(at);
+  const double benb = inucl_binding_energy(ab, zb) / 1000.0 / double(ab);
+  const double bent = inucl_binding_energy(at, zt) / 1000.0 / double(at);
   const double ben = (benb < bent) ? bent : benb;
   if (!(bullet_stored_ekin / double(ab) > kEkinCut * ben)) { return; }
 

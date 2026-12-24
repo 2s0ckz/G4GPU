@@ -809,7 +809,12 @@ inline constexpr int kSlotInitialCap = 256;      ///< one track per projectile n
 /// summarises) needs at most 134 there, and more than 128 in 36 of the 20,000 - the port's 39 is
 /// the same tail. No other of the 49 ion cases needs more than 112. 134 with a quarter more, to a
 /// multiple of 8, is 168; past it the overflow is still refused by name (`BlirRefusal::capacity`).
-inline constexpr int kBlirMaxSecondaries = 168;
+///
+/// 512 SINCE V962. That campaign ends at 1 GeV per nucleon and at iron targets, but QBBC gives this model the ions up to 6 GeV per
+/// nucleon and on any target. There Geant4's own reactions between 1 and 6 GeV per nucleon need up to 215 for C12 and O16
+/// and up to 319 for Fe56 (6,000 of them, on Fe56 to Pb208, by ref/version_diff/dump_blir.cc); 168 refused 271 of the 1,523 of Fe56. 512 is what
+/// `Propagate` may return (`kSlotProductCap`).
+inline constexpr int kBlirMaxSecondaries = 512;
 using BlirFinalState = physics::hadronic::HadFinalState<double, kBlirMaxSecondaries>;
 
 /// `G4BinaryLightIonReaction::ApplyYourself`, both arms.
