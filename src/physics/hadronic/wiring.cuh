@@ -722,8 +722,23 @@ __host__ __device__ inline void book_refusal(const HadronicRefusalBooks& books,
 /// The three flags are the `/process/inactivate` equivalents for what P8 adds, and they exist
 /// for the same reason `ProcessFlags` does: a study switch, not a physics choice. All on is the
 /// configuration the like-for-like table is measured in.
+/// ROOM IS ASKED FOR WHEN IT IS KNOWN HOW MUCH (docs/RISK.md V1191, V1015). The products of a reaction are counted only once it is made, and
+/// no limit below `kInteractionSecondaryCap` is proven; with that many places held for each, a round had 251 reactions at the most. So a reaction
+/// that is made, and has written nothing yet, adds its products and one more, for a projectile that goes on, to `*claimed`. Past `capacity`
+/// it takes them back, writes back[(*n_back)++] = its index among the items the round was given, and leaves NO trace: no product, no deposit, no book,
+/// no hook. It will be the same reaction again, from its own key. One that has its places adds one to `*made`.
+/// The first to ask always gets them while `kInteractionSecondaryCap` and one are free, so every round makes one at least.
+struct RoomClaim {
+  int* claimed = nullptr;  ///< null: nobody asks, as in the two-copy loop and for the captain
+  int capacity = 0;
+  int* made = nullptr;
+  int* n_back = nullptr;
+  int* back = nullptr;     ///< as long as the round
+};
+
 template <typename real_t>
 struct HadronicWiring {
+  RoomClaim room{};
   HadronicStage stage = HadronicStage::kStage1;
   /// P22: how `G4NeutronGeneralProcess` charges a step. Read by `step_neutral` in the final
   /// stage only; see `NeutronGeneralOrder`.

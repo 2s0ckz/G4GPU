@@ -84,6 +84,9 @@ class Table {
   virtual ll filed(Work w) const = 0;
   /// Entries the device would like in one launch of this kind.
   virtual ll react_width(Work w) const = 0;
+  /// The run's rounds: products over the places expected for them, the largest; and the reactions that found no place and were made again.
+  virtual double fullest_round() const { return 0; }
+  virtual ll sent_back() const { return 0; }
   /// Runs up to `n` waiting requests on the device and stages their products, all of a reaction's or none.
   /// Returns how many were published; the others stay filed and will do the same again. At least
   /// one is, whenever `staging_room() >= Tuning::max_device_products`.
@@ -382,7 +385,16 @@ class SeatLoop {
                   1e3 * cost_[k].fixed, 1e6 * cost_[k].each, 1e6 * o_.host_seconds(static_cast<Work>(k)),
                   static_cast<unsigned long long>(b.by_device), static_cast<unsigned long long>(b.by_host),
                   static_cast<unsigned long long>(b.deepest));
+      for (int d = 0; d < 10; ++d) {
+        const RoundsOf& r = by_size_[k][d];
+        if (r.rounds > 0) {
+          std::printf("      %7lld rounds of %6lld and more: %9lld reactions, %7.3f s, %8.2f us each\n", r.rounds, 1LL << (2 * d), r.n, r.seconds,
+                      1e6 * r.seconds / static_cast<double>(r.n));
+        }
+      }
     }
+    std::printf("  the fullest round of 16 or more: %.0f%% of the places expected for its products; %lld reactions found none and were made again\n",
+                100 * t_.fullest_round(), t_.sent_back());
   }
   const StopReport& stop() const { return stop_; }
   void stop_now(const StopReport& s) {
@@ -674,6 +686,11 @@ class SeatLoop {
       if (done > 0) {
         moved_ = true;
         age_[k] = 0;
+        int d = 0;
+        while (d < 9 && (done >> (2 * d + 2)) > 0) { ++d; }
+        by_size_[k][d].rounds += 1;
+        by_size_[k][d].n += done;
+        by_size_[k][d].seconds += seconds;
         // Not the first: the driver loads the kernels, the lanes are made and the stack gets its reserve in it, half a second for four
         // reactions. Taken for the price of a round it was more than any queue could save, and the card never got a second one.
         if (rounds_of_[k]++ > 0 || !rules_.first_round_is_not_a_price) {
@@ -738,6 +755,10 @@ class SeatLoop {
   RoundCost cost_[kNumWork];
   double last_round_[kNumWork] = {}, last_seconds_[kNumWork] = {};
   long long rounds_of_[kNumWork] = {};
+  struct RoundsOf {
+    ll rounds = 0, n = 0;
+    double seconds = 0;
+  } by_size_[kNumWork][10];
   double first_seconds_[kNumWork] = {};
   Work device_order_[kNumReactions] = {kDeviceOrder[0], kDeviceOrder[1], kDeviceOrder[2], kDeviceOrder[3],
                                        kDeviceOrder[4], kDeviceOrder[5], kDeviceOrder[6]};

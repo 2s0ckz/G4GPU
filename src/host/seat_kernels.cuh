@@ -78,6 +78,10 @@ struct SeatBlock {
   int n_free, last_used, below_first, n_wide, n_new, n_host;
   int counts[kSeatBuckets];
 };
+/// had::RoomClaim's counters of one round.
+struct RoundBlock {
+  int claimed, made, n_back;
+};
 
 /// What the captain's launch left behind.
 struct CaptainBlock {

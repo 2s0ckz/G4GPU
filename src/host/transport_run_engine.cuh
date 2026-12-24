@@ -2150,6 +2150,14 @@ void TransportEngine<real_t, StepHook>::LendSeats(SeatEngine<real_t, StepHook>* 
   e->killed_n = d_killed_n_;
   e->pool = interaction_pool_.ok ? interaction_pool_.d_pool : nullptr;
   e->pool_slots = n_interaction_slots_;
+  e->flat_lanes[0] = flat_pool_().ok() ? flat_pool_().lanes : 0;
+  e->flat_lanes[1] = flat_ion_pool_().ok() ? flat_ion_pool_().lanes : 0;
+  // No isotope that is found in nature has more than 2.6 Z + 4 nucleons (deuterium 2, U-238).
+  for (const auto& m : h_mats_) {
+    double z = 0;
+    for (int i = 0; i < m.n_elements; ++i) { z = std::max(z, static_cast<double>(m.z[i])); }
+    e->nucleons.push_back(static_cast<int>(2.6 * z + 4));
+  }
   e->arena = d_track_arena_;
   e->arena_bytes = 2 * arena_half_;
   e->threads = threads_;

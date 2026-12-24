@@ -54,6 +54,8 @@ struct SeatEngine {
   int* killed_n = nullptr;
   const had::InteractionPool<real_t>* pool = nullptr;
   int pool_slots = 0;
+  int flat_lanes[2] = {0, 0};  ///< reactions that run side by side on the flat path: Binary, light-ion; 0: they run on the pool's slots
+  std::vector<int> nucleons;   ///< by material: no nucleus in it has more
   /// Runs `n` hadronic reactions, their products appended to the buffer. The engine's own drain, which knows
   /// which of its pools and which path (flat or a thread a reaction) serves each model.
   std::function<void(const had::PendingInteraction<real_t>*, int, TrackBuffer<real_t>,
@@ -300,6 +302,8 @@ class SeatTable final : public seats::Table {
     sums_.free();
 #endif
     cudaFree(d_block_);
+    cudaFree(d_round_);
+    cudaFree(d_back_);
     cudaFree(d_captain_);
     cudaFree(d_layout_);
     cudaFree(d_wide_);
@@ -673,11 +677,39 @@ class SeatTable final : public seats::Table {
     if (w == seats::Work::kHostTrack) { return static_cast<ll>(host_tracks_.size()); }
     return static_cast<ll>(filed_[static_cast<int>(w)].size());
   }
-  ll react_width(seats::Work) const override { return e_.pool_slots; }
+  /// The kinds whose kernels ask for their places (had::RoomClaim), a bit each. The others get `max_device_products` each before they start.
+  static constexpr unsigned kAsksForRoom = 0u;
+  static bool asks(seats::Work w) { return (kAsksForRoom >> static_cast<int>(w)) & 1u; }
+  /// As many as run side by side, if the staging buffer is expected to hold the products of so many like the next one.
+  ll react_width(seats::Work w) const override {
+    const int lanes = w == seats::Work::kBinary ? e_.flat_lanes[0] : w == seats::Work::kLightIon ? e_.flat_lanes[1] : 0;
+    const std::vector<Pending>& q = filed_[static_cast<int>(w)];
+    if (lanes <= 0) { return e_.pool_slots; }
+    const ll each = !asks(w) ? tune_.max_device_products : q.empty() ? 1 : places_for(q.back());
+    return std::clamp<ll>((staging_.view.capacity - tune_.max_device_products) / each, 1, lanes);
+  }
+  /// Products expected of one reaction at the most: every nucleon of the target and of the projectile alone, a pion for each 100 MeV, 16 photons and
+  /// electrons (P61). NOT a limit, for a cascade of photons has none. It only says how many are worth starting; who finds no place comes again.
+  ll places_for(const Pending& p) const {
+    if (guess_ > 0) { return guess_; }
+    int target = 0;
+    if (p.material >= 0 && p.material < static_cast<int>(e_.nucleons.size())) {
+      target = e_.nucleons[static_cast<std::size_t>(p.material)];
+    } else {
+      for (int a : e_.nucleons) { target = std::max(target, a); }
+    }
+    const double mass = p.species == ParticleType::kGenericIon ? 940.0 * ion_a_of(p.track.ion_za)
+                                                              : static_cast<double>(particle_def<real_t>(p.species).mass);
+    return static_cast<ll>(target + std::ceil(mass / 930.0) + static_cast<double>(p.track.ekin) / 100.0) + 16;
+  }
+  double fullest_round() const override { return fullest_; }
+  ll sent_back() const override { return sent_back_; }
 
   ll react(seats::Work w, ll n, bool low_first, double* seconds) override {
     std::vector<Pending>& q = filed_[static_cast<int>(w)];
-    n = std::min({n, static_cast<ll>(q.size()), staging_room() / tune_.max_device_products});
+    n = std::min(n, static_cast<ll>(q.size()));
+    if (staging_room() < tune_.max_device_products) { return 0; }
+    if (!asks(w)) { n = std::min(n, staging_room() / tune_.max_device_products); }
     if (hit_places_ > 0) { n = std::min<ll>(n, hit_places_ - h_.hits); }
     if (spill_ > 0) {  // before the launch, never within it: the parts are read while it writes them
       if (sums_.room() < adds_per_step() * n) { make_room(); }
@@ -685,12 +717,26 @@ class SeatTable final : public seats::Table {
     }
     if (n <= 0) { return 0; }
     order(&q, low_first);
+    ll expected = 0;
+    if (asks(w)) {
+      ll fits = 0;
+      for (; fits < n; ++fits) {
+        const ll more = places_for(q[q.size() - 1 - static_cast<std::size_t>(fits)]);
+        if (fits > 0 && expected + more > staging_room()) { break; }
+        expected += more;
+      }
+      n = fits;
+    }
     const auto t0 = std::chrono::steady_clock::now();
     const ll before = staged_;
-    if (!run_reactions(w, q.data() + (q.size() - static_cast<std::size_t>(n)), static_cast<int>(n),
-                       e_.wiring, staging_.view)) {
-      return 0;
-    }
+    const std::size_t first = q.size() - static_cast<std::size_t>(n);
+    const had::HadronicWiring<real_t>& wiring = asks(w) ? with_room(static_cast<int>(n)) : e_.wiring;
+    if (!run_reactions(w, q.data() + first, static_cast<int>(n), wiring, staging_.view)) { return 0; }
+    // Who found no place stays filed, as it was: only what is made is counted off below.
+    back_.clear();
+    if (asks(w) && !take_back(static_cast<int>(n))) { return 0; }
+    const ll asked = n;
+    n -= static_cast<ll>(back_.size());
     int counts[2] = {};  // staged, staging_overflow
     G4GPU_CUDA_CHECK(cudaMemcpy(counts, &d_block_->staged, sizeof counts, cudaMemcpyDeviceToHost));
     settle_sums();
@@ -708,15 +754,26 @@ class SeatTable final : public seats::Table {
                                                        d_live_ + made_at_);
         }
       }
-      for (ll i = 0; i < n; ++i) { uncount(q[q.size() - 1 - static_cast<std::size_t>(i)].track.event, 1); }
     }
+    // Out of the queue goes what was made, in the order that was there.
+    std::size_t keep = first, next = 0;
+    for (ll i = 0; i < asked; ++i) {
+      const std::size_t at = first + static_cast<std::size_t>(i);
+      if (next < back_.size() && back_[next] == static_cast<int>(i)) {
+        if (keep != at) { q[keep] = q[at]; }
+        ++keep, ++next;
+      } else {
+        uncount(q[at].track.event, 1);
+      }
+    }
+    if (expected > 0 && asked >= 16) { fullest_ = std::max(fullest_, static_cast<double>(made) / static_cast<double>(expected)); }
     seats::Ledger::Queue& b = books.queue[static_cast<int>(w)];
     b.by_device += static_cast<std::uint64_t>(n);
     b.products += static_cast<std::uint64_t>(made);
     // A projectile that goes on is among them, as a track ended and one born.
     books.born += static_cast<std::uint64_t>(made);
     books.ended += static_cast<std::uint64_t>(n);
-    q.resize(q.size() - static_cast<std::size_t>(n));
+    q.resize(keep);
     *seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     return n;
   }
@@ -1460,6 +1517,45 @@ class SeatTable final : public seats::Table {
 
   /// Runs `n` filed reactions of one kind, their products appended to `out`. The queue is empty between
   /// launches, so its own memory carries them there.
+  /// The wiring for a round whose reactions ask for their places.
+  const had::HadronicWiring<real_t>& with_room(int n) {
+    const RoundBlock b{static_cast<int>(staged_), 0, 0};
+    if (d_round_ == nullptr) { G4GPU_CUDA_CHECK(cudaMalloc(&d_round_, sizeof(RoundBlock))); }
+    if (n > back_room_) {
+      cudaFree(d_back_);
+      back_room_ = std::max(n, 4096);
+      G4GPU_CUDA_CHECK(cudaMalloc(&d_back_, sizeof(int) * static_cast<std::size_t>(back_room_)));
+    }
+    G4GPU_CUDA_CHECK(cudaMemcpy(d_round_, &b, sizeof b, cudaMemcpyHostToDevice));
+    round_wiring_ = e_.wiring;
+    round_wiring_.room = {&d_round_->claimed, staging_.view.capacity, &d_round_->made, &d_round_->n_back, d_back_};
+    return round_wiring_;
+  }
+  /// `back_`: the items of the round that were not made, ascending. The kernels say of each reaction that it was made or that it was not, so
+  /// one that is neither is lost, and one that is both was made twice.
+  bool take_back(int n) {
+    RoundBlock b{};
+    G4GPU_CUDA_CHECK(cudaMemcpy(&b, d_round_, sizeof b, cudaMemcpyDeviceToHost));
+    back_.assign(static_cast<std::size_t>(std::clamp(b.n_back, 0, n)), 0);
+    if (!back_.empty()) { G4GPU_CUDA_CHECK(cudaMemcpy(back_.data(), d_back_, sizeof(int) * back_.size(), cudaMemcpyDeviceToHost)); }
+    std::sort(back_.begin(), back_.end());
+#ifdef G4GPU_SEATS_SABOTAGE
+    if (lose_host_ == 31 && !back_.empty()) { back_.pop_back(), lose_host_ = 0; }
+#endif
+    const bool twice = std::adjacent_find(back_.begin(), back_.end()) != back_.end();
+    if (twice || b.made + static_cast<int>(back_.size()) != n || (!back_.empty() && (back_.front() < 0 || back_.back() >= n))) {
+      std::printf("\na round of %d reactions: %d made, %d of them without a place\n", n, b.made, static_cast<int>(back_.size()));
+      unbalanced("reactions made and sent back are not those of the round");
+      return false;
+    }
+    if (b.made == 0) {
+      broken_ = "no reaction of a round found a place, and there was room for the largest";
+      return false;
+    }
+    sent_back_ += static_cast<ll>(back_.size());
+    return true;
+  }
+  bool run_reactions(seats::Work w,
   bool run_reactions(seats::Work w, const Pending* items, int n, const had::HadronicWiring<real_t>& wiring,
                      const TrackBuffer<real_t>& out) {
     if (!is_em_extra(static_cast<int>(w))) {
@@ -2059,6 +2155,14 @@ class SeatTable final : public seats::Table {
   /// G4GPU_SEATS_GRANT narrows this too: the test that a step given back is right needs steps to be short here.
   int flow_children_ = seat_env("G4GPU_SEATS_GRANT", 0) > 0 ? seat_env("G4GPU_SEATS_GRANT", 0) : kFlowChildren;
   ll seated_ = 0, new_ = 0;  ///< for the ledger: tracks that should be in the ordinary seats, and born ones
+  RoundBlock* d_round_ = nullptr;
+  int* d_back_ = nullptr;
+  int back_room_ = 0;
+  std::vector<int> back_;
+  had::HadronicWiring<real_t> round_wiring_{};
+  double fullest_ = 0;
+  ll sent_back_ = 0;
+  int guess_ = seat_env("G4GPU_SEATS_ROOM_GUESS", 0);  ///< for the test: places expected of every reaction, so few that many find none
   SeatBlock* d_block_ = nullptr;
   CaptainBlock* d_captain_ = nullptr;
   SeatLayout* d_layout_ = nullptr;
