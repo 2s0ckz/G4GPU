@@ -23164,6 +23164,14 @@ water). L = 5 and 15 agree (e+ 100 MeV: +0.187 +- 0.005, +0.191 +- 0.003%), so t
 | e+ 100 MeV, water | 15 | +0.191 +- 0.003% | |
 | e- 1 GeV, water | 15 | -0.075 +- 0.001% | +0.37% (+2.9) |
 | e+ 1 GeV, water | 15 | -0.078 +- 0.002% | |
+| gamma 100 MeV, bone | 4 | +0.098 +- 0.004% | -0.03% (-0.2) |
+| e- 1 GeV, bone | 4 | -0.091 +- 0.003% | +0.11% (+0.7) |
+| gamma 1 GeV, bone | 4 | -0.052 +- 0.004% | +0.07% (+0.4) |
+| gamma 6 MeV, polyethylene | 8 | +0.0098 +- 0.0009% | |
+| e- 100 MeV, polyethylene | 8 | +0.217 +- 0.004% | |
+| gamma 100 MeV, polyethylene | 8 | +0.095 +- 0.004% | |
+| e- 1 GeV, polyethylene | 8 | -0.073 +- 0.002% | +0.30% (+2.4) |
+| gamma 1 GeV, polyethylene | 8 | -0.038 +- 0.003% | +0.33% (+2.0) |
 
 So 6 MeV photons gain ten times too little to explain that they are low, and at 1 GeV a fifth of the electron's
 difference goes. P49's block (this same geometry, nuclear reactions off, port / Geant4 before the fix) should
@@ -23355,6 +23363,26 @@ different seeds: stopping depth 158.6273 and 158.6279 +- 0.0014 mm; lateral widt
 +0.06 +- 0.13%, +0.19 +- 0.16%. Steps per track 25.99 and 26.02: the 0.03 are all below 0.1 MeV, at the end of the
 range, where a proton's largest angle was wrong. 16% more tracks a second on the host.
 
+**Low energies, where the largest angle was up to a factor of 2 wrong.** The same host program with a slab in air, no
+nuclear reactions, a million tracks before and after each, SAME random numbers, so that the differences are far below
+the errors of the single values:
+
+| beam | place where tracks stop | lateral width there | back out of the block |
+|---|---|---|---|
+| proton 1 MeV, water | +0.001 um of 24.8 um | same | 1 in a million, both |
+| proton 5 MeV, water | +0.001 um of 364 um | -0.02% (+- 0.25%) | 1 in a million, both |
+| proton 10 MeV, water | +0.004 um of 1,236 um | -0.03% (+- 0.20%) | 1 in a million, both |
+| pi+ 5 MeV, lead | +0.006 um of 305 um | -0.003% (+- 0.10%) | 6.47e-4, both; their mean energy 3.092 to 3.100 MeV |
+
+pi+ through sheets of lead that cut the steps (5 MeV: 0.05, 0.15, 0.25 mm; 10 MeV: 0.5 mm): energy, angle and width behind
+the sheet the same within 0.02%. So nothing to be seen at low energies either. Hydrogen's limit only closed
+the angles beyond 90 degrees, which are rare, and in its last 0.1 mm of range a proton makes one or two steps.
+
+e+- and ions never had either fault: hydrogen's limit is asked for protons only (`particle == theProton`), e+- above
+100 MeV do not reach a tenth of the mean free path in a step, and Urban's model turns a cut step back into a true
+length from three constants of the whole step (`par1` to `par3`), without an energy. Geant4 11.5.0 has the same lines
+in both places: the two faults were the port's, not Geant4's.
+
 ### V1057: the loss tables of mu-, pi-, K- and the antiproton are those of Geant4 11.1.2 by default; `G4GPU_LOSS_TABLES=11.1.1` brings the released ones back (P52)
 
 Geant4's problem 2531 (V46; docs/G4_FINDINGS.md, entry 6) is a fault of 11.0 to 11.1.1: an antiproton of 50 MeV scored
@@ -23393,3 +23421,37 @@ stage1_compare. The default is held against the repaired 11.1.1 in a few rows:
 
 No such row has been run on the card yet. The rows the change can reach in a sweep at the wrong setting: 108 of mu-, pi-,
 K- and pbar, 16 strange and anti-nuclear ones, the 22 of mu+ where above 100 MeV.
+
+### V1058: a run says what it leaves out of a fast hadron's energy loss, which loss tables it used, and names taus and hypernuclei (P52)
+
+QBBC gives pions, kaons, protons and antiprotons hBrems and hPairProd. The port has their cross sections and losses,
+tested, but not the processes (P53). Until now a run said nothing about it. The share of the energy loss that is
+missing, in bone, the worst of B1's materials:
+
+| | passes 0.1% at | at 100 GeV | at 1 TeV |
+|---|--:|--:|--:|
+| pions | 4.9 GeV | 4.9% | 40% |
+| kaons | 22.6 GeV | 0.83% | 12% |
+| protons, antiprotons | 44.6 GeV | 0.33% | 5.9% |
+
+The run now ends with a line for each species that had tracks which began above that energy, taken for the worst
+material of its own scene:
+
+    missing energy loss: 2 pi- began above 5 GeV, the highest at 100 GeV: the energy loss of these tracks is up to 4.9% too small, because this port has no bremsstrahlung or pair production of hadrons
+
+A track is counted on its first step, where its energy is the highest it will have (`note_missing_radiative` in
+`run_step_hadron`): one comparison a step, an atomic only for such a track.
+
+A run in which a muon or a negative hadron was alive also says which loss tables it used (V1057); mu+ is among them for
+the rates of its two radiative processes. The strange baryons are counted as a group, so a sigma+ brings the line too.
+
+46 particles of QBBC have no species here. Charm and bottom hadrons were booked by name when a reaction or a decay made
+one; the two taus and six anti-hypernuclei fell into the general row and now have rows of their own. A hypernucleus
+with a positive code would have been pushed as the ordinary nucleus of its Z and A, the lambda lost without a word.
+No model of the port makes one (FTF refuses them), so nothing was wrong in a run; it is refused by name now.
+
+**Proof:** `test_run_notices`. The share against `G4EmCalculator::ComputeDEDX` of the three processes without a cut, six
+species, three materials, 3 GeV to 10 TeV: within 0.11%. The tables' line comes for exactly the species whose tables
+differ between the two settings, compared as tables. Broken: counted at every step (2 failures), no name for hypernuclei
+(13), no pair production in the share (1); its first version found that photons brought the tables' line. The counting
+kernel itself has passed nvcc's front end only; it has not run on the card.

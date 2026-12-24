@@ -1,12 +1,15 @@
 // dE/dx, range, inverse range and the muon's two radiative rates as the running QBBC reads them (P52, docs/RISK.md
 // V1057): through GetDEDX, GetRange, GetKineticEnergy and GetLambda of the process, between the nodes and on them.
 // With "repair" as second argument the tables are those of 11.1.2 (repair2531.hh).
+// With "share": the unrestricted losses by ionisation, bremsstrahlung and pair production of the six hadrons whose last
+// two the port leaves out (V1058).
 #include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
 
 #include "G4Box.hh"
+#include "G4EmCalculator.hh"
 #include "G4LogicalVolume.hh"
 #include "G4LossTableManager.hh"
 #include "G4NistManager.hh"
@@ -51,6 +54,24 @@ int main(int argc, char** argv) {
   run.BeamOn(1);
   std::FILE* f = argc > 1 ? std::fopen(argv[1], "w") : nullptr;
   if (f == nullptr) { return 1; }
+  if (argc > 2 && std::string(argv[2]) == "share") {
+    G4EmCalculator calc;
+    std::fprintf(f, "particle,material,energy,hIoni,hBrems,hPairProd\n");
+    for (const char* pn : {"pi+", "pi-", "kaon+", "kaon-", "proton", "anti_proton"}) {
+      for (const char* mn : kNames) {
+        for (double e : {3e3, 1e4, 3e4, 1e5, 1e6, 1e7}) {
+          std::fprintf(f, "%s,%s,%.17g", pn, mn, e);
+          for (const char* process : {"hIoni", "hBrems", "hPairProd"}) {
+            const auto* p = G4ParticleTable::GetParticleTable()->FindParticle(pn);
+            std::fprintf(f, ",%.17g", calc.ComputeDEDX(e, p, process, G4NistManager::Instance()->FindMaterial(mn), e));
+          }
+          std::fprintf(f, "\n");
+        }
+      }
+    }
+    std::fclose(f);
+    return 0;
+  }
   std::fprintf(f, "particle,material,energy,dedx,range,energy_at_0.9_range,energy_at_0.5_range,brems,pair\n");
   const auto* pct = G4ProductionCutsTable::GetProductionCutsTable();
   for (const char* pn : {"mu-", "mu+", "pi-", "pi+", "kaon-", "kaon+", "anti_proton", "proton", "sigma-", "sigma+", "xi-",

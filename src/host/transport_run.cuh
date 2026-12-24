@@ -653,6 +653,9 @@ class TransportEngine {
   int* d_carried_n_ = nullptr;
   int* d_refused_ = nullptr;
   double* d_refused_e_ = nullptr;
+  /// Thresholds, counts and highest energies of `note_missing_radiative` (V1058).
+  MissingRadiative* d_missing_radiative_ = nullptr;
+  MissingRadiative missing_radiative_{};  ///< as uploaded: thresholds of this scene, no counts
   /// P8's per-refusal ledgers: one count and one energy per `had::HadronicRefusal`.
   int* d_had_refused_n_ = nullptr;
   double* d_had_refused_e_ = nullptr;

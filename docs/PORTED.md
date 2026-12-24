@@ -109,7 +109,7 @@ table below is marked with whether the class is in QBBC's chain at all.
 |---|:--:|:--:|---|
 | G4hBremsstrahlungModel | y | **V** | `em/muon_radiative.cuh` (`tests/test_hadron_radiative.cu`) |
 | G4hPairProductionModel | y | **V** | `em/muon_radiative.cuh` |
-| G4hBremsstrahlung, G4hPairProduction | y | **P** | process wrappers |
+| G4hBremsstrahlung, G4hPairProduction | y | **P** | process wrappers; not in the transport, and a run with tracks for which that passes 0.1% of the energy loss says so (RISK V1058) |
 | G4AnnihiToMuPair, G4GammaConversionToMuons, G4eeToHadrons + G4eeCrossSections + 6 `G4ee*Model` + G4Vee2hadrons | y | - | registered by `G4EmExtraPhysics`; 11 classes, none ported |
 | G4BetheBlochNoDeltaModel, G4BraggNoDeltaModel, G4ICRU73NoDeltaModel | opt | - | |
 | G4hhIonisation, G4mplIonisation + 2 models | n | - | monopoles |

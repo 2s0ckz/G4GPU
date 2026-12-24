@@ -405,6 +405,7 @@ template <typename real_t>
 __host__ __device__ inline bool secondary_is_nucleus(
     const physics::hadronic::HadSecondary<real_t>& s) {
   if (s.a <= 0) { return false; }
+  if (is_hypernucleus_pdg(s.pdg)) { return false; }  // not the ordinary nucleus of the same Z and A
   if (s.pdg >= 1000000000 || s.pdg <= -1000000000) { return true; }
   const ParticleType t = particle_type_of_pdg(s.pdg);
   return !(is_strange_charged_track(t) || is_strange_neutral_track(t));

@@ -658,6 +658,12 @@ __host__ __device__ inline bool is_bc_hadron_pdg(int code) {
   return q1 == 4 || q1 == 5 || q2 == 4 || q2 == 5 || q3 == 4 || q3 == 5;
 }
 
+/// A hypernucleus or an anti-hypernucleus: 10LZZZAAAI with L lambdas.
+__host__ __device__ inline bool is_hypernucleus_pdg(int code) {
+  const int a = (code < 0) ? -code : code;
+  return a >= 1000000000 && (a / 10000000) % 100 != 0;
+}
+
 /// A species whose energy leaves the event without being transported.
 ///
 /// QBBC registers nothing but G4Transportation for a neutrino, so in Geant4 one is created,

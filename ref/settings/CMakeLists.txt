@@ -15,3 +15,4 @@ target_link_libraries(msc_steps ${Geant4_LIBRARIES})
 # dE/dx, range and the muon's radiative rates (V1057), with the tables of 11.1.1 or, with "repair", of 11.1.2
 add_executable(loss_tables loss_tables.cc repair2531.cc)
 target_link_libraries(loss_tables ${Geant4_LIBRARIES})
+# With "share" the same program writes hadron_losses.csv: what hBrems and hPairProd are of a hadron's loss (V1058)
