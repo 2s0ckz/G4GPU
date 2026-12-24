@@ -470,9 +470,7 @@ __global__ void scatter_interactions(const had::PendingInteraction<real_t>* item
 /// illegal memory access, and the run after it reports a plausible number. Lowering the slot
 /// count or the batch is what a caller does about it, and the message says so.
 template <typename real_t, typename StepHook>
-void TransportEngine<real_t, StepHook>::RaiseStackForInteractions() {
-  if (stack_raised_) { return; }
-  stack_raised_ = true;
+std::size_t TransportEngine<real_t, StepHook>::InteractionStackBytes(std::size_t* frame) {
   // THE NUMBER IS READ OFF THE FIVE KERNELS, and until P15's second pass it was written down -
   // 86,016, "81,584 rounded up to a 4 kB boundary with one page of margin". A constant like that
   // is right for exactly one build: P9e's `G4BinaryLightIonReaction::Interact` puts a whole
@@ -500,18 +498,24 @@ void TransportEngine<real_t, StepHook>::RaiseStackForInteractions() {
     const char* name;
     cudaFuncAttributes attr;
   };
+  // `frame` is given by the raise, which must know them all. A plan (Upload) takes what it can get: a test
+  // program linked without the interaction kernels has none to launch either.
+  const auto ask = [&](cudaError_t e) {
+    if (frame != nullptr) { G4GPU_CUDA_CHECK(e); }
+    if (e != cudaSuccess) { cudaGetLastError(); }
+  };
   KernelFrame k[5] = {{"run_interaction<kFtfp>", {}},     {"run_interaction<kBertini>", {}},
                       {"run_interaction<kBinary>", {}},   {"run_interaction<kLightIon>", {}},
                       {"run_interaction<kAtRest>", {}}};
-  G4GPU_CUDA_CHECK(cudaFuncGetAttributes(
+  ask(cudaFuncGetAttributes(
       &k[0].attr, run_interaction<real_t, had::InteractionBucket::kFtfp, StepHook>));
-  G4GPU_CUDA_CHECK(cudaFuncGetAttributes(
+  ask(cudaFuncGetAttributes(
       &k[1].attr, run_interaction<real_t, had::InteractionBucket::kBertini, StepHook>));
-  G4GPU_CUDA_CHECK(cudaFuncGetAttributes(
+  ask(cudaFuncGetAttributes(
       &k[2].attr, run_interaction<real_t, had::InteractionBucket::kBinary, StepHook>));
-  G4GPU_CUDA_CHECK(cudaFuncGetAttributes(
+  ask(cudaFuncGetAttributes(
       &k[3].attr, run_interaction<real_t, had::InteractionBucket::kLightIon, StepHook>));
-  G4GPU_CUDA_CHECK(cudaFuncGetAttributes(
+  ask(cudaFuncGetAttributes(
       &k[4].attr, run_interaction<real_t, had::InteractionBucket::kAtRest, StepHook>));
   std::size_t need = 0;
   for (const KernelFrame& kf : k) {
@@ -524,7 +528,26 @@ void TransportEngine<real_t, StepHook>::RaiseStackForInteractions() {
   // stepping kernels' floor, because the stepping kernels run under the same limit and theirs
   // is the one the driver cannot enforce for them.
   std::size_t want = ((need + 4095u) / 4096u) * 4096u + 4096u;
-  want = std::max(want, stepping_stack_bytes());
+  if (frame != nullptr) { *frame = need; }
+  return std::max(want, stepping_stack_bytes());
+}
+
+template <typename real_t, typename StepHook>
+std::size_t TransportEngine<real_t, StepHook>::StackRaiseBytes() {
+  std::size_t have = 0;
+  cudaDeviceGetLimit(&have, cudaLimitStackSize);
+  const std::size_t want = InteractionStackBytes(nullptr);
+  const cudaDeviceProp& p = host::select_device().prop;
+  return (want > have ? want - have : 0) * static_cast<std::size_t>(p.multiProcessorCount)
+         * static_cast<std::size_t>(p.maxThreadsPerMultiProcessor);
+}
+
+template <typename real_t, typename StepHook>
+void TransportEngine<real_t, StepHook>::RaiseStackForInteractions() {
+  if (stack_raised_) { return; }
+  stack_raised_ = true;
+  std::size_t need = 0;
+  const std::size_t want = InteractionStackBytes(&need);
   std::size_t have = 0;
   cudaDeviceGetLimit(&have, cudaLimitStackSize);
   stack_reserved_ = std::max(want, have);
@@ -1900,7 +1923,16 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
                                     + sizeof(Primary<real_t>);
       size_t wf = 0, wt = 0;
       cudaMemGetInfo(&wf, &wt);
-      const std::size_t budget = std::min<std::size_t>(std::size_t(256) << 20, wf / 8);
+      std::size_t budget = std::min<std::size_t>(std::size_t(256) << 20, wf / 8);
+      // AND NOT WHAT THE INTERACTION KERNELS' STACK WILL NEED (P49). The first hadron of the run raises it, after
+      // this allocation, and a raise that does not fit ends the run: in sixteen of P59's rows it was 2 to 30 MB
+      // short of 1.875 GB beside a window of 256 MB. The pending queue below comes out of the same memory. A
+      // narrower window only refills more often; where the stack would not fit without a window either, nothing
+      // changes.
+      const std::size_t later = StackRaiseBytes()
+                                + sizeof(had::PendingInteraction<real_t>) * static_cast<std::size_t>(kPendingCap)
+                                + (std::size_t(16) << 20);
+      if (wf > later) { budget = std::min(budget, wf - later); }
       const long long fit = static_cast<long long>(budget / per_event);
       const long long want = std::min<long long>(n_events, std::max<long long>(fit, batch_));
       if (want > batch_) {

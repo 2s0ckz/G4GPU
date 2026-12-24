@@ -23579,3 +23579,25 @@ every other event balances to 1 eV. They are the events whose target has no prot
 port against Geant4: p 115 and 87, n 69 and 63, pi+ 113 and 111, pi- 157 and 153; together 454 and 414, 1.4 sigma.
 The 0.16 MeV between the two means was the noise of about ten such events in each 20,000.
 Both are in `docs/G4_FINDINGS.md` with a program that shows them in 11.1.1 and in 11.5.0.
+
+### V949: the cascade scattered two protons whose cross section had become zero (P62), FIXED
+
+G4Scatterer::Scatter asks for the total cross section again when the collision happens and returns nothing if it is
+zero (G4Scatterer.cc:300-301). The engine relied on the answer from when the collision was scheduled. The field turns
+the track in between, and two protons up to about half an MeV above threshold are below the first entry of
+G4XNNTotalLowE's table: Geant4 lets them pass, the engine scattered them, with three random numbers. The running 11.1.1
+gives 0 mb and no products at 0.46 MeV, 1,912 mb and two at 0.6. No other pair of nucleons and no pion has the gap.
+
+**How often** (11.1.1 form, 20,000 reactions a case, 37 cases): once in 3,000 reactions of protons on C and O (54 of
+160,000), in 4,400 of neutrons (27 of 120,000), in 450 of protons and 510 of neutrons on Pb (100 MeV to 1.4 GeV); C12 on
+O16 once in 510 at 50 MeV/n, 1,700 at 200, 3,300 at 1000. That is 2 to 11 of 100,000 scatterings; all 137 looked at were proton pairs.
+The pair has less than half an MeV between them, so a mean moves little; the size in dose was not measured.
+
+`collision_final_state` (`cascade_find.cuh`) asks again before it scatters. The thread form and the flat form both use
+it. `tests/test_bic_imr.cu` ("ScatterAsksTwice") holds nine pairs against the running 11.1.1's cross sections and
+product counts; without the fix it gets two products where Geant4 has none.
+
+**The same kind of question elsewhere, read in 11.1.1's source beside the port:** Bertini leaves the loop over partners when
+a collision gives nothing (G4NucleiModel.cc:935; `cascade_model.cuh`, `ep_out.n == 0`), and G4ChipsElasticModel falls back
+to the Gheisha formula at zero (:89; `elastic_wiring.cuh`). Both are in the port. FTFP asks no cross section twice; its
+quasi-elastic channel, which does, is not in QBBC. None is open.
