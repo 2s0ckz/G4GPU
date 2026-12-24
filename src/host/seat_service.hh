@@ -362,20 +362,27 @@ class SeatService final : public Service, private Outside {
       hand_out(c, r, 1, true, b);
       return Answer::kOk;
     }
-    std::deque<Request>& left = posted_[static_cast<int>(Work::kHostTrack)];
-    Request first;
-    int n = 0;
-    for (auto it = left.begin(); it != left.end() && n < max;) {
-      if ((event != kNoEvent && it->event != event) || (n > 0 && it->event != first.event)) {
-        ++it;
-        continue;
+    // Each event keeps its own list. One list for all was searched from its head at every call and every wake-up of a
+    // waiting thread: with 65,536 tracks in it, a run that gave 1.1 tracks a photon back stood still.
+    EventSlot of = event;
+    if (of == kNoEvent) {
+      for (std::size_t i = 0; i < events_.size() && of == kNoEvent; ++i) {
+        if (!events_[i].host.empty()) { of = static_cast<EventSlot>(i); }
       }
-      if (n == 0) { first = *it; }
-      out[n++] = it->projectile;
-      it = left.erase(it);
     }
-    if (n > 0) {
-      events_[static_cast<std::size_t>(first.event)].holds -= n - 1;  // one hold for the whole branch
+    Event* e = (of < 0 || of >= static_cast<EventSlot>(events_.size())) ? nullptr : &events_[static_cast<std::size_t>(of)];
+    if (e != nullptr && !e->host.empty()) {
+      const int n = static_cast<int>(std::min<std::size_t>(static_cast<std::size_t>(max), e->host.size()));
+      Request first;
+      first.id = ++next_id_;
+      first.work = Work::kHostTrack;
+      first.event = of;
+      first.event_user = e->user;
+      first.projectile = e->host.front();
+      std::copy(e->host.begin(), e->host.begin() + n, out);
+      e->host.erase(e->host.begin(), e->host.begin() + n);
+      host_waiting_ -= n;
+      e->holds -= n - 1;  // one hold for the whole branch
       hand_out(c, first, n, true, b);
       wake_loop();
       return Answer::kOk;
@@ -496,7 +503,11 @@ class SeatService final : public Service, private Outside {
     double carried = 0;
     std::vector<double> score;
     std::deque<Hit> hits;
+    std::deque<Track> host;  ///< tracks the device left to this event's thread
   };
+  ll waiting(Work w) const {
+    return w == Work::kHostTrack ? host_waiting_ : static_cast<ll>(posted_[static_cast<int>(w)].size());
+  }
   struct ConsumerState {
     bool attached = false;
     std::uint32_t work = 0;
@@ -600,7 +611,10 @@ class SeatService final : public Service, private Outside {
              && (q == w.event || events_[static_cast<std::size_t>(q)].owner == me);
     };
     for (const Request& q : urgent_) { work = work || (q.work == Work::kHostTrack && mine(q.event)); }
-    for (const Request& q : posted_[static_cast<int>(Work::kHostTrack)]) { work = work || mine(q.event); }
+    if (e != nullptr && asked) { work = work || !e->host.empty(); }
+    for (std::size_t i = 0; host_waiting_ > 0 && !work && i < events_.size(); ++i) {
+      work = !events_[i].host.empty() && mine(static_cast<EventSlot>(i));
+    }
     for (const auto& p : pulled_) { work = work || (asked && mine(p->request.event)); }
     if (work) {
       *r = Ready::kWork;
@@ -712,7 +726,7 @@ class SeatService final : public Service, private Outside {
   }
   int demand(Work w, ll ahead) override {
     Lock l(m_);
-    const ll here = static_cast<ll>(posted_[static_cast<int>(w)].size());
+    const ll here = waiting(w);
     ll most = (w == Work::kHostTrack) ? limits_.host_tracks
                                       : static_cast<ll>(servers(w)) * tune_.posted_per_consumer;
     if (most > 0 && w != Work::kHostTrack) { most = std::max(most, std::min(ahead, limits_.posted)); }
@@ -724,7 +738,7 @@ class SeatService final : public Service, private Outside {
   }
   int posted(Work w) override {
     Lock l(m_);
-    return static_cast<int>(posted_[static_cast<int>(w)].size());
+    return static_cast<int>(waiting(w));
   }
   void post(const Request* r, int n, bool urgent) override {
     Lock l(m_);
@@ -742,6 +756,9 @@ class SeatService final : public Service, private Outside {
       if (urgent) {
         captain_id_ = q.id;
         urgent_.push_back(q);
+      } else if (q.work == Work::kHostTrack) {
+        e.host.push_back(q.projectile);
+        ++host_waiting_;
       } else {
         posted_[static_cast<int>(q.work)].push_back(q);
       }
@@ -896,6 +913,7 @@ class SeatService final : public Service, private Outside {
   std::deque<EventSlot> done_;
   std::vector<ConsumerState> consumers_;
   std::deque<Request> posted_[kNumWork], urgent_;
+  ll host_waiting_ = 0;  ///< in all the events' `host`
   std::vector<Request> recalled_;
   std::unordered_map<std::uint64_t, Taken> taken_;
   std::deque<std::unique_ptr<HostResult>> results_;
