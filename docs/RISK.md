@@ -25369,7 +25369,9 @@ The plain tests of `build_all.bat` call the physics on the host. Their kernels a
 them, except in `test_ftfp_tape` and `test_ion_arm`. No `-arch` was given, so nvcc made machine code for sm_52, which neither a Volta nor any later card can run;
 the two tests with a launch got their kernel from the driver, out of the PTX.
 
-- `tools/build_tests.ps1` now compiles plain tests with `-gencode arch=compute_52,code=compute_52`: the same PTX, no `ptxas`. `test_bic_apply`: 140 s instead of 622 to 644.
+- `tools/build_tests.ps1` now compiles plain tests with `-gencode arch=compute_70,code=compute_70`: PTX, no `ptxas`. `test_bic_apply`: 140 s instead of 622 to 644
+  (timed with compute_52, the first choice). compute_52 was nvcc's default before, and gate ba88 stopped on it: it has no `atomicAdd(double*, double)`, which
+  `step_lepton`'s refusal books call. `test_mfp_energy` and `test_lepton_steps`, both newer than the last full build, fail with compute_52 and compile with compute_70.
 - Beside a running compile it starts another only with 12 GB of memory free (`-MinFreeGB`).
 - What is lost: a plain test no longer shows that `ptxas` accepts its probe. The engine's own units show that for the code that runs.
 
