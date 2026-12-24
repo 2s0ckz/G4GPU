@@ -179,11 +179,9 @@ __host__ __device__ inline bool h1_product_track(const imr::ScatterFinalState& f
 /// vector alike, because `Propagate1H1` treats the two the same way (its `secs &&` tests guard
 /// both) - or -1 for a refusal.
 ///
-/// The cross section is evaluated here even though the cascade's `collision_final_state` never
-/// evaluates it: inside the cascade the collision was only SCHEDULED because
-/// `GetTimeToInteraction` had already found it positive, and `GetFinalState` goes straight to
-/// `Scatter`. Here nothing has asked, so the `aCrossSection > 0.0` gate is live - and it draws no
-/// uniform, so asking it cannot move the stream.
+/// The cross section is evaluated here because nothing has asked for it yet. It draws no uniform. The cascade's
+/// `collision_final_state` asks again too: the answer from when the collision was scheduled is not enough, the
+/// field turns the track in between (docs/RISK.md V949).
 template <typename Rng>
 __host__ __device__ inline int h1_scatter(const CascadeTrack& pro, const CascadeTrack& tgt,
                                           const CascadeWorkspace& ws, const CascadeSpecies& sp,
