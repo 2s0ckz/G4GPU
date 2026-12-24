@@ -1093,8 +1093,9 @@ V360 (tiers 3-4), V361 (the count, the timing), V362 (closed); every row in
 | mu- 300 MeV, lead | +0.19% | +3.0 | +1.7 | P52 |
 
 No cause is established for any of them; the package is where to look. Three things the table hides:
-- **Lead's hadron dose is high in general**, 27 of the 30 rows from pi+ to the triton (+0.8%, +1.9% and
-  +1.0% at 300 MeV, 1 and 10 GeV, weighted), while aluminium and polyethylene average zero; V359 has every row.
+- **Lead's hadron dose is high in general**, 27 of the 30 rows from pi+ to the triton: +0.79 +- 0.14%, +1.90 +- 0.22%
+  and +1.00 +- 0.45% at 300 MeV, 1 and 10 GeV, weighted (the errors corrected by V1091; V359 had +- 0.08, 0.14, 0.29), so 10 GeV is
+  2.2 sigma. Aluminium and polyethylene average zero within 0.11 to 0.17%; V359 has every row.
 - **The kaons in lead are not Bertini's refusals**, as V356 and the P43 section above say: the refused
   energy is 0.1 to 4% of the excess.
 - **"Before" and "after" share one seed** and one Geant4 row, so a sigma that did not move is not a

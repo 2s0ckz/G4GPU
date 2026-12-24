@@ -21975,7 +21975,8 @@ radiative correction is 1e-4 of a delta rate set by air's 990 eV cut, and the br
 but V340 item 2's gas, P44's package. The 100 MeV bone rows sit at the edge (+0.26%, +3.0 sigma; were
 +2.7) - the delta-rate correction there is +0.19%, and 100 MeV is the deep row whose muon stops in
 the trapezoid; worth one more look with the gas package's cut audit, not a P46 regression on its
-own. Every muon row's ledger is 0.
+own. Every muon row's ledger is 0. **The count of 38 says less than it seems** (V1091): the rows share their primaries, their mean
+correlation is 0.71, and 38 muon rows test as much as 1.4 independent ones. The mean at 10 GeV off lead, +0.05%, has an error of 0.065%.
 
 **THE RATE**, at each row's first saturated count, before (docs/sweep/p27) and after: 100 MeV
 unchanged (0.99-1.00x); 300 MeV 0.84-0.93x (the brem's rate above 100 MeV); 1, 3, 10 GeV 0.57-0.76x,
@@ -22623,12 +22624,13 @@ with the cause not known.
 | Si28 | +0.93% (+0.8) | -0.18% (-0.2) | +0.19% (+0.2) |
 | Fe56 | +2.53% (+2.3) | -0.75% (-0.7) | -1.22% (-1.2) |
 
-Over the ten hadrons (pi+ to triton) 27 of 30 rows are high; the weighted means are +0.79 +- 0.08%,
-+1.89 +- 0.14% and +0.99 +- 0.29% at 300 MeV, 1 and 10 GeV, and without the eight rows outside 3 sigma
-still +0.27 +- 0.11%, +0.64 +- 0.17%, +0.99 +- 0.29%. The six nuclei: +0.11 +- 0.17%, +0.53 +- 0.26%,
-+0.25 +- 0.41%. The same hadrons in aluminium and polyethylene average between -0.14% and +0.09%, none
-of the six means past 1.4 sigma. So the excess belongs to lead (or to high Z), it is common to hadrons,
-and the kaons carry something more, largest at 1 GeV and gone at 10 GeV.
+Over the ten hadrons (pi+ to triton) 27 of 30 rows are high; the weighted means are +0.79 +- 0.14%,
++1.90 +- 0.22% and +1.00 +- 0.45% at 300 MeV, 1 and 10 GeV (corrected by V1091: the rows share their primaries; written
+first as +- 0.08, 0.14 and 0.29). The six nuclei: +0.11 +- 0.22%, +0.54 +- 0.43%, +0.25 +- 0.73% (corrected by V1091; first as
++- 0.17, 0.26, 0.41). The same hadrons in aluminium and polyethylene average between -0.14% and +0.09%, none
+of the six means past 0.9 sigma (corrected by V1091; first 1.4). So the excess belongs to lead (or to high Z) and is common to hadrons
+at 300 MeV (5.7 sigma) and 1 GeV (8.5); at 10 GeV it is 2.2 sigma and not shown (corrected by V1091; first 3.4). The kaons carry
+something more, largest at 1 GeV. (A sentence with the means of the rows inside 3 sigma alone is struck: it chose rows by their result.)
 
 **WHAT THE FOUR PACKAGES' FIXES DID TOGETHER.** Muons at 10 GeV in lead, which P43 ran without P46:
 -23.9 and -25.0 sigma -> -0.4 and -0.6. Air: P27's 48 rows outside -> 0. Neutron 1 GeV in lead: +1.05%
@@ -22741,9 +22743,11 @@ reads the exit code books the run as good.
 
 The 18 rows are V359's thirteen and V360's five; the two without a dose are the 10 GeV photon and
 electron in lead (P49). The sweep's own rows only: the reseeded repeat (V360) and the pool test (V362)
-are not in the count. Chance alone puts 1.9 of 700 independent rows past 3 sigma. Off lead the rms of
+are not in the count. Chance alone puts 1.9 of 700 rows past 3 sigma on average; how far that number scatters
+is not known, because the rows share their primaries (corrected by V1091; first "of 700 independent rows"). Off lead the rms of
 the sigmas is 1.32, 0.94, 1.31 and 1.20 in tiers 1 to 4 (one would be ideal; tier 1's carries the two
-triton rows), and in lead 3.27.
+triton rows), and in lead 3.27. Their squares are 1.74 +- 0.29, 0.89 +- 0.25 and 1.72 +- 0.33 in tiers 1 to 3 (added by V1091;
+independent rows would give +- 0.10, 0.10 and 0.21); tier 4 has another beam and no such number.
 
 **README'S THROUGHPUT TABLE**, the same rows and method (events/s at the first saturated count; Geant4's
 serial and box rows are P27's), with no other work on the machine:
