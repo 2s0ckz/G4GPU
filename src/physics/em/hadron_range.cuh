@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/fatal.hh"
 #include "core/particle.cuh"
 #include "core/units.cuh"
 #include "data/materials.cuh"
@@ -856,7 +857,7 @@ __host__ inline void build_hadron_range_table(const data::Material<real_t>* mats
                     "  the range on a shorter grid; this table has a fixed grid and would\n"
                     "  silently be a different table. See build_hadron_range_table.\n",
                     kHadronRangeEMin, s, m);
-        std::exit(2);
+        g4gpu::seats::leave(2);
       }
       // Splined for part1 of each charge pair and NOT for part2, which is Geant4's behaviour
       // and not a choice - see hadron_table_uses_spline above. Zeroing the second derivatives

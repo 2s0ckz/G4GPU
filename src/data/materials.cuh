@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cmath>
+#include "core/fatal.hh"
 #include "core/units.cuh"
 #include "data/nist_stopping_names.hh"
 #include "data/atomic_masses.cuh"
@@ -182,7 +183,7 @@ __host__ inline Material<real_t> from_weight_fractions(real_t density_g_cm3, int
         "  array bound, not a physics limit; the cost is that WentzelElementXs carries two\n"
         "  arrays of that length per thread.\n",
         n, kMaxElements);
-    std::exit(2);
+    g4gpu::seats::leave(2);
   }
   m.n_elements = n;
   m.density = density_g_cm3;

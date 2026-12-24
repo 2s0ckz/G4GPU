@@ -17,6 +17,7 @@
 #pragma once
 #include <cstdio>
 #include <cstdlib>
+#include "core/fatal.hh"
 
 namespace g4gpu::hadronic::xs {
 
@@ -127,7 +128,7 @@ __host__ inline void xs_fatal_if_refused(XsRefusal r, const char* where) {
               "  Refused by name rather than approximated - see "
               "src/physics/hadronic/xs/refusal.cuh.\n",
               where, xs_refusal_name(r));
-  std::exit(2);
+  g4gpu::seats::leave(2);
 }
 
 }  // namespace g4gpu::hadronic::xs

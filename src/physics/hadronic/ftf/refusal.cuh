@@ -14,6 +14,7 @@
 #pragma once
 #include <cstdio>
 #include <cstdlib>
+#include "core/fatal.hh"
 
 namespace g4gpu::hadronic::ftf {
 
@@ -323,7 +324,7 @@ __host__ __device__ inline const char* ftf_refusal_name(FtfRefusal r) {
 inline void ftf_fatal_if_refused(FtfRefusal r, const char* where) {
   if (r != FtfRefusal::kNone) {
     std::fprintf(stderr, "FATAL: %s: FTFP refuses %s\n", where, ftf_refusal_name(r));
-    std::exit(1);
+    g4gpu::seats::leave(1);
   }
 }
 

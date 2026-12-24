@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <vector>
 
+#include "core/fatal.hh"
 #include "core/particle.cuh"
 #include "core/rng.cuh"
 #include "core/units.cuh"
@@ -496,7 +497,7 @@ __host__ inline void build_range_table(const data::Material<real_t>* mats, Range
                 "  Geant4's e+- dE/dx table is the sum over G4eIonisation and\n"
                 "  G4eBremsstrahlung (G4LossTableManager::BuildTables); without the second\n"
                 "  term this is not the table the transport reads. See docs/RISK.md V64.\n");
-    std::exit(2);
+    g4gpu::seats::leave(2);
   }
   t.e_min = real_t(kRangeEMin);
   t.e_max = real_t(kRangeEMax);
@@ -515,7 +516,7 @@ __host__ inline void build_range_table(const data::Material<real_t>* mats, Range
                 "  energy or there is a band the table clamps in and nothing refuses.\n"
                 "  See build_range_table.\n",
                 static_cast<double>(t.energy[kRangeBins - 1]), kRangeEMax);
-    std::exit(2);
+    g4gpu::seats::leave(2);
   }
 
   std::vector<double> x(kRangeBins), y(kRangeBins), d2(kRangeBins), r(kRangeBins);
@@ -543,7 +544,7 @@ __host__ inline void build_range_table(const data::Material<real_t>* mats, Range
                     "  the range on a shorter grid; this table has a fixed grid and would\n"
                     "  silently be a different table. See build_range_table.\n",
                     kRangeEMin, pos ? "e+" : "e-", m);
-        std::exit(2);
+        g4gpu::seats::leave(2);
       }
       // SPLINED, for both species. `G4LossTableBuilder::BuildDEDXTable` copies
       // `t_list[0]`'s vector and inherits its `useSpline`; `t_list[0]` is `G4eIonisation` for
