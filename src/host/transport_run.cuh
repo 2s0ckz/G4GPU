@@ -777,6 +777,12 @@ class TransportEngine {
   std::size_t InteractionStackBytes(std::size_t* frame);
   /// Device bytes the raise will take, 0 once it is done.
   std::size_t StackRaiseBytes();
+  /// Device memory for the code of the stepping kernels, which CUDA loads one by one as a run first uses them.
+  /// MEASURED, AND KEPT TRUE BY THE GATE: 122 MB on the Titan V on 2026-12-24. With G4GPU_CHECK_KERNEL_CODE=1
+  /// Upload loads them all, which takes half a second, and ends the program with 3 when less than 16 MB of this
+  /// are left; build_all.bat runs it so (docs/RISK.md V1006).
+  static constexpr std::size_t kStepCodeBytes = std::size_t(160) << 20;
+  void CheckStepCode();
 
   /// How many interactions the run queued, and the largest number any one launch produced.
   /// The second is what a slot count is chosen against; see the report.
@@ -813,6 +819,8 @@ class TransportEngine {
   /// The two drain kernels' `localSizeBytes`, read at Upload (docs/RISK.md V210).
   std::size_t emx_frame_photo_ = 0;
   std::size_t emx_frame_lepto_ = 0;
+  /// What was free when the first run had its primaries' place: what is gone since is code that has been loaded.
+  std::size_t free_first_run_ = 0;
 };
 
 

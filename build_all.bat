@@ -153,6 +153,15 @@ rem printing it into a log for a person to read is not a test of it, and a drift
 rem would have passed here and been reported as ALL OK.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\check_sigma.ps1" ^
   -Log "%TEMP%\g4gpu_%RUNID%_b1.txt" || exit /b 1
+rem The memory plan keeps a fixed place for the stepping kernels' code, which CUDA loads as a run goes. When the
+rem kernels outgrow it, a run longer than a batch is refused at its first reaction (docs/RISK.md V1006).
+set G4GPU_CHECK_KERNEL_CODE=1
+"%~dp0examples\B1\exampleB1.exe" -n 100 > "%TEMP%\g4gpu_%RUNID%_code.txt" 2>&1 || (
+  findstr /C:"kernel code" /C:"FATAL" "%TEMP%\g4gpu_%RUNID%_code.txt"
+  exit /b 1
+)
+set G4GPU_CHECK_KERNEL_CODE=
+findstr /C:"kernel code" "%TEMP%\g4gpu_%RUNID%_code.txt" || exit /b 1
 
 echo.
 rem The same example, in batch and driven by a macro, must give the same answer.

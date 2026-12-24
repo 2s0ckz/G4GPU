@@ -533,6 +533,61 @@ std::size_t TransportEngine<real_t, StepHook>::InteractionStackBytes(std::size_t
   return std::max(want, stepping_stack_bytes());
 }
 
+/// THE KERNELS' OWN CODE IS DEVICE MEMORY, and CUDA loads each at its first use (lazy loading, the default since
+/// 11.7-12.2). What is loaded after somebody has asked for the free memory and allocated by the answer was in nobody's
+/// account: 68 MB for a kaon beam and 116 MB for an electron beam, and sixteen runs that had planned for the stack
+/// raise were refused at it (docs/RISK.md V1006). So the plans below leave kStepCodeBytes free. Loading them all
+/// first gives the exact number, but takes 0.5 s of every run, of which a short one lasts 5. cudaFuncGetAttributes
+/// loads a kernel without launching it; one that this program was linked without cannot be launched either.
+template <typename real_t, typename StepHook>
+void TransportEngine<real_t, StepHook>::CheckStepCode() {
+  std::size_t before = 0, after = 0, total = 0;
+  cudaMemGetInfo(&before, &total);
+  const auto load = [](auto* kernel) {
+    cudaFuncAttributes a;
+    if (cudaFuncGetAttributes(&a, kernel) != cudaSuccess) { cudaGetLastError(); }
+  };
+  load(run_step_gamma<real_t, StepHook>);
+  load(run_step_lepton<real_t, false, StepHook>);
+  load(run_step_lepton<real_t, true, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kProton, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kAlpha, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kMuonMinus, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kMuonPlus, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kPionPlus, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kPionMinus, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kKaonPlus, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kKaonMinus, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kAntiProton, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kDeuteron, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kTriton, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kHe3, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kGenericIon, StepHook>);
+  load(run_step_neutral<real_t, ParticleType::kNeutron, StepHook>);
+  load(run_step_neutral<real_t, ParticleType::kPiZero, StepHook>);
+  load(run_step_strange<real_t, true, StepHook>);
+  load(run_step_strange<real_t, false, StepHook>);
+  cudaMemGetInfo(&after, &total);
+  const double used = static_cast<double>(before - after) / 1048576.0, plan = kStepCodeBytes / 1048576.0;
+  std::printf("kernel code: the stepping kernels take %.0f MB of the %.0f planned for them\n", used, plan);
+  if (used > plan - 16.0) {
+    std::printf("FATAL: raise kStepCodeBytes (host/transport_run.cuh), or a long run is refused at its first "
+                "reaction (docs/RISK.md V1006).\n");
+    std::exit(3);
+  }
+}
+
+/// `G4GPU_MEMORY_MARKS=1` prints what is free at the points of a run where something is taken, and when.
+inline void memory_mark(const char* where) {
+  static const bool on = std::getenv("G4GPU_MEMORY_MARKS") != nullptr;
+  if (!on) { return; }
+  std::size_t f = 0, t = 0;
+  cudaMemGetInfo(&f, &t);
+  static const auto t0 = std::chrono::steady_clock::now();
+  std::printf("  memory: %.1f MB free %s, %.1f ms\n", static_cast<double>(f) / 1048576.0, where,
+              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+}
+
 template <typename real_t, typename StepHook>
 std::size_t TransportEngine<real_t, StepHook>::StackRaiseBytes() {
   std::size_t have = 0;
@@ -548,7 +603,9 @@ void TransportEngine<real_t, StepHook>::RaiseStackForInteractions() {
   if (stack_raised_) { return; }
   stack_raised_ = true;
   std::size_t need = 0;
+  memory_mark("at the first reaction");
   const std::size_t want = InteractionStackBytes(&need);
+  memory_mark("at the raise of the stack");
   std::size_t have = 0;
   cudaDeviceGetLimit(&have, cudaLimitStackSize);
   stack_reserved_ = std::max(want, have);
@@ -998,6 +1055,8 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
         }
       }
     }
+    memory_mark("before the track buffers");
+    free_first_run_ = 0;
     {
       size_t free_b = 0, total_b = 0;
       const cudaError_t mem_err = cudaMemGetInfo(&free_b, &total_b);
@@ -1012,7 +1071,10 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
           // P36 (docs/RISK.md V308): the flat pool's bytes come out of the track buffers' share,
           // so the interaction slots below are sized from the same free memory as before.
           const size_t flat_b = flat_pool_().bytes + flat_ion_pool_().bytes;
-          const double share = static_cast<double>(free_b + flat_b) * mem_fraction_;
+          // The stepping kernels' code comes out of it too, so that the slots and the event window keep their room:
+          // without a window a run of more than a batch has no refill, and 3,000,000 photons took 9% longer.
+          const double share =
+              static_cast<double>(free_b + flat_b) * mem_fraction_ - static_cast<double>(kStepCodeBytes);
           const size_t budget =
               (share > static_cast<double>(flat_b)) ? static_cast<size_t>(share) - flat_b : 0;
           long long lo = 1024, hi = 4194304;
@@ -1407,7 +1469,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
         constexpr int kMaxAutoSlots = 2048;
         size_t pf = 0, pt = 0;
         cudaMemGetInfo(&pf, &pt);
-        const std::size_t reserve = raise + kMargin;
+        const std::size_t reserve = raise + kMargin + kStepCodeBytes;
         const long long extra =
             (pf > reserve && per_slot > 0) ? static_cast<long long>((pf - reserve) / per_slot) : 0;
         const int target = static_cast<int>(
@@ -1424,10 +1486,10 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
           }
         }
         std::printf("interaction slots: %d, sized to the card - %.2f GB free before the pool, "
-                    "%.2f GB kept for the stack raise (%zu B a thread x %zu threads) and %.2f GB "
-                    "of margin (docs/RISK.md V285)\n",
+                    "%.2f GB kept for the stack raise (%zu B a thread x %zu threads), %.2f GB for the kernels' "
+                    "code and %.2f GB of margin (docs/RISK.md V285, V1006)\n",
                     n_interaction_slots_, double(pf) / 1073741824.0, double(raise) / 1073741824.0,
-                    want, threads, double(kMargin) / 1073741824.0);
+                    want, threads, double(kStepCodeBytes) / 1073741824.0, double(kMargin) / 1073741824.0);
       }
       interaction_bytes_ += interaction_pool_.bytes;
 
@@ -1539,6 +1601,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
       G4GPU_CUDA_CHECK(cudaMalloc(&d_voxel_score_, sizeof(double) * n_voxel_cells_));
       G4GPU_CUDA_CHECK(cudaMemset(d_voxel_score_, 0, sizeof(double) * n_voxel_cells_));
     }
+    if (std::getenv("G4GPU_CHECK_KERNEL_CODE") != nullptr) { CheckStepCode(); }
   }
 
 
@@ -1934,6 +1997,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
       const std::size_t per_event = sizeof(double) * static_cast<std::size_t>(n_scorers_)
                                     + ((d_carried_away_ != nullptr) ? sizeof(double) : 0)
                                     + sizeof(Primary<real_t>);
+      memory_mark("before the event window");
       size_t wf = 0, wt = 0;
       cudaMemGetInfo(&wf, &wt);
       std::size_t budget = std::min<std::size_t>(std::size_t(256) << 20, wf / 8);
@@ -1942,9 +2006,12 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
       // short of 1.875 GB beside a window of 256 MB. The pending queue below comes out of the same memory. A
       // narrower window only refills more often; where the stack would not fit without a window either, nothing
       // changes.
+      // The kernels' code comes out of it as well, less what earlier runs have loaded already.
+      if (free_first_run_ == 0) { free_first_run_ = wf; }
+      const std::size_t loaded = (free_first_run_ > wf) ? free_first_run_ - wf : 0;
       const std::size_t later = StackRaiseBytes()
                                 + sizeof(had::PendingInteraction<real_t>) * static_cast<std::size_t>(kPendingCap)
-                                + (std::size_t(16) << 20);
+                                + (std::size_t(16) << 20) + ((kStepCodeBytes > loaded) ? kStepCodeBytes - loaded : 0);
       if (wf > later) { budget = std::min(budget, wf - later); }
       const long long fit = static_cast<long long>(budget / per_event);
       const long long want = std::min<long long>(n_events, std::max<long long>(fit, batch_));
@@ -1959,6 +2026,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
         win_owned = true;
       }
     }
+    memory_mark("with the event window");
     // The score array's stride - its column count - is the window's, and every kernel indexes
     // `score[slot * stride + event]` with it (the kernels' `batch` argument has only ever been
     // that stride).
@@ -3174,6 +3242,15 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
       for (int sc = 0; sc < n_scorers_; ++sc) {
         check_events(("the energy deposit of scorer " + std::to_string(sc)).c_str(),
                      h_score.data() + static_cast<size_t>(sc) * stride, n_batch, run_pos, base);
+      }
+      // P49: every event's scores as doubles, to compare two runs event by event and not by a sum.
+      if (const char* dump = std::getenv("G4GPU_EVENT_SCORES"); dump != nullptr && dump[0] != '\0') {
+        if (std::FILE* out = std::fopen(dump, base == 0 ? "wb" : "ab")) {
+          for (int sc = 0; sc < n_scorers_; ++sc) {
+            std::fwrite(h_score.data() + static_cast<size_t>(sc) * stride, sizeof(double), n_batch, out);
+          }
+          std::fclose(out);
+        }
       }
       // The carried-away ledger, brought back with the scores and appended to the run-length
       // vector. Accumulated on the host per event rather than reduced on the device because the
