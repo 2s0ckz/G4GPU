@@ -295,8 +295,8 @@ rem five ion names are off on BOTH sides rather than on Geant4's alone - the por
 rem in ten of an ion's interactions and disposes of each by killing the ion where the refusal
 rem happened, which moves the deposit upstream of its range - and `SetHadronicStage(kFinal)` so
 rem the neutron actually HAS an inelastic sub-process and a stopped negative hadron is actually
-rem captured. The engine default is `kStage1`, in which neither is true, and nothing in this
-rem repository selected anything else before P15.
+rem captured. The engine started in `kStage1`, in which neither is true, until V1126;
+rem `G4RunManager` selects the final stage now, and this program says so itself.
 rem
 rem THE FOUR NUMBERS MOVED AND THE CONSERVATION CHECK CHANGED SHAPE. With inelastic processes
 rem active on both sides a 100 MeV proton makes NEUTRONS, and a neutron leaves a 150 mm
