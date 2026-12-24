@@ -25,6 +25,7 @@
 
 #include "core/rng.cuh"
 #include "data/materials.cuh"
+#include "host/element_selectors_upload.cuh"
 #include "host/hadron_lambda_upload.cuh"
 #include "host/hadronic_upload.cuh"
 #include "host/pe_upload.cuh"
@@ -40,6 +41,7 @@ using namespace g4gpu;
 namespace {
 
 int g_fails = 0;
+em::EmElementSelectors<real_t> g_elements;
 
 struct CountingEmitter {
   Vec3<real_t> pos{};
@@ -144,19 +146,9 @@ void count_leptons(const data::Material<real_t>* mats) {
   auto urban = std::make_unique<em::UrbanTable<real_t>>();
   auto wv = std::make_unique<em::WentzelLeptonTable<real_t>>();
   auto lt = std::make_unique<em::LeptonLambdaTables<real_t>>();
-  static data::RayleighTable<real_t> ray{};
-  std::vector<real_t> ray_e, ray_v;
   if (!data::load_sb_tables<real_t>(host::default_sb_dir(), zs, nz, sb)
-      || !em::build_lepton_lambda_tables<real_t>(mats, data::kNumMaterials, sb, *lt)
-      || !data::load_rayleigh<real_t>(host::default_rayl_dir(), zs, nz, ray, ray_e, ray_v)) {
+      || !em::build_lepton_lambda_tables<real_t>(mats, data::kNumMaterials, sb, *lt)) {
     std::printf("  FAIL: the e+- tables\n");
-    ++g_fails;
-    return;
-  }
-  ray.table_e = ray_e.data();
-  ray.table_v = ray_v.data();
-  if (!em::build_lepton_element_selectors<real_t>(mats, data::kNumMaterials, sb, ray, real_t(0.7), *lt)) {
-    std::printf("  FAIL: the e+- element selectors\n");
     ++g_fails;
     return;
   }
@@ -174,6 +166,7 @@ void count_leptons(const data::Material<real_t>* mats) {
     Scene<real_t> scene{};
     scene.geometry = geom::Geometry<real_t>{vol, 1, 0};
     scene.materials = mats;
+    scene.elements = &g_elements;
     scene.range_table = &rt;
     scene.brems = &bt;
     scene.sb = &sb;
@@ -225,13 +218,14 @@ void count_leptons(const data::Material<real_t>* mats) {
   const data::Material<real_t>& water = mats[data::kWater];
   const real_t e0 = 20;
   for (int o = 0; o < 2; ++o) {
-    auto& sel = lt->brem_elm[0][0][data::kWater];
+    auto& sel = g_elements.brem[0][0][data::kWater];
     for (real_t& s : sel.share[0]) { s = (o == 0) ? real_t(1) : real_t(-1); }
     geom::Volume<real_t> vol[1] = {{{geom::SolidType::kBox, {1e6, 1e6, 1e6}},
                                     geom::make_translation<real_t>({0, 0, 0}), 0, data::kWater, 0}};
     Scene<real_t> scene{};
     scene.geometry = geom::Geometry<real_t>{vol, 1, 0};
     scene.materials = mats;
+    scene.elements = &g_elements;
     scene.range_table = &rt;
     scene.brems = &bt;
     scene.sb = &sb;
@@ -313,6 +307,7 @@ void count_against_sigma(const data::Material<real_t>* mats, const em::HadronRan
     Scene<real_t> scene{};
     scene.geometry = geom::Geometry<real_t>{vol, 1, 0};
     scene.materials = mats;
+    scene.elements = &g_elements;
     scene.hadron_range = &hrt;
     scene.hadron_lambda = &lt;
     scene.range_cut = real_t(0.7);
@@ -406,6 +401,7 @@ void count_against_sigma(const data::Material<real_t>* mats, const em::HadronRan
   // a scatter turned down has drawn one uniform and an accepted one more.
   Scene<real_t> scene{};
   scene.materials = mats;
+  scene.elements = &g_elements;
   scene.hadron_range = &hrt;
   scene.range_cut = real_t(0.7);
   const Beam pi = kBeams[2];
@@ -427,11 +423,118 @@ void count_against_sigma(const data::Material<real_t>* mats, const em::HadronRan
               std::fabs(zz) > 4.5 ? "FAIL" : "pass", accepted, n, zz);
 }
 
+
+/// Section 4. A beam that comes out of vacuum, or of air, into water: the delta electrons of the first 2 cm, in
+/// layers, against sigma integrated along the path. A track that brings the vacuum's cross section with it
+/// has none until it has lost a fifth of its energy (P60 had that in the hybrid: -0.32% of a 150 MeV proton's
+/// dose), and section 2 compares the kept energies but not what is made of them. Counting is the sharper
+/// measure: with all of them missing the dose of these 2 cm
+/// was 0.8% low, so 1% of them is 0.01% of it.
+void count_behind_a_face(const em::ShellTables<real_t>& shell, had::HadronicWiring<real_t> had) {
+  std::printf("4. delta electrons of a beam entering water\n");
+  static data::Material<real_t> mats[data::kNumMaterials];
+  data::build_b1_materials<real_t>(mats);
+  const int kVacuum = data::kA150Tissue;  // G4_Galactic in its place
+  const int zs[1] = {1};
+  const real_t w[1] = {real_t(1)};
+  mats[kVacuum] = data::from_weight_fractions<real_t>(real_t(1e-25), 1, zs, w, real_t(21.8));
+  data::set_state<real_t>(mats[kVacuum], data::MaterialState::kGas);
+  data::set_cuts<real_t>(mats[kVacuum], real_t(0.00099), real_t(0.00099), real_t(0.00099));
+  static em::HadronRangeTable<real_t> hrt;
+  static em::HadronLambdaTables<real_t> lt;
+  std::vector<real_t> cuts(data::kNumMaterials);
+  for (int i = 0; i < data::kNumMaterials; ++i) { cuts[i] = mats[i].cut_electron; }
+  em::build_hadron_range_table<real_t>(mats, cuts.data(), hrt, &shell, data::kNumMaterials);
+  if (!em::build_hadron_lambda_tables<real_t>(mats, data::kNumMaterials, real_t(0.7), lt)
+      || !host::build_hadronic_peaks<real_t>(mats, data::kNumMaterials, lt)) {
+    std::printf("  FAIL: tables\n");
+    ++g_fails;
+    return;
+  }
+  had.hadron_elastic = had.hadron_inelastic = false;
+  struct Entry { Beam b; int from; int tracks; };
+  const Entry entries[] = {{{ParticleType::kProton, "p 150", 150}, kVacuum, 60000},
+                           {{ParticleType::kProton, "p 150", 150}, data::kAir, 60000},
+                           {{ParticleType::kGenericIon, "C12 3600", 3600, ion_za_of(6, 12)}, kVacuum, 2000},
+                           {{ParticleType::kMuonMinus, "mu- 100", 100}, kVacuum, 40000}};
+  constexpr int kLayers = 4;
+  const double kLayer = 5;  // mm
+  for (const Entry& en : entries) {
+    // The world is what the beam comes from, 10 cm of it, and the water is a box from z = 0 on.
+    geom::Volume<real_t> vols[2] = {
+        {{geom::SolidType::kBox, {500, 500, 500}}, geom::make_translation<real_t>({0, 0, 0}), 0, en.from, 0},
+        {{geom::SolidType::kBox, {400, 400, 200}}, geom::make_translation<real_t>({0, 0, 200}), 0,
+         data::kWater, 0}};
+    Scene<real_t> scene{};
+    scene.geometry = geom::Geometry<real_t>{vols, 2, 0};
+    scene.materials = mats;
+    scene.elements = &g_elements;
+    scene.hadron_range = &hrt;
+    scene.hadron_lambda = &lt;
+    scene.range_cut = real_t(0.7);
+    scene.processes.multiple_scattering = false;
+    const data::Material<real_t>& water = mats[data::kWater];
+    const bool ion = en.b.type == ParticleType::kGenericIon;
+    const em::SteppedHadron<real_t> h = ion ? em::stepped_ion<real_t>(ion_z_of(en.b.za), ion_a_of(en.b.za))
+                                            : em::stepped_hadron<real_t>(en.b.type);
+    const int row = em::hadron_ioni_row(en.b.type);
+    double want[kLayers] = {}, got[kLayers] = {};
+    for (int i = 0; i < en.tracks; ++i) {
+      TrackState<real_t> p = new_track(en.b, i);
+      p.pos = Vec3<real_t>{0, 0, -100};
+      p.rng_key = 0x52D00000u + static_cast<unsigned int>(i) * 7919u;
+      for (int s = 0; s < 100000 && p.pos.z < kLayers * kLayer; ++s) {
+        const real_t e0 = p.ekin, z0 = p.pos.z;
+        const bool in_water = p.volume == 1;
+        StepReport<real_t> r;
+        CountingEmitter em_;
+        em_.pos = p.pos;
+        real_t d = 0;
+        Philox<real_t> g(p.rng_key, p.step, 0xB19Du);
+        const bool alive = step_hadron(scene, p, en.b.type, had, g, em_, d, r);
+        if (in_water) {
+          const real_t e1 = e0 - d;
+          // The part of the step in each layer: a step here is up to 30 mm long.
+          for (int l = 0; l < kLayers; ++l) {
+            const double a = std::max(double(z0), l * kLayer), b = std::min(double(p.pos.z), (l + 1) * kLayer);
+            const int nk = 4;
+            for (int k = 0; k < nk && b > a; ++k) {
+              const real_t f = (a + (b - a) * (k + 0.5) / nk - z0) / (p.pos.z - z0);
+              want[l] += double(r.true_length) * (b - a) / (p.pos.z - z0) / nk
+                         * lt.ioni_post(water, h, row, data::kWater, e0 + (e1 - e0) * f, e0);
+            }
+          }
+          const int at = static_cast<int>(p.pos.z / kLayer);
+          if (r.status == StepStatus::fPostStepDoItProc && r.process == ProcessId::fIonisation
+              && em_.child_count > 0 && at < kLayers) {
+            got[at] += 1;
+          }
+        }
+        if (!alive || p.volume == geom::kOutsideWorld) { break; }
+        ++p.step;
+      }
+    }
+    double n = 0, m = 0;
+    for (int l = 0; l < kLayers; ++l) {
+      const double z = (got[l] - want[l]) / std::sqrt(want[l] > 0 ? want[l] : 1.0);
+      const bool ok = want[l] > 1000 && std::fabs(z) < 4.5;
+      if (!ok) { ++g_fails; }
+      std::printf("  %s %-9s from %-6s %4.0f to %2.0f mm: %8.0f, sigma says %10.1f, %+.2f sigma\n",
+                  ok ? "pass" : "FAIL", en.b.name, en.from == kVacuum ? "vacuum" : "air", l * kLayer,
+                  (l + 1) * kLayer, got[l], want[l], z);
+      n += got[l];
+      m += want[l];
+    }
+    std::printf("       all of it: %+.2f +- %.2f%%\n", 100 * (n / m - 1), 100 / std::sqrt(m));
+  }
+}
+
 }  // namespace
 
 int main() {
   data::Material<real_t> mats[data::kNumMaterials];
   data::build_b1_materials<real_t>(mats);
+  if (!host::make_element_selectors<real_t>(mats, data::kNumMaterials, real_t(0.7), g_elements)) { return 1; }
   auto hrt = std::make_unique<em::HadronRangeTable<real_t>>();
   std::vector<real_t> cuts(data::kNumMaterials);
   for (int i = 0; i < data::kNumMaterials; ++i) { cuts[i] = mats[i].cut_electron; }
@@ -451,6 +554,7 @@ int main() {
   Scene<real_t> scene{};
   scene.geometry = geom::Geometry<real_t>{vols, 3, 0};
   scene.materials = mats;
+  scene.elements = &g_elements;
   scene.hadron_range = hrt.get();
   scene.range_cut = real_t(0.7);
 
@@ -622,6 +726,7 @@ int main() {
   if (in_turned_down < 20) { ++g_fails; }
 
   count_against_sigma(mats, *hrt, *lt, had, qcursor);
+  count_behind_a_face(shell, had);
   std::printf("%s: %d failures\n", g_fails == 0 ? "PASS" : "FAIL", g_fails);
   return g_fails == 0 ? 0 : 1;
 }

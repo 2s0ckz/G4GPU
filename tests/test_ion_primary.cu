@@ -41,6 +41,7 @@
 
 #include "core/rng.cuh"
 #include "g4/G4NistManager.hh"
+#include "host/element_selectors_upload.cuh"
 #include "host/hadronic_upload.cuh"
 #include "host/transport_run_impl.cuh"  // host::seed_from_primaries, the engine's seeding kernel
 #include "physics/em/hadron_range.cuh"
@@ -298,6 +299,9 @@ int main() {
   data::Material<real_t>* d_mats = nullptr;
   cudaMalloc(&d_mats, sizeof(data::Material<real_t>) * kNMat);
   cudaMemcpy(d_mats, mats, sizeof(data::Material<real_t>) * kNMat, cudaMemcpyHostToDevice);
+  static em::EmElementSelectors<real_t> elements;
+  if (!host::make_element_selectors<real_t>(mats, kNMat, real_t(0.7), elements)) { return 1; }
+  em::EmElementSelectors<real_t>* d_elements = host::upload_element_selectors<real_t>(mats, kNMat, real_t(0.7));
 
   auto* h_hrt = new em::HadronRangeTable<real_t>();
   {
@@ -440,12 +444,14 @@ int main() {
     Scene<real_t> dscene{};
     dscene.geometry = geom::Geometry<real_t>{d_vols, 1, 0};
     dscene.materials = d_mats;
+    dscene.elements = d_elements;
     dscene.hadron_range = d_hrt;
     dscene.range_cut = real_t(0.7);
     dscene.scoring_volume = 0;
     Scene<real_t> hscene = dscene;
     hscene.geometry = geom::Geometry<real_t>{vols, 1, 0};
     hscene.materials = mats;
+    hscene.elements = &elements;
     hscene.hadron_range = h_hrt;
 
     // 1. the seeded primary, through the engine's kernel
@@ -565,6 +571,7 @@ int main() {
     Scene<real_t> dscene{};
     dscene.geometry = geom::Geometry<real_t>{d_vols, 1, 0};
     dscene.materials = d_mats;
+    dscene.elements = d_elements;
     dscene.hadron_range = d_hrt;
     dscene.range_cut = real_t(0.7);
     dscene.scoring_volume = 0;

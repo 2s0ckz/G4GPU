@@ -607,36 +607,6 @@ struct MuRadFinalState {
   Vec3<real_t> primary_dir{};
 };
 
-/// The element a muon radiative interaction happens on: `G4VEmModel::SelectRandomAtom`'s one
-/// uniform (none for a one-element material) against the cumulative partial cross sections,
-/// computed at the energy: what a run without tables gets (V1051). `pair` picks the model.
-/// Returns the element index.
-template <typename real_t, typename Rng>
-__host__ __device__ inline int mu_rad_select_element(const data::Material<real_t>& m, bool pair,
-                                                     real_t kinetic, real_t mass, real_t cut,
-                                                     Rng& rng) {
-  if (m.n_elements <= 1) { return 0; }
-  real_t part[data::kMaxElements];
-  real_t sum = real_t(0);
-  const real_t bcut = fmax(cut, kMuBremMinThreshold<real_t>());
-  for (int i = 0; i < m.n_elements; ++i) {
-    const int z = static_cast<int>(m.z[i] + real_t(0.5));
-    const real_t xs = pair ? mu_pair_xs_per_atom(z, kinetic, mass, cut)
-                           : ((bcut < kinetic) ? mu_brem_xs_per_atom(z, kinetic, mass, bcut)
-                                               : real_t(0));
-    sum += m.n_atoms[i] * xs;
-    part[i] = sum;
-  }
-  // G4EmElementSelector::SelectRandomAtom: x = u, the first element whose normalised
-  // cumulative cross section is >= x, the last one otherwise.
-  const real_t x = rng.uniform();
-  if (!(sum > real_t(0))) { return m.n_elements - 1; }
-  for (int i = 0; i < m.n_elements - 1; ++i) {
-    if (x <= part[i] / sum) { return i; }
-  }
-  return m.n_elements - 1;
-}
-
 /// The element selector of one of the two models: `MinPrimaryEnergy` is its `lowestKinEnergy`, 100 MeV and
 /// 850 MeV, where the cross section is zero by a `<=`, so the first node takes the second's shares.
 template <typename real_t>
@@ -996,11 +966,9 @@ template <typename real_t, typename Rng>
 __host__ __device__ __noinline__ MuRadFinalState<real_t> mu_radiative_sample(
     const MuPairSamplingTable<real_t>& table, const data::Material<real_t>& m, bool pair,
     real_t kinetic, real_t mass, real_t gamma_cut, real_t positron_cut, const Vec3<real_t>& dir,
-    Rng& rng, const EmElementSelector<real_t>* sel = nullptr) {
+    Rng& rng, const EmElementSelector<real_t>& sel) {
   const real_t cut = pair ? positron_cut : gamma_cut;
-  const int ie = (sel != nullptr)
-                     ? sel->select(kinetic, log(kinetic), (m.n_elements > 1) ? rng.uniform() : real_t(0))
-                     : mu_rad_select_element(m, pair, kinetic, mass, cut, rng);
+  const int ie = sel.select(kinetic, log(kinetic), (m.n_elements > 1) ? rng.uniform() : real_t(0));
   const int z = static_cast<int>(m.z[ie] + real_t(0.5));
   return pair ? sample_mu_pair(table, z, kinetic, mass, cut, dir, rng)
               : sample_mu_brem(z, kinetic, mass, cut, dir, rng);

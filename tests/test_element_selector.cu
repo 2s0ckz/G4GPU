@@ -6,22 +6,23 @@
 // same bisection on the function the stepper calls. pi, K and p hBrems and hPairProd are in the file and not
 // here: the port does not transport them (docs/PORTED.md 1.4).
 //
+// Then the refusal (V1053): a table without one of its selectors is turned down by name, whichever it is, and an
+// interaction in a scene without the table stops the program - in a process of its own, since it ends there.
+//
 // Then that the interactions READ the tables: with one that names a single element for every uniform, what
 // `gamma_element`, `coulomb_apply` and `mu_radiative_sample` make must be that element's to the bit.
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "core/rng.cuh"
-#include "data/brems_data.cuh"
 #include "data/materials.cuh"
-#include "data/rayleigh_data.cuh"
-#include "host/pe_upload.cuh"
-#include "physics/em/hadron_lambda.cuh"
-#include "physics/em/lepton_lambda.cuh"
+#include "host/element_selectors_upload.cuh"
+#include "physics/em/element_selectors.cuh"
 #include "physics/scene.cuh"
 #include "physics/stepper.cuh"
 
@@ -51,8 +52,7 @@ static void force(em::EmElementSelector<real_t>& s, int i) {
 }
 
 /// The number of comparisons that fail.
-static int wiring(const data::Material<real_t>* mats, const data::RayleighTable<real_t>& ray, real_t range_cut,
-                  em::LeptonLambdaTables<real_t>& t, em::HadronLambdaTables<real_t>& h) {
+static int wiring(const data::Material<real_t>* mats, real_t range_cut, em::EmElementSelectors<real_t>& t) {
   const int im = data::kBoneCompact;
   const data::Material<real_t>& m = mats[im];
   const Vec3<real_t> dir{0, 0, 1};
@@ -61,27 +61,21 @@ static int wiring(const data::Material<real_t>* mats, const data::RayleighTable<
   em::build_mu_pair_sampling_table<real_t>(*pair_table, mu);
   Scene<real_t> scene{};
   scene.materials = mats;
-  scene.rayleigh = &ray;
   scene.range_cut = range_cut;
-  scene.lepton_lambda = &t;
-  scene.hadron_lambda = &h;
+  scene.elements = &t;
   int bad[4] = {};
   const ParticleType ct[4] = {ParticleType::kElectron, ParticleType::kPositron, ParticleType::kMuonMinus,
                               ParticleType::kProton};
   for (int i = 0; i < m.n_elements; ++i) {
     const int z = static_cast<int>(m.z[i] + 0.5);
-    force(t.conv_elm[im], i);
-    force(t.rayl_elm[im], (i + 1) % m.n_elements);
-    for (auto& s : t.coul_elm) { force(s[im], i); }
-    for (auto& s : h.coul_elm) { force(s[im], i); }
-    force(h.mu_brem_elm[im], i);
-    force(h.mu_pair_elm[im], i);
-    em::EmElementSelector<real_t> one = h.mu_pair_elm[im];
+    t.each([&](const char*, em::EmElementSelector<real_t>* row) { force(row[im], i); });
+    force(t.rayl[im], (i + 1) % m.n_elements);
+    const em::EmElementSelector<real_t>& one = t.mu_pair[im];
     for (int k = 0; k < 200; ++k) {
       Philox<real_t> u(0x5E1u + 7919u * static_cast<unsigned int>(k), 0u, 0xB19Du);
       const real_t x = u.uniform();
-      bad[0] += gamma_element(scene, im, real_t(20), true, real_t(1), x) != z;
-      bad[1] += gamma_element(scene, im, real_t(0.03), false, real_t(1), x)
+      bad[0] += gamma_element(scene, im, real_t(20), true, x) != z;
+      bad[1] += gamma_element(scene, im, real_t(0.03), false, x)
                 != static_cast<int>(m.z[(i + 1) % m.n_elements] + 0.5);
       for (ParticleType type : ct) {
         Philox<real_t> a(0x5E2u + 7919u * static_cast<unsigned int>(k), 1u, 0xB19Du), b = a;
@@ -94,7 +88,7 @@ static int wiring(const data::Material<real_t>* mats, const data::RayleighTable<
         real_t d = 0;
         coulomb_apply(scene, p, type, im, real_t(1), a, o, d, r, real_t(1));
         b.uniform();
-        const auto w = em::coulomb_fire(m, type, real_t(500), dir, em::coulomb_secondary_cut(range_cut), b, &one);
+        const auto w = em::coulomb_fire(m, type, real_t(500), dir, em::coulomb_secondary_cut(range_cut), b, one);
         bad[2] += !(p.dir.x == w.dir.x && p.dir.y == w.dir.y && p.ekin == w.final_t);
       }
       for (int pair = 0; pair < 2; ++pair) {
@@ -102,7 +96,7 @@ static int wiring(const data::Material<real_t>* mats, const data::RayleighTable<
         const real_t e = 30000;
         const auto g = em::mu_radiative_sample<real_t>(*pair_table, m, pair == 1, e, mu, m.cut_gamma,
                                                        m.cut_positron, dir, a,
-                                                       pair ? &h.mu_pair_elm[im] : &h.mu_brem_elm[im]);
+                                                       pair ? t.mu_pair[im] : t.mu_brem[im]);
         b.uniform();
         const auto w = pair ? em::sample_mu_pair<real_t>(*pair_table, z, e, mu, m.cut_positron, dir, b)
                             : em::sample_mu_brem<real_t>(z, e, mu, m.cut_gamma, dir, b);
@@ -116,7 +110,46 @@ static int wiring(const data::Material<real_t>* mats, const data::RayleighTable<
   return bad[0] + bad[1] + bad[2] + bad[3];
 }
 
+/// The number of tables with something missing that pass the check.
+static int refusals(const data::Material<real_t>* mats, em::EmElementSelectors<real_t>& t) {
+  int passed = 0, rows = 0;
+  const int im = data::kWater;
+  std::printf("  each table with a fault, and its refusal:\n");
+  t.each([&](const char*, em::EmElementSelector<real_t>*) { ++rows; });
+  for (int r = 0; r < rows + 3; ++r) {
+    em::EmElementSelector<real_t>* s = nullptr;
+    int k = 0;
+    t.each([&](const char*, em::EmElementSelector<real_t>* row) {
+      if (k++ == (r < rows ? r : 0)) { s = &row[im]; }
+    });
+    const em::EmElementSelector<real_t> keep = *s;
+    if (r < rows) { s->n = 0; }                               // never built
+    if (r == rows) { s->n_elm_minus_one = 0; }                    // another material's
+    if (r == rows + 1) { s->share[0][1] = real_t(1.5); }
+    if (r == rows + 2) { t.n_materials = 0; }
+    passed += em::check_element_selectors<real_t>(mats, data::kNumMaterials, t) ? 1 : 0;
+    *s = keep;
+    t.n_materials = data::kNumMaterials;
+  }
+  return passed + (em::check_element_selectors<real_t>(mats, data::kNumMaterials, t) ? 0 : 1);
+}
+
+/// What the test runs itself for: an interaction without a table. Never returns 0 unless nothing stopped it.
+static int interact_without(const std::string& how, const data::Material<real_t>* mats) {
+  static em::EmElementSelectors<real_t> empty{};
+  Scene<real_t> scene{};
+  scene.materials = mats;
+  scene.range_cut = real_t(0.7);
+  scene.elements = (how == "null") ? nullptr : &empty;
+  return gamma_element(scene, data::kWater, real_t(20), true, real_t(0.5)) > 0 ? 0 : 1;
+}
+
 int main(int argc, char** argv) {
+  if (argc == 3 && std::string(argv[1]) == "--without") {
+    static data::Material<real_t> m[data::kNumMaterials];
+    data::build_b1_materials<real_t>(m);
+    return interact_without(argv[2], m);
+  }
   const std::string path = (argc >= 2) ? argv[1] : "ref/oracle/element_selector.csv";
   FILE* f = std::fopen(path.c_str(), "r");
   if (f == nullptr) {
@@ -127,35 +160,22 @@ int main(int argc, char** argv) {
   data::build_b1_materials<real_t>(mats);
   const std::map<std::string, int> names = {
       {"G4_AIR", 0}, {"G4_WATER", 1}, {"G4_A-150_TISSUE", 2}, {"G4_BONE_COMPACT_ICRU", 3}};
-  int nz = 0;
-  const int* zs = host::b1_elements(nz);
-  static data::SBTableSet<real_t> sb{};
-  static data::RayleighTable<real_t> ray{};
-  std::vector<real_t> te, tv;
-  auto t = std::make_unique<em::LeptonLambdaTables<real_t>>();
-  auto h = std::make_unique<em::HadronLambdaTables<real_t>>();
+  auto t = std::make_unique<em::EmElementSelectors<real_t>>();
   const real_t range_cut = real_t(0.7);
-  bool built = data::load_sb_tables<real_t>(host::default_sb_dir(), zs, nz, sb)
-               && data::load_rayleigh<real_t>(host::default_rayl_dir(), zs, nz, ray, te, tv);
-  ray.table_e = te.data();
-  ray.table_v = tv.data();
-  built = built && em::build_lepton_lambda_tables<real_t>(mats, data::kNumMaterials, sb, *t)
-          && em::build_lepton_element_selectors<real_t>(mats, data::kNumMaterials, sb, ray, range_cut, *t)
-          && em::build_hadron_lambda_tables<real_t>(mats, data::kNumMaterials, range_cut, *h);
-  if (!built) {
+  if (!host::make_element_selectors<real_t>(mats, data::kNumMaterials, range_cut, *t)) {
     std::printf("FAIL: the tables could not be built\n");
     return 1;
   }
-  const auto coul = [&](ParticleType p) { return h->coul_elm[em::hadron_coul_row(p)]; };
+  const auto coul = [&](ParticleType p) { return t->coul_hadron[em::hadron_coul_row(p)]; };
   const std::map<std::string, const em::EmElementSelector<real_t>*> ask = {
-      {"e-,eBrem,0", t->brem_elm[0][0]},      {"e-,eBrem,1", t->brem_elm[0][1]},
-      {"e+,eBrem,0", t->brem_elm[1][0]},      {"e+,eBrem,1", t->brem_elm[1][1]},
-      {"gamma,conv,0", t->conv_elm},          {"gamma,Rayl,0", t->rayl_elm},
-      {"e-,CoulombScat,0", t->coul_elm[0]},   {"mu-,CoulombScat,0", coul(ParticleType::kMuonMinus)},
+      {"e-,eBrem,0", t->brem[0][0]},      {"e-,eBrem,1", t->brem[0][1]},
+      {"e+,eBrem,0", t->brem[1][0]},      {"e+,eBrem,1", t->brem[1][1]},
+      {"gamma,conv,0", t->conv},          {"gamma,Rayl,0", t->rayl},
+      {"e-,CoulombScat,0", t->coul_lepton[0]},   {"mu-,CoulombScat,0", coul(ParticleType::kMuonMinus)},
       {"pi+,CoulombScat,0", coul(ParticleType::kPionPlus)},
       {"kaon+,CoulombScat,0", coul(ParticleType::kKaonPlus)},
       {"proton,CoulombScat,0", coul(ParticleType::kProton)},
-      {"mu-,muBrems,0", h->mu_brem_elm},      {"mu-,muPairProd,0", h->mu_pair_elm}};
+      {"mu-,muBrems,0", t->mu_brem},      {"mu-,muPairProd,0", t->mu_pair}};
   struct Seen { int rows = 0, bad = 0; double worst = 0, e = 0; };
   std::map<std::string, Seen> seen;
   char line[512], part[16], proc[32], mat[64];
@@ -208,7 +228,15 @@ int main(int argc, char** argv) {
     std::printf("  %-22s %4d thresholds, worst difference %.1e (%.4g MeV)\n", q.first.c_str(), s.rows, s.worst,
                 s.e);
   }
-  bad += wiring(mats, ray, range_cut, *t, *h);
+  const int let_through = refusals(mats, *t);
+  int went_on = 0;
+  for (const char* how : {"null", "empty"}) {
+    const int rc = std::system((std::string("\"\"") + argv[0] + "\" --without " + how + "\"").c_str());
+    went_on += (rc != 3) ? 1 : 0;
+  }
+  std::printf("  %d faulty tables let through, %d of 2 interactions without a table went on\n", let_through, went_on);
+  bad += let_through + went_on;
+  bad += wiring(mats, range_cut, *t);
   const bool ok = bad == 0 && short_rows == 0 && wrong_z == 0;
   std::printf("%s: %d comparisons off, %d elements out of order, %d models with rows missing\n",
               ok ? "PASS" : "FAIL", bad, wrong_z, short_rows);
