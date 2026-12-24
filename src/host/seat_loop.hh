@@ -119,6 +119,9 @@ class Table {
   /// The event's sums, one per scorer, and the energy its neutrinos carried away.
   virtual int n_scores() const = 0;
   virtual void scores(EventSlot e, double* out) = 0;
+  /// The sums are kept by event and row: `score_rows` is asked and not `scores`, whose rows may be millions.
+  virtual bool by_row() const { return false; }
+  virtual void score_rows(EventSlot, std::vector<RowSum>* out) { out->clear(); }
   virtual double carried_away(EventSlot e) = 0;
   virtual void clear_event(EventSlot e) = 0;
   /// The slot is this event's from here on, by the number `open_event` was given. Before its first track is admitted. Its random

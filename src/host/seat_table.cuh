@@ -21,6 +21,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "host/event_scores.cuh"
 #include "host/seat_kernels.cuh"
 #include "host/seat_loop.hh"
 #include "host/seat_state.cuh"
@@ -85,9 +86,8 @@ struct SeatEngine {
   /// What was lent and must not be, or null.
   const char* refused() const {
     if (seats::event_table_of(books, 0) != nullptr) {
-      return "the scores go to a table by event (EmitterBooks::by_event). The seat scheduler adds the deposits of reactions given to the "
-             "host, and reads and empties an event's sums, in the score rows only (SeatTable::flush_deposits, scores and clear_event). "
-             "Use the two-copy loop or the score rows";
+      return "the scores go to a table by event that the engine lent (EmitterBooks::by_event). The seat scheduler keeps its own, which it "
+             "takes off the card between launches (seats::Config::event_table). Use that, the two-copy loop or the score rows";
     }
     return nullptr;
   }
@@ -246,7 +246,7 @@ class SeatTable final : public seats::Table {
       G4GPU_CUDA_CHECK(cudaStreamSynchronize(0));
       mark("the arena's first bytes");
     }
-    carve(fraction, live_events);
+    carve(fraction, live_events, c != nullptr ? c->event_table : 0);
     neutrinos_before_ = neutrinos();
     mark("the arena carved and emptied");
     if (prof_.on) { G4GPU_CUDA_CHECK(cudaStreamSynchronize(0)); }
@@ -293,6 +293,9 @@ class SeatTable final : public seats::Table {
     mark("the rest");
   }
   ~SeatTable() override {
+#ifdef G4GPU_TREE_GEOMETRY
+    sums_.free();
+#endif
     cudaFree(d_block_);
     cudaFree(d_captain_);
     cudaFree(d_layout_);
@@ -338,6 +341,11 @@ class SeatTable final : public seats::Table {
     for (int b = 0; b < kSeatBuckets; ++b) {
       c->ready[b / kSortKeys][b % kSortEnergyBins] += h_.counts[b];
     }
+    // The sums' parts leave the card before a beat that may need more room than is left. Nothing steps now.
+    if (spill_ > 0) {
+      const ll room = sums_.room();
+      if (room < spill_ && room < adds_per_step() * (c->total_ready() + c->n_wide + 1)) { make_room(); }
+    }
   }
 
   seats::StepRoom room() const override {
@@ -353,6 +361,10 @@ class SeatTable final : public seats::Table {
     r.uses[seats::kRoomEmExtra] = em_extra_species_;
     r.uses[seats::kRoomReactions] = hadron_species_;
     r.uses[seats::kRoomHits] = (hit_places_ > 0) ? (1u << kNumTrackSpecies) - 1u : 0u;
+    if (spill_ > 0) {
+      r.free[seats::kRoomAdds] = sums_.room() / adds_per_step() - 1;  // the captain's own
+      r.uses[seats::kRoomAdds] = (1u << kNumTrackSpecies) - 1u;
+    }
     std::memcpy(r.from_band, from_band_, sizeof from_band_);
     return r;
   }
@@ -551,6 +563,7 @@ class SeatTable final : public seats::Table {
       placed_ = 0;
       scan();
     }
+    settle_sums();
     prof_.close(top_ - low_);
     tally(static_cast<ll>(h_.emx_cursor) + h_.queue_cursor);
     if (h_.books.fault > 0) { broken_ = "a step filed a reaction and was short of seats"; }
@@ -647,6 +660,10 @@ class SeatTable final : public seats::Table {
     std::vector<Pending>& q = filed_[static_cast<int>(w)];
     n = std::min({n, static_cast<ll>(q.size()), staging_room() / tune_.max_device_products});
     if (hit_places_ > 0) { n = std::min<ll>(n, hit_places_ - h_.hits); }
+    if (spill_ > 0) {  // before the launch, never within it: the parts are read while it writes them
+      if (sums_.room() < adds_per_step() * n) { make_room(); }
+      n = std::min(n, sums_.room() / adds_per_step());
+    }
     if (n <= 0) { return 0; }
     order(&q, low_first);
     const auto t0 = std::chrono::steady_clock::now();
@@ -657,6 +674,7 @@ class SeatTable final : public seats::Table {
     }
     int counts[2] = {};  // staged, staging_overflow
     G4GPU_CUDA_CHECK(cudaMemcpy(counts, &d_block_->staged, sizeof counts, cudaMemcpyDeviceToHost));
+    settle_sums();
     if (counts[1] > 0) { broken_ = "the staging buffer overflowed"; }
     staged_ = counts[0];
     if (hit_places_ > 0) {
@@ -811,12 +829,18 @@ class SeatTable final : public seats::Table {
   }
   int captain_react() override {
     const seats::Work w = work_of(captain_item_);
+    // The copy back that ended its step waited for every launch of the beat, so the sums may be looked at here.
+    if (spill_ > 0) {
+      settle_sums();
+      if (sums_.room() < adds_per_step()) { make_room(); }
+    }
     CaptainBlock c{};
     G4GPU_CUDA_CHECK(cudaMemcpy(d_captain_, &c, sizeof c, cudaMemcpyHostToDevice));
     if (!run_reactions(w, &captain_item_, 1, captain_wiring_, captain_staging_.view)) {
       return 0;
     }
     G4GPU_CUDA_CHECK(cudaMemcpy(&c, d_captain_, sizeof c, cudaMemcpyDeviceToHost));
+    settle_sums();
     if (c.staging_overflow > 0) { broken_ = "a reaction has more products than the captain's buffer"; }
     uncount(captain_item_.track.event, 1 - c.staged);
     seats::Ledger::Queue& b = books.queue[static_cast<int>(w)];
@@ -948,15 +972,20 @@ class SeatTable final : public seats::Table {
   int n_scores() const override { return e_.n_scorers + e_.books.non_ionizing_rows; }
   void scores(seats::EventSlot e, double* out) override {
     flush_deposits();
-    G4GPU_CUDA_CHECK(cudaMemcpy2D(out, sizeof(double), e_.score + e, sizeof(double) * e_.stride, sizeof(double),
-                                  static_cast<std::size_t>(n_scores()), cudaMemcpyDeviceToHost));
+    G4GPU_CUDA_CHECK(sums_.read(e, out, n_scores()));
     if (!finite()) { return; }
-    for (int i = 0; i < n_scores(); ++i) {
-      if (!std::isfinite(out[i])) {
-        broken_text_ = "the energy deposit of scorer " + std::to_string(i % std::max(1, e_.n_scorers)) + " in event "
-                       + std::to_string(h_number_[static_cast<std::size_t>(e)]) + " is not a finite number (docs/RISK.md V1121)";
-        broken_ = broken_text_.c_str();
-      }
+    for (int i = 0; i < n_scores(); ++i) { sum_is_finite(static_cast<std::uint64_t>(i), e, out[i]); }
+  }
+  bool by_row() const override { return spill_ > 0; }
+  void score_rows(seats::EventSlot e, std::vector<seats::RowSum>* out) override {
+    out->clear();
+    flush_deposits();
+    G4GPU_CUDA_CHECK(sums_.read(e, &h_rows_));
+    if (!finite()) { return; }
+    out->reserve(h_rows_.size());
+    for (const RowSum& r : h_rows_) {
+      sum_is_finite(r.row, e, r.mev);
+      out->push_back({r.row, r.mev});
     }
   }
   double carried_away(seats::EventSlot e) override {
@@ -967,8 +996,7 @@ class SeatTable final : public seats::Table {
     return v;
   }
   void clear_event(seats::EventSlot e) override {
-    G4GPU_CUDA_CHECK(cudaMemset2D(e_.score + e, sizeof(double) * e_.stride, 0, sizeof(double),
-                                  static_cast<std::size_t>(n_scores())));
+    G4GPU_CUDA_CHECK(sums_.clear(e));
     if (e_.books.carried_away != nullptr) {
       G4GPU_CUDA_CHECK(cudaMemset(e_.books.carried_away + e, 0, sizeof(double)));
     }
@@ -1020,12 +1048,7 @@ class SeatTable final : public seats::Table {
   }
   void flush_deposits() {
     if (deposits_.empty()) { return; }
-    const int n = static_cast<int>(deposits_.size());
-    G4GPU_CUDA_CHECK(cudaMemcpy(d_states_, deposits_.data(), sizeof(SeatDeposit) * deposits_.size(),
-                                cudaMemcpyHostToDevice));
-    seat_deposit<real_t><<<blocks(n), kBlock>>>(reinterpret_cast<const SeatDeposit*>(d_states_), n, e_.stride,
-                                              e_.score);
-    G4GPU_CUDA_CHECK(cudaStreamSynchronize(0));
+    G4GPU_CUDA_CHECK(sums_.add(deposits_.data(), static_cast<int>(deposits_.size()), d_states_));
     deposits_.clear();
   }
 
@@ -1050,7 +1073,40 @@ class SeatTable final : public seats::Table {
   static std::size_t bytes_for(ll seats) {
     return track_arena_half_bytes<real_t>(seats) + TrackSlab::align_up(sizeof(int) * static_cast<std::size_t>(seats));
   }
-  void carve(double fraction, int live_events) {
+  /// What a step or a reaction can add to the sums at most: its deposit, and the non-ionizing part of it.
+  ll adds_per_step() const { return e_.books.non_ionizing_rows > 0 ? 2 : 1; }
+  /// Only while no launch is on its way that adds to the sums.
+  void make_room() { G4GPU_CUDA_CHECK(sums_.make_room()); }
+  void settle_sums() {
+    int lost = 0;
+    G4GPU_CUDA_CHECK(sums_.after_launches(&lost));
+    if (lost > 0) { broken_ = "a deposit found no room in the table of sums by event"; }
+  }
+  void sum_is_finite(std::uint64_t row, seats::EventSlot e, double mev) {
+    if (std::isfinite(mev)) { return; }
+    broken_text_ = "the energy deposit of scorer " + std::to_string(row % static_cast<std::uint64_t>(std::max(1, e_.n_scorers)))
+                   + " in event " + std::to_string(h_number_[static_cast<std::size_t>(e)]) + " is not a finite number (docs/RISK.md V1121)";
+    broken_ = broken_text_.c_str();
+  }
+  /// The table of sums by event: a piece of the arena, so that nothing is asked of the card after it was shared out. The spill list has room
+  /// for two full launches, so that the parts need not leave the card in every beat.
+  void carve_sums(std::uint64_t places, ll cap, TrackSlab* slab) {
+    sums_.use_array(e_.score, n_scores(), e_.stride);
+    if (places == 0) { return; }
+#ifdef G4GPU_TREE_GEOMETRY
+    spill_ = std::max<ll>(2 * adds_per_step() * cap, 2 * adds_per_step());
+    void* const memory = take<char>(slab, EventScores::table_bytes(places, static_cast<int>(spill_)));
+    if (slab->overflowed) { too_small(); }
+    G4GPU_CUDA_CHECK(sums_.use_table(places, static_cast<int>(spill_), memory));
+    sums_.wire(&e_.books);
+#else
+    (void)cap;
+    (void)slab;
+    std::printf("\nFATAL: seats::Config::event_table asks for sums by event and row, which an engine without the tree geometry does not have.\n");
+    seats::leave(3);
+#endif
+  }
+  void carve(double fraction, int live_events, std::uint64_t event_table) {
     TrackSlab slab;
     slab.base = e_.arena;
     slab.capacity = e_.arena_bytes;
@@ -1083,6 +1139,7 @@ class SeatTable final : public seats::Table {
     }
     const ll cap = std::min<ll>(tune_.launch_cap, slots);
     d_list_ = take<int>(&slab, static_cast<std::size_t>(cap));
+    carve_sums(event_table, cap, &slab);
     // The reserve: 270 times the longest line of a captain any recorded shower had (docs/RISK.md V1002).
     ll reserve = std::clamp<ll>(slots / 64, 2048, 131072);
     if (slab.overflowed) { too_small(); }
@@ -1204,6 +1261,7 @@ class SeatTable final : public seats::Table {
     EmitterBooks b;
     b.refuse_strange = e_.books.refuse_strange;
     b.non_ionizing_rows = e_.books.non_ionizing_rows;
+    sums_.wire(&b);  // else what it scores goes to rows that nobody reads
     return b;
   }
 
@@ -1971,7 +2029,10 @@ class SeatTable final : public seats::Table {
   std::vector<TrackState<real_t>> h_states_;
   std::vector<Pending> filed_[seats::kNumWork], h_items_;
   SeatProfile prof_;
-  std::vector<SeatDeposit> deposits_;
+  std::vector<RowDeposit> deposits_;
+  EventScores sums_;               ///< the engine's score rows, or a table by event and row of our own
+  ll spill_ = 0;                   ///< over 0: it is the table, which finds a place for so many deposits for certain
+  std::vector<RowSum> h_rows_;
   std::vector<seats::Hit> own_hits_;  ///< what the device did not score: of a step that filed, of a host's answer
   std::vector<DepositRecord<real_t>> h_hits_;
   ll hits_taken_ = 0, hit_places_ = 0;

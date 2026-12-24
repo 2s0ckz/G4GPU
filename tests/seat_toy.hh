@@ -589,6 +589,16 @@ class ToyTable : public Table {
     dose_[static_cast<std::size_t>(at.event)] += static_cast<ll>(edep);
   }
   int n_scores() const override { return 2; }
+  /// With a table by event the service is given rows, the last first: nobody may count on an order.
+  bool by_row() const override { return size_.adds > 0; }
+  void score_rows(EventSlot e, std::vector<RowSum>* out) override {
+    double sum[2] = {};
+    scores(e, sum);
+    out->clear();
+    for (int i = 1; i >= 0; --i) {
+      if (sum[i] != 0) { out->push_back({static_cast<std::uint64_t>(i), sum[i]}); }
+    }
+  }
   void scores(EventSlot e, double* out) override {
     if (!part_.empty()) { take_out(); }
     out[0] = static_cast<double>(dose_[static_cast<std::size_t>(e)]);
