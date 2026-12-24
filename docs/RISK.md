@@ -25479,6 +25479,11 @@ The rates of one pair differ by up to 5% on the shortest runs. The kernel's stac
 **A second trap.** A program started on a card for which it holds no finished code hands the unit's PTX to the driver, which compiles the plain way: for
 hours, with nothing on the screen. The check of each architecture is there for that; for a card nobody asked for, build on that machine.
 
+**The tests that hold a whole reaction** (test_blir_flat, test_bic_flat, test_tail_flat) kept the old way until gate ba89, where test_blir_flat's 20 MB of PTX had 3,300 CPU seconds of `ptxas`
+and 15.9 GB behind them and were not at their end, against 613 s for the whole compile in November; the engine's unit of the same code was made in 306 s that day. tools/build_tests.ps1
+gives them the units' form now, from a fixed list, and `unit_check.ps1` reads the finished program, whose empty second piece of code it had taken for a fault. **Not compiled yet when this was
+written**: the time, and that the 120,000 final states are those of the plain form (`G4GPU_FLAT_TEST_HASHES`), are to be shown.
+
 ### V943: after a fault on the card the program never ended: it stood in the driver's clean-up, with the reason still in its buffer (P61)
 
 **Found with a wrong kernel** (V942): the illegal memory access came back as an error, `G4GPU_CUDA_CHECK` printed it and called `std::exit(1)`. The runtime's
