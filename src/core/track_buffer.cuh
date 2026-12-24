@@ -305,19 +305,21 @@ enum TrackFlag : unsigned int {
 
 /// The species that carry a number in `TrackState::ngp_left` or `ngp_prev_step` from step to step: the
 /// neutron its general process's count (P22), a muon, a charged hadron and an ion the energies of
-/// `mfp_elastic` and `mfp_inelastic` (P52). Written as "not a photon, electron or positron" - whose
-/// steps are the ones worth sparing the sixteen bytes - because a species missing from a list here
+/// `mfp_elastic` and `mfp_inelastic` (P52), an electron and a positron those of `mfp_lepton_ioni` and
+/// `mfp_annihil` (V1065). Written as "not a photon" because a species missing from a list here
 /// would lose its state without a word.
 __host__ __device__ inline bool carries_step_state(ParticleType t) {
-  return t != ParticleType::kGamma && t != ParticleType::kElectron && t != ParticleType::kPositron;
+  return t != ParticleType::kGamma;
 }
 
 /// The species with hBrems and hPairProd BESIDE two hadronic processes, whose energies fill the two fields above: pions,
-/// kaons, protons and antiprotons carry `mfp_brem` and `mfp_pair` (P53). The muons do too, so that the pair has one home.
+/// kaons, protons and antiprotons carry `mfp_brem` and `mfp_pair` (P53). The muons do too, so that the pair has one home, and
+/// electrons and positrons carry `mfp_brem` and `mfp_lepton_coulomb` there (V1065).
 __host__ __device__ inline bool carries_radiative_state(ParticleType t) {
   return t == ParticleType::kMuonPlus || t == ParticleType::kMuonMinus || t == ParticleType::kPionPlus
          || t == ParticleType::kPionMinus || t == ParticleType::kKaonPlus || t == ParticleType::kKaonMinus
-         || t == ParticleType::kProton || t == ParticleType::kAntiProton;
+         || t == ParticleType::kProton || t == ParticleType::kAntiProton || t == ParticleType::kElectron
+         || t == ParticleType::kPositron;
 }
 
 /// One track in flight.
@@ -439,6 +441,17 @@ struct TrackState {
   __host__ __device__ real_t& mfp_inelastic() { return ngp_left; }
   __host__ __device__ real_t& mfp_brem() { return rad_word0; }
   __host__ __device__ real_t& mfp_pair() { return rad_word1; }
+  /// The same energies of an electron and a positron (V1065), whose Urban model needs its two fields itself. mfp_brem() is
+  /// theirs too, and none of the four fields has another use for them.
+  __host__ __device__ real_t& mfp_lepton_ioni() { return ngp_prev_step; }
+  __host__ __device__ real_t& mfp_annihil() { return ngp_left; }
+  __host__ __device__ real_t& mfp_lepton_coulomb() { return rad_word1; }
+  __host__ __device__ void forget_lepton_energies() {
+    mfp_lepton_ioni() = real_t(0);
+    mfp_brem() = real_t(0);
+    mfp_annihil() = real_t(-1);
+    mfp_lepton_coulomb() = real_t(0);
+  }
   /// A step into another MATERIAL: `DefineMaterial` and `mat != currentMat` forget all of them.
   /// @p has_coulomb is false for an Urban species, whose `msc_tlimit` is not this file's to clear.
   __host__ __device__ void forget_mfp_energies(bool has_coulomb) {
@@ -631,8 +644,8 @@ struct TrackBuffer {
   unsigned int* step;
   real_t* msc_tlimit;
   real_t* msc_tlimitmin;
-  /// P22: `TrackState::ngp_left` and `ngp_prev_step`. Not moved for a photon, an electron or a
-  /// positron - see `load` - whose slot holds whatever the last other species left.
+  /// P22: `TrackState::ngp_left` and `ngp_prev_step`. Not moved for a photon
+  /// - see `load` - whose slot holds whatever the last other species left.
   real_t* ngp_left;
   real_t* ngp_prev_step;
   real_t* rad_word0;
@@ -697,12 +710,11 @@ struct TrackBuffer {
     t.msc_tlimit = msc_tlimit[i];
     t.msc_tlimitmin = msc_tlimitmin[i];
     // P22: THE NEUTRON'S COUNT, and since P52 a muon's, hadron's or ion's `mfp_elastic` and
-    // `mfp_inelastic`. A photon, an electron and a positron get the values a new track starts with,
-    // which no code path of theirs reads (`carries_step_state`). The test is what keeps the sixteen
-    // bytes of GLOBAL MEMORY TRAFFIC off a shower's steps: a stepping kernel is
+    // `mfp_inelastic`, an electron and a positron theirs (V1065). A photon gets the values a new track starts with,
+    // which no code path of its reads (`carries_step_state`). The test is what keeps the sixteen
+    // bytes of GLOBAL MEMORY TRAFFIC off its steps: a stepping kernel is
     // compiled for one species and sets `p.species` to that constant before its append, so in
-    // its main path the store below is folded away and these two loads are dead in the photon's and
-    // the leptons' kernels.
+    // its main path the store below is folded away and these two loads are dead in the photon's kernel.
     // What it cannot keep off is the struct's own width: a kernel hands `&p` to the step hook,
     // so `p` lives in local memory and every stepping kernel's frame grew by 32 to 48 bytes
     // with it. docs/RISK.md V231 has the numbers, kernel by kernel.

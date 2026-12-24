@@ -775,16 +775,16 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     // (`integral_accept`), which is `PostStepDoIt`'s first act. The draws are the same three
     // `-log(u)` in the same order, so only the rates differ.
     const em::LeptonLambdaTables<real_t>* const llt = s.lepton_lambda;
-    const real_t loge_pre = (llt != nullptr) ? log(p.ekin) : real_t(0);
+    // The energy each majorant was taken at travels with the track (V1065).
     const real_t delta_xs =
-        (llt != nullptr) ? llt->ioni_majorant(mat, is_positron, p.ekin, loge_pre)
+        (llt != nullptr) ? llt->ioni_majorant(mat, is_positron, p.ekin, p.mfp_lepton_ioni())
                          : em::delta_ray_xs(s.materials[mat], p.ekin, is_positron);
     const real_t d_delta = (delta_xs > real_t(0)) ? -log(rng.uniform()) / delta_xs
                                                  : geom::kInfinity<real_t>();
     // Bremsstrahlung photon emission is a third discrete competitor.
     const real_t brem_xs =
         (s.brems != nullptr && s.processes.bremsstrahlung)
-            ? ((llt != nullptr) ? llt->brem_majorant(mat, is_positron, p.ekin, loge_pre)
+            ? ((llt != nullptr) ? llt->brem_majorant(mat, is_positron, p.ekin, p.mfp_brem())
                                 : s.brems->xs_at(mat, is_positron, p.ekin))
             : real_t(0);
     const real_t d_brem = (brem_xs > real_t(0)) ? -log(rng.uniform()) / brem_xs
@@ -792,7 +792,7 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     // A positron can also annihilate in flight (G4eplusAnnihilation), a fourth competitor.
     const real_t annih_xs =
         (is_positron && s.processes.annihilation)
-            ? ((llt != nullptr) ? em::annihilation_majorant(s.materials[mat], p.ekin)
+            ? ((llt != nullptr) ? em::annihilation_majorant(s.materials[mat], p.ekin, p.mfp_annihil())
                                 : em::annihilation_xs(s.materials[mat], p.ekin))
             : real_t(0);
     // ---- end P44
@@ -819,7 +819,7 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
             // Geant4's table, seven nodes a decade and linear between them: off the model it is made of
             // by several per cent between 100 and 139 MeV (P52, docs/RISK.md V1061).
             ? ((llt != nullptr)
-                   ? llt->coul_at(mat, is_positron, p.ekin)
+                   ? llt->coul_majorant(mat, is_positron, p.ekin, p.mfp_lepton_coulomb())
                    : em::coulomb_xs_per_volume(s.materials[mat],
                                                is_positron ? ParticleType::kPositron
                                                            : ParticleType::kElectron,
@@ -1004,6 +1004,11 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     // fire two processes on one step.
     const bool coulomb_scatters = !hits_boundary && !annihilates && !emits_brem && !emits_delta
                                   && (d_coul <= t_step);
+    // PostStepDoIt of the process that won forgets its majorant, whether or not the candidate is accepted below.
+    if (annihilates) { p.mfp_annihil() = real_t(-1); }
+    if (emits_brem) { p.mfp_brem() = real_t(0); }
+    if (emits_delta) { p.mfp_lepton_ioni() = real_t(0); }
+    if (coulomb_scatters) { p.mfp_lepton_coulomb() = real_t(0); }
     // And the lepto-nuclear process after all of them, for the order the manager holds them in
     // (see `d_enuc`). The same tie rule, and the same measure-zero event it guards.
     //
@@ -1180,6 +1185,11 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
       p.pos = p.pos + geom::kPushDistance<real_t>() * p.dir;
       p.volume = geom::resolve_after_step(s.geometry, next_volume, p.pos);
       p.msc_tlimit = real_t(0);  // stepStatus == fGeomBoundary: refresh rangeinit and fr
+      // `DefineMaterial`: another couple forgets the majorants, another volume of the same material does not.
+      if (llt != nullptr
+          && (p.volume == geom::kOutsideWorld || geom::material_at(s.geometry, p.volume, p.pos) != mat)) {
+        p.forget_lepton_energies();
+      }
     }
     // Multiple scattering: deflection plus the correlated lateral displacement.
     //

@@ -66,65 +66,6 @@ template <typename real_t> __host__ __device__ constexpr real_t kHadIntegralMinE
   return real_t(1);
 }
 
-/// `G4CrossSectionType` and `G4HadXSType` in one: the two enumerate the same five shapes.
-enum class XsShape : int { kNone = 0, kIncreasing, kDecreasing, kOnePeak, kTwoPeaks };
-
-/// THE INTEGRAL APPROACH'S CHOICE OF ENERGY: `G4VEnergyLossProcess::ComputeLambdaForScaledEnergy`,
-/// `G4VEmProcess::ComputeIntegralLambda` and `G4HadronicProcess::UpdateCrossSectionAndMFP`, which
-/// are one function written three times. Returns the energy `preStepLambda` belongs to and leaves it
-/// in @p cached - Geant4's `mfpKinEnergy`, where <= 0 stands for its DBL_MAX ("none").
-///
-/// @param e        the (scaled) kinetic energy at the start of the step
-/// @param epeak    kOnePeak's peak, DBL_MAX where the material has none
-/// @param pk       kTwoPeaks' structure
-/// @param decreasing_floor  `minKinEnergy` of G4HadronicProcess's fHadDecreasing; 0 for a
-///                 G4VEmProcess, whose fEmDecreasing has none
-template <typename real_t>
-__host__ __device__ inline real_t integral_energy(XsShape shape, real_t epeak,
-                                                  const LepTwoPeaks<real_t>& pk, real_t e,
-                                                  real_t decreasing_floor, real_t& cached) {
-  const real_t lf = kLambdaFactor<real_t>();
-  const real_t inv = real_t(1) / lf;
-  const bool none = !(cached > real_t(0));
-  // "e*invLambdaFactor < mfpKinEnergy" and "e < mfpKinEnergy", with none = DBL_MAX.
-  const bool far_below = none || (e * inv < cached);
-  const bool below = none || (e < cached);
-  if (shape == XsShape::kIncreasing) {
-    if (far_below) { cached = e; }
-    return cached;
-  }
-  if (shape == XsShape::kDecreasing) {
-    if (none || (below && cached > decreasing_floor)) { cached = fmax(e * lf, decreasing_floor); }
-    return cached;
-  }
-  if (shape == XsShape::kOnePeak) {
-    if (e <= epeak) {
-      if (far_below) { cached = e; }
-    } else if (below) {
-      cached = fmax(epeak, e * lf);
-    }
-    return cached;
-  }
-  if (shape == XsShape::kTwoPeaks) {
-    const bool at_or_below = none || (e <= cached);
-    if (e <= pk.e1peak) {
-      if (far_below) { cached = e; }
-    } else if (e <= pk.e1deep) {
-      if (at_or_below || cached >= pk.e1deep) { cached = fmax(pk.e1peak, e * lf); }
-    } else if (e <= pk.e2peak) {
-      if (far_below) { cached = e; }
-    } else if (e <= pk.e2deep) {
-      if (at_or_below || cached >= pk.e2deep) { cached = fmax(pk.e2peak, e * lf); }
-    } else if (e <= pk.e3peak) {
-      if (far_below) { cached = e; }
-    } else if (at_or_below) {
-      cached = fmax(pk.e3peak, e * lf);
-    }
-    return cached;
-  }
-  return e;  // no integral approach: the cross section at the step's own energy, nothing carried
-}
-
 // ---------------------------------------------------------------------------------- the rows
 
 constexpr int kNumHadIoniRows = 10;

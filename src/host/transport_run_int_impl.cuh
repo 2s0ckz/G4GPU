@@ -567,12 +567,7 @@ __global__ void run_emextra_drain(Scene<real_t> scene, const had::PendingInterac
     ++p.step;
     p.advance(srep.true_length, q.ekin_pre, track_mass);
     p.flags &= ~kFirstStepInVolume;
-    // P22: no neutron reaches this kernel - its primaries are photons and leptons - so these
-    // are a new track's values, written as constants for `run_interaction`'s reason: the
-    // primary's species is a runtime value here and the copies out of `q.track` would
-    // otherwise be live to the append.
-    p.ngp_left = real_t(-1);
-    p.ngp_prev_step = real_t(0);
+    // The energies the primary's other processes keep stay as they are (V1065): only a process that acted forgets its own.
     if (edep != real_t(0) && q.score_slot >= 0) {
       atomicAdd(&score[static_cast<size_t>(q.score_slot) * batch + p.event],
                 static_cast<double>(edep));

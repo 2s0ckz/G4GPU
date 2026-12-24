@@ -183,6 +183,7 @@ void count_leptons(const data::Material<real_t>* mats) {
       p.rng_key = 0x52E00000u + static_cast<unsigned int>(i) * 7919u;
       for (int s = 0; s < 100000 && p.ekin > real_t(0.5) * w.e; ++s) {
         const real_t e0 = p.ekin;
+        real_t kept = p.mfp_annihil();
         StepReport<real_t> r;
         CountingEmitter em_;
         em_.pos = p.pos;
@@ -191,7 +192,7 @@ void count_leptons(const data::Material<real_t>* mats) {
         const bool alive = step_lepton(scene, p, w.pos, g, em_, d, r);
         // An annihilation leaves nothing behind it but what the step lost before.
         const real_t e1 = e0 - d;
-        const double bound = w.pos ? em::annihilation_majorant(mats[w.mat], e0) : 0;
+        const double bound = w.pos ? em::annihilation_majorant(mats[w.mat], e0, kept) : 0;
         for (int k = 0; k < 4; ++k) {
           const real_t e = e0 + (e1 - e0) * (k + real_t(0.5)) / 4;
           const double dl = double(r.true_length) / 4;
