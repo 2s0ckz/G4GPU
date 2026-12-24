@@ -24367,6 +24367,21 @@ photon's cross sections from closed forms and not from the general process's tab
 error is about 0.045%, so a true difference of 0.227% would be 5 sigma. Below 2.5 sigma the row is closed and the first result
 was chance on Geant4's side; above it the search goes on.
 
+**The result by the second rule, 06:40: closed.** Geant4's 80 pieces, none missing: 2.29583e-12 +- 0.036% (by their scatter 0.035%, chi-square
+75 for 79). Port against it +0.098 +- 0.044%, 2.2 sigma.
+
+| Geant4 | events | Gy per event | port (16 million) against it |
+|---|--:|--:|--:|
+| first sample | 2,885,960 | 2.29288e-12 +- 0.060% | +0.227 +- 0.065% |
+| second sample, which decides | 8,000,000 | 2.29583e-12 +- 0.036% | +0.098 +- 0.044% |
+| both | 10,885,960 | 2.29505e-12 +- 0.031% | +0.132 +- 0.040% |
+
+The two samples differ by 0.129 +- 0.070%, so the first lay low by chance, by 1.8 sigma. **Both rules overlooked one thing:** the frozen binary,
+8fa5d53, is older than V1050 and takes the element of a bremsstrahlung by Z^2. V1050 had predicted, on the host and before all these
+runs, that its correction lowers this very row by 0.075 +- 0.001%. The binary is therefore expected 0.075% above Geant4 and not level with it.
+Less that, the difference is +0.023 +- 0.044% from the second sample and +0.057 +- 0.040% from both. No cause is left to look for. This is a
+calculation until the row is run with a binary that has V1050; expected of it then: 2.29636e-12, 0.075% below the frozen one.
+
 **The port's own budget, asked by the lead, 04:35.** On minus off is +0.25 +- 0.036% of 14 MeV, 0.034 +- 0.005 MeV per electron; Geant4's
 products put 0.0125 MeV into the trapezoid. What fills the gap is additional pairs: above 150 MeV
 `G4GammaGeneralProcess` 11.1.1 adds the photonuclear cross section to the photon's total (0.54% of it in water at 193 MeV, 0.43% at 1.4 GeV,
@@ -24507,3 +24522,23 @@ and inelastic reactions, photo- and electronuclear are off on both sides (`hadro
 - Expected: the port's deposit in six groups of 10 mm equals Geant4's (`hadronic`), chi-square over the six groups and four beams; and the row
   without the two processes is what 920b85e gives. Seen before this was written: 300 pi+ of 1 TeV left 4.1 GeV in the last slice, 300 protons
   without radiation 1.0 GeV, so the effect is not a matter of percent there.
+
+### V1073: photons of 1 and 10 GeV in water and bone, the plan before the runs (P52)
+
+P58 took the stored sweep together: every row ran on one default seed on each side, so all B1 rows share the places of the gun and
+their mean says little (V1091). What was left as a pointer: photons +0.178 +- 0.069%, most at 1 GeV (+0.23 +- 0.09) and 10 GeV
+(+0.30 +- 0.11). These four rows are made anew, with seeds no other row has:
+
+| | Geant4 11.1.1, 16 pieces of a million, `setSeeds` | port, two runs of 8 million, seeds |
+|---|---|---|
+| 1 GeV, water | 9100000 + 1013 i | 1001, 1002 |
+| 1 GeV, bone | 9200000 + 1013 i | 1003, 1004 |
+| 10 GeV, water | 9300000 + 1013 i | 1005, 1006 |
+| 10 GeV, bone | 9400000 + 1013 i | 1007, 1008 |
+
+QBBC as it ships on both sides, the port with the binary of the next gate that passes and
+`G4GPU_LOSS_TABLES=11.1.1`. (Changed at 06:45, before any run of the port: the gate meant first was at 00ed49b, which has V1050 but also the
+fault of Urban's limit that V1125 repairs; it was stopped. The binary must have both, V1050 and V1125.) The error of a
+comparison will be 0.065 to 0.07%. Expected: 0 in each; what the stored rows had beyond it is V1050 (0.04 to 0.05% at 1 GeV) and
+chance. A row is closed below 2.5 sigma; the four together by their chi-square and their mean, which is allowed here because they
+share nothing. No piece is left out; one that crashes is named and run again with its seed.
