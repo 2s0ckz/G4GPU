@@ -394,12 +394,14 @@ int main() {
   static em::EmElementSelectors<real_t> elements;
   if (!host::make_element_selectors<real_t>(mats, data::kNumMaterials, real_t(0.7), elements)) { return 1; }
   static auto* hrt = new em::HadronRangeTable<real_t>();
+  static auto* wv = new em::WentzelLeptonTable<real_t>();  // a hadron's mean free path of multiple scattering (V1056)
   {
     std::vector<real_t> cuts(data::kNumMaterials);
     for (int i = 0; i < data::kNumMaterials; ++i) { cuts[i] = mats[i].cut_electron; }
     static em::ShellTables<real_t> shell;
     em::build_shell_tables(shell);
     em::build_hadron_range_table<real_t>(mats, cuts.data(), *hrt, &shell, data::kNumMaterials);
+    em::build_wentzel_lepton_table<real_t>(mats, data::kNumMaterials, *wv);
   }
 
   // The queue, one entry deep per step - the track is followed one step at a time and the
@@ -606,6 +608,7 @@ int main() {
       scene.materials = mats;
       scene.elements = &elements;
       scene.hadron_range = hrt;
+      scene.wv_lepton = wv;
       scene.range_cut = real_t(0.7);
       scene.scoring_volume = 0;
 
@@ -936,6 +939,7 @@ int main() {
     scene.materials = mats;
     scene.elements = &elements;
     scene.hadron_range = hrt;
+    scene.wv_lepton = wv;
     scene.range_cut = real_t(0.7);
     scene.scoring_volume = 0;
 
@@ -1127,6 +1131,7 @@ int main() {
     scene.materials = mats;
     scene.elements = &elements;
     scene.hadron_range = hrt;
+    scene.wv_lepton = wv;
     scene.range_cut = real_t(0.7);
     scene.scoring_volume = 0;
 

@@ -337,10 +337,12 @@ int main() {
     // choice, which draws only in the FTFP/Bertini overlap. At 4.5 GeV both models match, the
     // windows are not nested, and the choice draws once.
     static em::HadronRangeTable<real_t> hrt;
+    static em::WentzelLeptonTable<real_t> wv;
     {
       std::vector<real_t> cuts(data::kNumMaterials);
       for (int i = 0; i < data::kNumMaterials; ++i) { cuts[i] = mats[i].cut_electron; }
       em::build_hadron_range_table<real_t>(mats, cuts.data(), hrt, nullptr, data::kNumMaterials);
+      em::build_wentzel_lepton_table<real_t>(mats, data::kNumMaterials, wv);
     }
     geom::Volume<real_t> vols[1] = {{{geom::SolidType::kBox, {1e6, 1e6, 1e6}},
                                      geom::make_translation<real_t>({0, 0, 0}), 0, data::kWater,
@@ -350,6 +352,7 @@ int main() {
     scene.materials = mats;
     scene.elements = &elements;
     scene.hadron_range = &hrt;
+    scene.wv_lepton = &wv;
     scene.range_cut = real_t(0.7);
     static std::vector<had::PendingInteraction<real_t>> qbuf(4);
     static int qcursor = 0;
@@ -409,12 +412,14 @@ int main() {
               "every decay ==\n");
   {
     static em::HadronRangeTable<real_t> hrt;
+    static em::WentzelLeptonTable<real_t> wv;
     static em::ShellTables<real_t> shell;
     em::build_shell_tables(shell);
     {
       std::vector<real_t> cuts(data::kNumMaterials);
       for (int i = 0; i < data::kNumMaterials; ++i) { cuts[i] = mats[i].cut_electron; }
       em::build_hadron_range_table<real_t>(mats, cuts.data(), hrt, &shell, data::kNumMaterials);
+      em::build_wentzel_lepton_table<real_t>(mats, data::kNumMaterials, wv);
     }
     static std::vector<had::PendingInteraction<real_t>> qbuf(4);
     static int qcursor = 0;
@@ -432,6 +437,7 @@ int main() {
       scene.materials = mats;
       scene.elements = &elements;
       scene.hadron_range = &hrt;
+      scene.wv_lepton = &wv;
       scene.range_cut = real_t(0.7);
       had::HadronicWiring<real_t> had{};
       had.stage = had::HadronicStage::kFinal;

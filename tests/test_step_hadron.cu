@@ -348,6 +348,7 @@ int main() {
   // THE HADRON RANGE TABLE - the thing no test in this tree had ever built, and the reason
   // `step_hadron` had no device coverage. Built for every B1 material, as the engine builds it.
   auto* h_hrt = new em::HadronRangeTable<real_t>();
+  auto* h_wv = new em::WentzelLeptonTable<real_t>();
   {
     std::vector<real_t> cuts(data::kNumMaterials);
     for (int i = 0; i < data::kNumMaterials; ++i) { cuts[i] = mats[i].cut_electron; }
@@ -355,10 +356,14 @@ int main() {
     em::build_shell_tables(shell);
     em::build_hadron_range_table<real_t>(mats, cuts.data(), *h_hrt, &shell,
                                          data::kNumMaterials);
+    em::build_wentzel_lepton_table<real_t>(mats, data::kNumMaterials, *h_wv);
   }
   em::HadronRangeTable<real_t>* d_hrt = nullptr;
   cudaMalloc(&d_hrt, sizeof(*h_hrt));
   cudaMemcpy(d_hrt, h_hrt, sizeof(*h_hrt), cudaMemcpyHostToDevice);
+  em::WentzelLeptonTable<real_t>* d_wv = nullptr;
+  cudaMalloc(&d_wv, sizeof(*h_wv));
+  cudaMemcpy(d_wv, h_wv, sizeof(*h_wv), cudaMemcpyHostToDevice);
 
   // hadElastic's tables, for the elements water is made of. The host side reads the same
   // numbers out of host memory; the device side reads the uploaded copy - so the comparison
@@ -421,6 +426,7 @@ int main() {
   dscene.materials = d_mats;
   dscene.elements = d_elements;
   dscene.hadron_range = d_hrt;
+  dscene.wv_lepton = d_wv;
   dscene.range_cut = real_t(0.7);
   dscene.scoring_volume = 0;
   Scene<real_t> hscene = dscene;
@@ -428,6 +434,7 @@ int main() {
   hscene.materials = mats;
   hscene.elements = &elements;
   hscene.hadron_range = h_hrt;
+  hscene.wv_lepton = h_wv;
 
   // ---------------------------------------------------------------- the tracks
   //
@@ -1052,6 +1059,7 @@ int main() {
   cudaFree(d_vols);
   cudaFree(d_mats);
   cudaFree(d_hrt);
+  cudaFree(d_wv);
   host::free_elastic_tables<real_t>(owner);
   delete h_hrt;
 

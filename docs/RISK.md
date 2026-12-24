@@ -7334,14 +7334,9 @@ A-150 tissue, e- at 51.8 TeV) and lengthens every step limit.
 
 The e+- path added by P14c reads the table for `lambda_eff` and the production cut for `xtsec`,
 which is Geant4's arrangement, and `tests/test_electron_hi.cu` compares both columns against
-`ref/oracle/electron_hi_msc.csv`. (That path is written, tested and NOT dispatched: V83.) **The HADRON path in `step_hadron` still calls
-`wentzel_lambda` directly with the production cut, which is neither**, and it is left exactly as
-it is: the proton and alpha B1 rows agree with Geant4 to 0.25% today, so changing the
-quantity that sets a proton's step length is a package with its own before-and-after, not a
-side effect of the electron one. A proton is 1836 times heavier than an electron and its
-`cosTetMaxElec` sits far closer to 1, so the term this leaves out is much smaller there than
-the 8.75% above - but "much smaller" is an argument, not a measurement, and the measurement is
-what is owed.
+`ref/oracle/electron_hi_msc.csv`. (That path is written, tested and NOT dispatched: V83.) **The HADRON path in `step_hadron` called
+`wentzel_lambda` with the production cut, which is neither**, until V1056: it was 5.7% of the mean free path of
+protons above 100 MeV in water.
 
 ---
 
@@ -23318,5 +23313,37 @@ refused as guns; made in a run the first two are booked by name, the 8 others on
 Broken once: `finalRange` 1 for 0.1, Bertini's upper limit for pions 6 for 12 GeV, He3 without its base particle: 31
 more lines differ. A process taken out of Geant4's list: three.
 
-**11.5.0** changes, among others: GenericIon and He3 use G4BraggModel and G4UrbanFluctuation; the neutron's general
+**11.5.0** changes, among others: GenericIon and He3 use G4BraggModel; mu+- below 0.2 MeV fluctuate by G4UrbanFluctuation; the neutron's general
 process is off; pions and kaons have a charge exchange process; the pre-compound inverse cross section is type 1.
+
+### V1056: hadrons and muons take their multiple scattering's mean free path from Geant4's table; and a proton on water was scattered with hydrogen's largest angle (P52)
+
+Measured against 11.1.1's own model objects: `ref/settings/msc_steps.cc` calls the step limit, the true-to-geometric
+conversion and the way back on them, 7,992 steps of mu+-, pi+-, K+-, p, pbar in water, bone and lead, 1 keV to 100 TeV,
+with the next face at three places. `test_wentzel_steps` takes the same steps with the functions of `step_hadron`.
+Three things were different:
+
+1. **The table** (V1055). Now 85 nodes of E^2 sigma at a cut of zero, splined, one row per species, in
+   `em::WentzelHadronTable`. It sits in the block the leptons' table has, so one pointer of the scene carries both, and
+   a scene without it stops the run.
+2. **The largest angle of a step.** Geant4 takes the material's, from `SetupKinematic`. The port took the first
+   element's, from `SetupTarget`, and for a proton on hydrogen that ends at 90 degrees. Hydrogen is first in water, tissue
+   and bone: below about 7 MeV, 1 - cos was up to a factor of two too small there.
+3. **The mean energy of a step that a face cuts**, where the step is longer than a tenth of the mean free path: a muon
+   or a pion below 10 MeV in lead, any species at its very end. The port took the energy after the whole step, Geant4 the
+   one after the part. True length up to 20% off, dividing angle more.
+
+Small, with them: a step that uses up the range or is under 5e-8 mm is no longer scattered, and the true length is
+not above what the other processes allow, both `G4VMultipleScattering::AlongStepDoIt`.
+
+After: mean free path to 1e-15, step limit to 7e-16, lengths to 2e-9 (the inverse range table), single scattering to
+8e-9, no step in the other mode. Broken: production cut (9 of 10 columns), hydrogen's angle (4), energy after the
+whole step (6), no second derivatives (9). e+- above 100 MeV keep the old form of 3: they never reach a tenth.
+
+**Prediction, written before any run.** The step limit of this model binds only in dense matter at low energy: for
+150 MeV protons in water it is 5.5 m against 159 mm of range, at 7 MeV a metre against 0.6 mm. So the steps stay where
+they are, and what changes is the angle that divides multiple from single scattering, 5.4% smaller at 150 MeV, with 6%
+more single scatters above it. The mean of 1 - cos over both is the same integral. 150 MeV protons in water: lateral width
+at every depth and the depth dose unchanged, below 0.1% and 0.01%. No gate should move by more than its noise, though
+every hadron track changes. Speed: one of two evaluations of the cross section per step is gone, and two closed forms
+are table reads; the hadron and muon kernels should gain some percent.

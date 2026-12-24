@@ -304,16 +304,21 @@ int main() {
   em::EmElementSelectors<real_t>* d_elements = host::upload_element_selectors<real_t>(mats, kNMat, real_t(0.7));
 
   auto* h_hrt = new em::HadronRangeTable<real_t>();
+  auto* h_wv = new em::WentzelLeptonTable<real_t>();
   {
     std::vector<real_t> cuts(kNMat);
     for (int i = 0; i < kNMat; ++i) { cuts[i] = mats[i].cut_electron; }
     static em::ShellTables<real_t> shell;
     em::build_shell_tables(shell);
     em::build_hadron_range_table<real_t>(mats, cuts.data(), *h_hrt, &shell, kNMat);
+    em::build_wentzel_lepton_table<real_t>(mats, kNMat, *h_wv);
   }
   em::HadronRangeTable<real_t>* d_hrt = nullptr;
   cudaMalloc(&d_hrt, sizeof(*h_hrt));
   cudaMemcpy(d_hrt, h_hrt, sizeof(*h_hrt), cudaMemcpyHostToDevice);
+  em::WentzelLeptonTable<real_t>* d_wv = nullptr;
+  cudaMalloc(&d_wv, sizeof(*h_wv));
+  cudaMemcpy(d_wv, h_wv, sizeof(*h_wv), cudaMemcpyHostToDevice);
 
   // hadElastic's tables (ionElastic reads none of them; the pion and nucleon rows are there
   // because `elastic_xs_per_volume` takes the whole view) for every element of the four, and
@@ -446,6 +451,7 @@ int main() {
     dscene.materials = d_mats;
     dscene.elements = d_elements;
     dscene.hadron_range = d_hrt;
+    dscene.wv_lepton = d_wv;
     dscene.range_cut = real_t(0.7);
     dscene.scoring_volume = 0;
     Scene<real_t> hscene = dscene;
@@ -453,6 +459,7 @@ int main() {
     hscene.materials = mats;
     hscene.elements = &elements;
     hscene.hadron_range = h_hrt;
+    hscene.wv_lepton = h_wv;
 
     // 1. the seeded primary, through the engine's kernel
     std::vector<Primary<real_t>> prims(kPer);
@@ -573,6 +580,7 @@ int main() {
     dscene.materials = d_mats;
     dscene.elements = d_elements;
     dscene.hadron_range = d_hrt;
+    dscene.wv_lepton = d_wv;
     dscene.range_cut = real_t(0.7);
     dscene.scoring_volume = 0;
     std::vector<Primary<real_t>> prims(kPer);

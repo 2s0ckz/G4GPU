@@ -285,6 +285,23 @@ __host__ __device__ __noinline__ real_t urban_hadron_geom_path(
   return em::urban_geom_path(t_step, lambda0, range, lam_rfin, kinetic, h.def.mass, st);
 }
 
+/// What `G4WentzelVIModel` takes at the mean of the energies before and after a true path @p t: that energy, the
+/// largest angle of multiple scattering there and the transport mean free path. Asked for only at t > 0.1 lambda - a
+/// muon below 10 MeV in lead, any species at its end - once for the whole step and, where a face cuts it, again
+/// for the part (V1056). Out of line for the reason `urban_hadron_geom_path` is.
+template <typename real_t>
+__host__ __device__ __noinline__ void wentzel_hadron_mean(
+    const Scene<real_t>& s, const data::Material<real_t>& mm, const em::SteppedHadron<real_t>& h,
+    ParticleType type, int mat, real_t range, real_t t, em::WentzelMscState<real_t>& st) {
+  const real_t e1 = (range > t)
+                        ? s.hadron_range->energy_from_range_for(mm, h, mat, range - t, st.pre_kin_energy)
+                        : real_t(0);
+  st.eff_kin_energy = real_t(0.5) * (e1 + st.pre_kin_energy);
+  st.cos_tet_max_nuc =
+      em::wentzel_cos_tet_max_nuc(particle_def<real_t>(type), st.eff_kin_energy, mm.inv_a23, real_t(-1));
+  st.lambda_eff = s.wv_lepton->hadron.lambda_at(type, mat, st.eff_kin_energy);
+}
+
 /// `SampleScattering`, with the post-step energy it samples at.
 ///
 /// Its first four lines replace the pre-step energy with a post-step one in three bands of
@@ -1944,18 +1961,15 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
       st.pre_kin_energy = p.ekin;
       st.eff_kin_energy = p.ekin;
       st.single_scattering_mode = false;
-      {
-        const auto s0 = em::wentzel_setup(pd, type, p.ekin, mm.inv_a23,
-                                          static_cast<int>(mm.z[0] + real_t(0.5)), cut,
-                                          kCosThetaLim);
-        st.cos_tet_max_nuc = s0.cos_tet_max_nuc;
-      }
+      // The material's angle. Until V1056 this was the first element's, and where that is hydrogen - water, tissue,
+      // bone - `SetupTarget` stops a proton at 90 degrees: below 7 MeV every element was then cut there.
+      st.cos_tet_max_nuc = em::wentzel_cos_tet_max_nuc(pd, p.ekin, mm.inv_a23, kCosThetaLim);
       // Two different cross sections, and taking one for the other switches multiple scattering
       // off without saying so. wv_transport_xs called with cos_theta = 1 *returns* the transport
       // cross section above that angle, which is identically zero; what it is called for here is
       // its out-parameter xtsec, the total single-scattering rate, and the per-element table the
-      // sampler picks an atom from. lambda_eff is the transport mean free path and comes from
-      // wentzel_lambda, integrated over the whole angular range.
+      // sampler picks an atom from. lambda_eff is the transport mean free path over the whole angular
+      // range and comes from the model's table, which is made with a cut of zero (V1056).
       //
       // The first version of this took the return value. lambda_eff was then 1e30, every step
       // fell into single-scattering mode with a zero rate, and wv_sample_scattering returned the
@@ -1963,8 +1977,9 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
       // and no warning anywhere.
       em::wv_transport_xs(mm, pd, type, p.ekin, cut, kCosThetaLim, real_t(1),
                           st.cos_tet_max_nuc, els, st.xtsec);
-      st.lambda_eff = em::wentzel_lambda(mm, type, pd, p.ekin, cut, kCosThetaLim);
       if (s.processes.multiple_scattering) {
+        if (s.wv_lepton == nullptr) { em::wentzel_table_missing(); }
+        st.lambda_eff = s.wv_lepton->hadron.lambda_at(type, mat, p.ekin);
         t_msc = em::wv_step_limit(mm, pd, type, p.ekin, range, st.lambda_eff,
                                   st.cos_tet_max_nuc, kCosThetaLim, safety, s.range_cut,
                                   max_step, em::kHadronFacRange<real_t>());
@@ -1972,59 +1987,30 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     }
 
     // The true path length this step would take if geometry did not interrupt it.
-    real_t t_step = fmin(fmin(max_step, t_msc), fmin(d_delta, d_decay));
-    t_step = fmin(fmin(t_step, fmin(d_coul, d_elastic)), fmin(d_inelastic, range));
+    // `t_other` is what every process but multiple scattering allows, G4VMultipleScattering's physStepLimit.
+    real_t t_other = fmin(max_step, fmin(d_delta, d_decay));
+    t_other = fmin(fmin(t_other, fmin(d_coul, d_elastic)), fmin(d_inelastic, range));
     // Behind `is_muon` and not merely an `fmin` with 1e30, because a hadron crossing a
     // near-vacuum can have a range past 1e30 mm and an unconditional `fmin` would then clip its
     // step; for the eleven other species the line does not exist after `is_muon` folds.
-    if (is_muon) { t_step = fmin(fmin(t_step, d_munuc), fmin(d_mubrem, d_mupair)); }
+    if (is_muon) { t_other = fmin(fmin(t_other, d_munuc), fmin(d_mubrem, d_mupair)); }
+    const real_t t_step = fmin(t_other, t_msc);
 
-    // The energy after the whole true step, and the transport mfp at the mean energy - both
-    // are inputs to WentzelVI's true/geometric conversion, so both are computed from the
-    // uninterrupted step before geometry can cut it short.
-    // `p.ekin` is the pre-step energy the charge-square ratio is frozen at, which is the
-    // argument `energy_from_range_for` asks for and the same thing Geant4 freezes: see its
-    // header, and G4VEnergyLossProcess, which sets chargeSqRatio in
-    // AlongStepGetPhysicalInteractionLength and holds it for the whole step.
-    //
-    // Inside the WentzelVI branch and not above it, because Urban's conversion asks for the
-    // energy at the RESIDUAL RANGE instead and computing both would be a second expansion of
-    // `energy_from_range_for` in every ion kernel - which is what killed ptxas once already.
-    // Seeded from `st` INSIDE the WentzelVI branch and not here, so that in an Urban kernel
-    // `st` and `els` are written and read only in code the compile-time branch deletes and are
-    // dead. `em::WentzelElementXs` is two arrays of `data::kMaxElements` doubles - 264 bytes of
-    // local per kernel - and reading `st.lambda_eff` unconditionally kept all of it alive in
-    // five kernels that never touch WentzelVI. See the header above `urban_hadron_limit` for
-    // why every byte of that is worth moving.
-    real_t e_end = real_t(0);
-    real_t lambda_eff_end = real_t(0);
-    real_t cos_tet_max_end = real_t(0);
+    // The conversion between the true and the geometric length. What it needs at the mean energy of the step comes
+    // from `wentzel_hadron_mean` or `urban_hadron_geom_path`, both out of line, and `st` and `els` are read in the
+    // WentzelVI branch alone: in an Urban kernel their 264 bytes are then dead. A second inlined expansion of
+    // `energy_from_range_for` in every ion kernel is what killed ptxas once.
+    auto at_mean = [&](em::WentzelMscState<real_t>& w, real_t t) {
+      wentzel_hadron_mean(s, mm, h, type, mat, range, t, w);
+    };
     real_t z_step = t_step;
     if (urban_msc) {
       if (s.processes.multiple_scattering) {
         z_step = urban_hadron_geom_path(s, mm, h, mat, urban_lambda0, range, t_step, p.ekin,
                                         urban_state);
       }
-    } else {
-      lambda_eff_end = st.lambda_eff;
-      cos_tet_max_end = st.cos_tet_max_nuc;
-      e_end = s.hadron_range->energy_from_range_for(mm, h, mat,
-                                                    fmax(range - t_step, real_t(0)), p.ekin);
-      const real_t e_mid = real_t(0.5) * (e_end + p.ekin);
-      if (e_mid > real_t(0)) {
-        em::WentzelElementXs<real_t> tmp{};
-        real_t xt = real_t(0);
-        const auto sm = em::wentzel_setup(pd, type, e_mid, mm.inv_a23,
-                                          static_cast<int>(mm.z[0] + real_t(0.5)), cut,
-                                          kCosThetaLim);
-        cos_tet_max_end = sm.cos_tet_max_nuc;
-        (void)em::wv_transport_xs(mm, pd, type, e_mid, cut, kCosThetaLim, real_t(1),
-                                  cos_tet_max_end, tmp, xt);
-        lambda_eff_end = em::wentzel_lambda(mm, type, pd, e_mid, cut, kCosThetaLim);
-      }
-      if (s.processes.multiple_scattering) {
-        z_step = em::wv_geom_path(st, t_step, e_end, lambda_eff_end, cos_tet_max_end);
-      }
+    } else if (s.processes.multiple_scattering) {
+      z_step = em::wv_geom_path(st, t_step, at_mean);
     }
 
     const bool hits_boundary = (d_boundary < z_step);
@@ -2039,8 +2025,8 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
           return em::wv_transport_xs(mm, pd, type, st.eff_kin_energy, cut, kCosThetaLim,
                                      cos_min, st.cos_tet_max_nuc, els, xt);
         };
-        step_len =
-            em::wv_true_path(st, geom_step, e_end, lambda_eff_end, cos_tet_max_end, recompute);
+        // "Protection against wrong t->g->t conversion", G4VMultipleScattering::AlongStepDoIt.
+        step_len = fmin(em::wv_true_path(st, geom_step, at_mean, recompute), t_other);
       }
     }
     // See the note in step_lepton: the true path, which is what the energy loss below is
@@ -2291,9 +2277,8 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
           p.dir = urban_hadron_scatter(s, mm, h, mat, urban_lambda0, p.dir, step_len,
                                        geom_step, range, e_before, rng);
         }
-      } else {
-        const auto sc = em::wv_sample_scattering(mm, pd, type, st, els, cut, kCosThetaLim,
-                                                 p.dir,
+      } else if (step_len < range && step_len > em::kGeomMin<real_t>()) {  // the same guard
+        const auto sc = em::wv_sample_scattering(mm, pd, type, st, els, cut, kCosThetaLim, p.dir,
                                                  em::kHadronLateralDisplacement<real_t>(), rng);
         p.dir = sc.dir;
       }
