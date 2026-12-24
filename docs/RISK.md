@@ -25759,4 +25759,6 @@ compared with the sums done step by step, for one primary an event and for three
 weight, the way through the book, the stepping action without and the filter with weight, the sums emptied after an event, a vertex that is used again (seen only after the test's generator left some
 vertices without one); the wrong sign, the kept weight, the limits of `LW`, the factor of the spectrum, the flat draw, the fault of `flatsampling`.
 
-**Open:** dose and error of a run with a biased source against Geant4.
+`QBBC(0)`, with the verbose level and the type that Geant4's constructor takes, did not compile; found by the reference program of this entry.
+
+**Open:** dose and error with a biased source against Geant4 (`test_weighted_dose`, `ref/weights`): written and linked, not run on the card yet.

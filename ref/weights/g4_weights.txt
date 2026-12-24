@@ -1,0 +1,13 @@
+# g4_weights 3000000 11 and g4_weights 3000000 12, Geant4 11.1.1, QBBC. Mean of an event and its error.
+drawn from the spectrum, 3000000 events
+dose (Gy) 1.135190506e-15 1.338e-18
+energy without weights (MeV) 0.05668241474 6.679e-05
+with weights, 3000000 events
+dose (Gy) 1.135018169e-15 9.856e-19
+energy without weights (MeV) 0.64268931 0.0008035
+drawn from the spectrum, 3000000 events
+dose (Gy) 1.134488687e-15 1.344e-18
+energy without weights (MeV) 0.05664737149 6.711e-05
+with weights, 3000000 events
+dose (Gy) 1.133914521e-15 9.835e-19
+energy without weights (MeV) 0.6437803256 0.0008039

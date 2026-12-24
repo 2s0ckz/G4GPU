@@ -177,7 +177,9 @@ int main(int argc, char** argv) {
   g_grid = refuse == "grid";
   G4RunManager rm;
   rm.SetUserInitialization(new Detector);
-  rm.SetUserInitialization(new QBBC);
+  auto* const list = new QBBC(0, "QBBC");  // Geant4's two arguments, which our class did not take
+  check(list->GetVerboseLevel() == 0, "QBBC(0) sets another verbose level");
+  rm.SetUserInitialization(list);
   rm.SetUserInitialization(new Actions);
   rm.Initialize();
   if (!refuse.empty()) {
