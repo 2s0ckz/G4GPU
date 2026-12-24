@@ -13,6 +13,8 @@
 //
 //   test_unit_replay.exe [-to file | -from file | -host-to file] [-list] <units>
 //
+// -fault <flat unit>: a fault on the card in that unit's drain, which must end the program with code 1; the test runs itself so for both.
+//
 // Units: bertini binary ftfp lightion atrest photonuclear leptonuclear binary_flat lightion_flat; none named: all. -to runs the card alone and keeps its
 // results, -from compares them without a card, -host-to keeps the host's own, -list prints the first difference of each other event. The last three see no
 // card at all: the driver would otherwise open a context on the first one, which may be somebody's desktop.
@@ -30,7 +32,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <thread>
@@ -70,7 +74,7 @@ const Unit kUnits[] = {{"bertini", 3, 0}, {"binary", 4, 4}, {"ftfp", 877, 116}, 
 double limit(int n) { return n + 3.0 * std::sqrt(2.0 * std::max(n, 1) * (1.0 - double(n) / (8 * 128))); }
 
 int fails = 0;
-const char *to = nullptr, *from = nullptr, *host_to = nullptr;
+const char *to = nullptr, *from = nullptr, *host_to = nullptr, *fault = nullptr;
 bool list = false;
 void check(bool ok, const char* what) {
   if (!ok) { ++fails; }
@@ -456,6 +460,16 @@ void replay_flat(const char* name, Card& c) {
   if (!fp.ok()) { check(false, "the flat pool could not be built"); return; }
   c.clear();
   host::FlatStats st;
+  if (fault != nullptr) {
+    // The queue's address is made one that no memory has. The drain asks the card for its counts in every round, and has to see that no answer came.
+    c.items = reinterpret_cast<Entry*>(static_cast<std::uintptr_t>(0x1000));
+    std::thread([] {
+      std::this_thread::sleep_for(std::chrono::seconds(30));
+      std::printf("FAIL: 30 s after a fault on the card the drain is still running\n");
+      std::fflush(stdout);
+      std::_Exit(7);
+    }).detach();
+  }
   const double t0 = seconds();
   const auto drain = ion ? host::flat_ion_drain : host::flat_binary_drain;
   const int back = drain(fp, c.scene, c.items, c.idx, kN, 0, c.out, kN, nullptr, nullptr, c.wiring, c.pool.d_pool, kSlots, vis::TrajectoryBuffer{},
@@ -488,6 +502,13 @@ void replay_flat(const char* name, Card& c) {
   std::fflush(stdout);
 }
 
+/// This program again, with a fault on the card in the middle of a flat unit's drain: it must end by itself, with the error.
+void fault_ends(const char* self, const char* unit) {
+  const int rc = std::system(("\"\"" + std::string(self) + "\" -fault " + unit + "\"").c_str());
+  std::printf("a fault in the drain of %s ends the program with code %d\n", unit, rc);
+  check(rc == 1, "the code is not 1");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -496,15 +517,20 @@ int main(int argc, char** argv) {
   int first_unit = 1;
   for (int i = 1; i < argc && argv[i][0] == '-'; first_unit = ++i) {
     if (std::strcmp(argv[i], "-list") == 0) { list = true; continue; }
-    (std::strcmp(argv[i], "-to") == 0 ? to : std::strcmp(argv[i], "-from") == 0 ? from : host_to) = argv[i + 1];
+    (std::strcmp(argv[i], "-to") == 0 ? to : std::strcmp(argv[i], "-from") == 0 ? from : std::strcmp(argv[i], "-fault") == 0 ? fault : host_to) = argv[i + 1];
     ++i;
   }
   const auto wanted = [&](const char* n) {
+    if (fault != nullptr) { return std::strcmp(fault, n) == 0; }
     if (first_unit >= argc) { return true; }
     for (int i = first_unit; i < argc; ++i) { if (std::strcmp(argv[i], n) == 0) { return true; } }
     return false;
   };
   const bool card = from == nullptr && host_to == nullptr;
+  // First, before this process has a context of its own on the card.
+  for (const char* u : {"binary_flat", "lightion_flat"}) {
+    if (card && to == nullptr && fault == nullptr && wanted(u)) { fault_ends(argv[0], u); }
+  }
   // Before the first call of CUDA. The flat paths take their nuclei from the factory and its own streams; without it they draw what the plain kernels draw.
   if (!card) { _putenv_s("CUDA_VISIBLE_DEVICES", "-1"); }
   _putenv_s("G4GPU_FLAT_FACTORY", "0");

@@ -99,6 +99,9 @@ rem links the engine's objects without the engine, and it must be linked again w
 set IU=
 for %%O in ("%~dp0out\transport_run_int_*.obj") do set IU=!IU! "%%~fO"
 %NVG% -o test_unit_replay.exe tests\test_unit_replay.cu !IU! "%~dp0out\transport_run_npool_factory.obj" -Xlinker /IMPLIB:out/test_unit_replay.lib || exit /b 1
+rem The stepping units the same way (V1129): the card's side by nvcc with the engine, the host's side of the same source by cl.
+%NVG% -I "%~dp0src\g4" -o test_step_replay.exe tests\test_step_replay.cu "%~dp0out\transport_run.lib" -Xlinker /IMPLIB:out/test_step_replay.lib || exit /b 1
+cl /nologo /std:c++17 /O2 /EHsc /bigobj /TP /I "%~dp0src" /I "%~dp0src\g4" /I "%CUDA_PATH%\include" /Foout\test_step_replay_host.obj /Fetest_step_replay_host.exe tests\test_step_replay.cu /link /LIBPATH:"%CUDA_PATH%\lib\x64" cudart_static.lib || exit /b 1
 rem From here on they are just tests - run and counted with the rest; the host-only list is kept
 rem apart because the run schedules the two kinds differently.
 set TESTS_HOST=%TESTS%
@@ -158,6 +161,15 @@ if not "!REPLAY_RC!"=="0" (
   echo FAIL: a hadronic unit of the engine does not do what its source does, see above and docs/RISK.md V1128
   exit /b 1
 )
+"%~dp0test_step_replay.exe" "%~dp0out\step_replay.snap" "%~dp0out\step_replay.card" > "%TEMP%\g4gpu_%RUNID%_steps.txt" 2>&1
+if not errorlevel 1 "%~dp0test_step_replay_host.exe" "%~dp0out\step_replay.snap" -from "%~dp0out\step_replay.card" >> "%TEMP%\g4gpu_%RUNID%_steps.txt" 2>&1
+set "REPLAY_RC=!ERRORLEVEL!"
+type "%TEMP%\g4gpu_%RUNID%_steps.txt" | findstr /C:"test_step_replay" /C:" ok " /C:"FAIL" /C:"FATAL"
+if not "!REPLAY_RC!"=="0" (
+  echo FAIL: a stepping unit of the engine does not do what its source does, see above and docs/RISK.md V1129
+  exit /b 1
+)
+del "%~dp0out\step_replay.snap" "%~dp0out\step_replay.card" 2>nul
 if "%MODE%"=="test" exit /b 0
 
 echo.

@@ -14,6 +14,7 @@
 #include <cmath>
 #include <vector>
 #include <algorithm>
+#include "core/stop.cuh"
 #include "physics/stepper.cuh"
 #include "host/pe_upload.cuh"
 
@@ -34,7 +35,8 @@ enum VolId : int { kWorld = 0, kEnvelope = 1, kShape1 = 2, kShape2 = 3, kNumVols
     const cudaError_t err__ = (call);                                                    \
     if (err__ != cudaSuccess) {                                                          \
       printf("CUDA error %s at %s:%d\n", cudaGetErrorString(err__), __FILE__, __LINE__); \
-      std::exit(1);                                                                      \
+      exit_if_stopped(err__);                                                            \
+      exit_after_cuda_error(1);  /* docs/RISK.md V943 */                                 \
     }                                                                                    \
   } while (0)
 

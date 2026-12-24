@@ -1027,7 +1027,8 @@ FlatPool pool_build(int lanes, int k_steps, int strag_capacity) {
             2 * sizeof(int);
   flat_init_records<Pol><<<(lanes + 127) / 128, 128>>>(static_cast<typename Pol::Rec*>(p.records),
                                                        lanes);
-  cudaDeviceSynchronize();
+  G4GPU_CUDA_CHECK(cudaGetLastError());
+  G4GPU_CUDA_CHECK(cudaDeviceSynchronize());
   // ---- P42 (docs/RISK.md V331): the larger records, `Pol::kBigRecords` of them (default; the
   // environment's `G4GPU_FLAT_GROW_RECORDS` overrides), only where the policy has them and its
   // factory is on - with the factory off a capacity hand-back is an exact rerun (V310).
@@ -1097,7 +1098,8 @@ FlatPool pool_build(int lanes, int k_steps, int strag_capacity) {
         t.emit_width = ew;
         const int n_init = std::max(w, ew);
         flat_tail_init<Pol><<<(n_init + 127) / 128, 128>>>(t);
-        cudaDeviceSynchronize();
+        G4GPU_CUDA_CHECK(cudaGetLastError());
+        G4GPU_CUDA_CHECK(cudaDeviceSynchronize());
         // The continuation's workspaces (`bf::TailFallback`): `G4GPU_FLAT_TAIL_BIG` of them
         // (default 32) at the slot's capacities, 536,576 B each.
         int nbig = 32;
@@ -1354,8 +1356,8 @@ FlatPool& fp, const Scene<double>& scene, const had::PendingInteraction<double>*
   static cudaStream_t ts = nullptr;
   static cudaEvent_t tdone = nullptr;
   if (tail_stream_on && ts == nullptr) {
-    cudaStreamCreateWithFlags(&ts, cudaStreamNonBlocking);
-    cudaEventCreateWithFlags(&tdone, cudaEventDisableTiming);
+    G4GPU_CUDA_CHECK(cudaStreamCreateWithFlags(&ts, cudaStreamNonBlocking));
+    G4GPU_CUDA_CHECK(cudaEventCreateWithFlags(&tdone, cudaEventDisableTiming));
   }
   bool tail_busy = false;
   for (;;) {
@@ -1372,7 +1374,10 @@ FlatPool& fp, const Scene<double>& scene, const had::PendingInteraction<double>*
     cudaMemsetAsync(fp.counters + kFcGrowN, 0, sizeof(int));
     cudaMemsetAsync(fp.counters + kFcBin0, 0, sizeof(int) * kTailBins);
     flat_reap<Pol><<<blocks, kTh>>>(a);
-    cudaMemcpy(h, fp.counters, sizeof(h), cudaMemcpyDeviceToHost);
+    // The loop ends by what these counts say. After a fault nothing arrives, `h` keeps what it had, and unchecked the rounds went on for ever
+    // (docs/RISK.md V943). The second line is for a launch that was refused: the copy after it succeeds and says nothing.
+    G4GPU_CUDA_CHECK(cudaMemcpy(h, fp.counters, sizeof(h), cudaMemcpyDeviceToHost));
+    G4GPU_CUDA_CHECK(cudaGetLastError());
     tick(2);
     if (h[kFcActive] == 0 && h[kFcNext] >= n) { break; }
     const int n_setup = h[kFcSetupN], n_step = h[kFcStepN], n_tail = h[kFcTailN];
@@ -1553,7 +1558,7 @@ FlatPool& fp, const Scene<double>& scene, const had::PendingInteraction<double>*
   gstat.handed += h[kFcGrowHand];
   if (fp.tail_big_n > 0) {
     int nc = 0;
-    cudaMemcpy(&nc, fp.tail_big_busy + fp.tail_big_n, sizeof(int), cudaMemcpyDeviceToHost);
+    G4GPU_CUDA_CHECK(cudaMemcpy(&nc, fp.tail_big_busy + fp.tail_big_n, sizeof(int), cudaMemcpyDeviceToHost));
     tstat.continued = nc;
   }
   return h[kFcStrag];

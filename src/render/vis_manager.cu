@@ -47,14 +47,8 @@
 using namespace g4gpu;
 using real_t = double;
 
-#define CUDA_CHECK(call)                                                                 \
-  do {                                                                                   \
-    const cudaError_t err__ = (call);                                                    \
-    if (err__ != cudaSuccess) {                                                          \
-      printf("CUDA error %s at %s:%d\n", cudaGetErrorString(err__), __FILE__, __LINE__); \
-      std::exit(1);                                                                      \
-    }                                                                                    \
-  } while (0)
+// The engine's check, not one of our own: after a fault on the card `std::exit` can hang in the driver's clean-up (docs/RISK.md V943).
+#define CUDA_CHECK G4GPU_CUDA_CHECK
 
 // ---------------------------------------------------------------- wireframe edges
 
