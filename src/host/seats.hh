@@ -175,6 +175,12 @@ enum class Work : int {
   kNumWork
 };
 inline constexpr int kNumWork = static_cast<int>(Work::kNumWork);
+inline const char* name_of(Work w) {
+  static const char* const kName[kNumWork] = {"Binary",   "light-ion",      "Bertini",
+                                              "FTFP",     "at-rest",        "photo-nuclear",
+                                              "lepto-nuclear", "host track"};
+  return kName[static_cast<int>(w)];
+}
 inline constexpr std::uint32_t bit(Work w) { return 1u << static_cast<int>(w); }
 inline constexpr std::uint32_t kAllReactions =
     bit(Work::kBinary) | bit(Work::kLightIon) | bit(Work::kBertini) | bit(Work::kFtfp)
@@ -434,9 +440,6 @@ inline std::string ledger_text(const Ledger& l, const Config& config) {
     std::snprintf(line, sizeof line, format, a...);
     out += line;
   };
-  static const char* const kName[kNumWork] = {"Binary",   "light-ion",      "Bertini",
-                                              "FTFP",     "at-rest",        "photo-nuclear",
-                                              "lepto-nuclear", "host track"};
   const auto u = [](std::uint64_t n) { return static_cast<unsigned long long>(n); };
   put("ledger: %s\n", l.closes() ? "closes" : "*** DOES NOT CLOSE ***");
   put("  events %llu opened, %llu closed\n", u(l.events_opened), u(l.events_closed));
@@ -469,7 +472,7 @@ inline std::string ledger_text(const Ledger& l, const Config& config) {
     if (q.filed == 0) { continue; }
     put("  %-13s %llu filed = %llu device + %llu host; %llu no reaction, "
         "%llu products, %llu redone, deepest %llu\n",
-        kName[w], u(q.filed), u(q.by_device), u(q.by_host), u(q.no_reaction), u(q.products),
+        name_of(static_cast<Work>(w)), u(q.filed), u(q.by_device), u(q.by_host), u(q.no_reaction), u(q.products),
         u(q.redone), u(q.deepest));
   }
   if (config.refuse_failed_reactions || failed > 0) {

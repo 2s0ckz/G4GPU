@@ -862,6 +862,53 @@ int TurnedForNothing(const Rules& rules, int* unfinished) {
   return turning;
 }
 
+/// A caller that keeps a request, and a beat that does not come back, are both named, again and again, and stop nothing.
+struct SlowTable : toy::ToyTable {
+  using toy::ToyTable::ToyTable;
+  std::atomic<double> nap{0};
+  void census(Census* c) override {
+    const double s = nap.exchange(0);
+    if (s > 0) { std::this_thread::sleep_for(std::chrono::duration<double>(s)); }
+    toy::ToyTable::census(c);
+  }
+};
+std::string Voice(double silence, int* about_caller, int* about_beat) {
+  Case c;
+  c.physics.host_one_in = 1;
+  c.tuning.max_device_products = c.physics.react_max + 1;
+  Config config;
+  config.open_events = 1;
+  SlowTable table(c.physics, c.sizes, c.tuning, 1, c.seed);
+  SeatService::Limits limits;
+  limits.silence = silence;
+  SeatService s(table, config, c.tuning, limits);
+  EventSlot e = kNoEvent;
+  s.open_event(17, &e);
+  const Consumer me = s.attach(bit(Work::kHostTrack), Order{});
+  Track t;
+  t.pdg = 22;
+  t.ekin = 500;
+  int got = 0;
+  const char* why = "";
+  s.submit(e, &t, 1, &got, &why);
+  Track out;
+  Branch b;
+  while (s.take_branch(me, e, false, &out, 1, &b) != Answer::kOk) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
+  std::this_thread::sleep_for(std::chrono::milliseconds(350));
+  const std::string word = s.last_word(about_caller);
+  table.nap = 0.35;
+  BranchResult r;
+  r.id = b.id;
+  s.give_branch(me, r);
+  s.no_more_tracks(e);
+  EventDone d;
+  while (s.event_done(e, &d) != Answer::kOk) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
+  int all = 0;
+  const std::string last = s.last_word(&all);
+  *about_beat = all - *about_caller;
+  return word + " | " + last;
+}
+
 /// A table that breaks: after `at` beats, or at the first one that finds a captain at work when `at` is negative.
 struct BreakingTable : toy::ToyTable {
   using toy::ToyTable::ToyTable;
@@ -1282,6 +1329,15 @@ void Waiting() {
                 "is a reason to go on\n", with, left, without);
     Check(with == 0 && left == 0, "the loop sleeps when only the outside helps, and the drain is enough");
     Check(without > 0, "without the rule it turns for ever");
+  }
+  {
+    int caller = 0, beat = 0, none = 0, none2 = 0;
+    const std::string said = Voice(0.1, &caller, &beat);
+    Check(caller >= 2 && said.find("caller 0") != std::string::npos && said.find("host track of event 17") != std::string::npos,
+          "who holds a request is said again and again");
+    Check(beat >= 2 && said.find("the round of the loop") != std::string::npos, "and a beat that does not end");
+    Voice(0, &none, &none2);
+    Check(none + none2 == 0, "with the voice off nothing is said");
   }
   Threads();
   StopsWakeEverybody();

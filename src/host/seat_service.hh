@@ -12,6 +12,7 @@
 #pragma once
 #include <algorithm>
 #include <chrono>
+#include <cstdarg>
 #include <condition_variable>
 #include <deque>
 #include <exception>
@@ -40,6 +41,9 @@ class SeatService final : public Service, private Outside {
     ll posted = 16384;        ///< requests of one kind set out for them
     /// Beats an unasked-for branch waits before its tracks go back to the table.
     int branch_beats = 4096;
+    /// A user is never left without a word: after so many seconds, and again after as many, the run says which caller
+    /// holds a request and since when, or that one beat has not come back. Nothing is stopped: a reaction may be slow.
+    double silence = 60;
   };
 
   /// `own_thread` false: nothing runs until `pump` is called, for tests that must repeat exactly.
@@ -51,6 +55,7 @@ class SeatService final : public Service, private Outside {
     for (Event& e : events_) { e.score.resize(static_cast<std::size_t>(table.n_scores())); }
     if (own_thread) {
       thread_ = std::thread([this] { run(); });
+      if (limits_.silence > 0) { watcher_ = std::thread([this] { watch(); }); }
     }
   }
   ~SeatService() override { join(); }
@@ -60,6 +65,8 @@ class SeatService final : public Service, private Outside {
     {
       Lock l(m_);
       if (over_) { return false; }  // a stop from the caller's side: nothing may be set out after it
+      in_beat_ = true;
+      beat_since_ = Clock::now();
     }
     bool moved = false;
     try {
@@ -70,10 +77,20 @@ class SeatService final : public Service, private Outside {
       std::snprintf(s.text, sizeof s.text, "%s", f.what());
       loop_.stop_now(s);
     }
+    {
+      Lock l(m_);
+      in_beat_ = false;
+    }
     after_beat();
     return moved;
   }
   const SeatLoop& loop() const { return loop_; }
+  /// What the watching thread last said, and how often it has spoken.
+  std::string last_word(int* times) const {
+    std::lock_guard<std::mutex> l(m_);
+    *times = spoken_;
+    return word_;
+  }
 
   // ---------------------------------------------------------------- events and tracks
 
@@ -516,6 +533,8 @@ class SeatService final : public Service, private Outside {
     std::uint32_t work = 0;
     Order order;
     int held = 0;
+    std::uint64_t oldest = 0;  ///< the request `next_word` is about
+    double next_word = 0;
   };
   struct Taken {
     Request request;
@@ -691,7 +710,66 @@ class SeatService final : public Service, private Outside {
       loop_wake_.notify_all();
       callers_.notify_all();
     }
-    if (thread_.joinable()) { thread_.join(); }
+    if (thread_.joinable()) { thread_.join(); }  // the watcher speaks while this lasts
+    {
+      Lock l(m_);
+      watched_ = true;
+    }
+    watch_end_.notify_all();
+    if (watcher_.joinable()) { watcher_.join(); }
+  }
+
+  // ---------------------------------------------------------------- the watching thread
+
+  void say(const char* format, ...) {
+    char text[320];
+    va_list a;
+    va_start(a, format);
+    std::vsnprintf(text, sizeof text, format, a);
+    va_end(a);
+    std::printf("seats: %s\n", text);
+    std::fflush(stdout);
+    word_ = text;
+    ++spoken_;
+  }
+  void watch() {
+    const double every = limits_.silence;
+    const auto since = [](Clock::time_point t) { return std::chrono::duration<double>(Clock::now() - t).count(); };
+    Clock::time_point about{};
+    double next = every;
+    Lock l(m_);
+    while (!watch_end_.wait_for(l, std::chrono::duration<double>(every / 20), [this] { return watched_; })) {
+      // Its oldest speaks for all that a caller holds.
+      for (std::size_t i = 0; i < consumers_.size(); ++i) {
+        ConsumerState& c = consumers_[i];
+        if (c.held <= 0) { continue; }
+        const Taken* first = nullptr;
+        for (const auto& t : taken_) {
+          if (t.second.by == static_cast<Consumer>(i) && (first == nullptr || t.second.at < first->at)) { first = &t.second; }
+        }
+        if (first == nullptr) { continue; }
+        if (c.oldest != first->request.id) {
+          c.oldest = first->request.id;
+          c.next_word = every;
+        }
+        const double held = since(first->at);
+        if (held < c.next_word) { continue; }
+        c.next_word += every;
+        say("no answer from caller %d for %.0f s: it holds %d request%s, the oldest %s of event %llu. The run waits for it",
+            static_cast<int>(i), held, c.held, c.held == 1 ? "" : "s", name_of(first->request.work),
+            static_cast<unsigned long long>(first->request.event_user));
+      }
+      if (!in_beat_) { continue; }
+      if (beat_since_ != about) {
+        about = beat_since_;
+        next = every;
+      }
+      if (since(about) >= next) {
+        next += every;
+        say("the round of the loop that began %.0f s ago has not ended: a call to the card does not come back, or a launch is very long",
+            since(about));
+      }
+    }
   }
   void after_beat() {
     if (loop_.stop().stop != Stop::kNone) {
@@ -911,7 +989,7 @@ class SeatService final : public Service, private Outside {
   Rules rules_;
 
   mutable std::mutex m_;
-  std::condition_variable loop_wake_, callers_;
+  std::condition_variable loop_wake_, callers_, watch_end_;
   std::uint64_t calls_ = 0;
   bool over_ = false;
   StopReport stop_;
@@ -934,7 +1012,11 @@ class SeatService final : public Service, private Outside {
   double host_one_[kNumWork] = {}, host_total_[kNumWork] = {}, ratio_[kNumWork] = {};
 
   SeatLoop loop_;
-  std::thread thread_;
+  bool in_beat_ = false, watched_ = false;
+  Clock::time_point beat_since_{};
+  std::string word_;
+  int spoken_ = 0;
+  std::thread thread_, watcher_;
 };
 
 }  // namespace g4gpu::seats
