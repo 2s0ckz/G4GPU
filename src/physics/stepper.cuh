@@ -302,6 +302,22 @@ __host__ __device__ __noinline__ void wentzel_hadron_mean(
   st.lambda_eff = s.wv_lepton->hadron.lambda_at(type, mat, st.eff_kin_energy);
 }
 
+/// The displacement of multiple scattering, only as far as the post-step safety allows, exactly as
+/// G4VMultipleScattering::AlongStepDoIt has it: shift fully if it fits, scale it down to the safety if it does
+/// not, and drop it if there is no room at all.
+template <typename real_t>
+__host__ __device__ inline void msc_displace(const Scene<real_t>& s, TrackState<real_t>& p, const Vec3<real_t>& d) {
+  const real_t r2 = d.x * d.x + d.y * d.y + d.z * d.z;
+  if (!(r2 > em::kGeomMin<real_t>() * em::kGeomMin<real_t>())) { return; }
+  const real_t disp_r = sqrt(r2);
+  const real_t post_safety = real_t(0.99) * geom::compute_safety(s.geometry, p.volume, p.pos);
+  if (disp_r <= post_safety) {
+    p.pos = p.pos + d;
+  } else if (post_safety > em::kGeomMin<real_t>()) {
+    p.pos = p.pos + (post_safety / disp_r) * d;
+  }
+}
+
 /// `SampleScattering`, with the post-step energy it samples at.
 ///
 /// Its first four lines replace the pre-step energy with a post-step one in three bands of
@@ -1211,23 +1227,7 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     }
     if (s.processes.multiple_scattering) { p.dir = msc_dir; }
 
-    // Apply the displacement only as far as the post-step safety allows, exactly as
-    // G4VMultipleScattering::AlongStepDoIt does: shift fully if it fits, scale it down to
-    // the safety if it does not, and drop it if there is no room at all.
-    {
-      const Vec3<real_t>& d = msc_disp;
-      const real_t r2 = d.x * d.x + d.y * d.y + d.z * d.z;
-      if (r2 > em::kGeomMin<real_t>() * em::kGeomMin<real_t>()) {
-        const real_t disp_r = sqrt(r2);
-        const real_t post_safety =
-            real_t(0.99) * geom::compute_safety(s.geometry, p.volume, p.pos);
-        if (disp_r <= post_safety) {
-          p.pos = p.pos + d;
-        } else if (post_safety > em::kGeomMin<real_t>()) {
-          p.pos = p.pos + (post_safety / disp_r) * d;
-        }
-      }
-    }
+    msc_displace(s, p, msc_disp);
 
     // AFTER the displacement, and this is load-bearing rather than tidy.
     //
@@ -1787,8 +1787,10 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // uniforms are equal with probability zero; the selection order is not worth a branch in
     // the one kernel whose ptxas this project has fought hardest (V195, V202).
     hadronic::xs::MaterialXs<real_t> el_mxs{};
+    // Not for a muon: it has neither process, and the two fields hold its brems' and pairs' energies.
+    const bool is_muon = (kt == ParticleType::kMuonMinus || kt == ParticleType::kMuonPlus);
     const real_t e_elastic =
-        (had_int && had.hadron_elastic)
+        (had_int && had.hadron_elastic && !is_muon)
             ? em::hadronic_integral_energy<real_t>(hlt->elastic, had_shape, peak_row, mat, p.ekin,
                                                    p.mfp_elastic())
             : p.ekin;
@@ -1840,7 +1842,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     const bool inelastic_on =
         had.hadron_inelastic && (had.ion_inelastic || !had::is_ion_inelastic_species(kt));
     const real_t e_inelastic =
-        (had_int && inelastic_on)
+        (had_int && inelastic_on && !is_muon)
             ? em::hadronic_integral_energy<real_t>(hlt->inelastic, had_shape, peak_row, mat, p.ekin,
                                                    p.mfp_inelastic())
             : p.ekin;
@@ -1865,7 +1867,6 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // cross section - 7.7e-8 /mm in water, a 13 km mean free path. It is Geant4's number and it
     // moves every muon's random stream by one uniform a step; what it almost never does in a
     // phantom is fire.
-    const bool is_muon = (kt == ParticleType::kMuonMinus || kt == ParticleType::kMuonPlus);
     real_t munuc_xs = real_t(0);
     const real_t d_munuc =
         (is_muon && had.muon_nuclear)
@@ -1881,14 +1882,17 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // water Geant4's tape puts 0.13% of the trapezoid's dose in their showers. The cuts are the
     // processes' SECONDARY particles': the photon's for the brem, the POSITRON's for the pair.
     // The rate is the process's lambda table since P52 - one vector for both muons, linear between
-    // its nodes, a zero at its first (`em/hadron_lambda.cuh`) - and it rises with energy in every
-    // material, so its value here is the majorant and nothing is carried. Each length is drawn
+    // its nodes, a zero at its first (`em/hadron_lambda.cuh`) - at the energy the process keeps (fEmIncreasing in every
+    // material: a new one only after 20% of it is lost). Each length is drawn
     // only where its cross section is non-zero - above 100 MeV and 850 MeV - so a muon below
     // those consumes the uniforms it did before. `is_muon` folds in the other kernels and the lines vanish.
     real_t mubrem_xs = real_t(0), mupair_xs = real_t(0);
     if (is_muon && em_int) {
-      mubrem_xs = hlt->lam(hlt->mu_brem[mat], p.ekin);
-      mupair_xs = hlt->lam(hlt->mu_pair[mat], p.ekin);
+      const auto kept = [&](real_t& e_kept) {
+        return em::integral_energy(em::XsShape::kIncreasing, real_t(0), em::LepTwoPeaks<real_t>{}, p.ekin, real_t(0), e_kept);
+      };
+      mubrem_xs = hlt->lam(hlt->mu_brem[mat], kept(p.mfp_mubrem()));
+      mupair_xs = hlt->lam(hlt->mu_pair[mat], kept(p.mfp_mupair()));
     } else if (is_muon) {
       em::mu_radiative_xs<real_t>(mm, type, p.ekin, mm.cut_gamma, mm.cut_positron, mubrem_xs,
                                   mupair_xs);
@@ -1929,6 +1933,15 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // kernels: docs/RISK.md V63 is the wall and V65 is the split that removed it.
     const bool urban_msc = kUrbanIonMscWired && !uses_wentzel_msc(kt);
 
+    // What every process but multiple scattering allows: G4VMultipleScattering's physStepLimit, and the
+    // `currentMinimalStep` its model is asked with - all the lengths drawn above, not the loss's limit alone (V1066).
+    real_t t_other = fmin(max_step, fmin(d_delta, d_decay));
+    t_other = fmin(fmin(t_other, fmin(d_coul, d_elastic)), fmin(d_inelastic, range));
+    // Behind `is_muon` and not merely an `fmin` with 1e30, because a hadron crossing a
+    // near-vacuum can have a range past 1e30 mm and an unconditional `fmin` would then clip its
+    // step; for the eleven other species the line does not exist after `is_muon` folds.
+    if (is_muon) { t_other = fmin(fmin(t_other, d_munuc), fmin(d_mubrem, d_mupair)); }
+
     const real_t safety = geom::compute_safety(s.geometry, p.volume, p.pos);
     rep.safety = safety;
 
@@ -1944,7 +1957,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
 
     real_t t_msc = geom::kInfinity<real_t>();
     if (urban_msc) {
-      const auto lim = urban_hadron_limit(mm, pd, p.ekin, range, safety, max_step,
+      const auto lim = urban_hadron_limit(mm, pd, p.ekin, range, safety, t_other,
                                           s.processes.multiple_scattering, rng, p.msc_tlimit);
       urban_lambda0 = lim.lambda0;
       t_msc = lim.t_msc;
@@ -1978,18 +1991,11 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
         st.lambda_eff = s.wv_lepton->hadron.lambda_at(type, mat, p.ekin);
         t_msc = em::wv_step_limit(mm, pd, type, p.ekin, range, st.lambda_eff,
                                   st.cos_tet_max_nuc, kCosThetaLim, safety, s.range_cut,
-                                  max_step, em::kHadronFacRange<real_t>());
+                                  t_other, em::kHadronFacRange<real_t>());
       }
     }
 
     // The true path length this step would take if geometry did not interrupt it.
-    // `t_other` is what every process but multiple scattering allows, G4VMultipleScattering's physStepLimit.
-    real_t t_other = fmin(max_step, fmin(d_delta, d_decay));
-    t_other = fmin(fmin(t_other, fmin(d_coul, d_elastic)), fmin(d_inelastic, range));
-    // Behind `is_muon` and not merely an `fmin` with 1e30, because a hadron crossing a
-    // near-vacuum can have a range past 1e30 mm and an unconditional `fmin` would then clip its
-    // step; for the eleven other species the line does not exist after `is_muon` folds.
-    if (is_muon) { t_other = fmin(fmin(t_other, d_munuc), fmin(d_mubrem, d_mupair)); }
     const real_t t_step = fmin(t_other, t_msc);
 
     // The conversion between the true and the geometric length. What it needs at the mean energy of the step comes
@@ -2259,11 +2265,12 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
         p.forget_mfp_energies(!urban_msc);
       }
     }
-    traj.add(pos_before, p.pos, type, p.event, p.rng_key);
-
-    // ---- the scattering itself. lat_displacement is false for every heavy particle, so the
-    // returned displacement is zero and there is nothing to apply - for both models, and it is
-    // `G4EmParameters::MuHadLateralDisplacement` for both rather than a property of either.
+    // ---- the scattering itself, G4VMultipleScattering::AlongStepDoIt.
+    //
+    // `G4EmParameters::MuHadLateralDisplacement` is false, and for Urban - the ions - that is no displacement at all. For
+    // WentzelVI it is only the random part of one: `SampleScattering` still walks the step in halves, turned by the first
+    // one's angle and by every single scatter, and returns where that ends against the straight line (V1066). Until then
+    // this function threw it away, and a proton's lateral spread came from its angles between whole steps alone.
     if (s.processes.multiple_scattering) {
       if (urban_msc) {
         // G4VMultipleScattering::AlongStepDoIt's own guard: a step that ran out the whole
@@ -2277,8 +2284,10 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
         const auto sc = em::wv_sample_scattering(mm, pd, type, st, els, cut, kCosThetaLim, p.dir,
                                                  em::kHadronLateralDisplacement<real_t>(), rng);
         p.dir = sc.dir;
+        msc_displace(s, p, sc.displacement);
       }
     }
+    traj.add(pos_before, p.pos, type, p.event, p.rng_key);  // after the displacement, as in step_lepton
 
     // P52: G4VEnergyLossProcess::PostStepDoIt's first two acts - forget the cached value, then keep
     // the interaction with probability lambda(E_post)/preStepLambda.
@@ -2311,6 +2320,8 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // SampleSecondaries. Every secondary is pushed - G4VEnergyLossProcess applies no cut to them
     // (ApplyCuts is false), and a pair's electron or positron may be below the cut - in
     // Geant4's push order, the brem's photon, the pair's electron then positron.
+    if (emits_mu_brem) { p.mfp_mubrem() = real_t(0); }
+    if (emits_mu_pair) { p.mfp_mupair() = real_t(0); }
     if (mu_radiates && p.ekin > real_t(0)
         && (!em_int
             || em::integral_accept(emits_mu_pair ? mupair_xs : mubrem_xs,

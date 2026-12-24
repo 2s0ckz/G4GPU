@@ -586,15 +586,13 @@ __host__ __device__ inline SteppedHadron<real_t> stepped_ion(int z, int a) {
 
 /// `G4VEnergyLossProcess::massRatio` for the particle being stepped.
 ///
-/// For a real ion the base particle is `G4GenericIon` - forced, in `G4EmCalculator::
-/// UpdateParticle` and in `G4VEnergyLossProcess::StartTracking`'s `isIon` branch alike
-/// (`massRatio = proton_mass_c2/newmass` there, and G4GenericIon's mass IS the literal
-/// 0.9382723 GeV, which is not `units::proton_mass_c2`; the two differ by 3e-7 and
-/// core/particle.cuh keeps them apart deliberately).
+/// For a real ion that is `proton_mass_c2/newmass`: `G4VEnergyLossProcess::StartTracking`'s `isIon` branch, where
+/// GenericIon's own process has no base particle. `G4EmCalculator::UpdateParticle` has G4GenericIon's mass there, the
+/// literal 0.9382723 GeV, 3e-7 more; this function did too until V1066 held it to a running track.
 template <typename real_t>
 __host__ __device__ inline real_t hadron_mass_ratio(const SteppedHadron<real_t>& h) {
   if (h.is_real_ion()) {
-    return particle_def<real_t>(ParticleType::kGenericIon).mass / h.def.mass;
+    return units::proton_mass_c2<real_t>() / h.def.mass;
   }
   const ParticleType base = hadron_base_particle(h.type);
   if (base == h.type) { return real_t(1); }

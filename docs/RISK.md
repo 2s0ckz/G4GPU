@@ -24172,3 +24172,57 @@ The annihilation loses them where a step takes more than 20% of the energy, so n
 makes little difference to the photons. **No dose effect was measured; from these shares it is far below 1e-4.** Transcribing it takes three
 numbers on an e+ and two on an e-; `ngp_left` and `ngp_prev_step` are free for them, a third is not, and the pool does not
 move those two for a lepton today.
+
+### V1066: narrow beams of protons, antiprotons, pions, kaons and muons were too narrow in every version before this one: WentzelVI's displacement was thrown away; 29,246 whole steps of muons, hadrons and ions now Geant4's (P52)
+
+`ref/settings/hadron_steps.cc` does for thirteen species and their recoil nuclei what V1064's recorder does for e- and e+:
+G4SteppingManager of the running QBBC (11.1.1, loss tables as released) takes the steps, and `test_hadron_steps` puts
+`step_hadron` in the same state with the same numbers. p, pbar, pi, K, mu, d, t, He3, alpha, C12, Fe56 and what they break
+into; air, water, bone, faces. Nothing of Geant4's is reset: the energies its processes keep and the interaction lengths left
+are written as they are when the step begins. Every third step one process is given a number of lengths that ends it within
+5 mm, or CoulombScat, muBrems, muPairProd and muonNuclear would not occur.
+
+Compared: process, true length, deposit, energy and direction after the continuous part, position, the draws, whether the
+candidate of the hadronic process is accepted, delta ray, recoil, photon or pair, and the energies kept for the next step.
+
+The first comparison had 8,234 of 31,124 steps different, not all by the port: the test itself still had faults, and the gamma
+deviate (below) is among them. What each change is worth alone is under "Broken".
+
+1. **The displacement.** `MuHadLateralDisplacement` is false in 11.1.1 and was read here as "no displacement". In
+   `G4WentzelVIModel::SampleScattering` the flag leaves out only the random part. The step is walked in halves, turned by the
+   first half's angle and by every single scatter, and where that ends against the straight line is returned and applied,
+   whatever the flag says. `wv_sample_scattering` computed it; `step_hadron` threw it away. Urban returns none without the
+   flag, so the ions are not affected.
+2. The energies at which muBrems and muPairProd took their majorants were not kept from step to step. A muon has no hadronic
+   length to carry, so the two fields of that are used (`mfp_mubrem`, `mfp_mupair`). The rate after the thinning was the same.
+3. A real nucleus is scaled with `proton_mass_c2/M` in `G4VEnergyLossProcess::StartTracking`; the port had
+   G4GenericIon's 938.2723 MeV, as `G4EmCalculator` has: 3e-7.
+4. Urban's limit for the ions was asked with the loss process's limit alone, not with the smallest of all lengths.
+5. `coulomb_fire` drew a number for the isotope of an element that has one. No change of any distribution.
+
+After them none of 29,246 differs: lengths 1e-8, energies 1.3e-7, deposits 1.7e-6 (He3, its range table), directions 7e-9,
+positions 2e-7 mm.
+
+**What it moves.** 150 MeV protons, a pencil beam in water, nuclei off, `ref/settings/pencil.cc` (100,000) and `step_hadron`
+on the host (200,000 each), rms of x and y; tracks more than 100 mm off the axis are left out:
+
+| depth | 11.1.1 | before | after |
+|--:|--:|--:|--:|
+| 31.8 mm | 0.1545 mm +- 2.2% | 0.0973 +- 2.4% | 0.1565 +- 1.4% |
+| 63.6 mm | 0.5828 +- 0.9% | 0.5154 +- 0.6% | 0.5842 +- 0.6% |
+| 95.3 mm | 1.2347 +- 0.6% | 1.1539 +- 0.4% | 1.2345 +- 0.4% |
+| 127.1 mm | 2.0984 +- 0.4% | 2.0069 +- 0.3% | 2.0981 +- 0.3% |
+| 154.1 mm | 3.0228 +- 0.3% | 2.9340 +- 0.2% | 3.0309 +- 0.2% |
+
+The mean stopping depth: 158.617 +- 0.005 mm, 158.631 +- 0.004 before, 158.627 +- 0.004 after.
+
+**Not covered.** 58 steps of isomers, which the port does not transport as such; 1,878 forced interactions at less than 1e-8 of
+their length, which `exp(-n)` cannot carry; what an inelastic or muon-nuclear interaction or a decay makes. hBrems and
+hPairProd are off in the recorder (V1058). **The gamma deviate of the thick-layer fluctuation is exchanged in the test**: the
+port's `g4_gamma` is Marsaglia and Tsang's algorithm and CLHEP's is another for the same distribution; a million of each at
+eight shapes from 0.012 to 3.9 agree (chi-square 32 to 52 for 39).
+
+**Broken:** the displacement left out (3,151 steps differ), GenericIon's mass back (1,626 kept energies), muBrems not kept
+(568), the isotope's number always drawn (2). **The fourth change broken again does not fail**: no step of this table has
+Urban's limit between the two; it stands on the source alone.
+
