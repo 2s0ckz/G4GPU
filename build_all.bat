@@ -62,7 +62,7 @@ if "%MODE%"=="" set MODE=all
 set SRC=%~dp0src
 set NV=nvcc -std=c++17 -O2 -I "%SRC%"
 set NVG=nvcc -std=c++17 -O2 %G4GPU_ARCH% -I "%SRC%"
-set TESTS=test_core test_geometry test_navigation test_solids test_voxels test_mesh test_gamma_xs test_electron test_photoelectric test_brems test_rayleigh test_rayleigh_angular test_cuts test_general test_msc test_annihilation test_brems_rel test_hadron test_hadron_range test_hadron_delta test_fluctuation test_density_effect test_corrections test_muon test_hadron_radiative test_wentzel test_bragg test_ion_charge test_constants test_icru90 test_mott test_material_build test_all_materials test_nuclear_stopping test_wentzel_msc test_icru73qo test_nucleon_xs test_ion_fluctuation test_urban_general test_gun_position test_vs_oracle test_track_arena test_hadronic_process test_elastic_models test_decay test_hadronic_xs test_particlexs test_deex_nuclear test_deex_levels test_deex_probs test_deex_models test_deex_breakup test_species test_chargeodd test_coulomb_scattering test_precompound test_capture test_wiring test_isotopes test_ion_msc test_bic_nucleus test_bic_apply test_electron_hi test_ftf_params test_ftf_lund test_ftf_strings test_bic_imr test_ftf_model test_bertini_data test_bertini_collide test_bertini_cascade test_bertini_deex test_bertini_apply test_stopping test_ftf_entry test_emextra_config test_emextra_xs test_emextra_models test_rand_gauss_q test_inelastic_models test_bic_1h1 test_emextra_wiring test_bic_void test_strange test_gamma_general_tables test_ion_corrections test_anti_nucleon test_anti_handover test_ion_delta test_ftfp_tape test_ion_elastic test_ion_arm test_ion_gun test_mu_radiative test_lepton_lambda test_hadron_lambda test_mfp_energy test_pair_tape test_element_selector test_isotope_selector test_loss_fluct test_settings test_wentzel_steps test_loss_tables test_wentzel_sampling test_em_sampling test_lepton_steps test_gamma_steps test_hadron_steps test_bic_calls test_nn_collisions test_bert_calls test_ftfp_calls test_stopping_calls test_emextra_calls test_interaction_rate test_run_notices test_neutrons_repaired test_seeds test_rng_layout test_ftf_zero_product test_used_slot test_own_materials test_neutral_steps test_track_put
+set TESTS=test_core test_cut_rows test_geometry test_navigation test_solids test_voxels test_mesh test_gamma_xs test_electron test_photoelectric test_brems test_rayleigh test_rayleigh_angular test_cuts test_general test_msc test_annihilation test_brems_rel test_hadron test_hadron_range test_hadron_delta test_fluctuation test_density_effect test_corrections test_muon test_hadron_radiative test_wentzel test_bragg test_ion_charge test_constants test_icru90 test_mott test_material_build test_all_materials test_nuclear_stopping test_wentzel_msc test_icru73qo test_nucleon_xs test_ion_fluctuation test_urban_general test_gun_position test_vs_oracle test_track_arena test_hadronic_process test_elastic_models test_decay test_hadronic_xs test_particlexs test_deex_nuclear test_deex_levels test_deex_probs test_deex_models test_deex_breakup test_species test_chargeodd test_coulomb_scattering test_precompound test_capture test_wiring test_isotopes test_ion_msc test_bic_nucleus test_bic_apply test_electron_hi test_ftf_params test_ftf_lund test_ftf_strings test_bic_imr test_ftf_model test_bertini_data test_bertini_collide test_bertini_cascade test_bertini_deex test_bertini_apply test_stopping test_ftf_entry test_emextra_config test_emextra_xs test_emextra_models test_rand_gauss_q test_inelastic_models test_bic_1h1 test_emextra_wiring test_bic_void test_strange test_gamma_general_tables test_ion_corrections test_anti_nucleon test_anti_handover test_ion_delta test_ftfp_tape test_ion_elastic test_ion_arm test_ion_gun test_mu_radiative test_lepton_lambda test_hadron_lambda test_mfp_energy test_pair_tape test_element_selector test_isotope_selector test_loss_fluct test_settings test_wentzel_steps test_loss_tables test_wentzel_sampling test_em_sampling test_lepton_steps test_gamma_steps test_hadron_steps test_bic_calls test_nn_collisions test_bert_calls test_bertini_rounds test_ftfp_calls test_stopping_calls test_emextra_calls test_interaction_rate test_run_notices test_neutrons_repaired test_seeds test_rng_layout test_ftf_zero_product test_used_slot test_own_materials test_neutral_steps test_track_put
 
 rem Tests that launch real kernels rather than calling __host__ __device__ code on the
 rem host. They need the arch flag: StepTally reduces with atomicAdd on a double, which
@@ -129,6 +129,16 @@ if "%G4GPU_CARD_HELD%"=="1" (
   call :gpu_phase
   exit /b %ERRORLEVEL%
 )
+:loses
+rem %1 the kind of launch, %2 the macro: the run with one reaction taken out must end with V1184's message.
+set G4GPU_TEST_LOSE_REACTION=%1
+pushd "%~dp0examples\B1"
+"%~dp0examples\B1\exampleB1.exe" %2 > "%TEMP%\g4gpu_%RUNID%_lose.txt" 2>&1 && (popd & set G4GPU_TEST_LOSE_REACTION=& echo A LOST REACTION PASSES: %1 & exit /b 1)
+popd
+set G4GPU_TEST_LOSE_REACTION=
+findstr /C:"docs/RISK.md V1184" "%TEMP%\g4gpu_%RUNID%_lose.txt"
+exit /b
+
 :await_card
 if exist "%~dp0out\gpu.lock" (
   ping -n 31 127.0.0.1 >nul
@@ -222,6 +232,23 @@ pushd "%~dp0examples\B1"
 popd
 findstr /C:"the driver raised" /C:"FATAL" "%TEMP%\g4gpu_%RUNID%_stack.txt" && exit /b 1
 findstr /C:"no launch needed more" "%TEMP%\g4gpu_%RUNID%_stack.txt" || exit /b 1
+rem A nuclear reaction that is queued and not done takes its particles with it, and nothing but this count says so (V1184): one is taken away on
+rem purpose, from the threads, from the flat drains and from the search of slow kaons' rounds, and each time the run must end.
+call :loses thread stack_reserve.mac || exit /b 1
+call :loses flat stack_reserve.mac || exit /b 1
+call :loses rounds slow_kaons.mac || exit /b 1
+call :loses photo photonuclear.mac || exit /b 1
+rem Slow kaons: rounds searched by all slots, and every round in the reaction's own thread (V1183). The same dose and the same particles that leave.
+pushd "%~dp0examples\B1"
+"%~dp0examples\B1\exampleB1.exe" slow_kaons.mac > "%TEMP%\g4gpu_%RUNID%_ka.txt" 2>&1 || (popd & exit /b 1)
+set G4GPU_BERTINI_FIRST_ROUNDS=2000
+"%~dp0examples\B1\exampleB1.exe" slow_kaons.mac > "%TEMP%\g4gpu_%RUNID%_kb.txt" 2>&1 || (popd & exit /b 1)
+set G4GPU_BERTINI_FIRST_ROUNDS=
+popd
+findstr /C:"needed more than the first ones" "%TEMP%\g4gpu_%RUNID%_ka.txt" || (echo SLOW KAONS: no reaction was searched & exit /b 1)
+findstr /C:"needed more than the first ones" "%TEMP%\g4gpu_%RUNID%_kb.txt" && exit /b 1
+for %%X in (a b) do findstr /C:"edep =" /C:"Cumulated dose" /C:"carried away" "%TEMP%\g4gpu_%RUNID%_k%%X.txt" > "%TEMP%\g4gpu_%RUNID%_k%%X.cmp"
+fc "%TEMP%\g4gpu_%RUNID%_ka.cmp" "%TEMP%\g4gpu_%RUNID%_kb.cmp" || (echo SLOW KAONS: the result hangs on how many threads play the rounds & exit /b 1)
 
 echo.
 rem The same example, in batch and driven by a macro, must give the same answer.

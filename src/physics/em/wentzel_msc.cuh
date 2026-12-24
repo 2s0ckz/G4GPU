@@ -352,7 +352,7 @@ __host__ __device__ inline real_t wv_step_limit(const data::Material<real_t>& m,
   if (cos_theta_lim > cos_tet_max_nuc) {
     rlimit = fmin(rlimit, kFacSafety<real_t>() * safety);
   }
-  // The production cut expressed as a range softens the limit rather than capping it.
+  // As written in 11.1.1 this changes nothing: with range_cut > rlimit the second number is the larger one. Kept for the last bit.
   if (range_cut > rlimit) { rlimit = fmin(rlimit, range_cut * sqrt(rlimit / range_cut)); }
   tlimit = fmin(tlimit, rlimit);
   tlimit = fmax(tlimit, kWvTlimitMinFix<real_t>());

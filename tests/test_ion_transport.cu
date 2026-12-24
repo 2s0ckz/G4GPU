@@ -150,7 +150,7 @@ int main() {
   data::Material<real_t> mats[data::kNumMaterials];
   data::build_b1_materials<real_t>(mats);
   static em::EmElementSelectors<real_t> elements;
-  if (!host::make_element_selectors<real_t>(mats, data::kNumMaterials, real_t(0.7), elements)) { return 1; }
+  if (!host::make_element_selectors<real_t>(mats, data::kNumMaterials, elements)) { return 1; }
 
   auto* hrt = new em::HadronRangeTable<real_t>();
   auto* wv = new em::WentzelLeptonTable<real_t>();
@@ -177,7 +177,6 @@ int main() {
   scene.elements = &elements;
   scene.hadron_range = hrt;
   scene.wv_lepton = wv;
-  scene.range_cut = real_t(0.7);
   scene.scoring_volume = 0;
 
   // hadElastic OFF, and said rather than assumed: this file has no elastic tables to hand

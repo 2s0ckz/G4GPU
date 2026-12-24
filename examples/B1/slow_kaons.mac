@@ -1,0 +1,12 @@
+# K+ of 4 MeV in water: its reactions need up to 2,000 cascades, which all slots play together (docs/RISK.md V1183). build_all.bat runs it with
+# 640 slots and with every round in the reaction's own thread and wants the same dose, and once with a reaction taken away, which must
+# end the run (V1184).
+/B1/det/material G4_WATER
+/run/initialize
+/control/verbose 0
+/run/verbose 1
+/random/setSeeds 402653184 1
+/gun/particle kaon+
+/gun/energy 4 MeV
+/run/printProgress 1000000
+/run/beamOn 1000000

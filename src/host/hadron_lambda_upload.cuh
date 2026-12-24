@@ -74,7 +74,7 @@ inline bool build_hadronic_peaks(const data::Material<real_t>* mats, int n,
 #ifdef __CUDACC__
 template <typename real_t>
 inline em::HadronLambdaTables<real_t>* upload_hadron_lambda(const data::Material<real_t>* h_mats,
-                                                            int n_materials, real_t range_cut) {
+                                                            int n_materials) {
   const char* env = std::getenv("G4GPU_HADRON_INTEGRAL");
   const std::string mode = (env != nullptr) ? env : "";
   if (mode == "0" || !lepton_integral_requested()) {
@@ -88,7 +88,7 @@ inline em::HadronLambdaTables<real_t>* upload_hadron_lambda(const data::Material
   auto h = std::make_unique<em::HadronLambdaTables<real_t>>();
   h->em_on = (mode != "had");
   h->hadronic_on = (mode != "em");
-  if (!em::build_hadron_lambda_tables<real_t>(h_mats, n_materials, range_cut, *h)) {
+  if (!em::build_hadron_lambda_tables<real_t>(h_mats, n_materials, *h)) {
     std::printf("FATAL: mu/hadron/ion lambda tables could not be built\n");
     ::g4gpu::seats::leave(1);
   }

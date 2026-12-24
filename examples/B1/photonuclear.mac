@@ -1,0 +1,8 @@
+# Photons of 20 MeV in lead: hundreds of photonuclear reactions in seconds. build_all.bat takes them away and wants the run to end (docs/RISK.md V1184).
+/B1/det/material G4_Pb
+/run/initialize
+/control/verbose 0
+/run/verbose 1
+/gun/particle gamma
+/gun/energy 20 MeV
+/run/beamOn 50000

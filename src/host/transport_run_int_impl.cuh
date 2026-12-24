@@ -58,16 +58,19 @@ namespace g4gpu::host {
 /// action reads `GetNumberOfSecondariesInCurrentStep()` and that count does not exist until the
 /// model has run.
 ///
+/// Returns whether the reaction is at its end; false only where it went on Bertini's list (V1183).
+///
 /// ONE ENTRY, IN SLOT `i` (P34). The body below was the kernel's until docs/RISK.md V295; the
 /// kernel now walks its bucket's entries with a stride of its own width and calls this for
 /// each, in the same slot every time - see `run_interaction` under it.
 template <typename real_t, had::InteractionBucket kBucket, typename StepHook>
-__device__ __forceinline__ void run_interaction_entry(
+__device__ __forceinline__ bool run_interaction_entry(
     const Scene<real_t>& scene, const had::PendingInteraction<real_t>& q_in, int i,
     TrackBuffer<real_t>& out, int batch, double* score, double* voxel_score,
     const had::HadronicWiring<real_t>& had, const had::InteractionPool<real_t>* pool_ptr,
     vis::TrajectoryBuffer traj, int* status_warn, const SecondaryArena& sec,
-    const EmitterBooks& books, StepHook& hook) {
+    const EmitterBooks& books, StepHook& hook, int queue_index = -1,
+    physics::hadronic::bert::RoundWindow rounds = {}) {
   // The view, read through the one device copy the builder wrote: a pointer and not a value, so
   // that no launching translation unit needs its definition (docs/RISK.md V233).
   const had::InteractionPool<real_t>& pool = *pool_ptr;
@@ -178,7 +181,24 @@ __device__ __forceinline__ void run_interaction_entry(
                                                         : had::InelasticModel::kLightIon;
     outc = had::run_inelastic<real_t, kModelOfBucket>(
         proj, q.species, scene.materials[q.material], xs, q.xs_at_step_start, *slot, pool, i,
-        had.level_data, pool.fermi, pz, pa, rng);
+        had.level_data, pool.fermi, pz, pa, rng, &rounds);
+    if constexpr (kBucket == had::InteractionBucket::kBertini) {
+      if (outc.rounds_left) {
+        // Nothing has been written yet: the reaction goes on the list, and all slots look for its last round (host/bertini_rounds.cuh).
+        const int k = atomicAdd(pool.bertini_n_left, 1);
+        if (k < had::kBertiniLeftCap) {
+          pool.bertini_left[2 * k] = queue_index;
+          pool.bertini_left[2 * k + 1] = outc.next_round;
+          return false;
+        }
+        rounds = {};
+        rounds.from = outc.next_round;
+        rng = track_rng<real_t>(scene, p, RngPurpose::kInteraction);
+        outc = had::run_inelastic<real_t, kModelOfBucket>(
+            proj, q.species, scene.materials[q.material], xs, q.xs_at_step_start, *slot, pool, i,
+            had.level_data, pool.fermi, pz, pa, rng, &rounds);
+      }
+    }
   }
 
   bool alive = false;
@@ -373,6 +393,7 @@ __device__ __forceinline__ void run_interaction_entry(
     atomicAdd(status_warn, 1);
   }
   if (requeue) { out.append(p); } else { out.end(p); }
+  return true;
 }
 
 /// The kernel: this bucket's `n` entries from `base`, each thread walking them with a stride of
@@ -405,9 +426,18 @@ __global__ void run_interaction(Scene<real_t> scene, const had::PendingInteracti
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   const int width = gridDim.x * blockDim.x;
   for (int e = i; e < n; e += width) {
-    run_interaction_entry<real_t, kBucket, StepHook>(scene, items[idx[base + e]], i, out, batch,
-                                                     score, voxel_score, had, pool_ptr, traj,
-                                                     status_warn, sec, books, hook);
+    physics::hadronic::bert::RoundWindow rounds;
+    if constexpr (kBucket == had::InteractionBucket::kBertini && std::is_same<StepHook, StepTap<double>>::value) {
+      if (pool_ptr->bertini_from != nullptr) {
+        rounds.from = pool_ptr->bertini_from[base + e];
+      } else {
+        rounds.to = pool_ptr->bertini_first;
+      }
+    }
+    const bool done = run_interaction_entry<real_t, kBucket, StepHook>(
+        scene, items[idx[base + e]], i, out, batch, score, voxel_score, had, pool_ptr, traj, status_warn, sec, books, hook, idx[base + e], rounds);
+    // Counted, so that a reaction cannot vanish with its particles: the drain compares with what it launched (docs/RISK.md V1184).
+    if (done) { atomicAdd(pool_ptr->n_done, 1); }
   }
 }
 

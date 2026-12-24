@@ -150,7 +150,7 @@ void count_leptons(const data::Material<real_t>* mats) {
   auto wv = std::make_unique<em::WentzelLeptonTable<real_t>>();
   auto lt = std::make_unique<em::LeptonLambdaTables<real_t>>();
   if (!data::load_sb_tables<real_t>(host::default_sb_dir(), zs, nz, sb)
-      || !em::build_lepton_lambda_tables<real_t>(mats, data::kNumMaterials, sb, real_t(0.7), *lt)) {
+      || !em::build_lepton_lambda_tables<real_t>(mats, data::kNumMaterials, sb, *lt)) {
     std::printf("  FAIL: the e+- tables\n");
     ++g_fails;
     return;
@@ -176,7 +176,6 @@ void count_leptons(const data::Material<real_t>* mats) {
     scene.msc = urban.get();
     scene.wv_lepton = wv.get();
     scene.lepton_lambda = lt.get();
-    scene.range_cut = real_t(0.7);
     scene.scoring_volume = 0;
     const Beam b{w.pos ? ParticleType::kPositron : ParticleType::kElectron, w.name, w.e, 0};
     double want[3] = {}, got[3] = {}, cand[3] = {};
@@ -232,7 +231,6 @@ void count_leptons(const data::Material<real_t>* mats) {
     scene.msc = urban.get();
     scene.wv_lepton = wv.get();
     scene.lepton_lambda = lt.get();
-    scene.range_cut = real_t(0.7);
     int steps = 0, in_band = 0, moved = 0;
     for (int i = 0; i < 2000; ++i) {
       TrackState<real_t> p[2];
@@ -283,7 +281,6 @@ void count_leptons(const data::Material<real_t>* mats) {
     scene.msc = urban.get();
     scene.wv_lepton = wv.get();
     scene.lepton_lambda = lt.get();
-    scene.range_cut = real_t(0.7);
     const Beam b{ParticleType::kElectron, "e-", e0, 0};
     double n = 0, sum = 0, sum2 = 0, at = 0;
     for (int i = 0; i < 400000; ++i) {
@@ -361,7 +358,6 @@ void count_against_sigma(const data::Material<real_t>* mats, const em::HadronRan
     scene.elements = &g_elements;
     scene.hadron_range = &hrt;
     scene.hadron_lambda = &lt;
-    scene.range_cut = real_t(0.7);
     scene.processes.multiple_scattering = false;
     const data::Material<real_t>& mm = mats[w.mat];
     const bool ion = b.type == ParticleType::kGenericIon;
@@ -454,7 +450,6 @@ void count_against_sigma(const data::Material<real_t>* mats, const em::HadronRan
   scene.materials = mats;
   scene.elements = &g_elements;
   scene.hadron_range = &hrt;
-  scene.range_cut = real_t(0.7);
   const Beam pi = kBeams[2];
   int accepted = 0;
   const int n = 100000;
@@ -496,7 +491,7 @@ void count_behind_a_face(const em::ShellTables<real_t>& shell, had::HadronicWiri
   std::vector<real_t> cuts(data::kNumMaterials);
   for (int i = 0; i < data::kNumMaterials; ++i) { cuts[i] = mats[i].cut_electron; }
   em::build_hadron_range_table<real_t>(mats, cuts.data(), hrt, &shell, data::kNumMaterials);
-  if (!em::build_hadron_lambda_tables<real_t>(mats, data::kNumMaterials, real_t(0.7), lt)
+  if (!em::build_hadron_lambda_tables<real_t>(mats, data::kNumMaterials, lt)
       || !host::build_hadronic_peaks<real_t>(mats, data::kNumMaterials, lt)) {
     std::printf("  FAIL: tables\n");
     ++g_fails;
@@ -522,7 +517,6 @@ void count_behind_a_face(const em::ShellTables<real_t>& shell, had::HadronicWiri
     scene.elements = &g_elements;
     scene.hadron_range = &hrt;
     scene.hadron_lambda = &lt;
-    scene.range_cut = real_t(0.7);
     scene.processes.multiple_scattering = false;
     const data::Material<real_t>& water = mats[data::kWater];
     const bool ion = en.b.type == ParticleType::kGenericIon;
@@ -585,7 +579,7 @@ void count_behind_a_face(const em::ShellTables<real_t>& shell, had::HadronicWiri
 int main() {
   data::Material<real_t> mats[data::kNumMaterials];
   data::build_b1_materials<real_t>(mats);
-  if (!host::make_element_selectors<real_t>(mats, data::kNumMaterials, real_t(0.7), g_elements)) { return 1; }
+  if (!host::make_element_selectors<real_t>(mats, data::kNumMaterials, g_elements)) { return 1; }
   auto hrt = std::make_unique<em::HadronRangeTable<real_t>>();
   std::vector<real_t> cuts(data::kNumMaterials);
   for (int i = 0; i < data::kNumMaterials; ++i) { cuts[i] = mats[i].cut_electron; }
@@ -610,10 +604,9 @@ int main() {
   scene.elements = &g_elements;
   scene.hadron_range = hrt.get();
   scene.wv_lepton = wv.get();
-  scene.range_cut = real_t(0.7);
 
   auto lt = std::make_unique<em::HadronLambdaTables<real_t>>();
-  if (!em::build_hadron_lambda_tables<real_t>(mats, data::kNumMaterials, real_t(0.7), *lt)
+  if (!em::build_hadron_lambda_tables<real_t>(mats, data::kNumMaterials, *lt)
       || !host::build_hadronic_peaks<real_t>(mats, data::kNumMaterials, *lt)) {
     std::printf("FAIL: tables\n");
     return 1;

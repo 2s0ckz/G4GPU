@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "host/event_scores.cuh"
+#include "host/flat_drain.cuh"  // lose_one
 #include "host/seat_closing.cuh"
 #include "host/seat_kernels.cuh"
 #include "host/seat_loop.hh"
@@ -249,6 +250,7 @@ class SeatTable final : public seats::Table {
     }
     carve(fraction, live_events, c != nullptr ? c->event_table : 0);
     neutrinos_before_ = neutrinos();
+    emx_done(emx_before_);
     mark("the arena carved and emptied");
     if (prof_.on) { G4GPU_CUDA_CHECK(cudaStreamSynchronize(0)); }
     mark("the card has caught up");
@@ -615,6 +617,18 @@ class SeatTable final : public seats::Table {
     const std::uint64_t n = neutrinos() - neutrinos_before_;
     books.born += n - books.carried;
     books.carried = n;
+    // Photo- and leptonuclear reactions: what their kernels count as done and not what was given to them, so that one left out keeps
+    // the ledger open (V1184). The hadrons' drain compares its own.
+    unsigned long long done[2] = {};
+    emx_done(done);
+    for (int k = 0; k < 2; ++k) {
+      const seats::Work w = k == 0 ? seats::Work::kPhotoNuclear : seats::Work::kLeptoNuclear;
+      std::uint64_t& given = books.queue[static_cast<int>(w)].by_device;
+      if (e_.wiring.emx_stats == nullptr || done[k] - emx_before_[k] == given) { continue; }
+      std::printf("\nof %llu %s reactions given to the card %llu were done; the particles of the others are missing\n",
+                  static_cast<unsigned long long>(given), k == 0 ? "photonuclear" : "leptonuclear", done[k] - emx_before_[k]);
+      given = done[k] - emx_before_[k];
+    }
   }
 
   /// Before and after a window of `n` events with G4GPU_SEATS_SIZES: the primary and every particle an event had after it.
@@ -1466,7 +1480,8 @@ class SeatTable final : public seats::Table {
     Pending* d = wiring.emx_queue.items;
     int* emx_cursor = wiring.emx_queue.cursor;
     upload(d, items, n);
-    G4GPU_CUDA_CHECK(cudaMemcpy(emx_cursor, &n, sizeof(int), cudaMemcpyHostToDevice));
+    const int run = n - lose_one("photo");
+    G4GPU_CUDA_CHECK(cudaMemcpy(emx_cursor, &run, sizeof(int), cudaMemcpyHostToDevice));
     const int per = std::min(32, std::max(1, e_.pool_slots)), nb = std::max(1, e_.pool_slots / per);
     if (w == seats::Work::kPhotoNuclear) {
       run_emextra_drain<real_t, had::InteractionBucket::kPhotoNuclear><<<nb, per>>>(
@@ -1989,6 +2004,12 @@ class SeatTable final : public seats::Table {
                                 cudaMemcpyDeviceToHost));
   }
   int made_at_ = 0;  ///< SeatGrants::made_at
+  unsigned long long emx_before_[2] = {};
+  void emx_done(unsigned long long* n) const {
+    if (e_.wiring.emx_stats == nullptr) { return; }
+    G4GPU_CUDA_CHECK(cudaMemcpy(&n[0], e_.wiring.emx_stats + had::kEmxPhotoDrained, sizeof n[0], cudaMemcpyDeviceToHost));
+    G4GPU_CUDA_CHECK(cudaMemcpy(&n[1], e_.wiring.emx_stats + had::kEmxLeptoDrained, sizeof n[1], cudaMemcpyDeviceToHost));
+  }
   std::uint64_t neutrinos_before_ = 0;  ///< the engine's count goes on over all its runs without an emptying of its own
   std::uint64_t neutrinos() const {
     if (e_.books.carried_by_type == nullptr) { return 0; }

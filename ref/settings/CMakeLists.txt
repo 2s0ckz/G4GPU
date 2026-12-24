@@ -58,6 +58,9 @@ target_link_libraries(neutron_repaired ${Geant4_LIBRARIES})
 # The electromagnetic calls of P62's comparison of versions, unchanged (V1060): dump_em.exe <directory>, em1110_*.csv
 add_executable(dump_em dump_em.cc)
 target_link_libraries(dump_em ${Geant4_LIBRARIES})
+# Slow kaons in Bertini (V1183): slow_kaons.exe <file>, slow_kaons.csv; with "clock" what a call costs
+add_executable(slow_kaons slow_kaons.cc)
+target_link_libraries(slow_kaons ${Geant4_LIBRARIES})
 # Whole calls of the photon's and the leptons' models (V975): dump_emextra.exe <directory>, emextra_calls_*.csv
 add_executable(dump_emextra dump_emextra.cc)
 target_link_libraries(dump_emextra ${Geant4_LIBRARIES})

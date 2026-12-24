@@ -23,6 +23,8 @@
 // another lane: which lane, which round or which tail slot an entry got moves time, not numbers.
 #pragma once
 
+#include <cstdio>
+#include <cstdlib>
 #include <type_traits>
 #include <vector>
 
@@ -1226,7 +1228,7 @@ FlatPool& fp, const Scene<double>& scene, const had::PendingInteraction<double>*
   a.strag = fp.strag;
   a.item_capacity = fp.item_capacity;
   a.k_steps = fp.k_steps;
-  a.n = n;
+  a.n = n - lose_one("flat");
   a.base = base;
   a.idx = idx;
   a.q = items;
@@ -1544,6 +1546,11 @@ FlatPool& fp, const Scene<double>& scene, const had::PendingInteraction<double>*
   if (tail_busy) { cudaEventSynchronize(tdone); }
   stats.entries += n;
   stats.finished += h[kFcFinished];
+  // Each entry is finished here or handed back: one that is neither would be missing with its particles (docs/RISK.md V1184).
+  if (h[kFcFinished] + h[kFcStrag] != n) {
+    std::printf("\nFATAL: of %d nuclear reactions the flat drain finished %d and handed back %d (docs/RISK.md V1184)\n", n, h[kFcFinished], h[kFcStrag]);
+    seats::leave(2);
+  }
   // The set-up counters are summed by the kernels over the drain; the last read-back (the round
   // that found nothing left) carries their totals.
   clk.setup_nuc += h[kFcSetupNuc];

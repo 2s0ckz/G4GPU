@@ -76,7 +76,9 @@ for my $o (@objs) {
   if ((stat beside($o, '.from'))[9] < (stat $o)[9]) { print "$o: made again after its sources were written down\n"; $bad = 1; next; }
   (my $short = $o) =~ s{.*[\\/]}{};
   for (split /\n/, $t) { my ($h, $n) = split / /, $_, 2; push @{$seen{$n}{$h}}, $short; }
-  my $r = slurp(beside($o, '.recipe')) // 'none'; $r =~ s/\s+$//; push @{$recipe{$r}}, $short;
+  my $r = slurp(beside($o, '.recipe')) // 'none'; $r =~ s/\s+$//;
+  # The form is how ptxas translates a unit's own kernels (tools/unit_form.bat, RISK V942): units of one library have different ones on purpose.
+  $r =~ s/ form=\w+//; push @{$recipe{$r}}, $short;
 }
 for my $n (sort keys %seen) {
   my @h = sort { @{$seen{$n}{$b}} <=> @{$seen{$n}{$a}} } keys %{$seen{$n}};

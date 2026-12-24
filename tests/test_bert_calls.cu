@@ -175,7 +175,8 @@ int main(int argc, char** argv) {
 
   auto work = std::make_unique<Work>();
   const bert::CascadeParams par = bert::default_cascade_params();
-  const bert::InterfaceLimits lim = bert::default_interface_limits();
+  bert::InterfaceLimits lim = bert::default_interface_limits();
+  lim.skip_closed_kaons = false;  // Geant4 plays the 2,000 cascades that cannot succeed (V1183), and here every random number counts
 
   const char* const one = std::getenv("CALLS_ONE");
   long other = 0, refused = 0, products = 0, rounded = 0, touchy = 0, loose = 0, undecided = 0, hydrogen = 0, alive_calls = 0, again = 0;

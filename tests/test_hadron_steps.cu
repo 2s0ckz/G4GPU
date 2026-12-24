@@ -408,8 +408,8 @@ int replay(const std::string& path, bool metals, bool strange = false) {
   em::build_shell_tables(shell);
   em::build_hadron_range_table<real_t>(mats, cuts.data(), *hrt, &shell, n_mats);
   em::build_wentzel_lepton_table<real_t>(mats, n_mats, *wv);
-  if (!host::make_element_selectors<real_t>(mats, n_mats, real_t(0.7), elements)
-      || !em::build_hadron_lambda_tables<real_t>(mats, n_mats, real_t(0.7), *lt)
+  if (!host::make_element_selectors<real_t>(mats, n_mats, elements)
+      || !em::build_hadron_lambda_tables<real_t>(mats, n_mats, *lt)
       || !host::build_hadronic_peaks<real_t>(mats, n_mats, *lt) || !had_->build(mats, n_mats)) {
     std::printf("FAIL: no Geant4 data\n");
     return 1;
@@ -422,7 +422,6 @@ int replay(const std::string& path, bool metals, bool strange = false) {
   scene.hadron_range = hrt.get();
   scene.hadron_lambda = lt.get();
   scene.wv_lepton = wv.get();
-  scene.range_cut = real_t(0.7);
 
   std::ifstream in(path);
   std::string line;

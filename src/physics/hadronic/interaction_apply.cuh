@@ -197,6 +197,8 @@ static_assert(sizeof(InteractionSlot<double>) == 1661256,
               "slot budget in docs/RISK.md (V234-V237) together. docs/RISK.md V167.");
 
 /// What a launch is handed by value.
+constexpr int kBertiniLeftCap = 65536;
+
 template <typename real_t>
 struct InteractionPool {
   InteractionSlot<real_t>* slots = nullptr;
@@ -223,6 +225,13 @@ struct InteractionPool {
   /// docs/RISK.md V264 and docs/B1_SWEEP.md's P28 section read it.
   int ftfp_tape_max = 0;
   int* ftfp_tape_count = nullptr;
+  /// Bertini reactions whose first `bertini_first` rounds were lost: pairs of queue index and next round, `kBertiniLeftCap` of them
+  /// (host/bertini_rounds.cuh, docs/RISK.md V1183).
+  int* bertini_left = nullptr;
+  int* bertini_n_left = nullptr;
+  int bertini_first = 0;
+  int* n_done = nullptr;  ///< entries `run_interaction` has brought to their end since the drain began (docs/RISK.md V1184)
+  const int* bertini_from = nullptr;  ///< not null: the round that ends each entry of this launch, already found
 
   __host__ __device__ InteractionSlot<real_t>* slot(int i) const {
     return (slots != nullptr && i >= 0 && i < n_slots) ? &slots[i] : nullptr;
@@ -493,6 +502,9 @@ struct InteractionOutcome {
   int ftf_res_z = 0, ftf_res_a = 0;
   double ftf_res_ex = 0.0;
   int ftf_deex_products = 0;
+  /// Bertini stopped at the end of its `RoundWindow` and nothing has happened yet: play the rounds from `next_round` on.
+  bool rounds_left = false;
+  int next_round = 0;
 };
 
 /// Books P20's BY-NAME rows for a cascade refusal: one booking per flag `ref` carries, each with
@@ -585,7 +597,7 @@ __host__ __device__ __noinline__ bool run_arm_bertini(
     const physics::hadronic::HadProjectile<real_t>& proj,
     const physics::hadronic::HadNucleus& tgt, InteractionSlot<real_t>& s,
     const preco::PrecoWorkspace& pws, const data::LevelTable& lt, const deex::FermiPool& fpool,
-    Rng& rng, InteractionOutcome& out) {
+    Rng& rng, InteractionOutcome& out, bert::RoundWindow* rounds) {
   const bert::CascadeParams par = bert::default_cascade_params();
   const bert::InterfaceLimits lim = bert::default_interface_limits();
   // THE DE-EXCITATION IS THE SPECIES', not the model's. G4HadronInelasticQBBC.cc:139 and :144 call
@@ -603,7 +615,12 @@ __host__ __device__ __noinline__ bool run_arm_bertini(
   const bert::ApplyResult r = bert::apply_yourself<real_t, kInteractionSecondaryCap>(
       proj, tgt, s.fs, deexcite, par, lim, s.bert_model, s.co_global,
       s.co_out, s.co_dex, s.co_tmp, s.epo, s.bert_ws, lt, fpool, pws,
-      /*secondary_model_id=*/0, rng);
+      /*secondary_model_id=*/0, rng, rounds);
+  if (rounds != nullptr && rounds->pending) {
+    out.rounds_left = true;
+    out.next_round = r.next_round;
+    return false;
+  }
   // `NoInteraction` IS AN ANSWER, AND IT IS GEANT4'S. `G4CascadeInterface::ApplyYourself`
   // gives up after `maximumTries` = 20 attempts that produced no collision and calls
   // `NoInteraction(aTrack)`, which leaves the track ALIVE with its energy and direction
@@ -722,7 +739,7 @@ __host__ __device__ inline bool run_one_model(
     const physics::hadronic::HadProjectile<real_t>& proj,
     const physics::hadronic::HadNucleus& tgt, InteractionSlot<real_t>& s,
     const InteractionPool<real_t>& pool, int slot_index, const data::LevelTable& lt,
-    const deex::FermiPool& fpool, Rng& rng, InteractionOutcome& out) {
+    const deex::FermiPool& fpool, Rng& rng, InteractionOutcome& out, bert::RoundWindow* rounds) {
   if constexpr (kModel == InelasticModel::kFtfp) {
     ftfe::ResidualDeexcitation dx;
     dx.levels = &lt;
@@ -731,7 +748,7 @@ __host__ __device__ inline bool run_one_model(
     return run_arm_ftfp<real_t>(proj, tgt, s, pool, slot_index, dx, rng, out);
   } else if constexpr (kModel == InelasticModel::kBertini) {
     const preco::PrecoWorkspace pws = preco_workspace_of<real_t>(s);
-    return run_arm_bertini<real_t>(proj, tgt, s, pws, lt, fpool, rng, out);
+    return run_arm_bertini<real_t>(proj, tgt, s, pws, lt, fpool, rng, out, rounds);
   } else if constexpr (kModel == InelasticModel::kBinary) {
     const preco::PrecoWorkspace pws = preco_workspace_of<real_t>(s);
     return run_arm_binary<real_t>(proj, tgt, s, pool, pws, lt, fpool, rng, out);
@@ -767,8 +784,10 @@ __host__ __device__ __noinline__ InteractionOutcome run_inelastic(
     const data::Material<real_t>& mat, const InelasticTables<real_t>& xs_tables,
     real_t xs_at_step_start, InteractionSlot<real_t>& s, const InteractionPool<real_t>& pool,
     int slot_index, const data::LevelTable& lt, const deex::FermiPool& fpool, int proj_z,
-    int proj_a, Rng& rng) {
+    int proj_a, Rng& rng, bert::RoundWindow* rounds = nullptr) {
   InteractionOutcome out;
+  bert::RoundWindow all_rounds;
+  if (rounds == nullptr) { rounds = &all_rounds; }  // every round, each with its own stream all the same
 
   // ---- 2. the integral-approach rejection, and it draws BEFORE anything else.
   hxs::MaterialXs<real_t> mxs{};
@@ -817,8 +836,9 @@ __host__ __device__ __noinline__ InteractionOutcome run_inelastic(
   const real_t target_mass = static_cast<real_t>(deex::nuclear_mass(tgt.a, tgt.z));
   bool accepted = false;
   for (out.attempts = 0; out.attempts < kMaxReentry; ++out.attempts) {
+    // A second call goes on with the generator of the round that ended the first.
     if (!run_one_model<real_t, kModel>(proj, nucleus, s, pool, slot_index, lt, fpool, rng,
-                                       out)) {
+                                       out, out.attempts == 0 ? rounds : nullptr)) {
       return out;  // the model refused by name; `out.refusal` says which
     }
     for (int i = 0; i < s.fs.n_secondaries; ++i) {

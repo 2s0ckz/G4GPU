@@ -19,7 +19,7 @@ namespace g4gpu::host {
 /// The selectors, from the Seltzer-Berger and Rayleigh files of the materials' own elements. False, with a
 /// reason printed, if they cannot be made or do not pass the check.
 template <typename real_t>
-inline bool make_element_selectors(const data::Material<real_t>* mats, int n, real_t range_cut,
+inline bool make_element_selectors(const data::Material<real_t>* mats, int n,
                                    em::EmElementSelectors<real_t>& out) {
   std::vector<int> zs;
   for (int m = 0; m < n; ++m) {
@@ -41,7 +41,7 @@ inline bool make_element_selectors(const data::Material<real_t>* mats, int n, re
   }
   ray->table_e = ray_e.data();
   ray->table_v = ray_v.data();
-  return em::build_element_selectors<real_t>(mats, n, *sb, *ray, range_cut, out)
+  return em::build_element_selectors<real_t>(mats, n, *sb, *ray, out)
          && em::check_element_selectors<real_t>(mats, n, out);
 }
 
@@ -49,9 +49,9 @@ inline bool make_element_selectors(const data::Material<real_t>* mats, int n, re
 /// Never null: a run without them stops here.
 template <typename real_t>
 inline em::EmElementSelectors<real_t>* upload_element_selectors(const data::Material<real_t>* h_mats,
-                                                                int n_materials, real_t range_cut) {
+                                                                int n_materials) {
   auto h = std::make_unique<em::EmElementSelectors<real_t>>();
-  if (!make_element_selectors<real_t>(h_mats, n_materials, range_cut, *h)) { ::g4gpu::seats::leave(1); }
+  if (!make_element_selectors<real_t>(h_mats, n_materials, *h)) { ::g4gpu::seats::leave(1); }
   em::EmElementSelectors<real_t>* d = nullptr;
   if (cudaMalloc(&d, sizeof(*h)) != cudaSuccess
       || cudaMemcpy(d, h.get(), sizeof(*h), cudaMemcpyHostToDevice) != cudaSuccess) {

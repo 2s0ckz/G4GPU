@@ -32,8 +32,7 @@ template <typename real_t>
 inline em::LeptonLambdaTables<real_t>* upload_lepton_lambda(const std::string& sb_dir,
                                                             const data::Material<real_t>* h_mats,
                                                             int n_materials,
-                                                            const std::vector<int>& zs,
-                                                            real_t range_cut) {
+                                                            const std::vector<int>& zs) {
   if (!lepton_integral_requested()) {
     std::printf("e+- integral approach: OFF (G4GPU_EM_INTEGRAL=0) - the models at the pre-step "
                 "energy, no rejection\n");
@@ -45,7 +44,7 @@ inline em::LeptonLambdaTables<real_t>* upload_lepton_lambda(const std::string& s
     ::g4gpu::seats::leave(1);
   }
   static em::LeptonLambdaTables<real_t> h{};
-  if (!em::build_lepton_lambda_tables<real_t>(h_mats, n_materials, h_sb, range_cut, h)) {
+  if (!em::build_lepton_lambda_tables<real_t>(h_mats, n_materials, h_sb, h)) {
     std::printf("FATAL: e+- lambda tables could not be built\n");
     ::g4gpu::seats::leave(1);
   }

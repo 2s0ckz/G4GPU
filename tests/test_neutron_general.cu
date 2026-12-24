@@ -599,7 +599,6 @@ int main() {
     dscene[i] = Scene<real_t>{};
     dscene[i].geometry = geom::Geometry<real_t>{d_vols + i, 1, 0};
     dscene[i].materials = d_mats;
-    dscene[i].range_cut = real_t(0.7);
     dscene[i].scoring_volume = 0;
     hscene[i] = dscene[i];
     hscene[i].geometry = geom::Geometry<real_t>{vols + i, 1, 0};

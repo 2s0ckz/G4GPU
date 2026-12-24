@@ -295,7 +295,7 @@ int main(int argc, char** argv) {
   data::build_b1_materials<real_t>(mats);
   static em::HadronLambdaTables<real_t> t;
   const real_t range_cut = 0.7;
-  if (!em::build_hadron_lambda_tables<real_t>(mats, data::kNumMaterials, range_cut, t)) {
+  if (!em::build_hadron_lambda_tables<real_t>(mats, data::kNumMaterials, t)) {
     std::printf("FAIL: build\n");
     return 1;
   }
