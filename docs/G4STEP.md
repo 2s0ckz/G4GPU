@@ -23,7 +23,13 @@ transport is stepping, exactly as they would in Geant4 where `GetTrack()` hands 
 `G4Track*`. Const on the step does not propagate through the pointer, deliberately: Geant4's
 `UserSteppingAction` receives a `const G4Step*` and can still call
 `step->GetTrack()->SetTrackStatus(fStopAndKill)`, which is the single most common reason to
-write a stepping action at all.
+write a stepping action at all. That line needs two changes here. The step comes as a reference,
+and the bare `fStopAndKill` is the *step* status of the table below, so the track status is
+written with its enum:
+
+```cpp
+step.GetTrack()->SetTrackStatus(g4gpu::TrackStatus::fStopAndKill);
+```
 
 ---
 
@@ -147,7 +153,8 @@ proper clocks at zero. A primary starts at the vertex time the generator asked f
 ## Killing a track
 
 `GetTrack()->SetTrackStatus(...)` is honoured by the kernel the instant the hook returns. The
-enum is Geant4's complete `G4TrackStatus`, not the subset this transport can act on:
+enum is Geant4's complete `G4TrackStatus`, not the subset this transport can act on. Write each
+name as `g4gpu::TrackStatus::fStopAndKill`; without the prefix it does not compile, see above:
 
 | status | what happens |
 |---|---|
@@ -170,7 +177,7 @@ that only wants to know how many touches none of the rest.
 const int n = step.GetNumberOfSecondariesInCurrentStep();
 for (auto it = step.GetSecondaryInCurrentStep().begin(); it.valid(); it.advance()) {
   const G4DeviceTrack sec = it.get();          // a handle onto the real secondary
-  if (sec.GetDefinition() == ParticleType::kElectron) { /* ... */ }
+  if (sec.GetDefinition() == g4gpu::ParticleType::kElectron) { /* ... */ }
 }
 ```
 
