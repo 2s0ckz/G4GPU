@@ -238,6 +238,50 @@ __host__ __device__ inline void collider_deexcite(
   co_add(global_out, dex_out);
 }
 
+/// Whether NO cascade of a K+ or K0 on this nucleus can end in anything but the kaon and the nucleus as they were (docs/RISK.md V1183).
+///
+/// A bound from the four-momentum, no estimate. Every particle that comes out is on its mass shell and the residual is what
+/// remains of the four-momentum (`recoil_fill`), so an event exists only if the masses fit into sqrt(s). Strangeness +1 is not absorbed: one
+/// K+ or K0 always comes out, and what else can come out are nucleons and their clusters. So two questions:
+///  1. The kaon alone, as it was or after a charge exchange. `cascader_finish` sets an excitation below kQuasielastCut to 0, the evaporators
+///     return such a nucleus as a recoil fragment and the collider drops it: the round is lost. It takes that much excitation.
+///  2. The kaon and any number of nucleons. Closed if the lightest set of clusters and the lightest residual are too heavy;
+///     alpha particles bind most, 28.296 MeV for four nucleons.
+/// Then each of the 20 tries of 100 rounds ends without a reaction, and so does Geant4's call: NoInteraction.
+__host__ __device__ inline bool kaon_cannot_react(const CascadeSetup& lab) {
+  if ((lab.bullet_type != kKaonPlus && lab.bullet_type != kKaonZero) || lab.target_a < 2) { return false; }
+  const double w = (lab.bullet + lab.target).mag();
+  const double tolerance = 2.0e-6;                                 // twice what recoil_good_recoil lets pass, 1 keV
+  const int kaons[2] = {kKaonPlus, kKaonZero};
+  const int charge = (lab.bullet_type == kKaonPlus ? 1 : 0) + lab.target_z;
+  for (int k = 0; k < 2; ++k) {
+    const int z = charge - (k == 0 ? 1 : 0), a = lab.target_a;
+    if (z < 0 || z > a) { continue; }
+    const double left = w - inucl_particle_mass(kaons[k]) - inucl_nuclei_mass(a, z);
+    if (left < -tolerance) { continue; }
+    if (left * 1000.0 > kQuasielastCut - 0.002) { return false; }
+    if (inucl_binding_energy(a, z) <= 0.0) { return false; }       // falls apart without any excitation
+  }
+  const double few[4] = {0.0, 0.0, 2.225, 8.482};                  // what one, two and three nucleons bind at most, MeV
+  for (int k = 0; k < 2; ++k) {
+    const int zt = charge - (k == 0 ? 1 : 0);
+    const double room = w - inucl_particle_mass(kaons[k]);
+    for (int out = 1; out <= lab.target_a; ++out) {
+      const int rest = lab.target_a - out;
+      const double bound = (28.296 * double(out / 4) + few[out % 4] + 0.001) / 1000.0;
+      for (int zo = 0; zo <= out; ++zo) {
+        const int zr = zt - zo;
+        if (zr < 0 || zr > rest) { continue; }
+        const double m = double(zo) * inucl_particle_mass(kProton) + double(out - zo) * inucl_particle_mass(kNeutron) - bound;
+        // A single nucleon left over may miss its mass by 1 MeV (`cascader_finish`).
+        const double miss = rest == 1 ? 1.0e-3 : 0.0;
+        if (m + (rest > 0 ? inucl_nuclei_mass(rest, zr) : 0.0) <= room + tolerance + miss) { return false; }
+      }
+    }
+  }
+  return true;
+}
+
 /// G4InuclCollider::collide - a hundred attempts at a whole event, in the target's rest frame.
 ///
 /// The bullet is REALIGNED before the loop: `toTheTargetRestFrame` is filled once, and the
@@ -288,6 +332,15 @@ __host__ __device__ inline void inucl_collider_collide(
     }
     res.n_collider_tries = cres.n_tries;
     res.trivialised = cres.trivialised;
+
+    // A ROUND LOST FOR CERTAIN: one particle and a nucleus without excitation. The evaporators draw nothing and return it as a recoil
+    // fragment, which the end of this block drops, and `co_set_on_shell` has no second particle to tune. So on with the next round;
+    // for slow kaons that is most of them (docs/RISK.md V1183).
+    if (choice == DeexciteChoice::kCascade && out.has_recoil_fragment && out.recoil_fragment.excitation == 0.0 &&
+        out.n_particles == 1 && out.n_nuclei == 0 && out.recoil_fragment.a > 1 && !par.check_conservation &&
+        inucl_binding_energy(out.recoil_fragment.a, out.recoil_fragment.z) > 0.0) {
+      continue;
+    }
 
     if (out.has_recoil_fragment) {
       collider_deexcite(out.recoil_fragment, out.recoil_excitons, choice, par, out, dex_out,
@@ -451,6 +504,13 @@ __host__ __device__ inline ApplyResult apply_yourself(
   const BalanceInitial bin = cascader_initial(lab);
 
   res.n_tries = 0;
+  if (lim.skip_closed_kaons && choice == DeexciteChoice::kCascade && kaon_cannot_react(lab)) {
+    res.n_tries = lim.maximum_tries;
+    res.no_interaction = true;
+    fs.status = HadFinalStateStatus::kIsAlive;
+    fs.energy_change = (projectile.kin_energy > real_t(0)) ? projectile.kin_energy : real_t(0);
+    return res;
+  }
   do {
     co_reset(global_out);
     if (target.a > 1) {

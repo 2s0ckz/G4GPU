@@ -104,6 +104,9 @@ struct InterfaceLimits {
   double balance_absolute_GeV = 0.01;
   /// G4CascadeInterface::maximumTries, the retry loop's bound.
   int maximum_tries = 20;
+  /// Ends a slow kaon's call before its 2,000 cascades where none of them can succeed (`kaon_cannot_react`, docs/RISK.md V1183).
+  /// The outcome is the same and the random numbers are not drawn; a test that counts them against Geant4 sets this to false.
+  bool skip_closed_kaons = true;
 };
 
 __host__ __device__ inline InterfaceLimits default_interface_limits() {
