@@ -23237,8 +23237,8 @@ hole: a proton whose energy is a NaN in the pool fails `ekin >= cut`, so it is a
 is scored only where there is a scorer; in the air before the phantom it was gone, the dose was finite and
 short of a proton, and the exit code 0. `append` sees only the tracks that go on. Since then a track that ends or
 waits in the interaction queue is looked at too (`TrackBuffer::end`): energy, position, direction. Not
-the clock, which for a track born at rest is 0 / 0 and moves no dose. **The tenth case has not been run with
-that yet**, nor a clean run of each species, which must not stop.
+the clock, which for a track born at rest is 0 / 0 and moves no dose. All ten cases of `tests/test_nonfinite.cu` stop with it, and
+40 species at 5, 300 and 5,000 MeV, 2,000 events each, do not (lib83).
 
 The cost of the track check on the card is not measured yet.
 
@@ -24677,6 +24677,96 @@ comparison will be 0.065 to 0.07%. Expected: 0 in each; what the stored rows had
 chance. A row is closed below 2.5 sigma; the four together by their chi-square and their mean, which is allowed here because they
 share nothing. No piece is left out; one that crashes is named and run again with its seed.
 
+### V977: the neutron's two faults of 11.1.1 are repaired by default, by the user's word; `G4GPU_NEUTRONS=11.1.1` brings the release back (P62)
+
+QBBC of 11.0 to 11.3 has one process for the neutron, `G4NeutronGeneralProcess`, and it has two faults (V219, V958). **1.** Its tables begin at 1 keV and a slower
+neutron reads their first node, so its capture is that at 1 keV instead of growing as 1/v: 0.0049 of the right value in water at thermal energy. **2.** It looks
+the new cross section up before it charges the step just made, so a step that ended on a boundary is charged at the mean free path of the material behind it: a
+neutron out of air interacts on the surface of what it meets. Geant4 took the process out of QBBC in 11.4. The user on 2026-12-24: both are repaired by default,
+as the range tables are (V1057). Every other fault of 11.1.1 stays copied.
+
+**What is repaired, and where.** `src/host/neutron_repair.cuh`, included by the engine's host unit alone: of the 28 dependency files of the units only
+`transport_run.d` names a file that changed, so no unit with a physics kernel is compiled again.
+
+- the three tables below 20 MeV begin at 1e-10 eV. They are what the class builds itself after `SetMinEnergyLimit(1e-10*eV)`: 1,701 nodes instead of 401. They are put in
+  the place of those `upload_neutron_tables` has just made; the kernels read a table's length from the table. 31 kB more a material in single precision, 62 in double;
+- the order is `NeutronGeneralOrder::kReordered`, set by `Upload`. The kernels have both orders since P22 (V230);
+- `G4GPU_NEUTRONS`: unset or `repaired`, `11.1.1`; anything else ends the program and is named. No macro command, as for the range tables. `G4GPU_NEUTRON_GP_ORDER` stays
+  for tools that want one fault without the other (`ref/b1ngp/rows.ps1`), and the line of the run says so;
+- every run in the final stage ends with `neutrons: ...`, whatever the beam, and says if there was none.
+
+**Where the separate processes of 11.1.1 differ from the general one's tables.** `ref/settings/neutron_repaired.cc` records both from the running QBBC, in ten materials. Difference of
+the total cross section, tables read as the transport reads them against `ComputeCrossSection` at the energy itself:
+
+| energy | water, bone, air, polyethylene | aluminium, iron, iodine, tungsten, lead, uranium |
+|---|---|---|
+| below 0.1 eV | 2.2e-5 at most | 5.2e-5 at most |
+| 0.1 eV to 1 keV | 4.9e-5 at most | resonances between nodes 2.3% apart: in the mean I +14% (10 to 100 eV) and +17% (100 eV to 1 keV), U +5 to 6%, W +2 to 4%, Al, Fe, Pb below 0.1% |
+| 1 keV to 20 MeV | 1% at most, 0.005% in the mean | Pb -6.5% at one resonance, -0.06% in the mean of 1 to 10 keV; I +1.2% in the mean there |
+| 20 MeV to 1 GeV | +2.0% at most, +0.36% in the mean of 100 MeV to 1 GeV | the same, Pb +0.22%: table 3 has ten nodes a decade |
+| above 1 GeV | 0.4% at most | 0.3% at most |
+
+So the repaired neutron is the class of 11.1.1 without its two faults and not the three processes of 11.4. The one place where that is large is epithermal neutrons in iodine (contrast media,
+scintillators), tungsten and uranium. It is the class's own grid, it was there above 1 keV before, and it is not one of the two repairs.
+
+**The lower end, corrected by the proof.** The first version (de379c0) began at 1e-5 eV. The data files of capture begin at 1 eV in water and `G4NeutronCaptureXS` goes on as 1/v down to 1e-10 eV, where it stops;
+elastic scattering is constant below its files' first point (1 keV for H and O), inelastic below 0.96 eV. QBBC's elastic scattering has targets at rest, so a neutron cools below room temperature, in 10 us in water
+down to 1e-6 eV. Counted step by step in the slab, thermal beam in water, port against Geant4: 99 captures between 1e-6 and 1e-5 eV where 168 were due, 5.1 sigma, 0.7% of all captures. From 1e-10 eV
+nothing is left out: below, both sides hold everything constant. Differences from the separate processes below 0.1 eV are 5.1e-5 at most down to there.
+
+**What is not repaired and was found here:** `G4NeutronInelasticXS` holds the reactions of He3, Li6, B10 and N14 constant below 0.96 eV, 6.2 times too small at thermal energy (docs/G4_FINDINGS.md 20). The separate processes
+have it too, and the port has copied it.
+
+`tests/test_neutrons_repaired.cu` holds the tables to the class's (1.1e-13), their reading to the separate processes, the switch and the line. Broken on purpose: a floor of 1e-11 MeV fails the node count and capture at 1e-6 eV, one of 1e-9 MeV the node
+count and capture below 0.1 eV; `t2` without the inelastic part fails inelastic and capture; a switch that does not hear 11.1.1, and the two orders exchanged, fail by name.
+
+**The gate.** `build_all.bat` sets `G4GPU_NEUTRONS=11.1.1` beside `G4GPU_LOSS_TABLES=11.1.1` before the doses it holds to 11.1.1, so none of its references moves. So do `tools/b1_sweep.ps1`, `tools/compare_b1_beams.ps1`,
+`ref/b1hadron/stage1_compare.ps1`, `ref/b1ngp/rows.ps1`; `tools/p27_sweep.ps1` has `-Neutrons 11.1.1|repaired`, where repaired is b1mat with `/B1/had/neutronSeparate` on the other side. `test_neutron_general`, `test_particlexs`,
+`test_wiring` and `test_settings` hold the class as released, from functions that have not changed. `test_step_replay` takes the engine's tables and order, so it replays the repaired neutron.
+
+**What the proof must show, written before a run of it.** Port with the default against plain 11.1.1 with the three separate processes, both with the loss tables of 11.1.1:
+
+- B1 (bone trapezoid), neutrons of 0.0253 eV, 1 eV, 1 keV, 14 MeV, 100 MeV, 1 GeV, protons of 150 MeV and 1 GeV: each dose within three standard deviations of the difference, and that no worse than
+  2% of the dose (thermal to 1 keV: 4%);
+- `ref/neutron_slab`: six layers of tissue behind 10 cm of water, lead, bone, the same neutrons: the sum of the six within three standard deviations, chi2 of the seven volumes above 1e-3 in each row;
+- the same program step by step: elastic, inelastic and capture over the path of all neutrons, by volume and decade of energy, chi2 above 1e-3 in all;
+- with `G4GPU_NEUTRONS=11.1.1`, and with a program linked from the units of the gate before this change: every digit the same.
+
+A row outside is not repeated with more events until it is inside; it is looked into.
+
+**B1, first events** (Titan V, the units of the gate before this change with the new host unit; port against Geant4):
+
+| beam | port over Geant4 | sigma |
+|---|--:|--:|
+| n 0.0253 eV, 2 M events each | +4.4 +- 4.4% | 1.0 |
+| n 1 eV, 2 M | +7.2 +- 4.5% | 1.6 |
+| n 1 keV, 2 M | +3.7 +- 5.0% | 0.7 |
+| n 14 MeV, 1 M | -0.23 +- 0.52% | -0.4 |
+| n 100 MeV, 0.4 M (Geant4 2 M) | +0.39 +- 0.70% | 0.6 |
+| n 1 GeV, 0.1 M | -1.45 +- 1.50% | -1.0 |
+| p 150 MeV, 2 M; the trapezoid lies behind its range | -2.1 +- 2.0% | -1.0 |
+| p 1 GeV, 0.1 M | -0.18 +- 0.68% | -0.3 |
+
+All inside. With `G4GPU_NEUTRONS=11.1.1` dose, error and step count of n 100 MeV (4574.74 pGy per 10,000), n thermal and p 1 GeV (19417.4) are those of a program linked with the old host unit, to every digit.
+
+The three slow rows missed the 4% that was asked for and lie on one side: together +5.1 +- 2.7%. **They get ten times the events on both sides. What decides, written before they ran:** each row, first events kept in the sum,
+passes within three standard deviations; the mean of the three is quoted, and if it stays on one side by more than two, the cause is looked for in elastic scattering at thermal energy, the yield of the
+2.2 MeV photon and the depth of the captures. Most of a slow neutron's fate here is the class's time limit: 1.76 of 2 million thermal ones end at 10 us, in Geant4 as in the port.
+
+**The tenfold runs: the lean is gone.** 22 million events a side and row, first ones in the sum, dose of an event in 1e-15 Gy:
+
+| beam | Geant4 11.1.1, separate | port, default | difference | sigma |
+|---|--:|--:|--:|--:|
+| n 0.0253 eV | 0.07176(64) | 0.07145(64) | -0.4 +- 1.3% | -0.3 |
+| n 1 eV | 0.06501(61) | 0.06547(62) | +0.7 +- 1.3% | 0.5 |
+| n 1 keV | 0.05469(57) | 0.05428(57) | -0.8 +- 1.5% | -0.5 |
+
+The three together -0.13 +- 0.78%, the new events alone -0.64 +- 0.81%. All pass, inside the 4% too. P52 counted captures apart from this: 400,000 neutrons of 1 MeV in 1.4 m of water on the
+host, 34,062 captures against 33,903 +- 184 from 1/v and the time flown; the class as released gives 74 of 60,000 where 5,601 are expected.
+
+**The gate has one row that runs the default** (`examples/B1/neutron_default.mac`, `tools/check_neutrons.ps1`): 100 MeV neutrons in B1 without either variable, 200,000 events, against 2634.8 +- 7.5 pGy per 10,000 from 2 M events of the
+separate processes, limit 4 sigma, and the line `neutrons: repaired`. First run 2659.4 +- 23.8. The dose of the release, 4574.7, fails it by 43 sigma; so does a missing line.
+
 ### V957: a kaon born in the nucleus stood still; 8,000 whole Binary cascades of p, n and pions are Geant4's now (P62)
 
 `ref/settings/bic_calls.cc` calls G4BinaryCascade::ApplyYourself of a running 11.1.1 with given random numbers: p, n, pi+ and pi- of 15 to
@@ -24985,8 +25075,44 @@ run has its window and refill, never less than 86 MB free.
 digit printed; 20,000 protons compared event by event, 0 beyond 1e-9. Four processes each, alternating, plan against 8fa5d53:
 3,000,000 photons 1.00 +- 0.02 in the loop and 0.993 +- 0.007 a process, protons on lead 1.02 +- 0.02, both beside compilers on all
 cores; to be repeated on a quiet machine.
-Of the refused rows, at their full size with the plan, port over Geant4's dose of the sweep: kaon+ 300 MeV in air 0.997 +- 0.004 and in
-lead 1.0006 +- 0.0012, 1 GeV in water 0.9995; e- 10 GeV in air 1.0004. The others follow.
+
+**All sixteen refused rows finish**, at default settings and at the sweep's number of events, one run each on a new seed. "Middle" is B1's
+own place of the gun, "face" has it at the face of the scoring volume, as the sweep had. Dose of the port over Geant4's of the sweep:
+
+| beam | material, gun | events | ratio | events/s |
+|---|---|--:|--:|--:|
+| e- 10 GeV | water, middle | 4,000,000 | 0.9995 +- 0.0016 | 160,000 |
+| e- 10 GeV | air, middle | 4,000,000 | 1.0004 +- 0.0016 | 212,000 |
+| kaon+ 1 GeV | water, middle | 3,200,000 | 0.9996 +- 0.0018 | 17,100 |
+| kaon+ 300 MeV | air, middle | 3,200,000 | 0.9971 +- 0.0042 | 32,200 |
+| kaon+ 300 MeV | lead, middle | 3,200,000 | 1.0005 +- 0.0013 | 5,100 |
+| kaon+ 1 MeV | water, face | 3,200,000 | 0.9986 +- 0.0021 | 26,500 |
+| kaon+ 3 MeV | bone, face | 3,200,000 | 1.0013 +- 0.0017 | 15,300 |
+| kaon+ 30 MeV | water, face | 3,200,000 | 1.0016 +- 0.0011 | 15,400 |
+| kaon+ 30 MeV | bone, face | 3,200,000 | 1.0009 +- 0.0012 | 14,600 |
+| kaon+ 100 MeV | water, face | 3,200,000 | 1.0001 +- 0.0007 | 34,800 |
+| pi+ 3 MeV | water, face | 3,200,000 | 1.0016 +- 0.0011 | 419,000 |
+| pi+ 3 MeV | bone, face | 3,200,000 | 1.0007 +- 0.0012 | 445,000 |
+| pi+ 10 MeV | water, face | 3,200,000 | 1.0004 +- 0.0010 | 208,000 |
+| pi+ 10 MeV | bone, face | 3,200,000 | 1.0008 +- 0.0011 | 185,000 |
+| pi+ 30 MeV | water, face | 3,200,000 | 1.0015 +- 0.0012 | 48,600 |
+| pi+ 30 MeV | bone, face | 3,200,000 | 1.0019 +- 0.0013 | 40,200 |
+
+No row is beyond 1.5 sigma, but twelve of sixteen lie above 1. Taken as independent, the six pi+ rows are +0.11 +- 0.05% together and all
+sixteen +0.07 +- 0.03%. Geant4's rows of the sweep share their primaries (V1091), so the true errors of these means are larger; how much
+is not known.
+
+**It is the plan that does it.** Fourteen of the rows (not e- 10 GeV in water and kaon+ 1 MeV) also ran with V1126 alone, which leaves the flat pools
+out for beams that gain nothing by them: all fourteen were still refused at the raise of the stack.
+
+**The rates were taken on a busy machine** and are no reference. Two kinds of row are slower than in the sweep for reasons of their own, neither
+of them the plan. *Pions of 30 MeV:* V1126 builds the flat pools for pions above 30 MeV only, and had measured pions at 5 and 300. In water, face,
+1,600,000 events, order A B B A: 32.1 and 33.5 s as the rule has it, 15.0 and 15.1 s with the pools (`G4GPU_CASCADE_FLAT=1`). The rule still
+stands as it was; where between 5 and 30 MeV a pion begins to gain is not measured. *Kaons:* kaon+ of 3 MeV in bone, 1,600,000 events, P59's program and this one in the order A B B A: 31.8 and
+32.3 s against 68.0 and 62.1 s, all of the difference in one kernel, `run_interaction<kBertini>` (2.1 s against 31 to 37 s for some hundred
+reactions). A slow kaon can leave its nucleus almost unexcited; Geant4's cascade then finds its energy balance broken and starts over, up to
+100 times 20, and one such reaction takes a thread of the card about a second while its launch waits (found by P61). Since V1081 the port
+does this as Geant4 does; before, it was fast and wrong.
 
 **Three cures that were tried and dropped.** Loading every kernel just before the window is sized gives the exact number, but the slots
 have taken the code's place by then, no window fits beside the stack, and 3,000,000 photons of 6 MeV took 9% longer without the refill.
@@ -25097,8 +25223,21 @@ its idle value in every run, the one with 0 MB included, so nothing was seen to 
 **A real small card is not this**: its stack goes with its own processors. CALCULATED, not run: an RTX 3070 (70,656 threads) needs 0.81 GB for the
 raise and keeps the batch of its share. All runs here: engine of Nov 24 (74e5850) with this block in its host source; the joined source
 has gone through nvcc to PTX.
-**These figures are the engine of Nov 24's, and will be measured again.** With the hadronic units in their new form (V942) `run_interaction<kLightIon>` has 31,176 B
-of stack where it had 20,784, so the reserve goes from 28,672 to 36,864 B a thread. CALCULATED: 5.6 GB in place of 4.4 on the Titan V, 0.5 GB more on an RTX 3070.
+**Measured again with today's engine** (3a06024, "lib83", 24 December): the reserve is the thread path's largest frame, 10,496 B, which lies under the 16,384 B the
+stepping kernels have anyway (V945), so a beam without the flat pools raises no stack at all, and every size runs all four beams:
+
+| free | batch | with the flat pools (protons of 200 MeV) | slots without them |
+|---|--:|---|--:|
+| 11 GB (10,984 MB) | 2,344,640 | 1,493,048, 766 slots, stack 27,648 B | 1,782 |
+| 8 GB (7,984) | 1,493,184 | 515,088, 140 slots, stack 27,648 B | 1,005 |
+| 6 GB (5,984) | 925,552 | no room for them, said once | 486 |
+| 5 GB (4,984) | 641,728 | no room | 233 |
+| 4 GB (3,984) | 357,912 | no room | 128 |
+| 3 GB (2,984) | 56,176 instead of 74,096 | no room | 32 |
+
+One process a size, one run a beam. Neutrons and photons have the same ten digits at every size (0.9892526428, 3.578588944 and 0.7643612975 MeV an event); protons 71.790 +- 0.146 with the
+flat pools and 71.735 +- 0.146 without, whose nuclei come from another stream (V319). At the end 130 to 510 MB were free, and the shared card memory stood at its idle value.
+What stands above about 28,672 B a thread, 4 GB and a refused proton beam is the engine of Nov 24. A real small card was still not run.
 
 ### V1074: where the electromagnetic side reads a table as Geant4 does and where it takes a formula, after V1040 to V1072 (P52, list)
 
@@ -25271,6 +25410,195 @@ another charge, baryon number or balance:
 
 **That it can fail**: a kept result with one particle removed fails (2), with 60 MeV more in one event of 1,024 fails (2), with the results of 32 events exchanged for a neighbour's fails (2) and (3).
 
+### V1129: 204,800 steps of the twenty stepping kernels, as they are linked, against the same kernels on the host: not one happens otherwise (P64)
+
+**The need** (the lead's question after V1128). Geant4's recorded steps are held against `step_gamma`, `step_lepton` and `step_hadron` on the host.
+On the card test_step_hadron, test_neutron_general and test_emextra_transport compile a kernel of their own around those functions, and neutral kaons,
+hyperons and antinuclei were not compared there at all. No test read what the kernels write that a user runs.
+
+**The way**, tests/test_step_replay.cu, one source for two programs. nvcc's lets the engine upload a scene, launches each linked kernel once, and writes to a file
+every block of the card's memory that the arguments lead to, with its address, and afterwards the blocks that changed. cl's maps the blocks at those same addresses and calls
+the kernels as plain functions, thread by thread. So the tables, the tracks and the kernels' bodies are the same by construction, all of a step's
+outputs are compared (every field of the track, each secondary, each queued interaction, the hook's record, deposit, cell score, energy carried away, counters), and
+a store where the host has none is seen. No code of the engine changed for it.
+
+**The tracks**: 10,240 a kernel, shuffled, so that a warp of 32 has mixed energies, materials and faces (NVIDIA's fault 6111901, V1180, needs threads that part).
+Three quarters take energy, place and direction from Geant4 11.1.1's own recorded steps in air, water, bone, lead, aluminium and polyethylene: photons of 1 keV to 1 GeV, e- and e+ of
+16 eV to 1 GeV, muons, hadrons and ions of 0.1 keV to 16.8 GeV, from beams and the showers they made; a species without a recording takes the protons'. A quarter
+of all has an energy of its own instead, evenly in the logarithm from 1 keV (neutrons from 1e-11 MeV) to 100 GeV; a quarter keeps the energy and starts in a block of 24 volumes with every solid, three booleans, a mesh and a
+voxel grid with layers; one hadron in sixteen is at rest.
+
+**Half of the proof.** This test says that the card does what the host does. That the host does what Geant4 does is the other half, and other tests': Geant4 11.1.1's own
+recorded steps against the same `step_gamma`, `step_lepton` and `step_hadron` (test_gamma_steps, test_lepton_steps, test_hadron_steps, V1064 to V1068), from which half of the
+tracks here start. Neutrons, pi0 and the strange species have no recorded whole steps; their host side rests on the tests of their cross sections, models and decays.
+
+**Result**, Titan V, the units of 3a06024 (the build "lib83"), against the host, and the host against itself with fused arithmetic (V1128):
+
+| kernel | steps with a number off by more than 1e-9, card | host itself | largest difference below 1e-9 |
+|---|--:|--:|--:|
+| pi0 | 527 | 572 | |
+| neutron | 12 | 11 | |
+| pi- | 1 | 1 | |
+| K+ | 0 | 1 | |
+| alpha | 0 | 6 | 3.0e-14 |
+| GenericIon | 0 | 3 | 1.1e-12 |
+| the other fourteen | 0 | 0 | 3.1e-14 to 1.7e-10 |
+
+**No step ended with another process, volume, number or kind of particle, and no block was written that the host does not
+write.** That bounds such steps at 1.5e-5 of the ones drawn like these (95%). A fault that needs a scene or an energy not drawn here is not seen.
+
+**Where the digits go.** A pi0's photon comes out of `Set4Momentum` with the mass sqrt(E*E - p*p), which is rounding, some 1e-5 MeV at 1 GeV, and its energy is made less
+by that: 1e-8 of itself on average, 7e-8 at most. Geant4 11.1.1 has the same line (G4DynamicParticle.cc:410), so it is copied. Ten of the neutron's twelve are
+the proton of its decay at rest, some 1e-5 to 1e-4 MeV left when its mass is taken from 938 MeV: off by the last digit of that. Two are small recoils of elastic scattering.
+
+**The rule** is in the test's header: no step may happen otherwise, and by digits no more than the host against itself and three standard deviations, so none where the host has none. It was written
+after a first run on other objects, whose counts I had seen; its numbers come from the host alone. The first form allowed 4 steps to happen otherwise, and with it a result with one
+secondary removed passed in 16 of the 18 kernels that were right, so now none may.
+
+**That it can fail**, tried on the results of this run (`-spoil`): one secondary removed, 60 GeV more deposited in one step, 32 steps with their neighbour's result, one byte of a table
+overwritten, and one track written three places behind the end of its list fail in all twenty kernels each. One number of one step off by 1e-6 fails in the fourteen whose
+limit is 0; in the other six it is one more of the few allowed.
+
+**The neutral kernel has to be counted again.** Its number, 11, is from before the neutron repair (P62), which gives it longer tables and another order. The row is marked in
+`kReference`: a failure by the counts alone says RECOUNT, and is still a failure. `tools/recount_step_replay.sh neutron` counts, once the units exist.
+
+**Not covered**: a launch with fewer tracks than asked, the throttle's pass-through, trajectories, other hooks, other cards.
+
+### V1130: a gun with an energy spectrum from a file shot every primary with 0 MeV (P64)
+`G4ParticleGun::SetEnergySpectrumFromCSV` (`/gun/spectrum`, and the builder's "Import spectrum CSV") read the file and noted how many points it has. The table's addresses were
+set only in a copy of the source for the card, from the time when the card drew the primaries. The gun draws them on the host since before the first published
+version; there the addresses were null, `sample_spectrum` answers 0 for that, and every primary had no energy. The run went to its end with the message
+"energy spectrum: n points". So this was wrong in the published f7a4888 and in every version before it, and nobody can have had a dose from it. No test
+and no published number used a spectrum. Found because the lead asked for the allocations that nobody checks: the copy to the card was one, and it had no reader.
+
+The gun gives the sampler its own table now, at every primary, so that a copied gun uses its own. The upload is gone, and with it a fault that could not be seen: a second, longer
+spectrum was written past the end of the first one's memory. `tests/test_gun_position.cu` has a spectrum of three bins (10,000 primaries: 969, 2,986, 6,045 where the file
+gives 1,000, 3,000, 6,000) and two guns with different tables. Without the fix all 10,000 have 0 MeV and both checks fail.
+
+**What the numbers of the file mean** is this program's own rule, G4ParticleGun has no spectrum: a row's intensity is the probability of the interval that ends at its energy, and
+the first row's is added to the first interval. A file whose rows name the middle or the lower edge of a bin has to be shifted by the user.
+
+### V1131: a gun of several particles shot one, a vertex's time was lost, and an event of several primaries counted as several events (P64)
+
+Four faults of `G4ParticleGun` and the run manager, found by a test that reads every setting of the gun back from the card (`tests/test_gun_run.cu`). All are in the
+published f7a4888.
+
+- **`G4ParticleGun(n)`, `SetNumberOfParticles(n)`, `/gun/number n`: one particle an event, whatever n was.** Now n, on one vertex, as Geant4's loop does. Where the
+  gun has a distribution of directions or energies, which Geant4's has not, each particle draws its own, as those of G4SingleParticleSource do.
+- **The time of a vertex** (`G4PrimaryVertex(position, t0)`) never left the host. It decides what the time cut of the neutrons sees: 0 of 100 neutrons that start
+  at 20 us were killed by the cut of 10 us, now 100.
+- **The event.** The engine runs each primary as an event of its own. A generator that puts several into one G4Event had right sums, but its squares, and so the printed uncertainty,
+  were those of single primaries; the event action was called once a primary with the primary's number, and a scorer's `Accept()` was asked
+  about primaries. `G4RunManager::EventBook` puts the events together from what the engine returns. The kernels know nothing of it.
+- **The spectrum file** was read again for every event by the builder and by its projects, and its line printed as often. Once a run now.
+
+A run whose every event is one primary takes the old path and keeps its digits: 0.7658950682 +- 0.00119 MeV an event for 2,000,000 events of 6 MeV photons in B1, before and after.
+
+The numbers in the engine's messages and in step records still count primaries; a run with other events says so.
+
+### V1132: of the scorers only the energy deposit was one: flux, track length and number of steps showed MeV, the dose showed MeV as well, and a second scorer read zero (P64)
+
+The kernels add `edep` into one slot, that of the volume, and nothing ever read a scorer's quantity. In the published f7a4888:
+
+- `G4PSTrackLength`, `G4PSCellFlux`, `G4PSNofStep` and `kFlatSurfaceFlux` returned the energy deposit in MeV. The builder offers the first three as "len", "flux" and "count", printed the number
+  as MeV and a dose beside it, so there the unit was right and the name wrong. **They refuse now** and name the step tally; the builder's buttons are grey
+  with the same sentence, and a model saved with one of them opens and is not run.
+- `G4PSDoseDeposit` returned MeV. **It gives Gy now**, the energy over `G4RunManager::ScoredMass`, and its `Accept()` is asked in Gy. The builder and its projects divided by the mass themselves, so
+  their dose was right. *A project written before this divides once more:* the run prints for each dose scorer its dose, energy and mass and says to save the project again.
+  The sums of `G4Run` stay in MeV for every scorer.
+- **A second scorer of a detector, and all but the last of several detectors of one volume, read zero.** In the builder that is two scorers on one solid. Each has its number now: a volume that feeds
+  several scorers has a slot that belongs to none of them, and each scorer adds up its slots, event by event (`G4RunManager::PlanSlots`).
+- **The mass of a scored volume** (`G4RunManager::ScoredMass`) was sampled whenever another volume's bounding sphere came near, also when none reached into it: two boxes side by side were
+  0.4% off. A volume that loses no sample to another has the solid's own volume now, in full precision.
+- A scorer of several volumes gave the stepping action one step for all, under the name of the first. One step a volume now.
+
+A volume with one scorer keeps its slot and its digits. `tests/test_surface.cu` holds five scorers on two boxes against one scorer a box, sums and squares:
+all 18 comparisons agree to the ten digits printed (20,000 photons of 6 MeV on the Titan V: 18,503.73816 MeV in the near box, 35,011.30382 in both; doses of 7.411564231e-10 and 4.314945608e-10 Gy). With
+the headers before this the first eight are all wrong, five of them zero and the detector on both boxes 16,507.6 MeV, the far box alone; then the test's stepping action is handed a step
+without a volume and the program crashes.
+
+What a dose over several volumes is: all energy over all mass. Geant4's G4PSDoseDeposit divides each copy by its own mass and keeps the copies apart.
+
+What the refused ones need in the kernels is in docs/SURFACE.md, for the next build of all units.
+
+### V1133: the rest of what a program can call: each works as in Geant4, or refuses by its name, or changes no result; docs/SURFACE.md has the list (P64)
+
+Every class and setter of `src/g4` was looked at for calls that are taken and change nothing. These gave a wrong number without a word, or with a note only, in the published f7a4888:
+
+| call | what it did | now |
+|---|---|---|
+| `G4Random::setTheEngine(e)`, then `setTheSeed(s)` or `/random/setSeeds` | seeded an engine that nobody asked: the same primaries in every job | seeds the one in use |
+| elements by atoms and by mass in one material | the first one decided for all | refused, as in Geant4 |
+| `SetUseICRU90Data` after `Initialize()` | nothing | refused |
+| a modular physics list with electromagnetic physics alone | all of QBBC's hadronic physics ran | refused |
+| `G4EmStandardPhysics_option4` | the standard models, and a note | refused |
+| `ConstructProcess` of a list or of a constructor | never called | does not compile |
+| `SetCutValue(c, "gamma")` | set all four cuts | the four must be alike |
+| a cut set after `Initialize()`, `/run/setCut` too | nothing | refused |
+| `G4UserTrackingAction`, `G4UserStackingAction` | never called, and a note | refused |
+| a `G4VSensitiveDetector` of the user's own | never called | refused |
+| a `G4UserSteppingAction` and no scorer | never called | refused |
+| `G4Step::GetStepLength`, `GetTrack`, `GetPostStepPoint`, a point's position, energy and time | zero, or the primary's | refuse |
+| a touchable's mother, a copy's number | the volume itself, the first copy's | refuse |
+| `SetSensitiveDetector(name)` where several volumes have the name | the first | refused, as in Geant4 |
+| `BeamOn(n, macro)`, `/random/resetEngineFrom` | nothing | refused |
+| `/gun/energy 6` and `/gun/position 0 0 1` without a unit | MeV and mm | Geant4's GeV and cm, and a line |
+| a number that is missing or cannot be read in a macro; `/run/beamOn 1e6` | zero; one event | refused |
+| a macro after a refused command | went on, with the beam of before | stops there, as Geant4's batch; drawing goes on |
+
+*Refused* is code 2 and a sentence with the name of the call and what to use instead. What `Initialize()` finds ends the program at the run and not before, so that the builder can say it and keep the
+model (`G4RunManager::Refusal`).
+
+**Without the fix** `tests/test_surface.cu` fails in 24 refusals and 9 commands and then ends at `/run/beamOn 1e6`; its card part (`-card`) in
+10 refusals and 4 density effects, and `-scorers` as V1132 says. Not all of the table's rows have a test: docs/SURFACE.md says which.
+
+### V1134: a material that a program makes from one element had not Sternheimer's numbers for the density effect, but the general formula (P64)
+
+`new G4Material("Lead", 82., 207.19*g/mole, 11.35*g/cm3)` is how many Geant4 programs make their lead. Geant4 looks its density effect up in Sternheimer's table by the
+element, also for a compound with more than 90% of its atoms of one element (tungsten alloys), and moves it by the logarithm of the nominal density over the material's own. The port did that for
+the materials of G4NistManager alone. What a test had seen for its own lead stands above since long: 2.7% too much collision loss at 10 MeV. That a user's lead goes the same way was not
+noticed. Wrong in the published f7a4888. `G4Material::SetDensityEffect` follows G4IonisParamMat::ComputeDensityEffectParameters now.
+
+No published row is touched: the sweeps under docs/sweep and B1 take all of their materials from G4NistManager.
+
+### V1135: elements with their own molar mass, compounds inside others, gases with their own pressure, and the unit of pressure itself (P64)
+
+Found by the same look; all of it wrong without a word in the published f7a4888, and all of it host arithmetic:
+
+- **`G4Element` with a molar mass of its own**: the number of atoms was worked out with the natural one. Heavy water had twice its deuterium.
+- **`AddMaterial` of a material made by numbers of atoms**: the numbers were taken for masses. Water with 50% lead got nine times its hydrogen.
+- **the same `G4Element` twice** was two elements, which the density effect counts apart.
+- **temperature and pressure of a gas** were dropped in the constructor. They move the density effect by ln(P T0 / (P0 T)): 2.3 in C at 10 atm.
+- **a material of exactly 10 mg/cm3 without a state** was a solid; Geant4 says gas.
+- **`atmosphere`, `bar` and `pascal`** were 6.24e9 times too small, so that a density worked out from a pressure was. `year` had 365.25 days, Geant4's has 365.
+- **`G4LogicalVolume::GetMass`** left the daughters out, where Geant4 takes the displaced material off and adds theirs.
+- What Geant4 ends the program for is refused at the run: atoms and masses in one material, a mass fraction outside 0 to 1, a molar mass below Z. Fractions that do not add up to 1
+  are scaled with a note, as there. A material of the program's own under a NIST name is refused; Geant4 would mix the two.
+
+The molar mass in `G4Material(name, z, a, density)` is not used. Geant4's constructor does not use it either, it takes the NIST element.
+
+**Proof.** `ref/own_materials` has 25 such materials, the masses of three volumes with daughters and 114 units and constants, and a small Geant4 11.1.1 program that prints them; `tests/test_own_materials.cu` makes them from the same
+lines. All 140 lines agree to the twelve digits printed. With the headers before this 27 fail. The record of every NIST material, 309 at three cuts, with and without ICRU 90, is the
+same as before in every bit, and the PTX of two units, mu- and the Binary cascade, is the same but for the names that nvcc makes
+from the file.
+
+What stays: an element with its own molar mass has the natural isotopes for the nuclear reactions, as in Geant4 (G4Element::AddNaturalIsotopes). Deuterium made in this way reacts as
+hydrogen in both.
+
+### V946: the host tests were assembled for a card nobody has, up to 12 GB and ten minutes for one test
+
+On 2026-12-24 at 12:38 the PC had 1.1 GB of memory left. The full build compiled three host tests at once: `ptxas` took 11.9 GB for
+`test_bic_apply` and 5.0 and 3.6 GB, still growing, for `test_ftf_model` and `test_bertini_apply`; two programs beside it held 15 GB more. The memory
+watchdog stopped the largest, and the build failed on it.
+
+The plain tests of `build_all.bat` call the physics on the host. Their kernels are probes: they show that the code compiles for the device, and nothing launches
+them, except in `test_ftfp_tape` and `test_ion_arm`. No `-arch` was given, so nvcc made machine code for sm_52, which neither a Volta nor any later card can run;
+the two tests with a launch got their kernel from the driver, out of the PTX.
+
+- `tools/build_tests.ps1` now compiles plain tests with `-gencode arch=compute_52,code=compute_52`: the same PTX, no `ptxas`. `test_bic_apply`: 140 s instead of 622 to 644.
+- Beside a running compile it starts another only with 12 GB of memory free (`-MinFreeGB`).
+- What is lost: a plain test no longer shows that `ptxas` accepts its probe. The engine's own units show that for the code that runs.
+
 ### V945: Fermi break-up kept its lists on the device stack, 6 KB in every function that de-excites, twice in one chain, and they are in the slot now (P61)
 
 **Found** by the price of V942's form: `transport_run_int_lightion` came to 25,064 B of stack a thread, the reserve went from 28,672 to 32,768 B, and
@@ -25348,7 +25676,7 @@ the optimizer's constant bank off. A limit of that bank, jump tables in it, or w
 constants, or the unit fails and its object is deleted. With `-Tables` it reads the jump tables of any sm_70 object, without nvdisasm: 53 objects and programs, 48,140 tables, all
 right (8fa5d53 plain and in both forms, two libraries of the hybrid, P59's program), and it refuses int_atrest and int_photonuclear made without the second switch. `tools/jump_tables.pl` compares every table of the engine with the compiler's
 list, as a stage of build_all.bat; it needs `nvdisasm` and says NOT RUN without it, or with one too old to read the card's code. There is no way
-from one form to another by itself. Over the 30 objects of the build of Nov 24 (plain nvcc, sm_70) it finds no wrong table.
+from one form to another by itself. Over the 30 objects of the build of Nov 24 (plain nvcc, sm_70) it finds no wrong table, 0 of 17,198.
 
 **The scripts let old objects through** (P64, found by reading them against this change, then shown on a small tree, old scripts against new):
 - A build that ended after its last unit and before `lib` left the old library, and the next build said "up to date". Older than this change. The library is deleted now
@@ -25366,6 +25694,9 @@ digit differs on any beam.
 | pbar 150 MeV water, 40,000 | 2,444 | 2,441 | -0.1% | +3.6% |
 | K- 300 MeV water, 50,000 | 11,951 | 11,740 | -1.8% | +4.9% |
 | pi- 300 MeV water, 300,000 | 41,178 | 40,214 | -2.3% | +4.3% |
+
+**The antiproton row is no rate to quote**: 58% of its card time are 151 kaons in Bertini (9,422 ms with plain, 9,375 with new), which repeat a slow, quasi-elastic
+cascade up to 2,000 times, as Geant4 does. As a comparison of the two forms it stands.
 
 The rates of one pair differ by up to 5% on the shortest runs. The kernel's stack is 23,304 B a thread instead of 21,472.
 
@@ -25385,8 +25716,21 @@ it still answers with an error the program ends by `_Exit`, without a clean-up. 
 `std::exit` as before. The same faulty program now ends by itself with exit code 1 and the message in the file, 17 s after its start.
 
 `tests/test_stop.cu` has both: an illegal address must end without the program's own clean-up, a refused allocation with it. With `std::exit` put back the
-six cases that end in a fault fail. **Open**: src/host/g4builder.cu and src/render/vis_manager.cu have a CUDA check of their own, which still calls
-`std::exit`, so the viewer and the builder can still hang after a fault. **Not covered**: files a user's program holds open are not closed by `_Exit`; stdout and every C stream are flushed.
+six cases that end in a fault fail.
+
+**The programs with a check of their own** (P64): the builder, the viewer and b1_gpu_sched printed the error and called `std::exit(1)`, and none of them asked for the reason a
+kernel had left. The first two use the engine's macro now; b1_gpu_sched, which has no engine, calls the same two functions; the upload of the render
+geometry ends the same way with its code 2. Compiled up to PTX and through the host's compiler; NOT RUN with a fault, so what stands behind it is test_stop's cases for that macro.
+What the user has not saved in the builder is lost after such a fault, as it was with `std::exit`.
+
+**The drain of the flat pools never ended after a fault** (P64). `flat_drain` goes on until the card's counts say that nothing is left, and it did not look whether the copy of
+those counts had worked: after a fault `h` kept its old numbers and the rounds went on for ever, on one core, without a word, and with the card in use. Seen on the Titan V with
+the units of lib83 and the queue's address made wrong on purpose: Binary and light ions were both still running 30 s later. With the two units built
+again from a79480d both end by themselves with the message and code 1, after 13 and 22 s, and a normal replay of them passes (1,024 reactions each, none otherwise). The counts, the launches of a round
+and the set-up of the pools are checked now; `test_unit_replay` runs itself with that fault for both units and wants exit code 1. A launch that the driver refuses
+is an error too now: the copy after it succeeds, so it was the same endless loop.
+
+**Not covered**: files a user's program holds open are not closed by `_Exit`; stdout and every C stream are flushed.
 
 ### V1181: the flat kernels' device stack was in no plan; the light ions' own frame covered it by luck until V945 made that smaller (P61)
 
@@ -25417,5 +25761,81 @@ of nested branches. **Not said there:** which architectures, which level of opti
 13.3.1, 13.5.1) have no entry for the jump tables of V942.
 
 **Looked for.** 480 random kernels in integers with up to five nested levels of if, else, loops with break, switch, early return and calls, the same functions on the
-host, 8,192 threads each on the Titan V: 0 wrong. They have the pattern: of 6,088 conditional branches in the finished code 77 have no BSSY/BSYNC pair where their two ways meet,
+host, 8,192 threads each on the Titan V, compiled plain and with V942's two switches: 0 wrong of 960. They have the pattern: of 6,088 conditional branches in the finished code 77 have no BSSY/BSYNC pair where their two ways meet,
 306 branches stand inside or around such a one (read from the disassembly by its flow graph).
+
+**What compares the card with the host here, step by step**, since a wrong register would show there first:
+
+| on the card | test | left out |
+|---|---|---|
+| the nine interaction units, the linked objects | test_unit_replay, 1,000 reactions each (V1128) | rounding: other events are held to the host's own number |
+| charged hadrons, mu-, C12 | test_step_hadron, every field of one step; test_ion_primary | mu+ and the other ions |
+| neutron, pi0 | test_neutron_general | |
+| photon | test_emextra_transport: length, process, whether queued | energies and directions |
+| e-, e+ | test_lepton_transport: the energy balance of whole tracks | every field |
+| neutral kaons, hyperons, antinuclei | none (test_strange_tracks runs on the host) | all |
+
+Geant4's recorded steps and calls (test_gamma_steps, test_lepton_steps, test_hadron_steps, test_wentzel_steps, test_em_sampling, the test_*_calls) run on the
+host only. And all but the first row compile a kernel of their own around the step function; the engine's stepping kernels are other code, held by the doses alone.
+
+### V1182: a slow kaon or hyperon in Bertini takes up to 2,000 cascades for one reaction, as in Geant4, and on the card a whole launch waits for it (P61, P49)
+
+**Found** by P49: 94 reactions of K+ of 3 MeV in bone took kBertini 31 to 37 s, where the program of the sweep took 2.1 s for 124. The digits are right; the time is new since
+the kaons and hyperons de-excite with Bertini's own evaporators (16ac86d), and it is Geant4's own.
+
+**How**, read in 11.1.1 and the same here:
+1. A slow kaon mostly crosses the nucleus or scatters off it. With one particle out, `G4IntraNucleiCascader::finishCascade` sets an excitation below 1 MeV to 0.
+2. `G4EquilibriumEvaporator::deExcite` has nothing to do below 0.1 MeV and returns the nucleus by `addRecoilFragment`, not as an outgoing nucleus.
+3. `G4InuclCollider::collide` then calls `removeRecoilFragment()`. The nucleus is gone, `setOnShell` cannot balance the kaon alone, and the cascade is made again: up to 100 times.
+4. After that the event is the kaon and the target as they were. `retryInelasticNucleus` takes that for an elastic one and starts over, up to 20 times.
+
+PreCompound hands back an outgoing nucleus, so step 3 is in order there and 20 is the limit. Going back to it is no way out: its fragments were 87 sigma off for these species.
+
+**Random numbers a call takes in Geant4 itself** (ref/oracle/bert_calls_cases.csv, A > 1, the evaporators; each call of the port takes the same number):
+
+| | below 5 MeV | 5 to 30 MeV | the most below 5 MeV |
+|---|---|---|---|
+| K+ | 23,400 | 2,300 | 135,368 |
+| K0S, K0L | 23,700 | 4,000 | 139,745 |
+| Sigma- | 33,500 | 3,500 | 106,515 |
+| Omega- | 12,900 | 2,800 | 45,960 |
+| Lambda, Sigma+, Xi0, Xi- | 3,700 to 5,700 | 2,800 to 8,900 | 14,229 |
+| K- (absorbed) | 1,300 | 3,800 | 2,568; at rest 5,900, the most 34,859 |
+
+10 to 20 calls a cell. One thread of the Titan V makes some 100,000 a second, a processor thread a few milliseconds of it. Protons, neutrons and pions meet Bertini only above
+1 GeV and with PreCompound, so they do not come here.
+
+**What a user sees.** Beams of kaons of a few MeV, and antiprotons, whose annihilations make kaons, run slower than before: antiprotons of 150 MeV in water spend 58% of the card's
+time on 151 such reactions, 2.4 times slower for it. Doses and spectra are Geant4's. **Open**, for the next build: the rounds on random streams of their own, so that idle threads
+can take them (V1183).
+
+### V1076: a neutron that an elastic scattering stops decays in Geant4; the port killed it (P52)
+
+An elastic scattering leaves the neutron the difference of two total energies, so less than some 6e-8 eV is 0 to the last bit. `G4HadronElasticProcess` then
+proposes `fStopButAlive`, because the neutron has G4Decay on its at-rest vector, and the next step is that decay: proton, electron and antineutrino, 0.78 MeV, on average
+880 s later. The port killed the neutron and its comment said the 10 us cut would end Geant4's track as well: that cut belongs to the general process's length, which nobody asks
+for at rest. Now `step_neutral` keeps it and its next step is the decay (`decay_at_rest_step`). A pi0 made at rest goes the same way and gets its 8.5e-8 ns.
+
+**How often:** 5 of 120,000 neutrons of 1 and 14 MeV in 1.4 m of water (the port's step functions on the host, 2,236,948 elastic scatterings; none of the first 40,000);
+most are ended by the 10 us before. By Geant4's formula one scattering on hydrogen in 90 at 5e-6 eV, in 18,000 at 1e-3 eV. Each adds 0.78 MeV, so some 3e-5 MeV a
+neutron: no dose of the sweep can show it.
+
+**Proof:** 161 stopped neutrons of a running 11.1.1, steps recorded with given random numbers: decay, wait and products are Geant4's; without the repair all 161 fail. The recorder
+(`neutral_steps.cc`), its 43,117 steps of 13 neutral species and `test_neutral_steps` are on phys/p52_neutral_steps and come with it. Run against this source, they differ
+only in what that branch brings as well: the wait of the other neutral particles that decay at rest (V1075) and of a capture's photons (V974).
+
+### V1077: 11.1.1's tables hand a slowing negative hadron energy, and the port kept it from it (P52)
+
+Geant4's problem 2531 (V1057) makes the range and the inverse range of a negative particle disagree, and for some short steps the inversion returns more energy than the track had.
+`G4VEnergyLossProcess::AlongStepDoIt` takes `finalT = preStepKinEnergy - eloss` with that negative loss, and after it `eloss = std::max(eloss, 0.0)`: the track gains, the deposit is 0. The
+port held the loss at 0 first. Now it does as Geant4 (`step_hadron`); an ion's loss is held at 0 before the fluctuation, as there.
+
+**Only with `G4GPU_LOSS_TABLES=11.1.1`; with the repaired tables, the default, never** (a scan, 1 to 1000 MeV on the proton's scale). It concerns negative hadrons, antinuclei and the mu-.
+**How often:** of 18,000 tracks in 1.4 m of water (pi- 20 and 100, mu- 100, K- 100, antiproton 50 and 100 MeV) 5 gained energy in a step, at most 1.2e-7 of the beam's energy on average.
+Thin slices and other materials were not counted. No dose was compared.
+
+**Proof:** whole steps against a running 11.1.1, none different: 64,211 of `test_hadron_steps` and 18,909 of charged hyperons and antinuclei (their recording comes with
+phys/p52_neutral_steps), among them the anti-triton of 176.23 MeV that left 0.95 mm of bone with 176.27 MeV. With the loss held at 0 that step fails.
+
+Both: nvcc's front end passes on the neutral and the antiproton unit, but it does not instantiate the kernels; not compiled for the card here. The emitters of
+test_neutron and test_neutron_general got the clock the decay sets.

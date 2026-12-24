@@ -19,6 +19,24 @@
 
 using G4VPhysicalVolume = G4PVPlacement;
 
+/// Several detectors of one volume, as Geant4 makes of a second SetSensitiveDetector on it. The parts are asked anew each time,
+/// because a scorer may be registered after the detector was attached.
+class G4MultiSensitiveDetector : public G4VSensitiveDetector {
+ public:
+  explicit G4MultiSensitiveDetector(const G4String& name) : G4VSensitiveDetector(name) {}
+  void AddSD(G4VSensitiveDetector* sd) { parts_.push_back(sd); }
+  std::vector<G4VPrimitiveScorer*> GetScorers() const override {
+    std::vector<G4VPrimitiveScorer*> all;
+    for (const G4VSensitiveDetector* sd : parts_) {
+      for (G4VPrimitiveScorer* ps : sd->GetScorers()) { all.push_back(ps); }
+    }
+    return all;
+  }
+
+ private:
+  std::vector<G4VSensitiveDetector*> parts_;
+};
+
 class G4VUserDetectorConstruction {
  public:
   virtual ~G4VUserDetectorConstruction() = default;
@@ -32,16 +50,39 @@ class G4VUserDetectorConstruction {
  protected:
   /// Geant4's helper, with Geant4's signature.
   void SetSensitiveDetector(G4LogicalVolume* lv, G4VSensitiveDetector* sd) {
-    G4SDManager::GetSDMpointer()->AddNewDetector(sd);
-    G4SDManager::GetSDMpointer()->Attach(lv, sd);
-  }
-  void SetSensitiveDetector(const G4String& logical_name, G4VSensitiveDetector* sd) {
-    for (G4LogicalVolume* lv : G4LogicalVolume::Registry()) {
-      if (lv->GetName() == logical_name) {
-        SetSensitiveDetector(lv, sd);
-        return;
-      }
+    if (sd != nullptr && dynamic_cast<G4MultiFunctionalDetector*>(sd) == nullptr) {
+      g4gpu::g4::Refuse("a sensitive detector class of the user's own", "Its ProcessHits would never be called: the steps are on the card. "
+                        "Use a G4MultiFunctionalDetector with G4PSEnergyDeposit or G4PSDoseDeposit, or a G4VUserDeviceSteppingAction.");
     }
+    if (lv == nullptr || sd == nullptr) { return; }
+    auto* const manager = G4SDManager::GetSDMpointer();
+    manager->AddNewDetector(sd);
+    G4VSensitiveDetector* const before = manager->DetectorFor(lv);
+    if (before == nullptr || before == sd) {
+      manager->Attach(lv, sd);
+    } else if (auto* several = dynamic_cast<G4MultiSensitiveDetector*>(before)) {
+      several->AddSD(sd);
+    } else {
+      several = new G4MultiSensitiveDetector("MultiSD_" + lv->GetName());
+      several->AddSD(before);
+      several->AddSD(sd);
+      manager->Attach(lv, several);
+    }
+  }
+  void SetSensitiveDetector(const G4String& logical_name, G4VSensitiveDetector* sd, G4bool multi = false) {
+    std::vector<G4LogicalVolume*> named;
+    for (G4LogicalVolume* lv : G4LogicalVolume::Registry()) {
+      if (lv->GetName() == logical_name) { named.push_back(lv); }
+    }
+    // Geant4's rule. The first of them was taken until V1133, and the others scored nothing.
+    if (named.size() > 1 && !multi) {
+      std::printf("\nFATAL: SetSensitiveDetector: %d logical volumes have the name \"%s\", so it does not say which one\n"
+                  "  detector \"%s\" belongs to. Give true as the third argument to mean all of them.\n",
+                  static_cast<int>(named.size()), logical_name.c_str(), sd->GetName().c_str());
+      std::exit(2);
+    }
+    for (G4LogicalVolume* lv : named) { SetSensitiveDetector(lv, sd); }
+    if (!named.empty()) { return; }
     std::printf("\nFATAL: SetSensitiveDetector: no logical volume named \"%s\".\n",
                 logical_name.c_str());
     std::exit(2);
@@ -163,8 +204,12 @@ class G4Event {
     return v;
   }
 
-  G4int GetNumberOfPrimaryVertex() const { return static_cast<G4int>(n_vertices_); }
+  G4int GetNumberOfPrimaryVertex() const {
+    if (id_only_) { NoVertices("G4Event::GetNumberOfPrimaryVertex"); }
+    return static_cast<G4int>(n_vertices_);
+  }
   const G4PrimaryVertex& GetPrimaryVertex(G4int i) const {
+    if (i < 0 || static_cast<std::size_t>(i) >= n_vertices_) { NoVertices("G4Event::GetPrimaryVertex"); }
     return vertices_[static_cast<std::size_t>(i)];
   }
 
@@ -177,9 +222,16 @@ class G4Event {
     id_ = id;
     n_vertices_ = 0;
   }
+  /// The event that the user's event action is given: its primaries went to the card and were not kept.
+  static G4Event IdOnly(G4int id) { G4Event e(id); e.id_only_ = true; return e; }
 
  private:
+  [[noreturn]] static void NoVertices(const char* call) {
+    g4gpu::g4::Refuse(call, "There is no such vertex. An event has its vertices while GeneratePrimaries makes them; the event of "
+                      "BeginOfEventAction and EndOfEventAction has its number only.");
+  }
   G4int id_;
+  G4bool id_only_ = false;
   std::vector<G4PrimaryVertex> vertices_;
   std::size_t n_vertices_ = 0;
 };
@@ -212,7 +264,7 @@ class G4Run {
   G4int GetNumberOfEvent() const { return n_events; }
 
   G4int n_events = 0;
-  /// Energy deposited in each scorer, MeV, summed over the run.
+  /// Energy deposited in each scorer, MeV, summed over the run; for a G4PSDoseDeposit too, whose own total is the dose.
   std::vector<G4double> score_sum;
   /// Sum of squares over events, for the uncertainty.
   std::vector<G4double> score_sum_sq;
@@ -244,10 +296,9 @@ class G4UserSteppingAction {
   virtual void UserSteppingAction(const G4Step*) {}
 };
 
-/// The per-track hooks. Declared so that an ActionInitialization moved from Geant4 compiles;
-/// neither is called, because tracks are created and killed on the device where a host
-/// virtual cannot reach them. Registering one prints a warning saying exactly that, rather
-/// than accepting it and doing nothing.
+/// The per-track hooks. Tracks are created and killed on the device where a host virtual cannot
+/// reach them, so neither would ever be called, and registering one ends the program with that
+/// sentence. (Until V1133 it was a note on the terminal, and the run went on without the hook.)
 class G4UserTrackingAction {
  public:
   virtual ~G4UserTrackingAction() = default;
@@ -317,10 +368,27 @@ inline void G4ParticleGun::GeneratePrimaryVertex(G4Event* event) {
 
   g4gpu::Vec3<G4double> pos, dir;
   G4double ekin = 0;
+  if (spectrum_ != nullptr) { src_.spectrum = {spectrum_->energy.data(), spectrum_->cdf.data(), static_cast<int>(spectrum_->energy.size())}; }
   g4gpu::sample_primary(src_, rng, pos, dir, ekin);
 
   // Built in place in the event rather than on the stack and copied: see
   // G4Event::NewPrimaryVertex for what that is worth and why it is measured in the README.
   G4PrimaryVertex& vertex = event->NewPrimaryVertex(G4ThreeVector(pos.x, pos.y, pos.z), 0.);
+  if (n_particle_ < 1) { return; }  // Geant4's loop makes none either
   vertex.SetPrimary(G4PrimaryParticle(definition_, G4ThreeVector(dir.x, dir.y, dir.z), ekin));
+
+  // G4ParticleGun(n), SetNumberOfParticles(n), /gun/number n: Geant4's loop puts n particles on the one vertex. Its gun has one direction and
+  // one energy; where this gun has a distribution, each particle draws its own, as those of G4SingleParticleSource do (/gps/number).
+  for (G4int i = 1; i < n_particle_; ++i) {
+    g4gpu::Vec3<G4double> at;
+    g4gpu::sample_primary(src_, rng, at, dir, ekin);
+    if (src_.angular == g4gpu::AngularShape::kInward) {
+      // The draw belongs to the inward normal of another point of the shell. The mirror that takes that point to the vertex takes the
+      // direction with it: the angle to the normal stays, and the azimuth is uniform before and after.
+      const g4gpu::Vec3<G4double> w = pos - at;
+      const G4double ww = dot(w, w);
+      if (ww > 0) { dir = dir - (2 * dot(w, dir) / ww) * w; }
+    }
+    vertex.SetPrimary(G4PrimaryParticle(definition_, G4ThreeVector(dir.x, dir.y, dir.z), ekin));
+  }
 }

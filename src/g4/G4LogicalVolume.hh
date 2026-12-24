@@ -95,25 +95,26 @@ class G4LogicalVolume {
     return g4gpu::geom::solid_volume(store, pool.solids[idx]) * mm3;
   }
 
-  /// The mass of the solid times its material density, in internal units.
+  /// The mass of the volume with what is placed in it, in internal units, as Geant4 works it out: each daughter takes its volume of this
+  /// material away and, with @p propagate, brings its own mass. Until V1135 the daughters were left out.
   ///
-  /// Geant4 subtracts the mass of the daughter volumes, because a daughter displaces its
-  /// mother's material. This does not: in the layer model any number of volumes may overlap,
-  /// and which one owns a point is decided per point by the layer, so there is no daughter
-  /// list to subtract. For a volume with nothing inside it - a scoring volume, normally -
-  /// the two agree exactly. For one that contains others, use G4RunManager::ScoredMass,
-  /// which has the flattened scene and integrates over the region this volume actually wins.
-  ///
-  /// The arguments are Geant4's and are accepted for source compatibility; there is no
-  /// cached value to force a recomputation of, and nothing to propagate to.
+  /// The daughters are the placements that name this volume as their mother. Volumes that overlap by layers alone have none; there
+  /// G4RunManager::ScoredMass integrates over the region that a volume wins. @p forced is not needed: nothing is kept.
   G4double GetMass(G4bool forced = false, G4bool propagate = true,
                    G4Material* parMaterial = nullptr) const {
     (void)forced;
-    (void)propagate;
     const G4Material* mat = (parMaterial != nullptr) ? parMaterial : material_;
     if (mat == nullptr) { return 0; }
-    return GetCubicVolume() * mat->GetDensity();
+    G4double mass = GetCubicVolume() * mat->GetDensity();
+    for (const G4LogicalVolume* d : daughters_) {
+      mass -= d->GetCubicVolume() * mat->GetDensity();
+      if (propagate) { mass += d->GetMass(true, true); }
+    }
+    return mass;
   }
+  /// Called by G4PVPlacement for a placement in this volume, once for each.
+  void AddDaughter(const G4LogicalVolume* d) { daughters_.push_back(d); }
+  std::size_t GetNoDaughters() const { return daughters_.size(); }
 
   static std::vector<G4LogicalVolume*>& Registry() {
     static std::vector<G4LogicalVolume*> r;
@@ -125,5 +126,6 @@ class G4LogicalVolume {
   G4Material* material_;
   G4String name_;
   const G4VisAttributes* vis_ = nullptr;
+  std::vector<const G4LogicalVolume*> daughters_;
   G4bool sensitive_ = false;
 };

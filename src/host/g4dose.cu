@@ -226,7 +226,7 @@ int VerifyWorldBoundary(G4RunManager* rm) {
   long long left[static_cast<int>(g4gpu::ParticleType::kNumTypes)] = {};
   long long wrong[static_cast<int>(g4gpu::ParticleType::kNumTypes)] = {}, inside = 0;
   for (const Beam& b : beams) {
-    cudaMemset(d_ctl, 0, sizeof(int) * 2);
+    G4GPU_CUDA_CHECK(cudaMemset(d_ctl, 0, sizeof(int) * 2));
     StepTap<G4double> tap;
     tap.records = d_rec;
     tap.count = d_ctl;
@@ -237,14 +237,14 @@ int VerifyWorldBoundary(G4RunManager* rm) {
     gun->SetParticleEnergy(b.energy * MeV);
     rm->BeamOn(b.events);
     int ctl[2] = {0, 0};
-    cudaMemcpy(ctl, d_ctl, sizeof(ctl), cudaMemcpyDeviceToHost);
+    G4GPU_CUDA_CHECK(cudaMemcpy(ctl, d_ctl, sizeof(ctl), cudaMemcpyDeviceToHost));
     if (ctl[1] != 0 || ctl[0] == 0) {
       std::printf("  FAIL: %s: %d steps tapped, %d dropped.\n", b.particle, ctl[0], ctl[1]);
       ++fails;
       continue;
     }
     std::vector<Rec> rec(ctl[0]);
-    cudaMemcpy(rec.data(), d_rec, sizeof(Rec) * rec.size(), cudaMemcpyDeviceToHost);
+    G4GPU_CUDA_CHECK(cudaMemcpy(rec.data(), d_rec, sizeof(Rec) * rec.size(), cudaMemcpyDeviceToHost));
     for (const Rec& r : rec) {
       const bool says = r.status == static_cast<int>(g4gpu::StepStatus::fWorldBoundary);
       if (r.volume_post == g4gpu::geom::kOutsideWorld) {
@@ -316,7 +316,7 @@ bool VerifyStepHook(const std::string& scene_name, int n_events, unsigned int se
                 sizeof(Rec) * double(capacity) / 1048576.0);
     return false;
   }
-  cudaMemset(d_ctl, 0, sizeof(int) * 2);
+  G4GPU_CUDA_CHECK(cudaMemset(d_ctl, 0, sizeof(int) * 2));
 
   StepTap<G4double> tap;
   tap.records = d_rec;
@@ -330,11 +330,11 @@ bool VerifyStepHook(const std::string& scene_name, int n_events, unsigned int se
   rm->BeamOn(n_events);
 
   int ctl[2] = {0, 0};
-  cudaMemcpy(ctl, d_ctl, sizeof(ctl), cudaMemcpyDeviceToHost);
+  G4GPU_CUDA_CHECK(cudaMemcpy(ctl, d_ctl, sizeof(ctl), cudaMemcpyDeviceToHost));
   const int n_rec = ctl[0], n_over = ctl[1];
   std::vector<Rec> rec(n_rec > capacity ? capacity : n_rec);
   if (!rec.empty()) {
-    cudaMemcpy(rec.data(), d_rec, sizeof(Rec) * rec.size(), cudaMemcpyDeviceToHost);
+    G4GPU_CUDA_CHECK(cudaMemcpy(rec.data(), d_rec, sizeof(Rec) * rec.size(), cudaMemcpyDeviceToHost));
   }
   cudaFree(d_rec);
   cudaFree(d_ctl);
@@ -710,8 +710,8 @@ int main(int argc, char** argv) {
   std::printf("dose10k %.4f pGy  sigma %.4f pGy\n", r.dose10k, r.sigma10k);
   std::printf("time %.1f ms, %.4g events/s, %lld track-steps\n", r.ms,
               n_events / (r.ms * 1e-3), r.steps);
-  // P22: which order the neutron general process charges a boundary step in - 11.1.1's unless
-  // `G4GPU_NEUTRON_GP_ORDER=reordered` - and whether it acted. Printed on EVERY run, because
+  // P22: which order the neutron general process charges a boundary step in - 11.1.1's with
+  // `G4GPU_NEUTRONS=11.1.1` (docs/RISK.md V977) - and whether it acted. Printed on EVERY run, because
   // a run in stage 1 has no general process, a photon beam below 2 MeV makes no neutron, and
   // "it did not act" is a statement this line has to be able to make rather than leave to an
   // absence (docs/RISK.md V230).

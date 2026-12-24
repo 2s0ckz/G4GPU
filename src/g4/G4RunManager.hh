@@ -23,11 +23,17 @@
 // The chain is only installed when a user action asks for it. Without an event or stepping
 // action the run costs what it always did.
 #pragma once
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
+#include <map>
 #include <memory>
+#include <numeric>
+#include <string>
 #include <vector>
 #include "g4/G4Flatten.hh"
+#include "g4/G4NistManager.hh"
 #include "g4/G4Step.hh"
 #include "g4/G4UserActions.hh"
 #include "g4/G4VModularPhysicsList.hh"
@@ -107,37 +113,37 @@ class G4RunManager {
   /// Geant4 spells the accessor GetRunManager(); examples use it from anywhere.
   static G4RunManager* GetRunManager() { return Instance(); }
 
-  void SetUserInitialization(G4VUserDetectorConstruction* d) { detector_.reset(d); }
+  void SetUserInitialization(G4VUserDetectorConstruction* d) {
+    NotAfterInitialize("SetUserInitialization(detector construction)");
+    detector_.reset(d);
+  }
   void SetUserInitialization(G4VUserPhysicsList* p) {
+    NotAfterInitialize("SetUserInitialization(physics list)");
     physics_.reset(p);
     if (p != nullptr) {
       processes_ = p->Flags();
-      if (p->HasCutValue()) { range_cut_mm_ = p->GetDefaultCutValue() / mm; }
+      list_cut_mm_ = p->GetDefaultCutValue() / mm;
+      if (p->HasCutValue()) { range_cut_mm_ = list_cut_mm_; }
     }
   }
-  void SetUserInitialization(G4VUserActionInitialization* a) { action_init_.reset(a); }
+  void SetUserInitialization(G4VUserActionInitialization* a) {
+    NotAfterInitialize("SetUserInitialization(action initialization)");
+    action_init_.reset(a);
+  }
 
   void SetUserAction(G4VUserPrimaryGeneratorAction* a) { primary_.reset(a); }
   void SetUserAction(G4UserRunAction* a) { run_action_.reset(a); }
   void SetUserAction(G4UserEventAction* a) { event_action_.reset(a); }
   void SetUserAction(G4UserSteppingAction* a) { stepping_action_.reset(a); }
-  /// Accepted, and never called: a track is created and killed inside a device kernel, where
-  /// a host virtual cannot be reached. Saying so here is the alternative to accepting the
-  /// registration and silently doing nothing with it.
-  void SetUserAction(G4UserTrackingAction* a) {
-    tracking_action_.reset(a);
-    std::printf(
-        "note: a G4UserTrackingAction is registered but will not be called. Tracks are\n"
-        "      created and killed on the device. Per-track quantities are available as\n"
-        "      primitive scorers (G4PSTrackLength, G4PSNofStep) or through the trajectory\n"
-        "      buffer the viewer reads.\n");
+  /// Refused: a track is created and killed inside a device kernel, where a host virtual cannot be reached, and a run without the
+  /// hook is not the run that the program describes.
+  void SetUserAction(G4UserTrackingAction*) {
+    g4gpu::g4::Refuse("a G4UserTrackingAction", "It would never be called: tracks begin and end on the card. A G4VUserDeviceSteppingAction "
+                      "sees every step with its track (README, \"Step-level scoring\").");
   }
-  void SetUserAction(G4UserStackingAction* a) {
-    stacking_action_.reset(a);
-    std::printf(
-        "note: a G4UserStackingAction is registered but will not be called. The stack is a\n"
-        "      pair of device buffers per species, drained breadth-first; there is no\n"
-        "      per-track classification hook.\n");
+  void SetUserAction(G4UserStackingAction*) {
+    g4gpu::g4::Refuse("a G4UserStackingAction", "It would never be called: the stack is a pair of buffers on the card for each species, and no "
+                      "track is classified. Leave it out if it only orders the tracks; one that kills tracks has no equivalent here.");
   }
 
   const G4VUserDetectorConstruction* GetUserDetectorConstruction() const {
@@ -149,9 +155,15 @@ class G4RunManager {
   const G4UserRunAction* GetUserRunAction() const { return run_action_.get(); }
   const G4VUserPhysicsList* GetUserPhysicsList() const { return physics_.get(); }
 
-  /// Production range cut, as /run/setCut does. Must be set before Initialize().
+  /// Production range cut, as /run/setCut does. Before Initialize(): the tables are made there, and a run whose cut is another
+  /// than that of its tables is refused.
   void SetCutValue(G4double range) { range_cut_mm_ = range / mm; }
   G4double GetCutValue() const { return range_cut_mm_ * mm; }
+  G4bool IsInitialized() const { return initialised_; }
+
+  /// Why this program must not run, or empty. RunEvents ends the program with it; the builder, which must not lose a model
+  /// over a scorer, asks before.
+  const std::string& Refusal() const { return refusal_; }
 
   /// How many events go to the device at once. Larger keeps the GPU fuller; the cost is
   /// memory, since track buffers are multiples of it.
@@ -172,7 +184,10 @@ class G4RunManager {
 
   /// Which physics processes to run. All on is the validated default; see ProcessFlags. A
   /// physics list set through SetUserInitialization sets these, so call this after it.
-  void SetProcesses(const g4gpu::ProcessFlags& f) { processes_ = f; }
+  void SetProcesses(const g4gpu::ProcessFlags& f) {
+    NotAfterInitialize("SetProcesses");
+    processes_ = f;
+  }
   const g4gpu::ProcessFlags& GetProcesses() const { return processes_; }
 
   /// The counter-based key every track's random stream is derived from.
@@ -216,8 +231,8 @@ class G4RunManager {
 
   void Initialize();
 
-  /// Runs @p n_events. The macro and n_select arguments of Geant4's BeamOn select events for
-  /// verbose printing, which has no equivalent here; they are accepted and ignored.
+  /// Runs @p n_events. Geant4 executes @p macro after each of the first @p n_select events. The events of a run are on the card
+  /// all at once and there is no "after an event" for a macro, so one is refused.
   void BeamOn(G4int n_events, const char* macro = nullptr, G4int n_select = -1);
 
   /// Configures the gun and runs n events, splitting between the sources it registered.
@@ -262,7 +277,6 @@ class G4RunManager {
  public:
 
   /// The gun the primary generator configured, so the messenger and the GUI can read it.
-  g4gpu::Source<G4double>& GunSource() { return gun_source_; }
   void SetGun(G4ParticleGun* g) { gun_ = g; }
   G4ParticleGun* GetGun() const { return gun_; }
 
@@ -271,18 +285,12 @@ class G4RunManager {
   class ActionSink : public g4gpu::host::EventSink {
    public:
     ActionSink(G4UserEventAction* ea, G4UserSteppingAction* sa,
-               const std::vector<G4PVPlacement*>& slot_pv,
-               const std::vector<G4Material*>& slot_mat, G4ParticleDefinition* primary_def,
-               G4double primary_ekin)
-        : ea_(ea), sa_(sa), slot_pv_(slot_pv), slot_mat_(slot_mat) {
-      track_.SetDefinition(primary_def);
-      track_.SetKineticEnergy(primary_ekin);
-      track_.SetTrackID(-1);
-      step_.SetTrack(&track_);
-    }
+               const std::vector<G4VTouchable>& slot_pv, const std::vector<G4Material*>& slot_mat,
+               const std::vector<std::vector<int>>& from, const std::vector<G4double>& unit)
+        : ea_(ea), sa_(sa), slot_pv_(slot_pv), slot_mat_(slot_mat), from_(from), unit_(unit) {}
 
-    void Event(int event_id, const double* scores, int n_scorers) override {
-      const G4Event event(event_id);
+    void Event(int event_id, const double* slots, int n_slots) override {
+      const G4Event event = G4Event::IdOnly(event_id);
       if (ea_ != nullptr) { ea_->BeginOfEventAction(&event); }
 
       // The per-event filter hook, for scorers that declare one. Before the stepping action,
@@ -291,9 +299,11 @@ class G4RunManager {
       // array summed in a fixed order, and that is the number B1 is validated on.
       {
         auto& scorers = G4SDManager::GetSDMpointer()->Scorers();
-        for (int sc = 0; sc < n_scorers && sc < static_cast<int>(scorers.size()); ++sc) {
+        for (std::size_t sc = 0; sc < scorers.size(); ++sc) {
           if (!scorers[sc]->IsFiltered()) { continue; }
-          G4double v = scores[sc];
+          G4double v = 0;
+          for (const int slot : from_[sc]) { v += slots[slot]; }
+          v *= unit_[sc];
           if (!scorers[sc]->Accept(v, event_id)) { v = 0; }
           scorers[sc]->filtered_total += v;
           scorers[sc]->filtered_total_sq += v * v;
@@ -301,18 +311,11 @@ class G4RunManager {
       }
 
       if (sa_ != nullptr) {
-        for (int sc = 0; sc < n_scorers; ++sc) {
-          step_.SetTotalEnergyDeposit(scores[sc] * MeV);
-          // Track length and step count come from a G4PSTrackLength or G4PSNofStep primitive
-          // on the same detector. Without one there is nothing to report, and zero is what
-          // "not measured" has to look like - see g4/G4Step.hh.
-          step_.SetStepLength(0);
-          step_.SetNumberOfAggregatedSteps(0);
-          auto* pv = (sc < static_cast<int>(slot_pv_.size())) ? slot_pv_[sc] : nullptr;
-          step_.GetPreStepPoint()->SetTouchable(pv);
-          step_.GetPostStepPoint()->SetTouchable(pv);
-          step_.GetPreStepPoint()->SetMaterial(
-              (sc < static_cast<int>(slot_mat_.size())) ? slot_mat_[sc] : nullptr);
+        for (int slot = 0; slot < n_slots && slot < static_cast<int>(slot_pv_.size()); ++slot) {
+          if (slot_pv_[slot].GetVolume() == nullptr) { continue; }  // no volume feeds this slot
+          step_.SetTotalEnergyDeposit(slots[slot] * MeV);
+          step_.GetPreStepPoint()->SetTouchable(slot_pv_[slot]);
+          step_.GetPreStepPoint()->SetMaterial(slot_mat_[slot]);
           sa_->UserSteppingAction(&step_);
         }
       }
@@ -322,10 +325,48 @@ class G4RunManager {
    private:
     G4UserEventAction* ea_;
     G4UserSteppingAction* sa_;
-    const std::vector<G4PVPlacement*>& slot_pv_;
+    const std::vector<G4VTouchable>& slot_pv_;
     const std::vector<G4Material*>& slot_mat_;
+    const std::vector<std::vector<int>>& from_;
+    const std::vector<G4double>& unit_;
     G4Step step_;
-    G4Track track_;
+  };
+
+  /// Makes the events and the scorers of the run out of what the engine returns, where the two are not the same thing already.
+  ///
+  /// The engine runs each primary as an event of its own, in the order of the events, and gives the energy of each slot. The
+  /// squares, the filters of the scorers and the user's actions are about whole events; and a scorer may take its energy from
+  /// several slots (PlanSlots).
+  class EventBook : public g4gpu::host::EventSink {
+   public:
+    EventBook(const std::vector<std::size_t>& ends, const std::vector<std::vector<int>>& from, g4gpu::host::EventSink* to)
+        : sums(from.size(), 0.0), sums_sq(from.size(), 0.0), ends_(ends), from_(from), to_(to) {}
+    void Event(int primary, const double* slots, int n_slots) override {
+      now_.resize(static_cast<std::size_t>(n_slots));
+      while (!ends_.empty() && ends_[event_] <= static_cast<std::size_t>(primary)) { Close(); }
+      for (std::size_t s = 0; s < now_.size(); ++s) { now_[s] += slots[s]; }
+      if (ends_.empty()) { Close(); }
+    }
+    void Finish() { while (event_ < ends_.size()) { Close(); } }
+    std::vector<double> sums, sums_sq;
+
+   private:
+    void Close() {
+      for (std::size_t s = 0; s < from_.size(); ++s) {
+        double v = 0;
+        for (const int slot : from_[s]) { v += now_[static_cast<std::size_t>(slot)]; }
+        sums[s] += v;
+        sums_sq[s] += v * v;
+      }
+      if (to_ != nullptr) { to_->Event(static_cast<int>(event_), now_.data(), static_cast<int>(now_.size())); }
+      std::fill(now_.begin(), now_.end(), 0.0);
+      ++event_;
+    }
+    const std::vector<std::size_t>& ends_;
+    const std::vector<std::vector<int>>& from_;
+    g4gpu::host::EventSink* to_;
+    std::vector<double> now_;
+    std::size_t event_ = 0;
   };
 
   /// Refuses a species this transport does not carry, by name, before the engine sees it.
@@ -429,30 +470,23 @@ class G4RunManager {
     return def->GetType();
   }
 
-  g4gpu::Source<G4double> CurrentSource() const {
-    g4gpu::Source<G4double> s = (gun_ != nullptr) ? gun_->GetSource() : gun_source_;
-    s.seed = seed_;
-    return s;
-  }
-
-  /// Copies a loaded spectrum to the device and repoints the source at it.
-  void UploadSpectrum(g4gpu::Source<G4double>& src) {
-    if (gun_ == nullptr || gun_->SpectrumCdf().empty()) { return; }
-    const auto& e = gun_->SpectrumEnergies();
-    const auto& c = gun_->SpectrumCdf();
-    if (d_spec_e_ == nullptr) {
-      cudaMalloc(&d_spec_e_, sizeof(G4double) * e.size());
-      cudaMalloc(&d_spec_c_, sizeof(G4double) * c.size());
-    }
-    cudaMemcpy(d_spec_e_, e.data(), sizeof(G4double) * e.size(), cudaMemcpyHostToDevice);
-    cudaMemcpy(d_spec_c_, c.data(), sizeof(G4double) * c.size(), cudaMemcpyHostToDevice);
-    src.spectrum.energy = d_spec_e_;
-    src.spectrum.cdf = d_spec_c_;
-    src.spectrum.n = static_cast<int>(e.size());
-  }
-
-  /// One placement and one material per scorer slot, for the aggregated step's touchable.
+  /// One volume and one material per scorer slot, for the aggregated step's touchable.
   void MapScorerSlots();
+  /// Which slot of the card each scored volume feeds, and which slots make up each scorer.
+  void PlanSlots();
+  /// Looks at what the program asks for, once it is all there, and refuses what a run would do otherwise than Geant4.
+  void CheckProgram();
+  /// What an event's energy in MeV is to be multiplied by to get the scorer's quantity: 1, or 1/mass in Gy.
+  G4double ScoreUnit(G4int scorer_index) const;
+
+  void WillNotRun(const std::string& what, const char* instead) {
+    if (!refusal_.empty()) { return; }
+    refusal_ = what + "\n  " + instead;
+    std::printf("THIS PROGRAM WILL NOT RUN: %s\n", refusal_.c_str());
+  }
+  void NotAfterInitialize(const char* call) const {
+    if (initialised_) { g4gpu::g4::Refuse(call, "After Initialize() it would have no effect: call it before."); }
+  }
 
   std::unique_ptr<G4VUserDetectorConstruction> detector_;
   std::unique_ptr<G4VUserPhysicsList> physics_;
@@ -461,8 +495,6 @@ class G4RunManager {
   std::unique_ptr<G4UserRunAction> run_action_;
   std::unique_ptr<G4UserEventAction> event_action_;
   std::unique_ptr<G4UserSteppingAction> stepping_action_;
-  std::unique_ptr<G4UserTrackingAction> tracking_action_;
-  std::unique_ptr<G4UserStackingAction> stacking_action_;
   g4gpu::g4::FlatScene scene_;
   /// BEHIND A POINTER, so that sizeof(G4RunManager) does not depend on which step hook the
   /// including translation unit chose.
@@ -490,16 +522,27 @@ class G4RunManager {
   g4gpu::host::RunStats last_stats_;
   G4Run run_;
   G4ParticleGun* gun_ = nullptr;
-  g4gpu::Source<G4double> gun_source_{};
   /// Per-cell voxel deposit for the whole run. The engine zeroes its own copy per call, so a
   /// run split between sources has to accumulate here or keep only the last sub-run.
   std::vector<double> run_voxel_scores_;
   /// The run's primaries, generated per event by the user's GeneratePrimaries. Reused across
   /// runs so a repeated BeamOn does not reallocate for each.
   std::vector<g4gpu::Primary<G4double>> primaries_;
-  std::vector<G4PVPlacement*> slot_pv_;
+  std::vector<G4VTouchable> slot_pv_;
   std::vector<G4Material*> slot_mat_;
+  std::vector<std::vector<int>> from_;  ///< for each scorer the slots whose energy is its own
+  /// The slots that belong to no single scorer: the volumes of such a slot feed all of `set`.
+  struct SharedSlot {
+    std::vector<G4VPrimitiveScorer*> set;
+    G4LogicalVolume* only;  ///< the one volume of the slot when there is a stepping action, else null
+    G4MultiFunctionalDetector* det;
+  };
+  std::vector<SharedSlot> shared_;
+  G4bool step_volumes_apart_ = true;  ///< no slot holds two logical volumes, so that an aggregated step has one
+  std::string refusal_;
   G4double range_cut_mm_ = 0.7;
+  G4bool icru90_of_tables_ = false;
+  G4double list_cut_mm_ = 0.7;  ///< what the physics list said when it was handed over
   G4int batch_ = 0;  // 0 = size it from device memory
   G4int verbose_ = 0;
   G4int print_progress_ = 0;
@@ -521,8 +564,6 @@ class G4RunManager {
   long long stream_pos_ = 0;
   g4gpu::ProcessFlags processes_{};
   G4bool initialised_ = false;
-  G4double* d_spec_e_ = nullptr;
-  G4double* d_spec_c_ = nullptr;
 };
 
 // Defined here rather than in G4UserActions.hh because they forward to the run manager, which
@@ -558,12 +599,17 @@ inline void G4RunManager::Initialize() {
     // one of each here, so Build() alone - which is the one that registers every action.
     action_init_->Build();
   }
+  if (physics_ != nullptr && physics_->HasCutValue() && physics_->GetDefaultCutValue() / mm != list_cut_mm_) {
+    range_cut_mm_ = physics_->GetDefaultCutValue() / mm;  // set on the list after the list was handed over
+  }
+  refusal_.clear();
+  CheckProgram();
+  PlanSlots();
   scene_ = g4gpu::g4::flatten(range_cut_mm_);
   mass_cache_.clear();  // the geometry changed, so every scored mass has to be recomputed
   MapScorerSlots();
   std::printf("geometry: %d volumes, %d materials, %d scorer(s)\n",
-              static_cast<int>(scene_.volumes.size()), scene_.materials.count,
-              static_cast<int>(G4SDManager::GetSDMpointer()->Scorers().size()));
+              static_cast<int>(scene_.volumes.size()), scene_.materials.count, static_cast<int>(from_.size()));
   // The production cut, as a range and as the energies it converted to. Geant4 prints its own
   // cuts table at initialisation for the same reason: the range cut is what the user sets and
   // the energies are what the physics actually uses, and a run whose cut did not take effect
@@ -578,26 +624,149 @@ inline void G4RunManager::Initialize() {
   }
   engine_->SetProcesses(processes_);
   engine_->Upload(scene_, batch_);
+  // The engine has counted its slots; from here on the list is the user's scorers alone, in the order of their declaration.
+  const_cast<std::vector<G4VPrimitiveScorer*>&>(G4SDManager::GetSDMpointer()->Scorers()).resize(from_.size());
   batch_ = engine_->ChosenBatch();
   initialised_ = true;
+  icru90_of_tables_ = G4EmParameters::Instance()->UseICRU90Data();
+}
+
+inline void G4RunManager::CheckProgram() {
+  if (physics_ != nullptr && !physics_->IsWhole()) {
+    WillNotRun("a physics list that is not QBBC", "The kernels are QBBC, and all of its hadronic physics would run whatever the list registers. Use "
+               "QBBC; for a study without one of the electromagnetic processes there is G4RunManager::SetProcesses.");
+  }
+  if (physics_ != nullptr && !physics_->HasOneCut()) {
+    WillNotRun("a production cut of its own for gamma, e-, e+ or proton", "There is one range cut for the four here: SetDefaultCutValue, or "
+               "SetCutValue with one value for each of the four.");
+  }
+
+  std::vector<const G4Material*> used;
+  const auto use = [&used](const G4Material* m) {
+    if (m != nullptr && std::find(used.begin(), used.end(), m) == used.end()) { used.push_back(m); }
+  };
+  for (const G4PVPlacement* pv : G4PVPlacement::Registry()) {
+    use(pv->GetLogicalVolume()->GetMaterial());
+    if (const auto* grid = dynamic_cast<const G4VoxelGrid*>(pv->GetLogicalVolume()->GetSolid())) {
+      for (const G4Material* m : grid->CellMaterials()) { use(m); }
+    }
+  }
+  for (const G4Material* m : used) {
+    const std::string name = "material \"" + m->GetName() + "\"";
+    if (!m->Fault().empty()) {
+      WillNotRun(name + ": " + m->Fault(), "Geant4 ends the program there.");
+    } else if (m->HasOwnComposition() && G4NistManager::Instance()->IsNistName(m->GetName())) {
+      WillNotRun(name + " has a NIST name and is not from G4NistManager", "Geant4 would take the density effect and the stopping powers by that "
+                 "name and the rest from its elements: give it a name of its own.");
+    } else if (std::fabs(m->FractionSum() - 1) > 1e-3) {
+      std::printf("note: %s: its mass fractions add up to %.6g and are scaled to 1, as Geant4 does it - results may be wrong\n", name.c_str(), m->FractionSum());
+    }
+  }
+
+}
+
+/// The kernels add the energy of a step into one slot, that of the volume, and G4SDManager gives a volume the slot of its first
+/// scorer. So a second scorer of a detector, or a second detector of a volume, had a slot of its own that nothing ever fed, and
+/// read zero; and a scorer of two volumes gave the stepping action one step for both, under the name of the first (V1132).
+///
+/// Here every volume that feeds more than one scorer gets a slot that is nobody's, together with the others that feed the same
+/// ones, and each scorer adds up its slots. A volume with one scorer keeps the scorer's slot, and with it every digit.
+inline void G4RunManager::PlanSlots() {
+  auto* const manager = G4SDManager::GetSDMpointer();
+  shared_.clear();
+  step_volumes_apart_ = true;
+
+  struct Fed { G4LogicalVolume* lv; std::vector<G4VPrimitiveScorer*> set; };
+  std::vector<Fed> fed;
+  std::map<const G4VPrimitiveScorer*, int> volumes_of, grids_of;
+  for (G4LogicalVolume* lv : G4LogicalVolume::Registry()) {
+    G4VSensitiveDetector* const sd = manager->DetectorFor(lv);
+    if (sd == nullptr) {
+      if (lv->IsSensitive()) { WillNotRun("G4LogicalVolume::SetSensitive on \"" + lv->GetName() + "\"", "It gives the volume no scorer: SetSensitiveDetector does."); }
+      continue;
+    }
+    Fed f{lv, {}};
+    for (G4VPrimitiveScorer* ps : sd->GetScorers()) {
+      const G4ScoreQuantity q = ps->GetQuantity();
+      const char* const none = q == G4ScoreQuantity::kTrackLength ? "G4PSTrackLength" : q == G4ScoreQuantity::kCellFlux ? "G4PSCellFlux"
+                               : q == G4ScoreQuantity::kNofStep ? "G4PSNofStep" : q == G4ScoreQuantity::kFlatSurfaceFlux ? "G4PSFlatSurfaceFlux" : nullptr;
+      if (none != nullptr) { WillNotRun(std::string(none) + " (\"" + ps->GetName() + "\")", g4gpu::g4::kUseStepTally); }
+      if (std::find(f.set.begin(), f.set.end(), ps) == f.set.end()) { f.set.push_back(ps); }
+    }
+    if (f.set.empty()) { continue; }
+    for (const G4VPrimitiveScorer* ps : f.set) {
+      ++volumes_of[ps];
+      if (dynamic_cast<const G4VoxelGrid*>(lv->GetSolid()) != nullptr) { ++grids_of[ps]; }
+    }
+    fed.push_back(f);
+  }
+  for (const auto& v : volumes_of) {
+    if (v.first->IsPerVoxel() && grids_of[v.first] < v.second) {
+      std::printf("note: scorer \"%s\": %d of its %d volumes are no voxel grids and have no cells; their energy is in the total only\n",
+                  v.first->GetName().c_str(), v.second - grids_of[v.first], v.second);
+    }
+  }
+
+  for (const Fed& f : fed) {
+    const G4bool many_volumes = f.set.size() == 1 && volumes_of[f.set[0]] > 1;
+    if (f.set.size() == 1 && !(many_volumes && stepping_action_ != nullptr)) {
+      step_volumes_apart_ = step_volumes_apart_ && !many_volumes;
+      continue;
+    }
+    G4LogicalVolume* const only = (stepping_action_ != nullptr) ? f.lv : nullptr;
+    const SharedSlot* slot = nullptr;
+    for (const SharedSlot& s : shared_) {
+      if (s.only == only && std::is_permutation(s.set.begin(), s.set.end(), f.set.begin(), f.set.end())) { slot = &s; }
+    }
+    if (slot == nullptr) {
+      const G4bool cells = std::any_of(f.set.begin(), f.set.end(), [](const G4VPrimitiveScorer* ps) { return ps->IsPerVoxel(); });
+      auto* det = new G4MultiFunctionalDetector("shared");
+      if (cells) { det->RegisterPrimitive(new G4PSEnergyDeposit3D("shared")); } else { det->RegisterPrimitive(new G4PSEnergyDeposit("shared")); }
+      shared_.push_back({f.set, only, det});
+      slot = &shared_.back();
+    }
+    step_volumes_apart_ = step_volumes_apart_ && stepping_action_ != nullptr;
+    manager->Attach(f.lv, slot->det);
+  }
+  // Registered after all of the user's, so that the user's scorers keep the first slots.
+  for (const SharedSlot& s : shared_) { manager->AddNewDetector(s.det); }
 }
 
 inline void G4RunManager::MapScorerSlots() {
   const auto& scorers = G4SDManager::GetSDMpointer()->Scorers();
-  slot_pv_.assign(scorers.size(), nullptr);
+  slot_pv_.assign(scorers.size(), G4VTouchable());
   slot_mat_.assign(scorers.size(), nullptr);
   for (G4PVPlacement* pv : G4PVPlacement::Registry()) {
     G4LogicalVolume* lv = pv->GetLogicalVolume();
     const G4int slot = G4SDManager::GetSDMpointer()->SlotFor(lv);
     if (slot < 0 || slot >= static_cast<G4int>(slot_pv_.size())) { continue; }
-    // First placement wins. A scorer summed over several placements has no single touchable;
-    // an aggregated step names one of them, and a stepping action that only tests
-    // "am I in the scoring volume" - the usual case - is unaffected.
-    if (slot_pv_[slot] == nullptr) {
-      slot_pv_[slot] = pv;
-      slot_mat_[slot] = lv->GetMaterial();
+    // The first placement stands for the copies of the volume, and the touchable knows whether there are any.
+    G4PVPlacement* const first = slot_pv_[slot].GetVolume();
+    slot_pv_[slot] = G4VTouchable(first != nullptr ? first : pv, first != nullptr);
+    if (first == nullptr) { slot_mat_[slot] = lv->GetMaterial(); }
+  }
+
+  from_.assign(scorers.size() - shared_.size(), {});
+  for (std::size_t s = 0; s < from_.size(); ++s) {
+    from_[s].push_back(static_cast<int>(s));
+    for (const SharedSlot& x : shared_) {
+      if (std::find(x.set.begin(), x.set.end(), scorers[s]) != x.set.end()) { from_[s].push_back(x.det->GetScorers().front()->device_index); }
     }
   }
+  if (stepping_action_ != nullptr) {
+    std::printf("the stepping action is called once an event for each scored volume:");
+    for (const G4VTouchable& t : slot_pv_) {
+      if (t.GetVolume() != nullptr) { std::printf(" \"%s\"", t.GetVolume()->GetLogicalVolume()->GetName().c_str()); }
+    }
+    std::printf("\n");
+  }
+}
+
+inline G4double G4RunManager::ScoreUnit(G4int scorer_index) const {
+  const auto& scorers = G4SDManager::GetSDMpointer()->Scorers();
+  if (scorers[static_cast<std::size_t>(scorer_index)]->GetQuantity() != G4ScoreQuantity::kDoseDeposit) { return 1; }
+  const G4double mass_kg = ScoredMass(scorer_index);
+  return (mass_kg > 0) ? MeV / joule / mass_kg : 0;
 }
 
 /// Generates the run's primaries, one event at a time, and transports them.
@@ -627,7 +796,24 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
   g4gpu::host::RunStats stats{};
   if (shares != nullptr) { shares->clear(); }
   run_voxel_scores_.clear();
+  sums.clear();
+  sums_sq.clear();
   if (primary_ == nullptr || n_events <= 0) { return stats; }
+  if (!refusal_.empty()) { g4gpu::g4::Refuse("the run is refused", refusal_.c_str()); }
+  if (range_cut_mm_ != scene_.range_cut_mm) {
+    g4gpu::g4::Refuse("a production cut that was set after Initialize()", "The run would have the cut of its tables and not this one: set it before.");
+  }
+  if (icru90_of_tables_ != G4EmParameters::Instance()->UseICRU90Data()) {
+    g4gpu::g4::Refuse("G4EmParameters::SetUseICRU90Data after Initialize()", "The tables are made with the other choice: set it before.");
+  }
+  if (stepping_action_ != nullptr && G4SDManager::GetSDMpointer()->Scorers().empty()) {
+    g4gpu::g4::Refuse("a G4UserSteppingAction and no scored volume", "It is called once an event for each volume with a scorer, so it would never be "
+                      "called. Give the volume that it asks for a G4MultiFunctionalDetector with a G4PSEnergyDeposit, as examples/B1 does.");
+  }
+  if (stepping_action_ != nullptr && !step_volumes_apart_) {
+    g4gpu::g4::Refuse("a G4UserSteppingAction set after Initialize(), and a scorer with several volumes", "Its steps would name one of the volumes "
+                      "for the energy of all. Set the action before Initialize().");
+  }
   const auto loop_t0 = std::chrono::steady_clock::now();
 
   // Only pay for the per-event chain if something wants it: a user action, or a scorer with a
@@ -639,13 +825,11 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
     ps->filtered_total_sq = 0;
     if (ps->IsFiltered()) { any_filtered = true; }
   }
+  std::vector<G4double> unit(from_.size(), 1.0);
+  for (std::size_t s = 0; any_filtered && s < unit.size(); ++s) { unit[s] = ScoreUnit(static_cast<G4int>(s)); }
   std::unique_ptr<ActionSink> sink;
   if (event_action_ != nullptr || stepping_action_ != nullptr || any_filtered) {
-    sink.reset(new ActionSink(
-        event_action_.get(), stepping_action_.get(), slot_pv_, slot_mat_,
-        (gun_ != nullptr) ? const_cast<G4ParticleDefinition*>(gun_->GetParticleDefinition())
-                          : nullptr,
-        (gun_ != nullptr) ? gun_->GetParticleEnergy() : 0.0));
+    sink.reset(new ActionSink(event_action_.get(), stepping_action_.get(), slot_pv_, slot_mat_, from_, unit));
   }
 
   // ---- the primaries
@@ -654,6 +838,10 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
   // is a measurable slice of a run and none of it is physics. Reset() clears the vertices.
   primaries_.clear();
   primaries_.reserve(static_cast<std::size_t>(n_events));
+  // The number of primaries up to the end of each event, kept from the first event on that has not exactly one: the engine
+  // runs every primary as an event of its own, and what it returns is put together again below.
+  std::vector<std::size_t> ends;
+  G4ParticleGun::Spectra() = {{}, true};
   G4Event event(0);
   for (G4int i = 0; i < n_events; ++i) {
     event.Reset(i);
@@ -667,6 +855,7 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
         rec.dir = {pp.GetMomentumDirection().x(), pp.GetMomentumDirection().y(),
                    pp.GetMomentumDirection().z()};
         rec.ekin = pp.GetKineticEnergy();
+        rec.t0 = vtx.GetT0();
         rec.particle = SpeciesOf(pp.GetParticleDefinition());
         // P30: the nuclide, for a nucleus G4IonTable::GetIon made (`/gun/ion Z A`); zero for
         // every other definition. `seed_from_primaries` writes it into the track, and from it
@@ -678,7 +867,15 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
         primaries_.push_back(rec);
       }
     }
+    if (primaries_.size() != static_cast<std::size_t>(i) + 1 && ends.empty()) {
+      ends.resize(static_cast<std::size_t>(i));
+      std::iota(ends.begin(), ends.end(), std::size_t(1));
+      ends.push_back(primaries_.size());
+    } else if (!ends.empty()) {
+      ends.push_back(primaries_.size());
+    }
   }
+  G4ParticleGun::Spectra() = {};
   if (primaries_.empty()) {
     std::printf(
         "\nFATAL: the primary generator produced no primaries.\n"
@@ -688,13 +885,6 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
     std::exit(2);
   }
   if (shares != nullptr) { shares->assign(1, n_events); }
-
-  // The spectrum, if the gun loaded one, still lives on the device for the sampling the gun
-  // does. Uploaded once per run rather than per event.
-  {
-    g4gpu::Source<G4double> s = CurrentSource();
-    UploadSpectrum(s);
-  }
 
   // Stage 1 is a partner for comparisons and not Geant4's QBBC, so a run in it says so where its answer is read.
   // The variable's first letter decides, as in the engine; any other value is not passed over in silence, because
@@ -718,13 +908,35 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
     }
   }
 
+  // Where every event is one primary and every scorer one slot, the engine's own sums are the answer, as they always were.
+  const G4bool booked = !ends.empty() || !shared_.empty();
+  EventBook book(ends, from_, sink.get());
+  g4gpu::host::EventSink* const to = booked ? static_cast<g4gpu::host::EventSink*>(&book) : sink.get();
+  if (!ends.empty()) {
+    std::printf("events of several primaries, or of none: %d events, %zu primaries. The scores and the user's actions are those of the "
+                "events; the numbers in the engine's messages and in step records count the primaries.\n", n_events, primaries_.size());
+  }
+
   // stream_pos_, and then advanced by what this run consumed. This is the whole of what makes
   // a second BeamOn in one process an independent sample rather than a repeat: the device
   // streams carry on from where the last run left them, exactly as CLHEP's engine does for the
   // primaries on the host. See the note on stream_pos_.
   stats = engine_->BeamOn(static_cast<int>(primaries_.size()), primaries_.data(),
                          (static_cast<unsigned long long>(seed2_) << 32) | seed_, sums,
-                         sums_sq, traj, sink.get(), stream_pos_);
+                         sums_sq, traj, to, stream_pos_);
+  if (booked) {
+    book.Finish();
+    sums = book.sums;
+    sums_sq = book.sums_sq;
+    if (!ends.empty() && !stats.carried_away.empty()) {
+      std::vector<double> of_event(ends.size(), 0.0);
+      for (std::size_t p = 0, e = 0; p < stats.carried_away.size(); ++p) {
+        while (ends[e] <= p) { ++e; }
+        of_event[e] += stats.carried_away[p];
+      }
+      stats.carried_away.swap(of_event);
+    }
+  }
   stream_pos_ += static_cast<long long>(primaries_.size());
   const std::vector<double>& v = engine_->voxel_scores();
   if (!v.empty()) { run_voxel_scores_ = v; }
@@ -736,8 +948,10 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
   const auto& scorers = G4SDManager::GetSDMpointer()->Scorers();
   for (std::size_t i = 0; i < scorers.size() && i < sums.size(); ++i) {
     if (!scorers[i]->IsFiltered()) { continue; }
-    sums[i] = scorers[i]->filtered_total;
-    sums_sq[i] = scorers[i]->filtered_total_sq;
+    // Back to MeV, in which the sums of a run are for every scorer.
+    const G4double back = (unit[i] > 0) ? 1 / unit[i] : 0;
+    sums[i] = scorers[i]->filtered_total * back;
+    sums_sq[i] = scorers[i]->filtered_total_sq * back * back;
   }
   stats.event_loop_ms =
       std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - loop_t0)
@@ -748,8 +962,10 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
 
 
 inline void G4RunManager::BeamOn(G4int n_events, const char* macro, G4int n_select) {
-  (void)macro;
   (void)n_select;
+  if (macro != nullptr && macro[0] != 0) {
+    g4gpu::g4::Refuse("BeamOn with a macro for each event", "The events of a run are on the card all at once: there is no moment after one of them.");
+  }
   if (!initialised_) {
     std::printf("\nFATAL: BeamOn before Initialize.\n");
     std::exit(2);
@@ -775,8 +991,20 @@ inline void G4RunManager::BeamOn(G4int n_events, const char* macro, G4int n_sele
   // into the sums, so this is a copy rather than a choice.
   auto& scorers = G4SDManager::GetSDMpointer()->Scorers();
   for (std::size_t i = 0; i < scorers.size() && i < run_.score_sum.size(); ++i) {
-    scorers[i]->total = run_.score_sum[i];
-    scorers[i]->total_sq = run_.score_sum_sq[i];
+    // In the scorer's own quantity: MeV, and Gy for a G4PSDoseDeposit. Until V1132 the dose scorer gave MeV under the name of Gy,
+    // and the projects that the builder wrote divided by the mass themselves. Those would divide twice now, so the line says it.
+    const G4double unit = ScoreUnit(static_cast<G4int>(i));
+    scorers[i]->total = run_.score_sum[i] * unit;
+    scorers[i]->total_sq = run_.score_sum_sq[i] * unit * unit;
+    if (scorers[i]->GetQuantity() == G4ScoreQuantity::kDoseDeposit) {
+      const G4double mass_kg = ScoredMass(static_cast<G4int>(i));
+      if (mass_kg <= 0 && run_.score_sum[i] > 0) {
+        g4gpu::g4::Refuse("a G4PSDoseDeposit in a volume whose mass came out as zero", "There is no dose to give. Use a G4PSEnergyDeposit.");
+      }
+      std::printf("dose scorer \"%s\": %.6g Gy = %.6g MeV in %.6g kg (its total is in Gy since V1132; a project that the builder wrote before\n"
+                  "      divides by the mass once more in its RunAction: save it again)\n",
+                  scorers[i]->GetName().c_str(), scorers[i]->total, run_.score_sum[i], mass_kg);
+    }
     // A 3D scorer also gets its hits map - the per-cell array the kernels filled, accumulated
     // over every sub-run. The whole pool is handed over rather than the slice belonging to
     // this scorer's volume: the cell index is global across voxel volumes, so a caller keys
@@ -815,9 +1043,11 @@ inline G4double G4RunManager::ScoredMass(G4int scorer_index) const {
   G4double mass_kg = 0;
   const auto store = scene_.pool.store();
 
+  if (scorer_index < 0 || si >= from_.size()) { return 0; }
+  const std::vector<int>& slots = from_[si];
   for (std::size_t i = 0; i < scene_.volumes.size(); ++i) {
     const auto& v = scene_.volumes[i];
-    if (v.score_index != scorer_index) { continue; }
+    if (std::find(slots.begin(), slots.end(), v.score_index) == slots.end()) { continue; }
     const G4double rho = scene_.materials.m[v.material].density;  // g/cm3
     const G4double half = g4gpu::geom::solid_half_extent(store, v.solid);
 
@@ -857,7 +1087,7 @@ inline G4double G4RunManager::ScoredMass(G4int scorer_index) const {
       state = state * 1664525u + 1013904223u;
       return static_cast<G4double>(state >> 8) / static_cast<G4double>(1u << 24);
     };
-    int owned = 0;
+    int owned = 0, in = 0;
     const G4double* r = v.xform.rot;
     for (int k = 0; k < kSamples; ++k) {
       const G4double lx = (2 * u() - 1) * half;
@@ -868,18 +1098,22 @@ inline G4double G4RunManager::ScoredMass(G4int scorer_index) const {
           r[0] * lx + r[3] * ly + r[6] * lz + v.xform.trans.x,
           r[1] * lx + r[4] * ly + r[7] * lz + v.xform.trans.y,
           r[2] * lx + r[5] * ly + r[8] * lz + v.xform.trans.z};
+      in += g4gpu::geom::inside_volume(g, static_cast<int>(i), p);
       if (g4gpu::geom::locate(g, p) == static_cast<int>(i)) { ++owned; }
     }
-    const G4double box_mm3 = 8.0 * half * half * half;
-    const G4double vol_mm3 = box_mm3 * owned / kSamples;
+    // The samples say what share of the solid is its own; how large the solid is, is known. A volume whose neighbour's sphere touches
+    // its own and that loses no point has its whole volume: until V1132 two boxes side by side had a mass that was 0.4% off.
+    const G4double solid_mm3 = g4gpu::geom::solid_volume(store, v.solid);
+    const G4double vol_mm3 = owned >= in ? solid_mm3 : solid_mm3 * owned / in;
     mass_kg += vol_mm3 * 1e-3 * rho * 1e-3;
+    if (owned >= in) { continue; }
     std::printf(
         "volume %d is overlapped by a higher layer, so its scored mass is the region it owns,\n"
-        "  not its whole shape: %.6g mm3 of %.6g mm3 (%d of %d samples), +/- %.2f%%.\n"
+        "  not its whole shape: %.6g mm3 of %.6g mm3 (%d of %d samples in it), +/- %.2f%%.\n"
         "  This is not a problem - a higher layer winning where two volumes overlap is what\n"
         "  the layer model is for - and the dose below already uses this mass.\n",
-        static_cast<int>(i), vol_mm3, box_mm3, owned, kSamples,
-        (owned > 0) ? 100.0 * std::sqrt(static_cast<G4double>(owned)) / owned : 0.0);
+        static_cast<int>(i), vol_mm3, solid_mm3, owned, in,
+        (owned > 0) ? 100.0 * std::sqrt((1.0 - static_cast<G4double>(owned) / in) / owned) : 0.0);
   }
   if (scorer_index >= 0) {
     if (si >= mass_cache_.size()) { mass_cache_.resize(si + 1, -1.0); }

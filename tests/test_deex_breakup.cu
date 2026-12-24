@@ -881,6 +881,8 @@ int main() {
 
   // ---- `ws.step` has one user at a time (docs/RISK.md V945). Fermi break-up and evaporation take it in turn, and none of the
   // de-excitations above found it taken; the count does notice a second holder.
+  // nvcc reads this file once for the card as well, where StepLease keeps no book; the program that runs is the host's reading.
+#ifndef __CUDA_ARCH__
   {
     const long clashes = deex::StepLease::book().clashes;
     deex::Fragment one = deex::make_fragment(12, 6, deex::LorentzVector(0.0, 0.0, 0.0, deex::nuclear_mass(12, 6) + 40.0));
@@ -917,6 +919,7 @@ int main() {
     std::printf("  step buffer of 0 to 3 places: %d of 1600 refused by name, %d with other products\n", refused, wrong);
     if (refused < 800 || wrong != 0) { ++fails; }
   }
+#endif
 
   std::printf("%s\n", (fails == 0) ? "PASS" : "FAIL");
   return (fails == 0) ? 0 : 1;

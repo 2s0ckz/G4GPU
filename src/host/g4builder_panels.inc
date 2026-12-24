@@ -403,6 +403,14 @@ static void RunFromGui(App& a, int n_events) {
     return;
   }
 
+  // What the run manager will not run - a flux scorer of a model saved before V1132, a material whose fractions do not add up.
+  // It ends a program; here it must not take the model with it.
+  if (!a.run_manager->Refusal().empty()) {
+    a.status = "run refused: see the log";
+    Log("run refused: " + a.run_manager->Refusal());
+    return;
+  }
+
   // Which sources are in, and their shares.
   std::vector<int> live;
   double wsum = 0;

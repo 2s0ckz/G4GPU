@@ -673,6 +673,12 @@ class MaterialMessenger : public G4UImessenger {
     // P52: the cross-section type and the peaks G4HadronicProcess::BuildPhysicsTable gave each hadronic
     // process - the oracle of tests/test_hadron_lambda.cu (after a /run/beamOn; serial).
     fHadPeaks = new G4UIcmdWithoutParameter("/B1/had/peaks", this);
+    // V977: elastic, inelastic and capture of the neutron as processes of their own, which is what QBBC has again since 11.4: they have
+    // neither fault of G4NeutronGeneralProcess. Geant4 has no UI command for it.
+    fSeparate = new G4UIcmdWithoutParameter("/B1/had/neutronSeparate", this);
+    fSeparate->SetGuidance("G4HadronicParameters::SetEnableNeutronGeneralProcess(false).");
+    fSeparate->AvailableForStates(G4State_PreInit);
+    fSeparate->SetToBeBroadcasted(false);
     fHadPeaks->SetGuidance("Print CrossSectionType, TwoPeaksXS and EnergyOfCrossSectionMax.");
     fHadPeaks->AvailableForStates(G4State_Idle);
     fHadPeaks->SetToBeBroadcasted(false);
@@ -683,6 +689,7 @@ class MaterialMessenger : public G4UImessenger {
   }
   ~MaterialMessenger() override {
     delete fHadInt;
+    delete fSeparate;
     delete fHadPeaks;
     delete fTables;
     delete fFaultK;
@@ -709,6 +716,10 @@ class MaterialMessenger : public G4UImessenger {
     if (cmd == fFaultK) { gFaultKaonPreco = true; }
     if (cmd == fTables) { PrintMuonTables(); }
     if (cmd == fHadPeaks) { PrintHadronicPeaks(); }
+    if (cmd == fSeparate) {
+      G4HadronicParameters::Instance()->SetEnableNeutronGeneralProcess(false);
+      G4cout << "/B1/had/neutronSeparate: general process " << G4HadronicParameters::Instance()->EnableNeutronGeneralProcess() << G4endl;
+    }
     if (cmd == fHadInt) {
       const G4bool on = G4UIcmdWithABool::GetNewBoolValue(value);
       G4HadronicParameters::Instance()->SetEnableIntegralInelasticXS(on);
@@ -732,6 +743,7 @@ class MaterialMessenger : public G4UImessenger {
   G4UIcmdWithoutParameter* fFaultK = nullptr;
   G4UIcmdWithABool* fHadInt = nullptr;
   G4UIcmdWithoutParameter* fHadPeaks = nullptr;
+  G4UIcmdWithoutParameter* fSeparate = nullptr;
 };
 
 }  // namespace

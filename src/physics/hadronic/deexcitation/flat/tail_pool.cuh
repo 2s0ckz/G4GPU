@@ -200,6 +200,13 @@ struct BigWorkspaces {
   int n = 0;
   std::size_t bytes = 0;
 };
+inline BigWorkspaces give_back(const BigWorkspaces& b) {
+  cudaGetLastError();
+  cudaFree(b.arrays);
+  cudaFree(b.views);
+  cudaFree(b.busy);
+  return BigWorkspaces{};
+}
 inline BigWorkspaces build_big_workspaces(int n) {
   BigWorkspaces b;
   constexpr int kE = 4096, kR = 1024, kS = 512, kD = 1024, kQ = 1024;
@@ -208,11 +215,7 @@ inline BigWorkspaces build_big_workspaces(int n) {
   if (n <= 0 || cudaMalloc(&b.arrays, one * n) != cudaSuccess ||
       cudaMalloc(&b.views, sizeof(preco::PrecoWorkspace) * n) != cudaSuccess ||
       cudaMalloc(&b.busy, sizeof(int) * (n + 1)) != cudaSuccess) {
-    cudaGetLastError();
-    cudaFree(b.arrays);
-    cudaFree(b.views);
-    cudaFree(b.busy);
-    return BigWorkspaces{};
+    return give_back(b);
   }
   preco::PrecoWorkspace* v = new preco::PrecoWorkspace[n];
   for (int k = 0; k < n; ++k) {
@@ -230,9 +233,10 @@ inline BigWorkspaces build_big_workspaces(int n) {
     v[k].products = dp + kD;
     v[k].products_capacity = kQ;
   }
-  cudaMemcpy(b.views, v, sizeof(preco::PrecoWorkspace) * n, cudaMemcpyHostToDevice);
+  const bool filled = cudaMemcpy(b.views, v, sizeof(preco::PrecoWorkspace) * n, cudaMemcpyHostToDevice) == cudaSuccess &&
+                      cudaMemset(b.busy, 0, sizeof(int) * (n + 1)) == cudaSuccess;
   delete[] v;
-  cudaMemset(b.busy, 0, sizeof(int) * (n + 1));
+  if (!filled) { return give_back(b); }
   b.n = n;
   b.bytes = one * n + (sizeof(preco::PrecoWorkspace) + sizeof(int)) * n + sizeof(int);
   return b;

@@ -60,18 +60,21 @@ class G4UImanager {
       return 1;
     }
     char line[1024];
-    G4int errors = 0;
-    while (std::fgets(line, sizeof line, f) != nullptr) {
+    G4int rc = 0;
+    while (rc == 0 && std::fgets(line, sizeof line, f) != nullptr) {
       std::string s(line);
       const std::size_t hash = s.find('#');
       if (hash != std::string::npos) { s = s.substr(0, hash); }
       Trim(s);
       if (s.empty()) { continue; }
       if (verbose_ > 0) { Echo(s); }
-      errors += (ApplyCommand(s) != 0) ? 1 : 0;
+      rc = ApplyCommand(s);
+      // Drawing changes no result, and the viewer does not know every /vis command.
+      if (rc != 0 && s.rfind("/vis/", 0) == 0) { rc = 0; }
+      if (rc != 0) { Echo("***** Batch is interrupted!! ***** " + path + ": " + s); }
     }
     std::fclose(f);
-    return errors;
+    return rc;
   }
 
   /// The commands executed so far, for a GUI to show or replay.
@@ -83,6 +86,19 @@ class G4UImanager {
     while (a < b && std::isspace(static_cast<unsigned char>(s[a]))) { ++a; }
     while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) { --b; }
     s = s.substr(a, b - a);
+  }
+
+  /// Whether the words from @p first on begin with @p n whole numbers or, with @p integer, whole integers.
+  ///
+  /// atof takes "1,5", "6MeV" and a missing word without a sound, and atol reads 1e6 events as one.
+  static G4bool Numbers(const std::vector<std::string>& tok, std::size_t first, std::size_t n, G4bool integer = false) {
+    for (std::size_t i = first; i < first + n; ++i) {
+      if (i >= tok.size()) { return false; }
+      char* end = nullptr;
+      if (integer) { std::strtoll(tok[i].c_str(), &end, 10); } else if (!std::isfinite(std::strtod(tok[i].c_str(), &end))) { return false; }
+      if (end == tok[i].c_str() || *end != 0) { return false; }
+    }
+    return true;
   }
 
   static std::vector<std::string> Split(const std::string& s) {
@@ -165,8 +181,11 @@ inline G4int G4UImanager::ApplyCommand(const G4String& command_in) {
   }
   if (head == "/run/beamOn") {
     if (rm == nullptr) { Echo("no run manager"); return 1; }
-    const G4int n = (tok.size() > 1) ? static_cast<G4int>(std::atol(tok[1].c_str())) : 1;
-    rm->BeamOn(n);
+    if (tok.size() > 1 && !Numbers(tok, 1, 1, true)) { Echo("/run/beamOn: the number of events is no integer: " + tok[1]); return 1; }
+    const long long n = (tok.size() > 1) ? std::strtoll(tok[1].c_str(), nullptr, 10) : 1;
+    if (n < 0 || n > 2147483647LL) { Echo("/run/beamOn: " + tok[1] + " events do not fit one run (at most 2147483647)"); return 1; }
+    if (tok.size() > 2) { Echo("/run/beamOn: a macro for each event is refused: the events of a run are on the card all at once"); return 1; }
+    rm->BeamOn(static_cast<G4int>(n));
     return 0;
   }
   // ------------------------------------------------------------------ /random
@@ -190,7 +209,7 @@ inline G4int G4UImanager::ApplyCommand(const G4String& command_in) {
   // itself exactly on the next process, which is what reproducibility means here - but it does
   // not reproduce the run it would have got without the command.
   if (head == "/random/setSeeds" || head == "/random/setSeed") {
-    if (tok.size() < 2) { Echo("usage: /random/setSeeds <n> [<n>]"); return 1; }
+    if (!Numbers(tok, 1, std::max<std::size_t>(tok.size() - 1, 1), true)) { Echo("usage: /random/setSeeds <n> [<n>], integers"); return 1; }
     // `long` has 32 bits on Windows and atol stops at its end, so two large numbers would be one
     // seed. Each has to fit the 32-bit key word it becomes, and one that does not is refused.
     long long s[2] = {0, 0};
@@ -208,23 +227,29 @@ inline G4int G4UImanager::ApplyCommand(const G4String& command_in) {
     }
     return 0;
   }
-  if (head == "/random/resetEngineFrom" || head == "/random/saveThisRun"
-      || head == "/random/saveThisEvent" || head == "/random/setSavingFlag"
+  if (head == "/random/resetEngineFrom") {
+    Echo(head + " refused: there is no engine file here, and the run would not be the one that the file belongs to. A run is "
+                "repeated by its seeds: /random/setSeeds.");
+    return 1;
+  }
+  if (head == "/random/saveThisRun" || head == "/random/saveThisEvent" || head == "/random/setSavingFlag"
       || head == "/random/setDirectoryName") {
-    // Accepted and ignored: there is no engine state file to write or read. A run here is
-    // reproducible from its seed and its position in the stream, both of which are integers
+    // No result depends on it. A run is reproducible from its seed and its position in the stream, both of which are integers
     // the run manager already holds - see G4RunManager::SetRandomSeed.
+    Echo(head + ": no engine file is written here; a run is repeated by its seeds");
     return 0;
   }
 
   if (head == "/run/setCut") {
     if (rm == nullptr) { Echo("no run manager"); return 1; }
     G4double f = 1.0;
-    if (!unit_at(2, f)) { Echo("unknown unit in " + cmd); return 1; }
+    if (!unit_at(2, f) || !Numbers(tok, 1, 1)) { Echo("/run/setCut needs a length and a unit it knows: " + cmd); return 1; }
+    if (rm->IsInitialized()) { Echo("/run/setCut refused: the tables have been made with the cut of before /run/initialize"); return 1; }
     rm->SetCutValue(num(1) * f);
     return 0;
   }
   if (head == "/run/setBatchSize") {
+    if (!Numbers(tok, 1, 1, true)) { Echo("/run/setBatchSize needs an integer"); return 1; }
     if (rm != nullptr) { rm->SetBatchSize(static_cast<G4int>(num(1))); }
     return 0;
   }
@@ -239,7 +264,7 @@ inline G4int G4UImanager::ApplyCommand(const G4String& command_in) {
     //
     // These raise the per-event and per-step printout, and there is nothing here to raise: a
     // step happens inside a device kernel where a G4cout cannot be reached, which is the same
-    // reason G4UserTrackingAction is accepted and never called (see G4RunManager). Setting
+    // reason a G4UserTrackingAction is refused (see G4RunManager). Setting
     // them to 0, which is what every batch macro does, asks for silence and gets it; setting
     // them higher asks for output that does not exist.
     //
@@ -396,15 +421,26 @@ inline G4int G4UImanager::ApplyGunCommand(G4ParticleGun* gun, const G4String& cm
            "and this port transports ground states only - use /gun/ion Z A [Q].");
       return 1;
     }
+    // How many numbers a command needs. Geant4 puts the gun's present value where one is missing; here a missing or unreadable
+    // number was zero until V1133, so that `/gun/position 0 0` moved the gun to z = 0.
+    static const struct { const char* name; std::size_t n; } kNumbers[] = {
+        {"/gun/energy", 1}, {"/gun/position", 3}, {"/gun/direction", 3}, {"/gun/beamRectangular", 2}, {"/gun/beamElliptical", 2},
+        {"/gun/angularSpread", 1}, {"/gun/isotropicShell", 1}, {"/gun/volumeBox", 3}};
+    for (const auto& k : kNumbers) {
+      if (head == k.name && !Numbers(tok, 1, k.n)) { Echo(head + " needs " + std::to_string(k.n) + " number(s): " + cmd); return 1; }
+    }
+    // Without a unit a number means what it means in Geant4: G4ParticleGunMessenger takes GeV and cm. (Until V1133 it was MeV and mm.)
     if (head == "/gun/energy") {
-      G4double f = MeV;
-      if (!unit_at(2, f)) { Echo("unknown unit in " + cmd); return 1; }
+      G4double f = GeV;
+      if (tok.size() > 2 && !UnitFactor(tok[2], f)) { Echo("unknown unit in " + cmd); return 1; }
+      if (tok.size() == 2) { Echo("/gun/energy without a unit is in GeV, as in Geant4"); }
       gun->SetParticleEnergy(num(1) * f);
       return 0;
     }
     if (head == "/gun/position") {
-      G4double f = mm;
-      if (!unit_at(4, f)) { Echo("unknown unit in " + cmd); return 1; }
+      G4double f = cm;
+      if (tok.size() > 4 && !UnitFactor(tok[4], f)) { Echo("unknown unit in " + cmd); return 1; }
+      if (tok.size() == 4) { Echo("/gun/position without a unit is in cm, as in Geant4"); }
       gun->SetParticlePosition(G4ThreeVector(num(1) * f, num(2) * f, num(3) * f));
       return 0;
     }
@@ -413,6 +449,7 @@ inline G4int G4UImanager::ApplyGunCommand(G4ParticleGun* gun, const G4String& cm
       return 0;
     }
     if (head == "/gun/number") {
+      if (!Numbers(tok, 1, 1, true)) { Echo("/gun/number needs an integer: " + cmd); return 1; }
       gun->SetNumberOfParticles(static_cast<G4int>(num(1)));
       return 0;
     }
@@ -430,7 +467,7 @@ inline G4int G4UImanager::ApplyGunCommand(G4ParticleGun* gun, const G4String& cm
     }
     if (head == "/gun/angularSpread") {
       G4double f = deg;
-      if (!unit_at(2, f)) { Echo("unknown unit in " + cmd); return 1; }
+      if (tok.size() > 2 && !UnitFactor(tok[2], f)) { Echo("unknown unit in " + cmd); return 1; }
       gun->SetAngularSpread(num(1) * f);
       return 0;
     }
