@@ -264,6 +264,16 @@ const Beam kMetalBeams[] = {
     {"ion", 1200, 40, 101, 1, 0.3, 6, 12}, {"ion", 1800, 40, -699, 1, 2000, 6, 12}, {"ion", 16800, 30, -5, 1, 0.3, 26, 56},
     {"ion", 16800, 30, -699, 1, 2000, 26, 56}, {"anti_proton", 100, 40, -5, 1}, {"anti_proton", 50, 40, -699, 1, 2000},
     {"pi+", 20000, 60, -5, 1}, {"kaon-", 20000, 60, -5, 1}, {"proton", 50000, 60, -5, 1}, {"proton", 50000, 40, -699, 1, 2000}};
+/// The charged hyperons and the antinuclei (V1077), a recording of their own, in either set of materials.
+const Beam kStrangeBeams[] = {
+    {"sigma+", 200, 80, -5, 1}, {"sigma+", 1000, 80, -5, 1}, {"sigma+", 20, 60, 1, 0.5}, {"sigma-", 200, 80, -5, 1}, {"sigma-", 1000, 60, 101, 1},
+    {"sigma-", 20, 60, 1, 0.5}, {"xi-", 300, 80, -5, 1}, {"xi-", 3000, 80, -5, 1}, {"xi-", 20, 60, 1, 0.5}, {"omega-", 400, 80, -5, 1},
+    {"omega-", 3000, 80, -5, 1}, {"omega-", 20, 60, 1, 0.5}, {"anti_sigma+", 300, 80, -5, 1}, {"anti_sigma+", 3000, 80, -5, 1},
+    {"anti_sigma-", 300, 80, -5, 1}, {"anti_sigma-", 3000, 80, -5, 1}, {"anti_xi-", 1000, 80, -5, 1}, {"anti_xi-", 30, 60, 1, 0.5},
+    {"anti_omega-", 1000, 80, -5, 1}, {"anti_omega-", 30, 60, 1, 0.5}, {"anti_deuteron", 200, 60, -5, 1}, {"anti_deuteron", 2000, 60, -5, 1},
+    {"anti_deuteron", 20, 60, 1, 0.5}, {"anti_deuteron", 200, 40, 0, 1, 2000}, {"anti_triton", 300, 60, -5, 1}, {"anti_triton", 3000, 60, -5, 1},
+    {"anti_triton", 20, 60, 1, 0.5}, {"anti_He3", 600, 60, -5, 1}, {"anti_He3", 3000, 60, -5, 1}, {"anti_He3", 60, 60, 1, 0.5},
+    {"anti_alpha", 800, 60, -5, 1}, {"anti_alpha", 4000, 60, -5, 1}, {"anti_alpha", 60, 60, 1, 0.5}, {"anti_alpha", 800, 40, 0, 1, 2000}};
 const Beam* g_beam = &kBeams[0];
 
 class Gun : public G4VUserPrimaryGeneratorAction {
@@ -326,10 +336,11 @@ class Stepping : public G4UserSteppingAction {
 int main(int argc, char** argv) {
   G4Random::setTheEngine(&g_tape);
   G4RunManager run;
-  const bool metals = argc > 2 && std::string(argv[2]) == "metals";
+  const std::string mode = argc > 2 ? argv[2] : "";
+  const bool strange = mode == "strange" || mode == "strange_metals", metals = mode == "metals" || mode == "strange_metals";
   if (metals) { g_names = kMetals; }
   run.SetUserInitialization(new Block);
-  run.SetUserInitialization(make_qbbc(argc > 2 && std::string(argv[2]) == "repair"));
+  run.SetUserInitialization(make_qbbc(mode == "repair"));
   run.SetUserAction(new Gun);
   run.SetUserAction(new Tracking);
   run.SetUserAction(new Stepping);
@@ -343,8 +354,13 @@ int main(int argc, char** argv) {
   }
   std::fprintf(g_out, ",tlimit_pre,safety,tlimit_post,range,process,status,length,deposit,energy_post,qx,qy,qz,vx,vy,vz,n_limit,"
                       "n_scatter,n_loss,n_post,track_status,secondaries,e1,x1,y1,z1,e2,x2,y2,z2,e_along,ax,ay,az,computed_ioni\n");
-  for (const char* pn : {"proton", "anti_proton", "pi+", "pi-", "kaon+", "kaon-", "mu+", "mu-", "deuteron", "triton", "He3", "alpha",
-                         "GenericIon"}) {
+  std::vector<const char*> names = {"proton", "anti_proton", "pi+", "pi-", "kaon+", "kaon-", "mu+", "mu-", "deuteron", "triton", "He3", "alpha",
+                                    "GenericIon"};
+  if (strange) {
+    names = {"sigma+", "sigma-", "xi-", "omega-", "anti_sigma+", "anti_sigma-", "anti_xi-", "anti_omega-", "anti_deuteron", "anti_triton",
+             "anti_He3", "anti_alpha"};
+  }
+  for (const char* pn : names) {
     auto* pm = G4ParticleTable::GetParticleTable()->FindParticle(pn)->GetProcessManager();
     const G4ProcessVector* pv = pm->GetProcessList();
     Processes g;
@@ -385,6 +401,7 @@ int main(int argc, char** argv) {
   }
   std::vector<Beam> beams(std::begin(kBeams), std::end(kBeams));
   if (metals) { beams.assign(std::begin(kMetalBeams), std::end(kMetalBeams)); }
+  if (strange) { beams.assign(std::begin(kStrangeBeams), std::end(kStrangeBeams)); }
   for (const Beam& b : beams) {
     g_beam = &b;
     g_kind.clear();

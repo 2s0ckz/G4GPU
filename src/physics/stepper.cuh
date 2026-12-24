@@ -2165,7 +2165,9 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
                - s.hadron_range->energy_from_range_for(
                      mm, h, mat, fmax(range - step_len, real_t(0)), e_before);
       }
-      loss = fmin(fmax(loss, real_t(0)), e_before);
+      // Not held above 0, for Geant4 does not until the energy is set: where 11.1.1's range table of a negative hadron runs backwards
+      // (problem 2531, V1057; G4GPU_LOSS_TABLES=11.1.1) the inversion gives more energy than the track has, and it leaves with that (V1077).
+      loss = fmin(loss, e_before);
 
       // ---- P26: "Corrections, which cannot be tabulated" - `currentModel->CorrectionsAlongStep`
       // under `if(isIon)`, where `AlongStepDoIt` calls it: on the mean loss, before the
@@ -2174,7 +2176,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
       // (`em::ion_corrections_along_step`).
       if (h.is_real_ion() || em::uses_dynamic_effective_charge(type)) {
         loss = em::ion_corrections_along_step<real_t>(mm, h, e_before, loss);
-        loss = fmin(loss, e_before);
+        loss = fmin(fmax(loss, real_t(0)), e_before);
       }
 
       // ---- energy-loss fluctuations.
@@ -2221,9 +2223,10 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
           loss = em::sample_fluctuation(mm, pd, e_before, tcut, tmax, step_len, loss,
                                         pd.charge * pd.charge, rng);
         }
-        loss = fmin(fmax(loss, real_t(0)), e_before);
+        loss = fmin(loss, e_before);
       }
       e_after = e_before - loss;
+      loss = fmax(loss, real_t(0));  // `finalT = preStepKinEnergy - eloss`, and only then `eloss = std::max(eloss, 0.0)`
     }
 
     // ---- nuclear stopping, G4NuclearStopping::AlongStepDoIt.

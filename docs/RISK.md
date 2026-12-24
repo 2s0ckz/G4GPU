@@ -25456,3 +25456,24 @@ The step functions run on the host here; the card's are the host's by V1129.
 elastic target from other sums, 1,485 and 1,199; the capture's from the elastic table, 280 and 98; no delay at rest, all 161 neutrons at rest (80 of them born so) and 20 of each other;
 the
 order of elastic and inelastic turned; no decay at rest, all 161. Not compiled for the card.
+
+### V1077: 11.1.1's tables hand a slowing negative hadron energy, and the port kept it from it; whole steps of the charged hyperons and the antinuclei are Geant4's (P52)
+
+**The comparison.** The recorder and the test of V1066, with sigma+-, xi-, omega-, their antiparticles, anti-deuteron, anti-triton, anti-He3 and
+anti-alpha of 20 MeV to 4 GeV, in water and bone and in lead, aluminium and polyethylene (`hadron_steps_strange.csv`, `hadron_steps_strange_metals.csv`,
+11.1.1's loss tables). 18,909 steps: process, status, length, place, direction, loss, delta electrons, counts of random numbers, the energies the integral approach
+keeps, whether the elastic or the inelastic interaction happens. Lengths to 6e-9, energies to 2e-8. **One step differed, and it was the port's fault.** What a step at
+rest does is not in the recording (V1075 has the delays), nor what the reactions make.
+
+**The one.** An anti-triton of 176.23 MeV crossed 0.95 mm of bone and left with 176.27 MeV. Geant4's problem 2531 (V1057) makes the range and the inverse range of a negative
+particle disagree, and for some short steps the inversion returns more energy than the track had. `G4VEnergyLossProcess::AlongStepDoIt` takes `finalT = preStepKinEnergy -
+eloss` with that negative loss, and after it `eloss = std::max(eloss, 0.0)`: the track gains, the deposit is 0. The port held the loss at 0 first. Now it does as
+Geant4 (`step_hadron`); an ion's loss is held at 0 before the fluctuation, as there.
+
+**Who and how much** (scan of the tables: 1 to 1000 MeV on the proton's scale, steps of 0.2% to 20% of the range that lose more than 1%): every negative hadron, antinucleus and
+the mu-, at 1 to 120 MeV, 0.4 to 1.1% of those steps, a gain of at most 0.12% of the energy (0.31% in air). **Only with `G4GPU_LOSS_TABLES=11.1.1`; with the
+repaired tables, the default, none.** So it touches the sweep's and the gate's rows of pi-, K-, mu- and antiprotons against plain 11.1.1, by my estimate (1% of steps times half
+the largest gain, some tens of steps) by 1e-4 of the energy or less; not measured. `step_lepton` still holds the loss at 0 first: its tables do not have the fault.
+
+**It can fail.** The loss held at 0 again: that step. The anti-triton's cross section for the anti-deuteron: 258 steps. The hyperons' factor 0.88 as 0.99: 171 at least.
+The omega's mass 1 MeV off: 640 at least. The 107,546 steps of V1066 stay at 0 different. Not compiled for the card.
