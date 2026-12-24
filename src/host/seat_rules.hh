@@ -13,6 +13,18 @@
 
 namespace g4gpu::seats {
 
+/// The table that takes an event's deposits in place of the score rows (P63's `EmitterBooks::by_event`), or null; null as well while the
+/// books have no such field. The host side of the seats adds, reads and empties the rows themselves and knows no table yet, so a
+/// deposit of its own would be lost in them without a word: the seats refuse the two together (SeatEngine::refused).
+template <typename Books>
+auto event_table_of(const Books& b, int) -> decltype(static_cast<const void*>(b.by_event)) {
+  return b.by_event;
+}
+template <typename Books>
+const void* event_table_of(const Books&, long) {
+  return nullptr;
+}
+
 /// The generator's key of a primary: from all 64 bits of its serial. The hybrid's serials are
 /// (event << 24) | track, so their low 32 bits hold 8 bits of the event number and no more: a key made of
 /// those alone repeats every shower after 256 events, and the error printed is then far too small. The high half is

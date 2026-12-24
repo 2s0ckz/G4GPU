@@ -936,6 +936,19 @@ struct BreakingTable : toy::ToyTable {
   }
 };
 
+/// Books with a table by event are seen, and books without the field are not taken for one.
+void EventTableIsSeen() {
+  struct Rows {
+    double* score = nullptr;
+  } rows;
+  struct Sums {
+    const Rows* by_event = nullptr;
+  } sums;
+  Check(event_table_of(rows, 0) == nullptr && event_table_of(sums, 0) == nullptr, "score rows are no table by event");
+  sums.by_event = &rows;
+  Check(event_table_of(sums, 0) == &rows, "a table by event is seen, and the seats refuse it");
+}
+
 /// A sum that is not a number is found when an event's scores are read, after the last beat that touched it: the event must
 /// not be handed out, not even until the next beat finds the table broken.
 struct BadSum : toy::ToyTable {
@@ -1378,6 +1391,7 @@ void Waiting() {
     Check(none + none2 == 0, "with the voice off nothing is said");
   }
   Threads();
+  EventTableIsSeen();
   SumsAreLookedAt();
   StopsWakeEverybody();
   Stuck();
@@ -1459,6 +1473,7 @@ int main(int argc, char** argv) {
   }
   if (argc > 1 && std::string(argv[1]) == "stop") {
     g_talk = argc > 2;
+    EventTableIsSeen();
     SumsAreLookedAt();
     StopsWakeEverybody();
     return g_fails;

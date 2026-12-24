@@ -79,6 +79,15 @@ struct SeatEngine {
     if (threads < 1) { return "the threads a block"; }
     return nullptr;
   }
+  /// What was lent and must not be, or null.
+  const char* refused() const {
+    if (seats::event_table_of(books, 0) != nullptr) {
+      return "the scores go to a table by event (EmitterBooks::by_event). The seat scheduler adds the deposits of reactions given to the "
+             "host, and reads and empties an event's sums, in the score rows only (SeatTable::flush_deposits, scores and clear_event). "
+             "Use the two-copy loop or the score rows";
+    }
+    return nullptr;
+  }
 };
 
 /// `G4GPU_LOOP_PROFILE=1`: the time of each part of a beat by CUDA events, as the two-copy loop's own profile
@@ -209,6 +218,10 @@ class SeatTable final : public seats::Table {
       : e_(e), tune_(tune), keyed_(seat_env("G4GPU_SORT_KEYS", 1)) {
     if (const char* what = e_.missing()) {
       std::printf("\nFATAL: the seat table was not given %s.\n", what);
+      seats::leave(3);
+    }
+    if (const char* what = e_.refused()) {
+      std::printf("\nFATAL: %s.\n", what);
       seats::leave(3);
     }
     G4GPU_CUDA_CHECK(cudaGetDevice(&device_));

@@ -25069,7 +25069,7 @@ from the source; the last column is what has to show it on the card, and nothing
 
 A step whose reaction goes to a host's thread is booked by the host side of the table and not by a kernel. That side now names row and event
 instead of an address, so that a table by event (P63's `add_to_score`) can take it: IT DOES NOT CALL THAT FUNCTION YET, for it is on
-another branch. It adds nothing to a voxel, and shows the step to no hook of a user's; both exist only in a standalone run, where no
+another branch. Until that place, `scores` and `clear_event` know the table, the seats refuse to start with one, by name. It adds nothing to a voxel, and shows the step to no hook of a user's; both exist only in a standalone run, where no
 reaction goes to a host. The hybrid scores by event or by deposit, and may not read the voxel sum of the engine.
 
 A track that keeps its seat is written back by `TrackBuffer::put_moved` alone. tests/test_track_put.cu gives every field of a TrackState a
