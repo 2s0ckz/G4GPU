@@ -841,7 +841,20 @@ struct TrackBuffer {
       species[own] = kFreeSeat;
       return;
     }
-    if (grants.counted() && !alive && lose_now(grants.books, 2)) { return; }
+    if (grants.counted() && !alive && lose_now(grants.books, 2)) {
+      // To keep its seat is, in a flowing launch, to take a place at the head: after one that takes every track the old
+      // places are outside the table, and a word left there is no track.
+      if (flows) {
+        TrackState<real_t> u = t;
+        u.volume = t.volume < 0 ? 0 : t.volume;
+        const int s = atomicAdd(count, 1);
+        if (s < capacity) {
+          put_birth(s, u);
+          put_moved(s, u);
+        }
+      }
+      return;
+    }
     if (flows && alive && lose_now(grants.books, 4)) {
       species[own] = kFreeSeat;
       atomicAdd(count, 1);

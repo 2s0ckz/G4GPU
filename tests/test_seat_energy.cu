@@ -6,6 +6,9 @@
 // must hold event by event. Nuclear reactions are off: they have binding energies in the balance. Pair production
 // needs no term: its e+ either annihilates, which gives the 2 m back, or leaves and is counted.
 //
+// EVERY volume is scored: a step's deposit is computed only where a scorer asks for it. With B1, which scores
+// one volume, half of the energy was "missing" with nothing lost.
+//
 //   test_seat_energy [events]
 #include <cmath>
 #include <cstdio>
@@ -20,6 +23,35 @@ using namespace g4gpu;
 
 namespace {
 void Set(const char* name, const char* value) { _putenv_s(name, value); }
+
+/// Water with a lead block in it, in air.
+class Block : public G4VUserDetectorConstruction {
+ public:
+  G4VPhysicalVolume* Construct() override {
+    auto* nist = G4NistManager::Instance();
+    const char* const name[3] = {"World", "Water", "Lead"};
+    const char* const material[3] = {"G4_AIR", "G4_WATER", "G4_Pb"};
+    const double half[3][2] = {{12 * cm, 18 * cm}, {10 * cm, 14 * cm}, {4 * cm, 1 * cm}};
+    G4VPhysicalVolume* placed[3] = {};
+    for (int i = 0; i < 3; ++i) {
+      volume_[i] = new G4LogicalVolume(new G4Box(name[i], half[i][0], half[i][0], half[i][1]),
+                                       nist->FindOrBuildMaterial(material[i]), name[i]);
+      placed[i] = new G4PVPlacement(nullptr, G4ThreeVector(), volume_[i], name[i], i > 0 ? volume_[i - 1] : nullptr, false,
+                                    0, true);
+    }
+    return placed[0];
+  }
+  void ConstructSDandField() override {
+    for (G4LogicalVolume* v : volume_) {
+      auto* det = new G4MultiFunctionalDetector(v->GetName() + "SD");
+      det->RegisterPrimitive(new G4PSEnergyDeposit("edep"));
+      SetSensitiveDetector(v, det);
+    }
+  }
+
+ private:
+  G4LogicalVolume* volume_[3] = {};
+};
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -27,7 +59,8 @@ int main(int argc, char** argv) {
   for (const char* v : {"G4GPU_PHOTON_NUCLEAR", "G4GPU_ELECTRO_NUCLEAR", "G4GPU_MUON_NUCLEAR"}) { Set(v, "0"); }
   Set("G4GPU_SCHED", "seats");
   auto* rm = new G4RunManager;
-  if (!scenes::Install("B1", rm)) { return 1; }
+  if (!scenes::Install("B1", rm)) { return 1; }  // its gun and its cut; the geometry is replaced below
+  rm->SetUserInitialization(new Block);
   rm->Initialize();
   auto& engine = rm->GetEngine();
 

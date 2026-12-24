@@ -239,13 +239,15 @@ __global__ void seat_seed(TrackBuffer<real_t> t, SeatGrants g, geom::Geometry<re
 
 /// Moves tracks between buffers, or inside one: from [from, from + n), or from the places `list` names, to
 /// the granted places. `vacate` frees where they were. Their event counts them already. What a step tried and
-/// given back had asked for goes along: it says that the step is booked.
+/// given back had asked for goes along: it says that the step is booked. An empty seat brings nothing: copied, it would be
+/// counted as a track and the ledger would close over the one that is missing.
 template <typename real_t>
 __global__ void seat_move(TrackBuffer<real_t> src, const int* list, int from, bool vacate,
                           TrackBuffer<real_t> dst, SeatGrants g, int n, int mark) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= n) { return; }
   const int a = (list != nullptr) ? list[i] : from + i;
+  if (src.species[a] < 0) { return; }
   const int b = g.seat(g.first + i);
   TrackState<real_t> t;
   src.load(a, t);

@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <string>
 
 namespace {
@@ -67,6 +68,15 @@ const Case kCases[] = {
     {27, "a product on its way into the table", RARE "-way 0", "", true},
 };
 
+
+int Run(const char* command, std::string* said) {
+  FILE* p = _popen((std::string(command) + " 2>&1").c_str(), "r");
+  if (p == nullptr) { return -1; }
+  char line[1024];
+  while (std::fgets(line, sizeof line, p) != nullptr) { *said += line; }
+  return _pclose(p);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -84,6 +94,7 @@ int main(int argc, char** argv) {
     _putenv_s("G4GPU_INTERACTION_SLOTS", "128");
   }
   int bad = 0, at = -1;
+  std::map<std::string, bool> pairs;
   for (const Case& c : kCases) {
     if (++at != only && only >= 0) { continue; }
     if (c.nuclear && !nuclear) { continue; }
@@ -93,19 +104,26 @@ int main(int argc, char** argv) {
     _putenv_s("G4GPU_SEATS_LOSE", std::to_string(c.lose).c_str());
     if (!name.empty()) { _putenv_s(name.c_str(), further.c_str() + eq + 1); }
     std::string said;
-    int code = -1;
-    if (FILE* p = _popen((std::string(c.run) + " 2>&1").c_str(), "r")) {
-      char line[1024];
-      while (std::fgets(line, sizeof line, p) != nullptr) { said += line; }
-      code = _pclose(p);
+    int code = Run(c.run, &said);
+    // The same run with nothing lost. A stop says nothing about the loss if the run fails without it too.
+    bool sound = true;
+    if (c.lose != 0) {
+      const std::string key = std::string(c.run) + c.set;
+      if (pairs.find(key) == pairs.end()) {
+        _putenv_s("G4GPU_SEATS_LOSE", "0");
+        std::string pair;
+        pairs[key] = Run(c.run, &pair) == 0 && pair.find("all passed") != std::string::npos;
+      }
+      sound = pairs[key];
     }
     if (!name.empty()) { _putenv_s(name.c_str(), ""); }
     const std::size_t found = said.find(c.says);
     const bool good = c.lose == 0 ? (code == 0 && said.find("all passed") != std::string::npos)
-                                  : (code != 0 && found != std::string::npos);
+                                  : (sound && code != 0 && found != std::string::npos);
     std::string text = found == std::string::npos ? "exit " + std::to_string(code)
                                                   : said.substr(found, said.find('\n', found) - found);
-    std::printf("%s %2d lost: %s: %s\n", good ? "ok  " : "FAIL", at, c.what, text.c_str());
+    std::printf("%s %2d lost: %s: %s%s\n", good ? "ok  " : "FAIL", at, c.what, text.c_str(),
+                c.lose == 0 ? "" : (sound ? " | without the loss: passes" : " | WITHOUT THE LOSS IT FAILS TOO"));
     std::fflush(stdout);
     if (!good) { ++bad; }
   }
