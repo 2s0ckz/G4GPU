@@ -1,0 +1,126 @@
+# What a program can call, and what it does
+
+Every class and setter of `src/g4` that a program written for Geant4 can call, looked at once for calls that are taken and change nothing (docs/RISK.md V1131 to
+V1134). Three kinds are allowed:
+
+- **works**: as in Geant4 11.1.1, or the difference stands in the line;
+- **refuses**: the program ends with code 2, the name of the call and what to use instead. What `Initialize()` finds ends it at the run (`G4RunManager::Refusal`);
+- **no effect**: taken, and no result depends on it.
+
+What is not in the headers does not compile, which nobody can miss. That is the case for `G4UserLimits` and the step limiter, `G4Region` and `G4ProductionCuts`, `G4FieldManager` and every field,
+`G4SDParticleFilter` and `SetFilter`, `G4VUserTrackInformation` and its kin, `G4PSPassageCellCurrent` and every other scorer that is not named here, `G4GeneralParticleSource`,
+a gun's `SetParticleTime` and `SetParticlePolarization`, a `ConstructProcess` or `ConstructParticle` of the user's own (both are final), and replicas and parameterised volumes.
+Commands that are not in the last table are refused by name, and a macro stops there.
+
+**Rule for a new class:** it gets its line here, and a line without a test in the last column says why none is needed.
+
+## Known differences
+
+| what | how large | when it goes |
+|---|---|---|
+| the dose of a volume that has daughters, or that others overlap | the energy over the mass of the part that is the volume's own. Geant4 divides by the whole solid, so its dose is smaller by that share. The run prints the mass | stays |
+| a dose over several volumes, or several copies of one | one dose, all energy over all mass; Geant4 keeps the copy numbers apart | with more slots a volume |
+| the numbers of events in the engine's messages and in step records | they count primaries where an event has several; the run says so | next version |
+
+## The run
+
+| call | what it does | test |
+|---|---|---|
+| `G4RunManager::Initialize`, `BeamOn(n)`, `SetUserInitialization`, `SetUserAction` (generator, run, event, stepping) | work. No physics list means QBBC (Geant4 refuses) | test_surface, test_gun_run |
+| `SetUserInitialization` and `SetProcesses` after `Initialize` | refuse | test_surface |
+| `BeamOn(n, macro, n_select)` | refuses a macro | test_surface |
+| `G4UserTrackingAction`, `G4UserStackingAction` | refuse | test_surface |
+| `G4UserSteppingAction` | one aggregated step an event for each scored volume, not single steps (`G4Step.hh`); refuses without a scored volume. Single steps: `G4VUserDeviceSteppingAction` | test_surface, test_step_hook |
+| `G4UserEventAction`, `G4Event` | number of the event. An event of several primaries is one event. Its vertices are there in `GeneratePrimaries` only, and refuse later | test_gun_run, test_surface |
+| `G4VUserActionInitialization::BuildForMaster` | not called, as in a Geant4 program without threads | - |
+| `G4RunManagerFactory::CreateRunManager(type, ...)`, `/run/numberOfThreads` | no effect: there is one kind of run | - |
+| `SetVerboseLevel`, `SetPrintProgress`, `SetRandomNumberStore` | no effect: text and files only | - |
+| `G4Run`, `G4Accumulable`, `G4AccumulableManager` | work; `Merge` has nothing to merge | the B1 runs |
+
+## The primaries
+
+| call | what it does | test |
+|---|---|---|
+| `G4ParticleGun(n)`, `SetNumberOfParticles` | works | test_gun_run |
+| position, direction, energy, definition | work | test_gun_run, test_ion_gun |
+| `SetParticleCharge`, the Q of `/gun/ion` | no effect, in Geant4 neither: only a field reads it (V274) | - |
+| `G4PrimaryVertex(position, t0)`, several vertices an event | work | test_gun_run |
+| `G4PrimaryParticle` | works, without polarisation and preassigned decay (not there) | test_gun_run |
+| the gun's own beams (rectangular, elliptical, isotropic, angular spread, spectrum file) | this program's, not Geant4's | test_gun_position, test_gun_run |
+| `G4Random::setTheEngine`, `setTheSeed`, `setTheSeeds` | work; every engine is one Mersenne twister, whatever its name | test_surface |
+
+## Materials, solids, volumes
+
+| call | what it does | test |
+|---|---|---|
+| `G4NistManager::FindOrBuildMaterial`, `FindOrBuildElement` | work; an unknown name ends the program | the NIST tests |
+| `G4Material(name, z, a, density)`, `AddElement` | work, with Geant4's density effect (V1134) | test_own_materials, test_surface |
+| `G4Element` with a molar mass of its own | works. Its nuclei stay the natural isotopes, as in Geant4 | test_own_materials |
+| `AddMaterial`, the same element twice | work | test_own_materials |
+| temperature and pressure of a gas | work: they move the density effect | test_own_materials |
+| the `a` of `G4Material(name, z, a, density)` | no effect, in Geant4 neither: both take the NIST element | test_own_materials |
+| elements by atoms and by mass together, a mass fraction outside 0 to 1, a molar mass below Z | refused, as in Geant4 | test_surface |
+| mass fractions that do not add up to 1 | scaled, with a note, as in Geant4 | test_surface |
+| an own material under a NIST name | refused: Geant4 would mix the two | test_surface |
+| the units and constants of `G4SystemOfUnits.hh`, `G4PhysicalConstants.hh` | the same numbers | test_own_materials |
+| `ncomponents` of a material | no effect: the list is as long as what was added | - |
+| the solids of `G4Solids.hh`, the booleans, `G4TessellatedSolid` | work | the solids' tests |
+| `G4PVPlacement(..., pMany, copy, pSurfChk)` | `pMany` is not used in Geant4 either; `pSurfChk` only looks for overlaps there, here the builder does it | - |
+| `G4LogicalVolume::GetMass(forced, propagate)` | works, with the daughters | test_own_materials |
+| `SetVisAttributes`, `G4Colour`, the vis manager | no effect on a result | - |
+| `CADMesh` `SetReverse` | no effect: inside is found by counting crossings | - |
+| `CADMesh` `GetSolid(name)` | refuses: a file is one solid here | test_surface |
+
+## Physics
+
+| call | what it does | test |
+|---|---|---|
+| `QBBC` | works | the physics tests |
+| any other `G4VUserPhysicsList` or `G4VModularPhysicsList`, `RegisterPhysics` of a constructor that is not there, `G4EmStandardPhysics_option4` | refused | test_surface |
+| `SetDefaultCutValue`, `SetCutValue`, `/run/setCut` | one cut for gamma, e-, e+ and proton; refuse four that differ, and a cut after `Initialize` | test_surface |
+| `SetCutsWithDefault`, `DumpCutValuesTable` | no effect: the first repeats the default, the second prints | - |
+| `G4EmParameters::SetUseICRU90Data` | works; refused at the run if it was changed after `Initialize` | test_icru90, test_surface |
+
+## Scorers
+
+| call | what it does | test |
+|---|---|---|
+| `G4PSEnergyDeposit` | MeV | test_surface |
+| `G4PSDoseDeposit` | Gy: the energy over the mass of its volumes. Over several volumes that is one dose; Geant4 keeps each copy number apart | test_surface |
+| `G4PSEnergyDeposit3D` | MeV a cell of a `G4VoxelGrid` | test_voxel_scoring |
+| `G4PSTrackLength`, `G4PSCellFlux`, `G4PSNofStep`, `kFlatSurfaceFlux` | refused | test_surface |
+| several scorers of one detector, several detectors of one volume (`G4MultiSensitiveDetector`), one detector on several volumes | work | test_surface |
+| `Accept` (this program's filter) | the event's sum in the scorer's own quantity | test_gun_run, test_surface |
+| a `G4VSensitiveDetector` of the user's own | refused: `ProcessHits` cannot be called | test_surface |
+| `SetSensitiveDetector(name, sd)` where several volumes have the name | refused without `multi`, as in Geant4 | test_surface |
+
+## `G4Step`, as the stepping action has it
+
+| call | what it does | test |
+|---|---|---|
+| `GetTotalEnergyDeposit`, the volume of `GetPreStepPoint()->GetTouchableHandle()` | the event's energy in that volume | test_surface |
+| `GetStepLength`, `GetDeltaTime`, `GetTrack`, `GetPostStepPoint`, a point's position, energy and time | refuse | test_surface |
+| a touchable's mother; copy number and translation where the volume has several placements | refuse | test_surface |
+
+## Commands
+
+| command | what it does |
+|---|---|
+| `/run/initialize`, `/run/beamOn`, `/control/execute`, `/control/echo`, `/random/setSeeds`, `/gun/particle`, `/gun/energy`, `/gun/position`, `/gun/direction`, `/gun/number`, `/gun/ion` | as in Geant4; a number that is missing or cannot be read is refused, a missing unit is Geant4's (GeV, cm) and is printed |
+| `/run/setCut` | works before `/run/initialize`, refused after it |
+| `/random/resetEngineFrom` | refused |
+| `/random/setSavingFlag`, `saveThisRun`, `saveThisEvent`, `setDirectoryName`, `/control/saveHistory` | no effect; they say that no file is written |
+| every `verbose`, `/run/printProgress`, `/run/numberOfThreads` | no effect |
+| `/vis/...` | to the viewer; one that fails does not stop a macro |
+| `/run/setBatchSize`, `/gun/spectrum`, `/gun/beamRectangular` and the gun's other beams | this program's own |
+
+## What the refused scorers need in the kernels
+
+For the next build of all units. The stepping kernels add `edep` to the one slot of a volume, and only there.
+
+- **Track length**: the true length of every step in the volume, of neutral particles too and of steps without a deposit. Those reach no scoring code today.
+- **Cell flux**: the same number, divided by the volume on the host. It needs nothing more in the kernels.
+- **Number of steps**: 1 a step. Comparable with Geant4 only where the port ends its steps at the same places; that is to be tested first.
+- **More than one slot a volume** (energy, length, count): a mask of the wanted ones beside the slot, `G4Flatten` and `G4SDManager::SlotFor`, so that a volume that scores energy alone pays nothing.
+- **Filters by particle and energy** (`G4SDParticleFilter`): a mask of species a slot. The step tally does it today.
+- With it: a cut for each of the four particles.

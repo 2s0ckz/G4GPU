@@ -33,6 +33,9 @@ cat > "$HT_OUT/shim.h" <<'H'
 #define __global__
 #endif
 template <typename T, typename V> inline T atomicAdd(T* p, V v) { const T o = *p; *p = T(*p + v); return o; }
+// core/stop.cuh has it for nvcc alone; host/pe_upload.cuh names it, and a test that reads the engine's header reads that.
+#include <cstdlib>
+namespace g4gpu { [[noreturn]] inline void exit_after_cuda_error(int code) { std::exit(code); } }
 H
 one() {
   local t=$1 w o rc; w=$(cygpath -w "$HT_TREE"); o=$(cygpath -w "$HT_OUT")

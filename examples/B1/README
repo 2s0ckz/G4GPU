@@ -76,8 +76,8 @@ Two smaller ones, both consequences of running on a GPU rather than a CPU:
   Geant4's B1 draws two random numbers there to spread the beam; here the spread is set on the
   gun as a distribution (`SetBeamCrossSectionRectangular`) and the device samples it per
   event. See `src/g4/G4UserActions.hh`.
-- `G4UserTrackingAction` and `G4UserStackingAction` compile but are never called, and say so
-  when registered.
+- `G4UserTrackingAction` and `G4UserStackingAction` cannot be called: registering one ends the
+  program and says what to use instead.
 
 
 Building

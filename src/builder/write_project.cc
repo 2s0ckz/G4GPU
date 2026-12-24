@@ -775,9 +775,11 @@ void WriteRunActionFiles(const fs::path& dir) {
       << "  std::printf(\"\\n--------------------End of Global Run-----------------------\\n\");\n"
       << "  std::printf(\" %d events\\n\", n);\n"
       << "  for (std::size_t i = 0; i < scorers.size(); ++i) {\n"
-      << "    const G4double total = scorers[i]->total;\n"
+      << "    // The run's sums are the energy in MeV for every scorer; scorers[i]->total is in the scorer's own\n"
+      << "    // quantity, which for a G4PSDoseDeposit is the dose in Gy.\n"
+      << "    const G4double total = run->score_sum[i];\n"
       << "    // The uncertainty on the sum, from the per-event sum of squares.\n"
-      << "    G4double rms = scorers[i]->total_sq - total * total / n;\n"
+      << "    G4double rms = run->score_sum_sq[i] - total * total / n;\n"
       << "    rms = (rms > 0.) ? std::sqrt(rms) : 0.;\n"
       << "    const G4double mass = rm->ScoredMass(static_cast<G4int>(i));\n"
       << "    std::printf(\" %-16s %.6g MeV  rms %.4g\", scorers[i]->GetName().c_str(),\n"
@@ -858,7 +860,11 @@ void WriteActionFiles(const fs::path& dir, const Model& m) {
       << "  SetUserAction(runAction);\n"
       << "  auto* eventAction = new EventAction(runAction);\n"
       << "  SetUserAction(eventAction);\n"
-      << "  SetUserAction(new SteppingAction(eventAction));\n"
+      << (m.scorers.empty()
+              ? "  // Not registered, because the model has no scorer: the aggregated step comes once an event for each\n"
+                "  // scored volume, so it would never be called, and the run says so and ends.\n"
+                "  // SetUserAction(new SteppingAction(eventAction));\n"
+              : "  SetUserAction(new SteppingAction(eventAction));\n")
       << "}\n";
   }
 
@@ -906,7 +912,8 @@ void WriteActionFiles(const fs::path& dir, const Model& m) {
       << "#include \"G4UserSteppingAction.hh\"\n#include \"globals.hh\"\n\n"
       << "class EventAction;\n"
       << "class G4LogicalVolume;\n\n"
-      << "/// Per-step code. Called for every step of every track.\n"
+      << "/// Called once an event for each scored volume, with the energy of the event in it. Single steps are on the\n"
+      << "/// card: see the note at the top of g4/G4Step.hh.\n"
       << "///\n"
       << "/// The filter matters: without one this adds up the deposit in the whole world, and\n"
       << "/// the number means nothing. `fScoringVolume` is set from the first scored volume in\n"
@@ -1027,7 +1034,9 @@ void WriteCustomScorers(const fs::path& dir, const Model& m) {
         << "  //\n"
         << "  // Things you might write here. Note that all of them are per *event*:\n"
         << "  //\n"
-        << "  //   if (value < 100 * keV) { return false; }   // a trigger threshold\n"
+        << (sc.quantity == ScoreQuantity::kDose && !sc.per_voxel
+                ? "  //   if (value < 1e-15) { return false; }      // a trigger threshold: the value is the dose in Gy\n"
+                : "  //   if (value < 100 * keV) { return false; }   // a trigger threshold\n")
         << "  //   value *= 1.2;                              // a detector response factor\n"
         << "  //   if ((event_id % 2) != 0) { return false; } // every other event\n"
         << "  (void)value;\n"

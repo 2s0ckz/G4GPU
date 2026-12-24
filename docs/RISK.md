@@ -23237,8 +23237,8 @@ hole: a proton whose energy is a NaN in the pool fails `ekin >= cut`, so it is a
 is scored only where there is a scorer; in the air before the phantom it was gone, the dose was finite and
 short of a proton, and the exit code 0. `append` sees only the tracks that go on. Since then a track that ends or
 waits in the interaction queue is looked at too (`TrackBuffer::end`): energy, position, direction. Not
-the clock, which for a track born at rest is 0 / 0 and moves no dose. **The tenth case has not been run with
-that yet**, nor a clean run of each species, which must not stop.
+the clock, which for a track born at rest is 0 / 0 and moves no dose. All ten cases of `tests/test_nonfinite.cu` stop with it, and
+40 species at 5, 300 and 5,000 MeV, 2,000 events each, do not (lib83).
 
 The cost of the track check on the card is not measured yet.
 
@@ -25188,13 +25188,16 @@ secondary removed passed in 16 of the 18 kernels that were right, so now none ma
 overwritten, and one track written three places behind the end of its list fail in all twenty kernels each. One number of one step off by 1e-6 fails in the fourteen whose
 limit is 0; in the other six it is one more of the few allowed.
 
+**The neutral kernel has to be counted again.** Its number, 11, is from before the neutron repair (P62), which gives it longer tables and another order. The row is marked in
+`kReference`: a failure by the counts alone says RECOUNT, and is still a failure. `tools/recount_step_replay.sh neutron` counts, once the units exist.
+
 **Not covered**: a launch with fewer tracks than asked, the throttle's pass-through, trajectories, other hooks, other cards.
 
 ### V1130: a gun with an energy spectrum from a file shot every primary with 0 MeV (P64)
 `G4ParticleGun::SetEnergySpectrumFromCSV` (`/gun/spectrum`, and the builder's "Import spectrum CSV") read the file and noted how many points it has. The table's addresses were
 set only in a copy of the source for the card, from the time when the card drew the primaries. The gun draws them on the host since before the first published
 version; there the addresses were null, `sample_spectrum` answers 0 for that, and every primary had no energy. The run went to its end with the message
-"energy spectrum: n points". So this was wrong in every published version up to V363, and nobody can have had a dose from it. No test
+"energy spectrum: n points". So this was wrong in the published f7a4888 and in every version before it, and nobody can have had a dose from it. No test
 and no published number used a spectrum. Found because the lead asked for the allocations that nobody checks: the copy to the card was one, and it had no reader.
 
 The gun gives the sampler its own table now, at every primary, so that a copied gun uses its own. The upload is gone, and with it a fault that could not be seen: a second, longer
@@ -25203,6 +25206,113 @@ gives 1,000, 3,000, 6,000) and two guns with different tables. Without the fix a
 
 **What the numbers of the file mean** is this program's own rule, G4ParticleGun has no spectrum: a row's intensity is the probability of the interval that ends at its energy, and
 the first row's is added to the first interval. A file whose rows name the middle or the lower edge of a bin has to be shifted by the user.
+
+### V1131: a gun of several particles shot one, a vertex's time was lost, and an event of several primaries counted as several events (P64)
+
+Four faults of `G4ParticleGun` and the run manager, found by a test that reads every setting of the gun back from the card (`tests/test_gun_run.cu`). All are in the
+published f7a4888.
+
+- **`G4ParticleGun(n)`, `SetNumberOfParticles(n)`, `/gun/number n`: one particle an event, whatever n was.** Now n, on one vertex, as Geant4's loop does. Where the
+  gun has a distribution of directions or energies, which Geant4's has not, each particle draws its own, as those of G4SingleParticleSource do.
+- **The time of a vertex** (`G4PrimaryVertex(position, t0)`) never left the host. It decides what the time cut of the neutrons sees: 0 of 100 neutrons that start
+  at 20 us were killed by the cut of 10 us, now 100.
+- **The event.** The engine runs each primary as an event of its own. A generator that puts several into one G4Event had right sums, but its squares, and so the printed uncertainty,
+  were those of single primaries; the event action was called once a primary with the primary's number, and a scorer's `Accept()` was asked
+  about primaries. `G4RunManager::EventBook` puts the events together from what the engine returns. The kernels know nothing of it.
+- **The spectrum file** was read again for every event by the builder and by its projects, and its line printed as often. Once a run now.
+
+A run whose every event is one primary takes the old path and keeps its digits: 0.7658950682 +- 0.00119 MeV an event for 2,000,000 events of 6 MeV photons in B1, before and after.
+
+The numbers in the engine's messages and in step records still count primaries; a run with other events says so.
+
+### V1132: of the scorers only the energy deposit was one: flux, track length and number of steps showed MeV, the dose showed MeV as well, and a second scorer read zero (P64)
+
+The kernels add `edep` into one slot, that of the volume, and nothing ever read a scorer's quantity. In the published f7a4888:
+
+- `G4PSTrackLength`, `G4PSCellFlux`, `G4PSNofStep` and `kFlatSurfaceFlux` returned the energy deposit in MeV. The builder offers the first three as "len", "flux" and "count", printed the number
+  as MeV and a dose beside it, so there the unit was right and the name wrong. **They refuse now** and name the step tally; the builder's buttons are grey
+  with the same sentence, and a model saved with one of them opens and is not run.
+- `G4PSDoseDeposit` returned MeV. **It gives Gy now**, the energy over `G4RunManager::ScoredMass`, and its `Accept()` is asked in Gy. The builder and its projects divided by the mass themselves, so
+  their dose was right. *A project written before this divides once more:* the run prints for each dose scorer its dose, energy and mass and says to save the project again.
+  The sums of `G4Run` stay in MeV for every scorer.
+- **A second scorer of a detector, and all but the last of several detectors of one volume, read zero.** In the builder that is two scorers on one solid. Each has its number now: a volume that feeds
+  several scorers has a slot that belongs to none of them, and each scorer adds up its slots, event by event (`G4RunManager::PlanSlots`).
+- **The mass of a scored volume** (`G4RunManager::ScoredMass`) was sampled whenever another volume's bounding sphere came near, also when none reached into it: two boxes side by side were
+  0.4% off. A volume that loses no sample to another has the solid's own volume now, in full precision.
+- A scorer of several volumes gave the stepping action one step for all, under the name of the first. One step a volume now.
+
+A volume with one scorer keeps its slot and its digits. `tests/test_surface.cu` holds five scorers on two boxes against one scorer a box, sums and squares:
+all 18 comparisons agree to the ten digits printed (20,000 photons of 6 MeV on the Titan V: 18,503.73816 MeV in the near box, 35,011.30382 in both; doses of 7.411564231e-10 and 4.314945608e-10 Gy). With
+the headers before this the first eight are all wrong, five of them zero and the detector on both boxes 16,507.6 MeV, the far box alone; then the test's stepping action is handed a step
+without a volume and the program crashes.
+
+What a dose over several volumes is: all energy over all mass. Geant4's G4PSDoseDeposit divides each copy by its own mass and keeps the copies apart.
+
+What the refused ones need in the kernels is in docs/SURFACE.md, for the next build of all units.
+
+### V1133: the rest of what a program can call: each works as in Geant4, or refuses by its name, or changes no result; docs/SURFACE.md has the list (P64)
+
+Every class and setter of `src/g4` was looked at for calls that are taken and change nothing. These gave a wrong number without a word, or with a note only, in the published f7a4888:
+
+| call | what it did | now |
+|---|---|---|
+| `G4Random::setTheEngine(e)`, then `setTheSeed(s)` or `/random/setSeeds` | seeded an engine that nobody asked: the same primaries in every job | seeds the one in use |
+| elements by atoms and by mass in one material | the first one decided for all | refused, as in Geant4 |
+| `SetUseICRU90Data` after `Initialize()` | nothing | refused |
+| a modular physics list with electromagnetic physics alone | all of QBBC's hadronic physics ran | refused |
+| `G4EmStandardPhysics_option4` | the standard models, and a note | refused |
+| `ConstructProcess` of a list or of a constructor | never called | does not compile |
+| `SetCutValue(c, "gamma")` | set all four cuts | the four must be alike |
+| a cut set after `Initialize()`, `/run/setCut` too | nothing | refused |
+| `G4UserTrackingAction`, `G4UserStackingAction` | never called, and a note | refused |
+| a `G4VSensitiveDetector` of the user's own | never called | refused |
+| a `G4UserSteppingAction` and no scorer | never called | refused |
+| `G4Step::GetStepLength`, `GetTrack`, `GetPostStepPoint`, a point's position, energy and time | zero, or the primary's | refuse |
+| a touchable's mother, a copy's number | the volume itself, the first copy's | refuse |
+| `SetSensitiveDetector(name)` where several volumes have the name | the first | refused, as in Geant4 |
+| `BeamOn(n, macro)`, `/random/resetEngineFrom` | nothing | refused |
+| `/gun/energy 6` and `/gun/position 0 0 1` without a unit | MeV and mm | Geant4's GeV and cm, and a line |
+| a number that is missing or cannot be read in a macro; `/run/beamOn 1e6` | zero; one event | refused |
+| a macro after a refused command | went on, with the beam of before | stops there, as Geant4's batch; drawing goes on |
+
+*Refused* is code 2 and a sentence with the name of the call and what to use instead. What `Initialize()` finds ends the program at the run and not before, so that the builder can say it and keep the
+model (`G4RunManager::Refusal`).
+
+**Without the fix** `tests/test_surface.cu` fails in 24 refusals and 9 commands and then ends at `/run/beamOn 1e6`; its card part (`-card`) in
+10 refusals and 4 density effects, and `-scorers` as V1132 says. Not all of the table's rows have a test: docs/SURFACE.md says which.
+
+### V1134: a material that a program makes from one element had not Sternheimer's numbers for the density effect, but the general formula (P64)
+
+`new G4Material("Lead", 82., 207.19*g/mole, 11.35*g/cm3)` is how many Geant4 programs make their lead. Geant4 looks its density effect up in Sternheimer's table by the
+element, also for a compound with more than 90% of its atoms of one element (tungsten alloys), and moves it by the logarithm of the nominal density over the material's own. The port did that for
+the materials of G4NistManager alone. What a test had seen for its own lead stands above since long: 2.7% too much collision loss at 10 MeV. That a user's lead goes the same way was not
+noticed. Wrong in the published f7a4888. `G4Material::SetDensityEffect` follows G4IonisParamMat::ComputeDensityEffectParameters now.
+
+No published row is touched: the sweeps under docs/sweep and B1 take all of their materials from G4NistManager.
+
+### V1135: elements with their own molar mass, compounds inside others, gases with their own pressure, and the unit of pressure itself (P64)
+
+Found by the same look; all of it wrong without a word in the published f7a4888, and all of it host arithmetic:
+
+- **`G4Element` with a molar mass of its own**: the number of atoms was worked out with the natural one. Heavy water had twice its deuterium.
+- **`AddMaterial` of a material made by numbers of atoms**: the numbers were taken for masses. Water with 50% lead got nine times its hydrogen.
+- **the same `G4Element` twice** was two elements, which the density effect counts apart.
+- **temperature and pressure of a gas** were dropped in the constructor. They move the density effect by ln(P T0 / (P0 T)): 2.3 in C at 10 atm.
+- **a material of exactly 10 mg/cm3 without a state** was a solid; Geant4 says gas.
+- **`atmosphere`, `bar` and `pascal`** were 6.24e9 times too small, so that a density worked out from a pressure was. `year` had 365.25 days, Geant4's has 365.
+- **`G4LogicalVolume::GetMass`** left the daughters out, where Geant4 takes the displaced material off and adds theirs.
+- What Geant4 ends the program for is refused at the run: atoms and masses in one material, a mass fraction outside 0 to 1, a molar mass below Z. Fractions that do not add up to 1
+  are scaled with a note, as there. A material of the program's own under a NIST name is refused; Geant4 would mix the two.
+
+The molar mass in `G4Material(name, z, a, density)` is not used. Geant4's constructor does not use it either, it takes the NIST element.
+
+**Proof.** `ref/own_materials` has 25 such materials, the masses of three volumes with daughters and 114 units and constants, and a small Geant4 11.1.1 program that prints them; `tests/test_own_materials.cu` makes them from the same
+lines. All 140 lines agree to the twelve digits printed. With the headers before this 27 fail. The record of every NIST material, 309 at three cuts, with and without ICRU 90, is the
+same as before in every bit, and the PTX of two units, mu- and the Binary cascade, is the same but for the names that nvcc makes
+from the file.
+
+What stays: an element with its own molar mass has the natural isotopes for the nuclear reactions, as in Geant4 (G4Element::AddNaturalIsotopes). Deuterium made in this way reacts as
+hydrogen in both.
 
 ### V946: the host tests were assembled for a card nobody has, up to 12 GB and ten minutes for one test
 
@@ -25344,7 +25454,8 @@ What the user has not saved in the builder is lost after such a fault, as it was
 
 **The drain of the flat pools never ended after a fault** (P64). `flat_drain` goes on until the card's counts say that nothing is left, and it did not look whether the copy of
 those counts had worked: after a fault `h` kept its old numbers and the rounds went on for ever, on one core, without a word, and with the card in use. Seen on the Titan V with
-the units of lib83 and the queue's address made wrong on purpose: Binary and light ions were both still running 30 s later. The counts, the launches of a round
+the units of lib83 and the queue's address made wrong on purpose: Binary and light ions were both still running 30 s later. With the two units built
+again from a79480d both end by themselves with the message and code 1, after 13 and 22 s, and a normal replay of them passes (1,024 reactions each, none otherwise). The counts, the launches of a round
 and the set-up of the pools are checked now; `test_unit_replay` runs itself with that fault for both units and wants exit code 1. A launch that the driver refuses
 is an error too now: the copy after it succeeds, so it was the same endless loop.
 

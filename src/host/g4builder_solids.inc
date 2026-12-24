@@ -519,12 +519,14 @@ static int DrawScorersSection(App& a, const ui::Rect& panel, int y) {
   static const char* kQLabel[5] = {"dose", "edep", "flux", "len", "count"};
   const int qw = (w - 24) / 5;
   for (int k = 0; k < 5; ++k) {
-    if (ui::Button(c, 910 + k, {panel.x + 8 + k * qw, y, qw - 2, row}, kQLabel[k])) {
+    if (ui::Button(c, 910 + k, {panel.x + 8 + k * qw, y, qw - 2, row}, kQLabel[k], builder::IsScored(kQ[k]))) {
       AddScorer(a, kQ[k]);
       a.sel_scorer = static_cast<int>(a.model.scorers.size()) - 1;
     }
   }
   y += row + 4;
+  // Why the last three are grey, where the question is asked. They showed the energy deposit under those names until V1132.
+  y += c.canvas.TextWrapped({panel.x + 8, y, w - 16, 5 * lh}, g4gpu::g4::kUseStepTally, ui::theme::kTextDim) + 3;
 
   if (a.sel_scorer >= 0 && a.sel_scorer < static_cast<int>(a.model.scorers.size())) {
     Scorer& sc = a.model.scorers[a.sel_scorer];
