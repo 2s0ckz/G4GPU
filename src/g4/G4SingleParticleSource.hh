@@ -34,7 +34,11 @@ class G4SingleParticleSource : public G4VPrimaryGenerator {
                << direction_.z() << ", energy " << energy_ << " MeV" << G4endl;
         g4gpu::g4::Refuse("a primary that is none", "The source's settings give these numbers; 11.1.1 would shoot it.");
       }
-      vertex.SetPrimary(G4PrimaryParticle(definition_, direction_, energy_));
+      weight_ = ene_.GetWeight() * rndm_.GetBiasWeight();
+      if (ene_.IfApplyEnergyWeight()) { weight_ *= ene_.GetArbEneWeight(energy_); }
+      G4PrimaryParticle one(definition_, direction_, energy_);
+      one.SetWeight(weight_);
+      vertex.SetPrimary(one);
     }
   }
 
@@ -70,6 +74,6 @@ class G4SingleParticleSource : public G4VPrimaryGenerator {
   G4SPSEneDistribution ene_;
   G4ParticleDefinition* definition_ = nullptr;
   G4ThreeVector at_, direction_{1, 0, 0};
-  G4double energy_ = 1. * MeV, time_ = 0;
+  G4double energy_ = 1. * MeV, time_ = 0, weight_ = 1;
   G4int number_ = 1;
 };

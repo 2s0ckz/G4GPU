@@ -34,6 +34,7 @@
 #include <memory>
 #include <numeric>
 #include <string>
+#include <type_traits>
 #include <vector>
 #include "g4/G4Flatten.hh"
 #include "g4/G4NistManager.hh"
@@ -319,7 +320,9 @@ class G4RunManager {
                const std::vector<std::vector<int>>& from, const std::vector<G4double>& unit)
         : ea_(ea), sa_(sa), slot_pv_(slot_pv), slot_mat_(slot_mat), from_(from), unit_(unit) {}
 
-    void Event(int event_id, const double* slots, int n_slots) override {
+    void Event(int event_id, const double* slots, int n_slots) override { Event(event_id, slots, slots, n_slots); }
+    /// @param weighted  the same with the weights of the primaries, which a scorer takes and G4Step::GetTotalEnergyDeposit does not
+    void Event(int event_id, const double* slots, const double* weighted, int n_slots) {
       G4StateManager::GetStateManager()->SetNewState(G4State_EventProc);
       const G4Event event = G4Event::IdOnly(event_id);
       if (ea_ != nullptr) { ea_->BeginOfEventAction(&event); }
@@ -333,7 +336,7 @@ class G4RunManager {
         for (std::size_t sc = 0; sc < scorers.size(); ++sc) {
           if (!scorers[sc]->IsFiltered()) { continue; }
           G4double v = 0;
-          for (const int slot : from_[sc]) { v += slots[slot]; }
+          for (const int slot : from_[sc]) { v += weighted[slot]; }
           v *= unit_[sc];
           if (!scorers[sc]->Accept(v, event_id)) { v = 0; }
           scorers[sc]->filtered_total += v;
@@ -369,14 +372,22 @@ class G4RunManager {
   /// The engine runs each primary as an event of its own, in the order of the events, and gives the energy of each slot. The
   /// squares, the filters of the scorers and the user's actions are about whole events; and a scorer may take its energy from
   /// several slots (PlanSlots).
+  ///
+  /// It also puts in the weights, and RESTS ON ONE ASSUMPTION: NOTHING CHANGES A WEIGHT WITHIN A RUN. Then every track of a primary has the weight of that primary,
+  /// and the energy of its slots times it is what Geant4's scorers add up step by step; the event is squared after that, as there. Whoever brings in splitting,
+  /// roulette, forced interactions or cross-section biasing has to move the factor to where the kernels add to a slot, and to give G4Step::GetTotalEnergyDeposit a slot
+  /// without it. Until then: Geant4's classes for it do not compile and say why (g4/G4GenericBiasingPhysics.hh and five more), and its commands are unknown.
   class EventBook : public g4gpu::host::EventSink {
    public:
-    EventBook(const std::vector<std::size_t>& ends, const std::vector<std::vector<int>>& from, g4gpu::host::EventSink* to)
-        : sums(from.size(), 0.0), sums_sq(from.size(), 0.0), ends_(ends), from_(from), to_(to) {}
+    /// @param weights  one a primary, or none if all are 1
+    EventBook(const std::vector<std::size_t>& ends, const std::vector<std::vector<int>>& from, const std::vector<G4double>& weights, ActionSink* to)
+        : sums(from.size(), 0.0), sums_sq(from.size(), 0.0), ends_(ends), from_(from), weights_(weights), to_(to) {}
     void Event(int primary, const double* slots, int n_slots) override {
       now_.resize(static_cast<std::size_t>(n_slots));
+      if (!weights_.empty()) { weighted_.resize(static_cast<std::size_t>(n_slots)); }
       while (!ends_.empty() && ends_[event_] <= static_cast<std::size_t>(primary)) { Close(); }
       for (std::size_t s = 0; s < now_.size(); ++s) { now_[s] += slots[s]; }
+      for (std::size_t s = 0; s < weighted_.size(); ++s) { weighted_[s] += slots[s] * weights_[static_cast<std::size_t>(primary)]; }
       if (ends_.empty()) { Close(); }
     }
     void Finish() { while (event_ < ends_.size()) { Close(); } }
@@ -384,22 +395,37 @@ class G4RunManager {
 
    private:
     void Close() {
+      const std::vector<double>& scored = weights_.empty() ? now_ : weighted_;
       for (std::size_t s = 0; s < from_.size(); ++s) {
         double v = 0;
-        for (const int slot : from_[s]) { v += now_[static_cast<std::size_t>(slot)]; }
+        for (const int slot : from_[s]) { v += scored[static_cast<std::size_t>(slot)]; }
         sums[s] += v;
         sums_sq[s] += v * v;
       }
-      if (to_ != nullptr) { to_->Event(static_cast<int>(event_), now_.data(), static_cast<int>(now_.size())); }
+      if (to_ != nullptr) { to_->Event(static_cast<int>(event_), now_.data(), scored.data(), static_cast<int>(now_.size())); }
       std::fill(now_.begin(), now_.end(), 0.0);
+      std::fill(weighted_.begin(), weighted_.end(), 0.0);
       ++event_;
     }
     const std::vector<std::size_t>& ends_;
     const std::vector<std::vector<int>>& from_;
-    g4gpu::host::EventSink* to_;
-    std::vector<double> now_;
+    const std::vector<G4double>& weights_;
+    ActionSink* to_;
+    std::vector<double> now_, weighted_;
     std::size_t event_ = 0;
   };
+
+  /// Where the weight of a primary would be lost: in the cells of a grid, which the card adds up over the events, and in a step hook of the program's own.
+  static void RefuseWeights() {
+    for (G4VPrimitiveScorer* const s : G4SDManager::GetSDMpointer()->Scorers()) {
+      if (dynamic_cast<G4PSEnergyDeposit3D*>(s) != nullptr) {
+        g4gpu::g4::Refuse("a primary with a weight and a G4PSEnergyDeposit3D", "The cells are added up on the card, which does not know the weight yet. A G4PSEnergyDeposit for a volume has it.");
+      }
+    }
+    if (!std::is_same<G4StepHook, g4gpu::StepTap<G4double>>::value) {
+      g4gpu::g4::Refuse("a primary with a weight and a step hook of the program's own (G4STEP_HOOK)", "Its GetWeight() would give 1.");
+    }
+  }
 
   /// Refuses a species this transport does not carry, by name, before the engine sees it.
   ///
@@ -990,6 +1016,7 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
   // The number of primaries up to the end of each event, kept from the first event on that has not exactly one: the engine
   // runs every primary as an event of its own, and what it returns is put together again below.
   std::vector<std::size_t> ends;
+  std::vector<G4double> weights;  // of the primaries, from the first on that has not the weight 1
   G4ParticleGun::Spectra() = {{}, true};
   G4Event event(0);
   for (G4int i = 0; i < n_events; ++i) {
@@ -1012,6 +1039,16 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
         rec.ion_za = pp.GetParticleDefinition()->GetIonZA();
         if (rec.particle == g4gpu::ParticleType::kGenericIon && rec.ion_za == 0) {
           RefuseBareGenericIon();
+        }
+        const G4double w = vtx.GetWeight() * pp.GetWeight();
+        if (w != 1 && weights.empty()) {
+          RefuseWeights();
+          weights.reserve(static_cast<std::size_t>(n_events));
+          weights.assign(primaries_.size(), 1.);
+        }
+        if (w != 1 || !weights.empty()) {
+          if (!std::isfinite(w)) { g4gpu::g4::Refuse("a primary whose weight is no number", "Look at the source: a bin without content or a spectrum of 0 gives such a weight."); }
+          weights.push_back(w);
         }
         primaries_.push_back(rec);
       }
@@ -1058,8 +1095,12 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
   }
 
   // Where every event is one primary and every scorer one slot, the engine's own sums are the answer, as they always were.
-  const G4bool booked = !ends.empty() || !shared_.empty();
-  EventBook book(ends, from_, sink.get());
+  const G4bool booked = !ends.empty() || !shared_.empty() || !weights.empty();
+  EventBook book(ends, from_, weights, sink.get());
+  if (!weights.empty()) {
+    std::printf("weighted primaries: the scorers count each with its weight and square the event after that. G4Step::GetTotalEnergyDeposit has no weight in it, as in Geant4; "
+                "the engine's own messages count the tracks.\n");
+  }
   g4gpu::host::EventSink* const to = booked ? static_cast<g4gpu::host::EventSink*>(&book) : sink.get();
   if (!ends.empty()) {
     std::printf("events of several primaries, or of none: %d events, %zu primaries. The scores and the user's actions are those of the "

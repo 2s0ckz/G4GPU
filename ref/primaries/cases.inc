@@ -22,7 +22,7 @@ struct Numbers {
 
 struct Primary {
   int event = 0;
-  double v[8] = {};  ///< position, direction, kinetic energy, time
+  double v[9] = {};  ///< position, direction, kinetic energy, time, weight
   std::string name;
 };
 
@@ -141,10 +141,54 @@ inline std::vector<Case> all() {
   gps("three at once", three);
   append(c.back().commands, {"/gps/source/multiplevertex true"});
   gps("one after another again", {"/gps/source/multiplevertex false", "/gps/source/show", "/gps/source/list"});
+  // ---- weights
+  static const char* const kinds_of_bias[] = {"biasx", "biasy", "biasz", "biast", "biasp", "biase", "biaspt", "biaspp"};
+  for (const char* const kind : kinds_of_bias) {
+    static std::vector<std::string> names;
+    names.reserve(8);
+    names.push_back(std::string("bias ") + kind);
+    gps(names.back().c_str(), {"/gps/pos/type Volume", "/gps/pos/shape Cylinder", "/gps/pos/radius 2 cm", "/gps/pos/halfz 3 cm", "/gps/ang/type iso", "/gps/ene/type Lin", "/gps/ene/min 1 MeV",
+                               "/gps/ene/max 10 MeV", "/gps/ene/gradient 2", "/gps/ene/intercept 1"});
+    if (std::strncmp(kind, "biasp", 5) == 0 && kind[5] != 0) { append(c.back().commands, {"/gps/pos/type Surface", "/gps/pos/shape Sphere", "/gps/ang/type cos"}); }
+    c.back().commands.push_back(std::string("/gps/hist/type ") + kind);
+    append(c.back().commands, {"/gps/hist/point 0 0", "/gps/hist/point 0.3 1", "/gps/hist/point 0.6 5", "/gps/hist/point 1 2"});
+  }
+  gps("two biases, one taken back after them", {"/gps/ang/type iso", "/gps/ene/type Pow", "/gps/ene/min 1 MeV", "/gps/ene/max 10 MeV", "/gps/ene/alpha -2", "/gps/hist/type biast", "/gps/hist/point 0 0",
+                                                "/gps/hist/point 0.1 3", "/gps/hist/point 1 1", "/gps/hist/type biase", "/gps/hist/point 0 0", "/gps/hist/point 0.9 1", "/gps/hist/point 1 1",
+                                                "/gps/hist/reset biast"});
+  c.push_back({"a bias taken back after events keeps its last weight", false, {"/gps/hist/reset biase"}});
+  gps("biasAlpha of Pow", {"/gps/ene/type Pow", "/gps/ene/min 1 MeV", "/gps/ene/max 100 MeV", "/gps/ene/alpha -2.7", "/gps/ene/biasAlpha -1"});
+  c.push_back({"biasAlpha, other limits and the first norm", false, {"/gps/ene/max 50 MeV", "/gps/ene/biasAlpha -0.5", "/gps/number 2"}});
+  gps("biasAlpha of Pow -1", {"/gps/ene/type Pow", "/gps/ene/min 1 MeV", "/gps/ene/max 100 MeV", "/gps/ene/alpha -1", "/gps/ene/biasAlpha 0"});
+  gps("biasAlpha of Lin", {"/gps/ene/type Lin", "/gps/ene/min 1 MeV", "/gps/ene/max 10 MeV", "/gps/ene/gradient -1", "/gps/ene/intercept 11", "/gps/ene/biasAlpha 1"});
+  gps("biasAlpha of Exp", {"/gps/ene/type Exp", "/gps/ene/min 1 MeV", "/gps/ene/max 100 MeV", "/gps/ene/ezero 20", "/gps/ene/biasAlpha -1"});
+  gps("biasAlpha of Gauss, which has no formula", {"/gps/ene/type Gauss", "/gps/ene/min 1 MeV", "/gps/ene/max 100 MeV", "/gps/ene/sigma 1 MeV", "/gps/ene/biasAlpha -1"});
+  for (const char* const how : {"Lin", "Log", "Exp", "Spline"}) {
+    static std::vector<std::string> names;
+    names.reserve(8);
+    names.push_back(std::string("LW ") + how);
+    gps(names.back().c_str(), {"/gps/ene/type LW"});
+    append(c.back().commands, points);
+    c.back().commands.erase(c.back().commands.begin() + 4);  // its /gps/ene/type Arb
+    c.back().commands.push_back(std::string("/gps/hist/inter ") + how);
+    names.push_back(std::string("Arb with biasAlpha ") + how);
+    c.push_back({names.back().c_str(), false, {"/gps/source/clear", "/gps/source/add 1", "/gps/particle proton"}});
+    append(c.back().commands, points);
+    append(c.back().commands, {"/gps/ene/min 1 MeV", "/gps/ene/max 10 MeV", "/gps/ene/biasAlpha -1"});
+    c.back().commands.push_back(std::string("/gps/hist/inter ") + how);
+  }
+  gps("Lin with the weights of a spectrum, and without them again", {"/gps/hist/type arb", "/gps/hist/point 1 2", "/gps/hist/point 2 5", "/gps/hist/point 4 3", "/gps/hist/inter Lin", "/gps/ene/type Lin",
+                                                                      "/gps/ene/intercept 1", "/gps/ene/applyEneWeight true"});
+  c.push_back({"without them", false, {"/gps/ene/min 1 MeV", "/gps/ene/max 4 MeV", "/gps/ene/applyEneWeight false"}});
+  gps("sources drawn evenly", {"/gps/source/flatsampling true", "/gps/energy 1 MeV", "/gps/source/add 3", "/gps/particle gamma", "/gps/source/add 0.5", "/gps/particle e-"});
+  gps("sources drawn evenly, said last", {"/gps/source/flatsampling false", "/gps/source/add 3", "/gps/particle gamma", "/gps/source/add 0.5", "/gps/particle e-", "/gps/source/flatsampling true"});
+  c.push_back({"and an intensity after it", false, {"/gps/source/set 0", "/gps/source/intensity 2"}});
+  c.push_back({"all of them at once, with those weights", false, {"/gps/source/multiplevertex true"}});
+  c.push_back({"by intensity again", false, {"/gps/source/multiplevertex false", "/gps/source/flatsampling false", "/gps/source/intensity 2"}});
   // ---- what is refused, and that it changes nothing
   gps("refusals", {"/gps/pos/type Sphere", "/gps/pos/shape Cube", "/gps/number 0", "/gps/number 2.5", "/gps/number\t5", "/gps/number  5", "/gps/number 1 ", "/gps/direction 0 0 0", "/gps/direction 0 0", "/gps/ene/mono 5 cm", "/gps/ene/min", "/gps/ene/mono",
                    "/gps/hist/point -1 2", "/gps/hist/type nothing", "/gps/particle foo", "/gps/ion 6 12", "/gps/source/add 0", "/gps/source/add", "/gps/source/delete 0", "/gps/ang/type wide",
-                   "/gps/ang/rot1 0 0 0", "/gps/pos/rot2 0 0 0", "/gps/energy ten MeV", "/gps/verbose 3", "/gps/polarization 0 0 0", "/gps/polarization 2 0 0", "/gps/ene/applyEneWeight true"});
+                   "/gps/ang/rot1 0 0 0", "/gps/pos/rot2 0 0 0", "/gps/energy ten MeV", "/gps/verbose 3", "/gps/polarization 0 0 0", "/gps/polarization 2 0 0", "/gps/ene/biasAlpha", "/gps/source/flatsampling 7", "/gps/hist/reset nothing", "/gps/ene/applyEneWeight true"});
   gps("ions", {"/gps/particle ion", "/gps/ion 26 56 26", "/gps/ion 2", "/gps/ion 0 5", "/gps/energy 1 GeV"});
   gps("an ion's ground level", {"/gps/particle ion", "/gps/ionLvl 8 16 8 0", "/gps/energy 1 GeV"});
   gps("angles left to their defaults", {"/gps/ang/type iso", "/gps/ang/maxtheta 0.3", "/gps/ang/maxphi 0.3", "/gps/ang/maxtheta", "/gps/ang/maxphi"});
@@ -165,15 +209,20 @@ inline void mix(std::uint64_t& h, const void* p, std::size_t n) {
 
 /// @param apply  does a command and gives its code
 /// @param shoot  one event of the gun or of the source
+/// @param only  one group of cases, which begins where the sources are cleared; the last is that of the distributions. 11.1.1 runs each in a program of its own, for it
+///              ends ("Cache001") when a source that had a bias is deleted. Empty after the last.
 /// @return for each case the codes, its first primaries, and over 2,000 events two sums, of floats and of all bits
 inline std::vector<std::string> run(const std::function<int(const std::string&)>& apply, const std::function<void(bool gun, int event, std::vector<Primary>&)>& shoot,
-                                    const std::function<void(std::uint64_t)>& seed, const std::function<std::vector<double>(int)>& draw) {
+                                    const std::function<void(std::uint64_t)>& seed, const std::function<std::vector<double>(int)>& draw, int only = -1) {
   std::FILE* f = std::fopen("gps_points.txt", "w");
   std::fputs("1 1\n3 4\n10 2\n40 0.5\n", f);
   std::fclose(f);
   std::vector<std::string> out;
   std::uint64_t k = 1;
+  int group = 0;
   for (const Case& c : all()) {
+    group += c.commands[0] == "/gps/source/clear";
+    if (only >= 0 && group != only) { ++k; continue; }
     out.push_back(std::string("CASE ") + c.name);
     for (const std::string& s : c.commands) { if (std::getenv("PRIMARIES_SAY")) { std::fprintf(stderr, "%s\n", s.c_str()); } out.push_back(s + " -> " + std::to_string(apply(s))); }
     seed(0x9E3779B97F4A7C15ull * ++k);
@@ -182,7 +231,7 @@ inline std::vector<std::string> run(const std::function<int(const std::string&)>
     std::uint64_t narrow = 14695981039346656037ull, all_bits = narrow;
     for (std::size_t i = 0; i < made.size(); ++i) {
       const Primary& p = made[i];
-      if (i < 5) { out.push_back(std::to_string(p.event) + " " + p.name + text(p.v, 8)); }
+      if (i < 5) { out.push_back(std::to_string(p.event) + " " + p.name + text(p.v, 9)); }
       for (double v : p.v) {
         const float x = static_cast<float>(v + 0.);  // no minus zero
         const double y = v + 0.;
@@ -195,9 +244,10 @@ inline std::vector<std::string> run(const std::function<int(const std::string&)>
     out.push_back("BITS " + std::to_string(all_bits));
   }
   std::remove("gps_points.txt");
+  if (only >= 0 && only <= group) { return out; }
   static const char* const kinds[] = {"G4RandGauss", "G4RandGauss 5 2", "RandGauss", "RandGauss 5 2 after a new seed", "RandFlat 3", "RandFlat 3 7", "shootInt 10", "shootInt 10 20", "G4UniformRand",
                                       "RandExponential", "RandExponential 7", "G4RandomDirection", "G4RandomDirection 0.8"};
-  for (int i = 0; i < 13; ++i) {
+  for (int i = 0; i < 13 && only <= group + 1; ++i) {
     seed(1000 + i);
     std::vector<double> v = draw(i);
     out.push_back(std::string("DRAW ") + kinds[i]);

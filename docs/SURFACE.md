@@ -56,7 +56,9 @@ Commands that are neither in the last table nor the program's own are refused by
 | `G4Random::setTheEngine`, `setTheSeed`, `setTheSeeds` | work; every engine is one Mersenne twister, whatever its name | test_surface |
 | `G4RandGauss`, `G4RandFlat`, `G4RandExponential`, `CLHEP::RandGauss` with the second number it keeps, `G4RandomDirection` | the same numbers from the same engine (V1201) | test_gps |
 | `G4GeneralParticleSource`, `G4SingleParticleSource`, the `G4SPS...Distribution`, every `/gps/` command | the same primaries from the same engine as 11.1.1, several sources too (V1201) | test_gps |
-| of these: the biases of `/gps/hist`, `/gps/ene/biasAlpha`, `applyEneWeight`, type `LW`, `/gps/source/flatsampling` | refused: their primaries have weights | test_gps |
+| of these: the biases of `/gps/hist`, `/gps/ene/biasAlpha`, `applyEneWeight`, type `LW`, `/gps/source/flatsampling` | the same primaries and weights (V1202) | test_gps |
+| `G4PrimaryVertex::SetWeight`, `G4PrimaryParticle::SetWeight` | the scorers count with the weight, `G4Step::GetTotalEnergyDeposit` without, as in Geant4. Refused with a `G4PSEnergyDeposit3D` and with a step hook of one's own | test_weights |
+| biasing within a run (`G4GenericBiasingPhysics`, `G4ImportanceBiasing`, `G4WeightWindowBiasing`, `G4GeometrySampler`, `G4IStore`, `G4VBiasingOperator`) | the compiler stops and says why (V1202) | - |
 | of these: a polarisation, the geantino, an excited ion, type `Epn` (it ends 11.1.1 too) | refused | test_gps |
 
 ## Materials, solids, volumes

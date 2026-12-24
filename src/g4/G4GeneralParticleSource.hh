@@ -1,7 +1,6 @@
 // G4GeneralParticleSource and its commands under /gps/, as in 11.1.1: with the same engine it makes the same primaries (ref/primaries, tests/test_gps.cu; docs/RISK.md V1201).
 //
-// Refused by name, since a primary here has neither weight nor polarisation: the eight biases of /gps/hist, /gps/ene/biasAlpha, applyEneWeight and type LW,
-// /gps/source/flatsampling, /gps/polarization. So is /gps/ene/type Epn, with which 11.1.1 itself ends. A geantino, an excited ion and a source without any particle are refused as well.
+// Refused by name: a polarisation, the geantino, an excited ion, a source without any particle, and /gps/ene/type Epn, with which 11.1.1 itself ends.
 #pragma once
 #include <functional>
 #include <memory>
@@ -29,7 +28,11 @@ class G4GeneralParticleSource : public G4VPrimaryGenerator {
       if (!Data().normalised) { Normalise(); }
       const G4double r = G4UniformRand();
       std::size_t i = 0;
-      while (i + 1 < all.size() && r > Data().up_to[i]) { ++i; }
+      if (Data().flat) {
+        i = static_cast<std::size_t>(static_cast<G4double>(all.size()) * r);
+      } else {
+        while (i + 1 < all.size() && r > Data().up_to[i]) { ++i; }
+      }
       Take(static_cast<G4int>(i));
     }
     GetCurrentSource()->GeneratePrimaryVertex(event);
@@ -62,7 +65,14 @@ class G4GeneralParticleSource : public G4VPrimaryGenerator {
   inline void DeleteaSource(G4int i);
   void SetVerbosity(G4int) {}
   void SetMultipleVertex(G4bool b) { Data().multiple_vertex = b; }
-  void SetFlatSampling(G4bool b) { if (b) { g4gpu::g4::Refuse("G4GeneralParticleSource::SetFlatSampling", g4gpu::g4::kNoWeights); } }
+  /// Every source as often as the others, and the intensity goes into the weight.
+  /// In 11.1.1 the weights are made with the next source or intensity after this call and not by it: said last, it gives equal sources of weight 1. So it is here, with a word.
+  void SetFlatSampling(G4bool b) {
+    Data().flat = b;
+    if (Data().normalised && GetNumberofSource() > 1) {
+      G4cout << "/gps/source/flatsampling after the last source: the weights stay as they were, as in 11.1.1. Say it before /gps/source/add, or set an intensity after it." << G4endl;
+    }
+  }
 
   void SetParticleDefinition(G4ParticleDefinition* d) { GetCurrentSource()->SetParticleDefinition(d); }
   G4ParticleDefinition* GetParticleDefinition() const { return GetCurrentSource()->GetParticleDefinition(); }
@@ -87,7 +97,7 @@ class G4GeneralParticleSource : public G4VPrimaryGenerator {
     std::vector<Source> sources;
     std::vector<G4double> up_to;  ///< the sum of the intensities up to each source, 1 at the last
     G4int current = 0;
-    G4bool multiple_vertex = false, normalised = false;
+    G4bool multiple_vertex = false, normalised = false, flat = false;
   };
   static All& Data() {
     static All* const a = [] {
@@ -106,6 +116,7 @@ class G4GeneralParticleSource : public G4VPrimaryGenerator {
     for (const Source& s : Data().sources) { all += s.intensity; }
     Data().up_to.clear();
     for (const Source& s : Data().sources) { Data().up_to.push_back(Data().up_to.empty() ? s.intensity / all : s.intensity / all + Data().up_to.back()); }
+    for (Source& s : Data().sources) { s.source->GetBiasRndm()->SetIntensityWeight(Data().flat ? s.intensity / all * static_cast<G4double>(Data().sources.size()) : 1.); }
     Data().current = static_cast<G4int>(Data().sources.size()) - 1;  // 11.1.1 walks over them and stays at the last
     Data().normalised = true;
   }
@@ -136,7 +147,7 @@ class G4GeneralParticleSourceMessenger : public G4UImessenger {
     Integer("source/delete", "deletesource > 0", [this](G4int i) { gps_->DeleteaSource(i); }, "deletesource");
     Double("source/intensity", "setintensity > 0.", [this](G4double v) { gps_->SetCurrentSourceIntensity(v); }, "setintensity");
     Bool("source/multiplevertex", false, [this](G4bool b) { gps_->SetMultipleVertex(b); });
-    Bool("source/flatsampling", false, [this](G4bool b) { if (b) { NoWeights(); } });
+    Bool("source/flatsampling", false, [this](G4bool b) { gps_->SetFlatSampling(b); });
     Plain("List", [] {
       auto* const t = G4ParticleTable::GetParticleTable();
       for (G4int i = 0; i < t->entries(); ++i) { G4cout << t->GetParticleName(i) << " "; }
@@ -203,21 +214,29 @@ class G4GeneralParticleSourceMessenger : public G4UImessenger {
 
     using E = G4SPSEneDistribution;
     Word("ene/type", "Mono Lin Pow Exp CPow Gauss Brem Bbody Cdg User Arb Epn LW", [this](const G4String& s) {
-      if (s == "LW") { NoWeights(); } else if (s == "Epn") { Fail(G4String("refused. ") + G4SPSEneDistribution::kNoEpn); } else { Gun()->GetEneDist()->SetEnergyDisType(s); }
+      G4SPSEneDistribution* const e = Gun()->GetEneDist();
+      if (s == "Epn") { return Fail(G4String("refused. ") + G4SPSEneDistribution::kNoEpn); }
+      // LW: evenly between the ends of the spectrum of /gps/hist, whose height is the weight.
+      e->SetEnergyDisType(s == "LW" ? G4String("Lin") : s);
+      if (s == "LW") {
+        e->SetGradient(0.);
+        e->SetInterCept(1.);
+      }
+      e->ApplyEnergyWeight(s == "LW");
     });
     const struct { const char* name; void (E::*set)(G4double); } ene[] = {{"min", &E::SetEmin}, {"max", &E::SetEmax}, {"mono", &E::SetMonoEnergy}, {"sigma", &E::SetBeamSigmaInE}};
     for (const auto& c : ene) { Unit(G4String("ene/") + c.name, "keV", [this, set = c.set](G4double v) { (Gun()->GetEneDist()->*set)(v); }); }
     const struct { const char* name; void (E::*set)(G4double); } bare[] = {
         {"alpha", &E::SetAlpha}, {"temp", &E::SetTemp}, {"ezero", &E::SetEzero}, {"gradient", &E::SetGradient}, {"intercept", &E::SetInterCept}};
     for (const auto& c : bare) { Double(G4String("ene/") + c.name, "", [this, set = c.set](G4double v) { (Gun()->GetEneDist()->*set)(v); }, "v"); }
-    Double("ene/biasAlpha", "", [this](G4double) { NoWeights(); }, "v");
+    Double("ene/biasAlpha", "", [this](G4double v) { Gun()->GetEneDist()->SetBiasAlpha(v); }, "v");
     Plain("ene/calculate", [this] { Gun()->GetEneDist()->Calculate(); });
     Bool("ene/emspec", true, [this](G4bool b) { Gun()->GetEneDist()->InputEnergySpectra(b); });
     Bool("ene/diffspec", true, [this](G4bool b) { Gun()->GetEneDist()->InputDifferentialSpectra(b); });
     Bool("ene/applyEneWeight", true, [this](G4bool b) {
       if (Gun()->GetEneDist()->GetEnergyDisType() != "Lin") {
         Fail("Energy distribution is defined as " + Gun()->GetEneDist()->GetEnergyDisType() + ". /gps/ene/applyEneWeight is available only for Linear distribution.");
-      } else if (b) { NoWeights(); }
+      } else { Gun()->GetEneDist()->ApplyEnergyWeight(b); }
     });
 
     const G4String kinds = "biasx biasy biasz biast biasp biase biaspt biaspp theta phi energy arb epn";
@@ -225,6 +244,7 @@ class G4GeneralParticleSourceMessenger : public G4UImessenger {
     Word("hist/reset", kinds, [this](const G4String& s) {
       if (s == "theta" || s == "phi") { Gun()->GetAngDist()->ReSetHist(s); }
       else if (s == "energy" || s == "arb") { Gun()->GetEneDist()->ReSetHist(s); }
+      else if (s != "epn") { Gun()->GetBiasRndm()->ReSetHist(s); }
     });
     auto* const point = Vector("hist/point", "Ehi >= 0. && Weight >= 0.", [this](const V& v) {
       S* const g = Gun();
@@ -233,7 +253,15 @@ class G4GeneralParticleSourceMessenger : public G4UImessenger {
       else if (histogram_ == "energy") { g->GetEneDist()->UserEnergyHisto(v); }
       else if (histogram_ == "arb") { g->GetEneDist()->ArbEnergyHisto(v); }
       else if (histogram_ == "epn") { Fail(G4String("refused. ") + G4SPSEneDistribution::kNoEpn); }
-      else { NoWeights(); }
+      else {
+        static const struct { const char* name; void (G4SPSRandomGenerator::*set)(const G4ThreeVector&); } biases[] = {
+            {"biasx", &G4SPSRandomGenerator::SetXBias}, {"biasy", &G4SPSRandomGenerator::SetYBias}, {"biasz", &G4SPSRandomGenerator::SetZBias},
+            {"biast", &G4SPSRandomGenerator::SetThetaBias}, {"biasp", &G4SPSRandomGenerator::SetPhiBias}, {"biase", &G4SPSRandomGenerator::SetEnergyBias},
+            {"biaspt", &G4SPSRandomGenerator::SetPosThetaBias}, {"biaspp", &G4SPSRandomGenerator::SetPosPhiBias}};
+        for (const auto& b : biases) {
+          if (histogram_ == b.name) { (g->GetBiasRndm()->*b.set)(v); }
+        }
+      }
     }, "");
     point->SetParameterName("Ehi", "Weight", "Junk", true, true);
     Word("hist/file", "", [this](const G4String& s) {
@@ -271,7 +299,6 @@ class G4GeneralParticleSourceMessenger : public G4UImessenger {
     ed << now_->GetCommandPath() << ": " << why;
     now_->CommandFailed(ed);
   }
-  void NoWeights() { Fail(G4String("refused. ") + g4gpu::g4::kNoWeights); }
 
   template <typename C>
   C* Add(const G4String& name, std::function<void(const G4String&)> f) {

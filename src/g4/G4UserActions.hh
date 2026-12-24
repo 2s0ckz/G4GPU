@@ -116,7 +116,12 @@ class G4PrimaryParticle {
   G4double GetKineticEnergy() const { return kinetic_energy_; }
   void SetKineticEnergy(G4double e) { kinetic_energy_ = e; }
 
+  /// How many particles this one stands for. Its track and all that comes of it have this weight times that of the vertex.
+  G4double GetWeight() const { return weight_; }
+  void SetWeight(G4double w) { weight_ = w; }
+
  private:
+  G4double weight_ = 1;
   const G4ParticleDefinition* definition_ = nullptr;
   G4ThreeVector direction_{0, 0, 1};
   G4double kinetic_energy_ = 0;
@@ -132,6 +137,8 @@ class G4PrimaryVertex {
   void SetPosition(const G4ThreeVector& p) { position_ = p; }
   G4double GetT0() const { return t0_; }
   void SetT0(G4double t) { t0_ = t; }
+  G4double GetWeight() const { return weight_; }
+  void SetWeight(G4double w) { weight_ = w; }
 
   void SetPrimary(const G4PrimaryParticle& p) { particles_.push_back(p); }
 
@@ -143,6 +150,7 @@ class G4PrimaryVertex {
   void ResetForReuse(const G4ThreeVector& position, G4double t0) {
     position_ = position;
     t0_ = t0;
+    weight_ = 1;
     particles_.clear();
   }
   G4int GetNumberOfParticle() const { return static_cast<G4int>(particles_.size()); }
@@ -152,7 +160,7 @@ class G4PrimaryVertex {
 
  private:
   G4ThreeVector position_;
-  G4double t0_ = 0;
+  G4double t0_ = 0, weight_ = 1;
   std::vector<G4PrimaryParticle> particles_;
 };
 

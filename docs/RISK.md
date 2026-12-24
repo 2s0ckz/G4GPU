@@ -25699,25 +25699,14 @@ Neither was there: a program with a `G4GeneralParticleSource`, or a generator th
 arithmetic of 11.1.1 in its order and its draws, so that the same random engine gives the same primaries.
 
 **Compared with a running Geant4** (`ref/primaries`, `ref/primaries/g4_primaries.txt`, `tests/test_gps.cu`): one list of commands is compiled into Geant4's program and into the test, with the same engine.
-75 cases of the gun and the source: the code of each command, the first primaries in all digits, and over 2,000 events of each case the sum of all their numbers; 13 cases of the distributions, 1,001
+75 cases of the gun and the source (106 with those of V1202): the code of each command, the first primaries in all digits, and over 2,000 events of each case the sum of all their numbers; 13 cases of the distributions, 1,001
 values each, with `CLHEP::RandGauss`, which keeps every second number for the next call, also over a new seed (`G4RandGauss` is `RandGaussQ` and keeps none, V180). Linked with the C library that
-Geant4 uses (`/MD`), 88 of 88 sets agree in every bit. With the static one, which `nvcc` takes, 76 do; in the other 12 some numbers differ in the last digit, because its sine, logarithm or power
+Geant4 uses (`/MD`), 119 of 119 sets agree in every bit. With the static one, which `nvcc` takes, 94 do; in the other 25 some numbers differ in the last digit, because its sine, logarithm or power
 rounds otherwise. The test therefore compares sums of the numbers as floats, and the printed ones to 1e-13.
 
-**The macros of Geant4's examples:** 263 have `/gps/` commands. Each went through both programs (particles that are not here replaced by a gamma in both), with five events at each `beamOn`: 253 give the same
-codes and the same primaries. In the other ten this program refuses a command: a polarisation in two, biases in seven, `Epn` in one. This was run once and is not a test of the gate.
-
-**Refused, since a primary has no weight here:** `/gps/hist/point` for the eight biases, `/gps/ene/biasAlpha`, `applyEneWeight`, type `LW`, `/gps/source/flatsampling true`. Without the weight the result
-would be wrong. They are on the list of what is missing.
-
-**What a weight would cost** (read in the code, not tried). The track has one, and its secondaries take it over; what is missing is the rest:
-
-| place | today | to do |
-|---|---|---|
-| primary record, seeding | no weight; a new track gets 1 | one number a primary, and the source's own weights on the host |
-| track, secondaries | the weight is stored and handed on | check each way of making a secondary, for nothing has ever shown a mistake there |
-| scorers | add the deposit without it | multiply in the step: every stepping unit is compiled again. Geant4's scorers multiply, its `G4Step::GetTotalEnergyDeposit` does not, so a volume needs to know who reads it |
-| the error | squares of the sums of each event | stays right if the deposit is weighted before the event is summed; to be shown with one weighted source |
+**The macros of Geant4's examples:** 263 have `/gps/` commands. Each went through both programs (particles that are not here replaced by a gamma in both), with five events at each `beamOn`: with the
+weights of V1202, 259 give the same codes and the same primaries. The other four: a polarisation in two, which is refused; `Epn`, which ends both; and one whose energies are no number in 11.1.1, which
+is refused. This was run once and is not a test of the gate.
 
 **11.1.1's faults.** Kept, because a program gets these primaries there: the bremsstrahlung energy is the nearest of 1,000; `Spline` stops one point early; the flat ends of an
 `EllipticCylinder` take as normal the direction of the point from the centre; a momentum spectrum (`/gps/ene/emspec false`) is refused until one event has shown the particle to the distribution. Not kept, but refused by name, because no number comes of them:
@@ -25732,3 +25721,42 @@ Each removed once, and the test fails: the second number of `RandGauss`, one uni
 `DeleteaSource`, the answer of `GetCurrentValue`. The last four of these were not seen by the first form of the test and got cases of their own.
 
 **Number.** The commit bd41b7e5 calls the entry before this one V1140; that number belongs to another package, and it is V1200 now.
+
+### V1202: primaries have weights: the biases of G4GeneralParticleSource, SetWeight, and what a scorer makes of them (P64)
+
+`G4PrimaryVertex::SetWeight` and `G4PrimaryParticle::SetWeight` did not exist, and the biases of the general source were refused. Now: the eight biases of `/gps/hist`, `/gps/ene/biasAlpha`,
+`applyEneWeight`, type `LW` and `/gps/source/flatsampling`, with 11.1.1's draws and weights (31 more cases of `test_gps`, the weight compared like the energy).
+
+**Where the weight goes in.** On the host, after the card. The engine runs each primary as an event of its own, and within a run nothing splits or kills by weight, so every track of a primary has the weight
+of that primary, and the energy of its slots times the weight is the sum that Geant4's scorers make step by step (`G4PSEnergyDeposit::ProcessHits`: each deposit times the weight of the pre-step
+point; the two differ in the last digits, as the order of adding does). The events are summed after that, and squared after that. So:
+
+- a run whose weights are all 1 goes the way it went before, with the same bits, and costs the same;
+- the card's kernels are the same, and no unit of the engine is compiled again;
+- both sums are there: the scorers have the weight, `G4Step::GetTotalEnergyDeposit` has none, as in Geant4. A weight in the kernels would have needed two slots for a volume that both read.
+
+**The assumption** stands at `G4RunManager::EventBook`: nothing changes a weight within a run. Splitting, roulette, forced interactions and biased cross sections need the weight in the kernels; the track has the
+field and hands it on. What would bring them in is refused by name: `G4GenericBiasingPhysics`, `G4ImportanceBiasing`, `G4WeightWindowBiasing`, `G4GeometrySampler`, `G4IStore`, `G4VBiasingOperator` do not
+compile and say why; commands such as `/process/em/setSecBiasing` are unknown (code 100). **Open until the layout build:** a program's own step hook can call `SetWeight` on a track, and the scorers take
+no notice, before this package too. The setter is in a file that every kernel unit reads.
+
+**What does not know it.** The cells of a `G4PSEnergyDeposit3D` are added up on the card over the events: with a weight that is not 1 such a run is refused until the kernels multiply there. A step hook of the
+program's own (`G4STEP_HOOK`) would read a weight of 1: refused. A filter (`Accept`) sees the weighted value of its event. The engine's own messages and `carried_away` count tracks and their energy, without weights.
+A weight that is no number is refused.
+
+**11.1.1's faults, kept, since a program gets these numbers there:**
+
+- `/gps/source/flatsampling true` after the last `/gps/source/add` draws every source equally often and leaves the weights at 1: a wrong mixture without a word. Here it says so. Said before the sources, or with
+  an intensity after it, it is right.
+- `biasAlpha` with type `Exp`: the norm has `exp(+Emin/E0)` for `exp(-Emin/E0)`, so all weights are too small by one factor (1 MeV to 100 MeV, E0 20 MeV: 0.9042).
+- The norm of `biasAlpha` is made at the first event and kept if the limits change afterwards.
+- `/gps/hist/reset` of a bias keeps the weight of the last primary for all that follow.
+- `biasAlpha` with a type that has no formula (Gauss, Mono, User ...) takes an even spectrum for the weight.
+- Deleting a source that had a bias ends 11.1.1 ("Cache001"). Here it works. The reference therefore runs each group of cases in a program of its own.
+
+**Proof.** `test_gps`: 119 sets of primaries, weights included, in every bit. `test_weights`, host only: a table stands in the engine's place, and energy, squares, dose, filter and the stepping action are
+compared with the sums done step by step, for one primary an event and for three of different weights, to the bit. Each rule removed once, and one of the two fails: the vertex's weight, the ones before the first
+weight, the way through the book, the stepping action without and the filter with weight, the sums emptied after an event, a vertex that is used again (seen only after the test's generator left some
+vertices without one); the wrong sign, the kept weight, the limits of `LW`, the factor of the spectrum, the flat draw, the fault of `flatsampling`.
+
+**Open:** dose and error of a run with a biased source against Geant4.
