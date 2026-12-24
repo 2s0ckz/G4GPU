@@ -1480,6 +1480,9 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
       G4GPU_CUDA_CHECK(cudaMalloc(&d_voxel_score_, sizeof(double) * n_voxel_cells_));
       G4GPU_CUDA_CHECK(cudaMemset(d_voxel_score_, 0, sizeof(double) * n_voxel_cells_));
     }
+    // The upload ends when the card has done it. With the seats' table 150 ms of it were left over and passed for
+    // the start of the first run, whose clock then compared two different things with the two-copy loop.
+    G4GPU_CUDA_CHECK(cudaStreamSynchronize(0));
   }
 
 
