@@ -12548,6 +12548,8 @@ whoever owns the next campaign: QBBC's own answer is `EnableNeutronGeneralProces
 the physics list this port is a port OF, and `kStage1` is scaffolding that has outlived its
 purpose now that the third sub-process exists.
 
+*(It is the default since V1126, and stage 1 has to be asked for.)*
+
 ### V195: one refusal booked through a selected argument killed ptxas on the GenericIon kernel at every level but -O0
 
 The 09-19 evening engine build ended
@@ -19868,6 +19870,8 @@ the string stage is 11-13% of its thread time and the residual's PreCompound de-
 
 ### V316: the flat pools only in the final hadronic stage - the 2M-photon gate 433-441 -> 408-416 ms (1.06x), every hadron beam to its digit and its time
 
+*(Since V1126 the final stage is the default, and there the pools are built by `BeamOn` for the beams that gain by them. In stage 1 all stays as below.)*
+
 **WHAT CHANGED** (transport_run_engine.cuh, one delimited block in P36's pool block of `Upload`,
 and its `if`): P36's two pools (623.7 + 163.5 MB, V311) are built only when the run's hadronic
 stage is `kFinal` (`had_stage_`, or `G4GPU_HADRONIC_STAGE` as the stage's own two readers decide
@@ -24728,3 +24732,95 @@ A window that shrinks when the raise fails is not possible: the raise comes in t
 **What keeps the number true.** `G4GPU_CHECK_KERNEL_CODE=1` loads all stepping kernels, prints what they take and ends the program with 3
 when less than 16 MB of the 160 are left; `build_all.bat` runs it. With 130 in place of 160 it ends so. The 64 for the flat pools' code
 has no such check, only the mark at the end of a run.
+
+### V1126: a program without any setting did not run QBBC: no inelastic reaction of neutrons, and stopped pi-, K- and mu- decayed instead of being captured; it does now, and photon beams pay nothing for it (P64, found by P49)
+
+**Who was affected: everybody who did not set `G4GPU_HADRONIC_STAGE=final`,** in every version until now. The engine started in
+stage 1, the partner of a Geant4 with those processes switched off, from the time when they were not written (P8). V194 made
+the final stage selectable and left the default. The sweeps, the depth-dose gate and every comparison since set it, so none of
+them showed what `exampleB1` does out of the box: K+ of 1 GeV in water 0.85% low (P49), a neutron beam must be off by much more, which nobody has measured. 6 MeV photons:
+the same dose to the last printed digit in both stages.
+
+**The default** is set in `G4RunManager`'s constructor, because every program's engine is made there and no kernel unit reads
+that header. Stage 1 is still there (`G4GPU_HADRONIC_STAGE=stage1`, `SetHadronicStage`), and a run in it says so in one line. A value
+that means neither is named; it was passed over in silence. `ref/b1hadron/stage1_compare.ps1` asks for stage 1, which is what it
+compares. The text at the start of a run still called the inelastic reactions, the captures, the photonuclear reactions and the
+neutron's general process missing. It names what is missing now: the hadrons' and ions' own bremsstrahlung and pair production, and
+lepton-nuclear reactions that transfer 10 GeV or more.
+
+**The price, and how it went.** The final stage built the flat pools of the Binary cascade and the light-ion reaction (V308, V310) at
+Upload, 1.42 GB out of the tracks' share. 6 MeV photons in B1, 24 runs of 2M each in balanced order: rate 0.950 +- 0.009 of stage 1's. 
+
+`BeamOn` builds them now, once it knows the primaries, and only for a beam that gains by them. Without them a reaction runs on the
+thread path (V302's relaxed rule: other digits, the same dose). Time without the pools over time with them, Titan V, B1's
+phantom, one process a side, so 5% either way is no difference (frozen 8fa5d53;
+the 20, 40 and 70 MeV rows with the engine named below):
+
+| | |
+|---|---|
+| photons | 20 MeV 0.84, 100 MeV 0.86, 1 GeV 0.95, 10 GeV 0.86 |
+| e- | 100 MeV 0.85, 1 GeV 0.94, 10 GeV 0.89 |
+| mu- | 5 MeV 0.98, 1 GeV 0.86, 100 GeV 0.93 |
+| neutrons | 10 MeV 0.79, 20 MeV 0.91, 40 MeV 1.04, 100 MeV 1.98, 1 GeV 1.58 |
+| protons | 20 MeV 0.77, 70 MeV 1.39, 200 MeV 1.95, 400 MeV 1.79, 1 GeV 1.36, 10 GeV 1.17 |
+| pions | pi- 5 MeV 0.71, 300 MeV 1.43, 1 GeV 1.30; pi+ 10 GeV 1.08 |
+| others | K- 500 MeV 1.50, d 400 MeV 1.23, alpha 840 MeV 1.46 |
+
+So none for photons, electrons and muons, none for p, n and pi+- up to 30 MeV, and for everything else yes. The rule looks at the
+beam and never at the memory, since the two ways give other digits; one primary above the border is enough, and one line of the
+output says which way and why. Once built they stay until the next Upload: photons after protons in one process run as before
+this change. Where they do not fit beside a quarter of the tracks the run keeps the thread path and says that.
+
+With them the track arena is given back and made anew, and a tenth more interaction slots come on top, as Upload gave them; without
+those Fe56 at 1 GeV per nucleon was 1.3% slower. Against the final stage before, the same dose to every digit: Fe56 0.5%
+faster, p of 1 GeV 0.7% slower, pi+ of 10 GeV and alpha 0.3 and 0.6% faster (before the slots). Photons of 6 MeV against stage 1:
+1,303 against 1,349 ms, five processes a side. These with the engine of
+Nov 24 (74e5850) and this change on it, the last that could be linked; the merged form ran first in the gate.
+
+**Their making is inside the run now**, about 0.4 s once for an engine; it was in Upload before. P49, protons of 1 GeV in lead: the event loop
+6 +- 2% longer, the whole process 1.8 +- 1.3%. The rates above are of runs long enough not to show it.
+
+**Found on the way.** The lanes of `G4GPU_DRAIN_STREAMS=1` (V328, off by default) stayed views of the first engine's interaction pool
+after it was freed: a second engine in one process, as g4builder makes, would have drained into freed memory. They go with it now.
+
+**Checked in one process**: photons, protons, photons; a new engine with protons, photons, protons; protons of 5 MeV, of 200 MeV
+from the 501st on; 999 photons and a proton; a batch of 65,536 set by the caller. Equal beams gave equal
+sums to ten digits, and the free memory stays the same from run to run. A second engine starts with some 200 MB less than the first,
+each later one with 5 to 15 MB less; the engine before this change loses the same (170, then 10). Not looked into yet.
+
+`tests/test_beam_pools.cu` (build_extras) keeps this; it fails with the pools left standing at Upload, with only the first primary looked
+at, and with pools for every beam.
+
+### V1127: with 8 GB of the Titan V free a proton beam was refused at its first reaction, because the automatic batch took the memory of the interaction kernels' stack; the batch leaves it now (P64)
+
+**An old fault**, by its code as old as the automatic batch with hadronic reactions: the batch took 55% of what was free and asked neither how many
+processors the card has nor what else is on it. The first nuclear reaction raises the device stack for every thread the card can
+hold, 1.88 GB on the Titan V (12,288 B each for 163,840), and where that did not fit the run ended by name with exit code 2. Nothing was
+paged and no dose was wrong. A block that takes memory first imitates the smaller card, 11.0 GB being free without it:
+
+| free | before V1126 | with V1126 | now | batch now |
+|---|---|---|---|--:|
+| 11 GB | runs | runs | runs | 2,427,768, as before |
+| 10 GB | runs | not run | runs | 2,143,952 |
+| 9 GB | runs | not run | not run | |
+| 8 GB | refused | refused | runs | 1,386,000 instead of 1,576,320 |
+| 6 GB | refused | refused | runs | 458,272 instead of 1,008,680 |
+| 5 GB | not run | refused | runs | 94,208 instead of 724,864 |
+| 4 GB | refused | refused | refused, and said at the start | |
+| 3 GB | not run | refused at the interaction pool | the same, and said at the start | |
+
+The columns before are photons of 6 MeV, which run down to 4 GB, and then protons of 200 MeV. "Now" is one process each with protons
+of 200 MeV, neutrons of 14 MeV, photons of 30 MeV and of 6 MeV: neutrons and photons have the same dose to ten digits on every
+size, protons too where the flat pools fit (8 GB and more), and 71.597 +- 0.145 against 71.540 +- 0.146 MeV an event where they do not.
+
+**The rule** (Upload, transport_run_engine.cuh): the batch is the share as before, or the largest that leaves the raise, read off the kernels and the
+card at run time, the kernels' code (V1006), 128 interaction slots, the queues, scores and lists, and 192 MB for the rest. Under
+0.5 GB for the tracks it starts with 32 slots. A card with room keeps its batch and with it its digits.
+
+**What no batch can cure**: the stack alone is 28,672 B a thread, 4.4 GB on the Titan V. With 4 GB free the run says at its start that
+a beam without reactions runs and one with them will be refused. At 3 GB the tables, the slots and the smaller stack of the
+stepping kernels already fill the card; only a smaller frame of the interaction kernels would help.
+
+**A real small card is not this**: its stack goes with its own processors. CALCULATED, not run: an RTX 3070 (70,656 threads) needs 0.81 GB for the
+raise and keeps the batch of its share. All runs here: engine of Nov 24 (74e5850) with this block in its host source; the joined source
+has gone through nvcc to PTX.

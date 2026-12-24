@@ -1,0 +1,155 @@
+// P64: several beams in one process, and which of them gets the flat cascade pools. Through the engine.
+//
+// The pools take 1.4 GB from the tracks, so BeamOn builds them only for a beam that gains by them (docs/RISK.md V1126): the
+// track arena is given back and made again in the middle of a process. What could go wrong there is a beam after it that
+// counts differently, a second engine that starts without its memory, and a beam that is looked at only at its first event.
+//
+// The batch is the witness: it shrinks when the pools are built. On a card with no room for them the engine keeps the
+// thread path and says so; then the choices cannot be seen and the test says that instead of passing them.
+#include <cuda_runtime.h>
+
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <vector>
+
+#include "g4/G4Element.hh"
+#include "g4/G4NistManager.hh"
+#include "g4/G4RunManager.hh"
+#include "g4/G4SDManager.hh"
+#include "g4/G4Solids.hh"
+#include "g4/G4UserActions.hh"
+#include "g4/QBBC.hh"
+
+using namespace g4gpu;
+
+namespace {
+
+int g_fails = 0;
+void Check(bool ok, const char* what) {
+  std::printf("  %-5s %s\n", ok ? "ok:" : "FAIL:", what);
+  if (!ok) { ++g_fails; }
+}
+
+class Block : public G4VUserDetectorConstruction {
+ public:
+  G4VPhysicalVolume* Construct() override {
+    auto* nist = G4NistManager::Instance();
+    auto* world_l = new G4LogicalVolume(new G4Box("World", 200, 200, 200), nist->FindOrBuildMaterial("G4_AIR"), "World");
+    auto* world = new G4PVPlacement(nullptr, G4ThreeVector(), world_l, "World", nullptr, false, 0);
+    block_ = new G4LogicalVolume(new G4Box("Block", 100, 100, 100), nist->FindOrBuildMaterial("G4_WATER"), "Block");
+    new G4PVPlacement(nullptr, G4ThreeVector(), block_, "Block", world_l, false, 0);
+    return world;
+  }
+  void ConstructSDandField() override {
+    auto* det = new G4MultiFunctionalDetector("BlockSD");
+    det->RegisterPrimitive(new G4PSEnergyDeposit("edep"));
+    SetSensitiveDetector(block_, det);
+  }
+
+ private:
+  G4LogicalVolume* block_ = nullptr;
+};
+
+struct Shot {
+  const char* particle;
+  double mev;
+};
+
+class Gun : public G4VUserPrimaryGeneratorAction {
+ public:
+  Gun() {
+    gun_.SetParticleMomentumDirection(G4ThreeVector(0, 0, 1));
+    gun_.SetParticlePosition(G4ThreeVector(0, 0, -150));
+  }
+  void GeneratePrimaries(G4Event* e) override {
+    const Shot s = shot(e->GetEventID());
+    gun_.SetParticleDefinition(G4ParticleTable::GetParticleTable()->FindParticle(s.particle));
+    gun_.SetParticleEnergy(s.mev * MeV);
+    gun_.GeneratePrimaryVertex(e);
+  }
+  std::function<Shot(int)> shot = [](int) { return Shot{"gamma", 6.0}; };
+
+ private:
+  G4ParticleGun gun_{1};
+};
+
+/// One engine. The registries are global, so the next one starts from empty ones, as g4builder's does.
+struct Engine {
+  G4RunManager* rm = new G4RunManager;
+  Gun* gun = new Gun;
+  int batch0 = 0;
+  Engine() {
+    rm->SetUserInitialization(new Block);
+    rm->SetUserInitialization(new QBBC);
+    rm->SetUserAction(gun);
+    rm->Initialize();
+    batch0 = batch();
+  }
+  ~Engine() {
+    G4PVPlacement::Registry().clear();
+    G4LogicalVolume::Registry().clear();
+    G4Material::Registry().clear();
+    G4Element::Registry().clear();
+    G4SDManager::GetSDMpointer()->Reset();
+    delete rm;
+  }
+  int batch() { return rm->GetEngine().batch(); }
+  bool shrunk() { return batch() < batch0; }
+  double run(int n, std::function<Shot(int)> shot) {
+    gun->shot = shot;
+    rm->SetRandomSeed(7u);  // and the stream back to its start, so equal beams have equal showers
+    std::vector<double> sum, sum_sq;
+    rm->RunEvents(n, sum, sum_sq);
+    return sum.empty() ? -1.0 : sum[0];
+  }
+};
+
+Shot photon(int) { return {"gamma", 6.0}; }
+Shot proton(int) { return {"proton", 200.0}; }
+
+}  // namespace
+
+int main() {
+  std::printf("== several beams in one process ==\n\n");
+  double ph[3], pr[3];
+  int first = 0, second = 0;
+  bool room = true;
+  {
+    Engine e;
+    first = e.batch0;
+    ph[0] = e.run(200000, photon);
+    Check(!e.shrunk(), "photons of 6 MeV leave the tracks their memory");
+    pr[0] = e.run(20000, proton);
+    room = e.shrunk();
+    ph[1] = e.run(200000, photon);
+  }
+  {
+    Engine e;
+    second = e.batch0;
+    pr[1] = e.run(20000, proton);
+    ph[2] = e.run(200000, photon);
+    pr[2] = e.run(20000, proton);
+  }
+  std::printf("  photons %.10g %.10g %.10g MeV, protons %.10g %.10g %.10g MeV; first batches %d and %d\n", ph[0], ph[1], ph[2],
+              pr[0], pr[1], pr[2], first, second);
+  Check(ph[0] > 0 && ph[1] == ph[0] && ph[2] == ph[0], "photons before, after and between protons deposit the same");
+  Check(pr[0] > 0 && pr[1] == pr[0] && pr[2] == pr[0], "protons after photons, first, and again deposit the same");
+  // Some memory stays with a process after its first engine, 2.5% of the batch on the Titan V; the pools would be 30%.
+  Check(second > 0.9 * first, "a second engine has the first one's memory for its tracks");
+  if (room) {
+    Engine a;
+    a.run(2000, [](int i) { return Shot{"proton", i < 1000 ? 5.0 : 20.0}; });
+    Check(!a.shrunk(), "protons of 5 and 20 MeV: no pools");
+    a.run(2000, [](int i) { return Shot{"proton", i < 1999 ? 5.0 : 200.0}; });
+    Check(a.shrunk(), "protons of 5 MeV and the last of 200: pools");
+  }
+  if (room) {
+    Engine b;
+    b.run(1000, [](int i) { return i == 999 ? proton(i) : photon(i); });
+    Check(b.shrunk(), "999 photons and one proton: pools");
+  }
+  if (!room) { std::printf("  NOT CHECKED: this card has no room for the pools, so which beam gets them cannot be seen\n"); }
+  std::printf("\n%s (%d failures)\n", g_fails == 0 ? "PASSED" : "FAILED", g_fails);
+  return g_fails == 0 ? 0 : 1;
+}

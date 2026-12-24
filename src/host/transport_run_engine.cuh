@@ -1095,6 +1095,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     }
     memory_mark("before the track buffers");
     window_kept_ = 0;
+    int first_slots = 128;  // the interaction pool as first built; fewer where the card is short of memory
     {
       size_t free_b = 0, total_b = 0;
       const cudaError_t mem_err = cudaMemGetInfo(&free_b, &total_b);
@@ -1115,16 +1116,70 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
               static_cast<double>(free_b + flat_b) * mem_fraction_ - static_cast<double>(kStepCodeBytes);
           const size_t budget =
               (share > static_cast<double>(flat_b)) ? static_cast<size_t>(share) - flat_b : 0;
-          long long lo = 1024, hi = 4194304;
-          while (lo < hi) {
-            const long long mid = lo + (hi - lo + 1) / 2;
-            if (track_arena_half_bytes<real_t>(static_cast<long long>(mid * live_per_event_)) * 2 <= budget) {
-              lo = mid;
+          const auto largest = [&](const auto& fits) {
+            long long lo = 1024, hi = 4194304;
+            while (lo < hi) {
+              const long long mid = lo + (hi - lo + 1) / 2;
+              if (fits(mid)) { lo = mid; } else { hi = mid - 1; }
+            }
+            return lo;
+          };
+          const auto tracks_b = [&](long long b) {
+            return track_arena_half_bytes<real_t>(static_cast<long long>(b * live_per_event_)) * 2;
+          };
+          batch_ = static_cast<int>(largest([&](long long b) { return tracks_b(b) <= budget; }));
+          // AND NOT WHAT THE FIRST NUCLEAR REACTION NEEDS (P64, docs/RISK.md V1127). It raises the device stack for every
+          // thread the card can hold, and where the tracks had taken that memory the run was refused there: a share of what is
+          // free knows neither the card's processors nor its other users. A card with room keeps its batch.
+          //
+          // What does not grow with the batch: the raise, the kernels' code, the pending queue, the interaction slots (2.29 MB
+          // with FTFP's workspace, measured; the pool comes later and its type is opaque here, V233), and 192 MB for
+          // Upload's small buffers, 0.10 GB on the Titan V from 0.4 to 2.4 million events, and what the driver rounds up.
+          // A scored voxel grid is a sum over the run and is allocated last.
+          std::size_t grid = 0;
+          for (const auto& v : scene.volumes) {
+            if (v.score_per_voxel) { grid = sizeof(double) * scene.pool.voxel_cells.size(); }
+          }
+          constexpr int kFewSlots = 32;
+          const auto beside_the_batch = [&](int slots) {
+            return StackRaiseBytes() + kStepCodeBytes + (std::size_t(192) << 20)
+                   + sizeof(had::PendingInteraction<real_t>) * static_cast<std::size_t>(kPendingCap + 2048)
+                   + static_cast<std::size_t>(slots) * 2350000u + grid;
+          };
+          // What does, without the tracks: the dispatch lists, the secondaries' buffer, two queues, scores, carried energy,
+          // the drop list and the primaries.
+          const auto beside_the_tracks = [&](long long b) {
+            const std::size_t live = static_cast<std::size_t>(b * live_per_event_);
+            const std::size_t waiting = live / max_secondaries_per_step(kSpeciesProton)
+                                        + live / (10 * max_secondaries_per_step(kSpeciesGamma));
+            return live * 4 * sizeof(int) + waiting * (sizeof(had::PendingInteraction<real_t>) + sizeof(int))
+                   + static_cast<std::size_t>(b) * (sizeof(double) * (n_scorers_ + 1) + sizeof(Primary<real_t>) + 1);
+          };
+          std::size_t need = beside_the_batch(128);
+          const auto fits = [&](long long b) { return tracks_b(b) + beside_the_tracks(b) + need <= free_b; };
+          if (!fits(batch_)) {
+            const int by_share = batch_;
+            if (interaction_slots_request_ <= 0 && need + (std::size_t(512) << 20) > free_b) {
+              first_slots = kFewSlots;  // 0.2 GB for the tracks, and reactions wait for a slot more often
+              need = beside_the_batch(first_slots);
+            }
+            if (fits(1024)) {
+              batch_ = static_cast<int>(largest(fits));
+              std::printf("batch: %d events and not %d, because a nuclear reaction needs %.2f GB beside the tracks, "
+                          "%.2f GB of it device stack (docs/RISK.md V1127)\n",
+                          batch_, by_share, double(need) / 1073741824.0, double(StackRaiseBytes()) / 1073741824.0);
             } else {
-              hi = mid - 1;
+              first_slots = 128;
+              std::printf("batch: THIS CARD HAS NO ROOM FOR A NUCLEAR REACTION: %.2f GB are free and it needs %.2f GB, "
+                          "%.2f GB of it device stack for all %d processors. A beam that makes none runs; one that "
+                          "makes one is refused there. More free memory on this card, or another card, is the only "
+                          "help: a smaller batch is not (docs/RISK.md V1127)\n",
+                          double(free_b) / 1073741824.0,
+                          double(beside_the_batch(kFewSlots) + tracks_b(1024) + beside_the_tracks(1024))
+                              / 1073741824.0,
+                          double(StackRaiseBytes()) / 1073741824.0, host::select_device().prop.multiProcessorCount);
             }
           }
-          batch_ = static_cast<int>(lo);
           std::printf("batch: %d events (auto) - %.2f GB of track buffers, %.0f%% of %.2f GB "
                       "free\n",
                       batch_,
@@ -1376,7 +1431,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     // share what remains. The run prints how deep the queue actually got, so
     // `SetInteractionSlots` can be raised against a measurement rather than a hope - and a
     // shortage costs launches, not interactions.
-    n_interaction_slots_ = (interaction_slots_request_ > 0) ? interaction_slots_request_ : 128;
+    n_interaction_slots_ = (interaction_slots_request_ > 0) ? interaction_slots_request_ : first_slots;
     // P32: `G4GPU_INTERACTION_SLOTS=n` overrides it for any program, for the reason
     // `G4GPU_LIVE_PER_EVENT` exists - examples/B1 has no UI command that reaches the setter, and
     // the question "is the drain bound by its width" cannot be asked of a program that cannot

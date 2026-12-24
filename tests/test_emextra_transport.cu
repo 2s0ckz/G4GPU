@@ -70,6 +70,7 @@
 #include "physics/scene.cuh"
 #include "physics/stepper.cuh"
 #include "render/trajectory.cuh"
+#include "stop_report.cuh"
 
 using real_t = double;
 using namespace g4gpu;
@@ -318,6 +319,7 @@ bool close_rel(double a, double b, double rel) {
 }  // namespace
 
 int main() {
+  report_stops();  // a kernel that stops says why
   std::printf("== P19: photo- and lepto-nuclear interactions in the steppers ==\n");
   int dev = 0;
   if (cudaGetDevice(&dev) != cudaSuccess) {

@@ -47,6 +47,7 @@
 #include "physics/em/hadron_range.cuh"
 #include "physics/scene.cuh"
 #include "physics/stepper.cuh"
+#include "stop_report.cuh"
 
 using real_t = double;
 using namespace g4gpu;
@@ -275,6 +276,7 @@ int compare_slots(const TrackState<real_t>& p, const TrackState<real_t>& s, int 
 }  // namespace
 
 int main() {
+  report_stops();  // a kernel that stops says why
   const cudaError_t lim = cudaDeviceSetLimit(cudaLimitStackSize, 16384);
   if (lim != cudaSuccess) {
     std::printf("FATAL: cudaDeviceSetLimit: %s\n", cudaGetErrorString(lim));
