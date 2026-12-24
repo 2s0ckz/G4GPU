@@ -6,6 +6,7 @@ hand when its input changes, and each writes something that is committed.
 | | |
 |---|---|
 | `g4src.sh` | **run first, always.** Resolves the Geant4 source tree and refuses one whose `G4VERSION_NUMBER` differs from the install the oracle links. Every extractor goes through it; see `docs/RISK.md` O7 for the day this cost |
+| `host_tests.sh` | **run after every change of physics, before its hash goes to anybody.** Builds and runs all host tests of `build_all.bat` with MSVC alone, no `ptxas` and no card, in about half an hour, 18 minutes of it `test_bic_apply`; names the ones that do not pass |
 | `splice.sh` | replaces lines A..B of a file with another file, refusing an empty or out-of-range bound. Exists because the obvious `grep -n` + `sed` one-liner appends the whole file when the grep finds nothing, silently (`docs/RISK.md` S6) |
 | `regen_stopping.sh` | the one to run for the NIST tables. Extracts, recompiles the generator, generates the headers, checks them against Geant4's own answers |
 | `extract_stopping.sh` | step 1: `G4PSTARStopping.cc`, `G4ASTARStopping.cc` and `G4NISTStoppingData.hh` -> `nist_stopping_raw.hh` |

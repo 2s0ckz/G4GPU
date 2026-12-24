@@ -127,9 +127,20 @@ struct Open : G4VProcess {  // the two numbers G4VProcess keeps to itself and it
   static G4double& left(G4VProcess* p) { return p->*(&Open::theNumberOfInteractionLengthLeft); }
   static G4double length(G4VProcess* p) { return p->*(&Open::currentInteractionLength); }
 };
+struct Beam { const char* particle; double energy; int events; double z; double cosine; double x = 0.3; int ion_z = 0, ion_a = 0; bool slow = false; };
+
+extern const Beam* g_beam;  // below, with the beams
+
 /// Every third step one process, each in its turn, is given a number of interaction lengths that ends it within 5 mm:
 /// most of these processes would not be seen once in a table of this size. The number is read below as any other is.
 void hurry(const Processes& g, double previous) {
+  if (g_beam->slow) {  // an elastic scattering 0.0001 to 0.0025 mm away, every step
+    G4VProcess* e = g.p[kElastic];
+    if (e != nullptr && Open::left(e) > 0 && Open::length(e) > 0 && Open::length(e) < DBL_MAX) {
+      Open::left(e) = (previous + 0.0001 * static_cast<double>(1 + (g_tape.step * 7919) % 25)) / Open::length(e);
+    }
+    return;
+  }
   if (g_tape.step % 3 != 0) { return; }
   G4VProcess* p = g.p[(g_tape.step / 3) % kSlots];
   if (p == nullptr || Open::left(p) <= 0 || !(Open::length(p) > 0)
@@ -212,7 +223,6 @@ class Block : public G4VUserDetectorConstruction {
   }
 };
 
-struct Beam { const char* particle; double energy; int events; double z; double cosine; double x = 0.3; int ion_z = 0, ion_a = 0; };
 const Beam kBeams[] = {
     {"proton", 150, 60, -5, 1}, {"proton", 10, 60, 1, 0.5}, {"proton", 1000, 40, -5, 1}, {"proton", 3, 40, 99.9, 0.7},
     {"proton", 60, 20, 0, 1, 2000}, {"pi+", 200, 50, -5, 1}, {"pi-", 50, 50, -5, 1}, {"pi+", 1000, 30, -5, 1},
@@ -220,7 +230,10 @@ const Beam kBeams[] = {
     {"mu-", 10000, 60, -5, 1}, {"mu+", 5, 40, 1, 0.5}, {"alpha", 400, 40, -5, 1}, {"alpha", 1200, 30, -5, 1},
     {"alpha", 5, 40, 0.01, 0.5}, {"triton", 300, 50, -5, 1}, {"deuteron", 200, 50, -5, 1}, {"He3", 300, 40, -5, 1},
     {"ion", 1200, 40, -5, 1, 0.3, 6, 12}, {"ion", 3600, 40, -5, 1, 0.3, 6, 12}, {"ion", 16800, 30, -5, 1, 0.3, 26, 56},
-    {"anti_proton", 100, 40, -5, 1}};
+    {"anti_proton", 100, 40, -5, 1},
+    // Urban's limit, 0.2 of the range at the last face, against the loss's, which is the whole range below 0.02 mm of it: only
+    // an ion that enters with less can have an interaction nearer than both (V1066)
+    {"alpha", 3, 150, -0.01, 1, 0.3, 0, 0, true}, {"ion", 12, 150, -0.01, 1, 0.3, 6, 12, true}};
 const Beam* g_beam = &kBeams[0];
 
 class Gun : public G4VUserPrimaryGeneratorAction {
