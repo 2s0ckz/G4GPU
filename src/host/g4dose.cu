@@ -204,6 +204,82 @@ bool RunChild(const std::string& args, Result& out) {
   return true;
 }
 
+/// Section 4 of -verify-step-hook: a track that leaves the world tells the action so, whatever it is. Until docs/RISK.md
+/// V1067 a photon did and no charged track, which said it had stopped, and nothing looked at the kernels' line for it.
+///
+/// Four beams, every volume tapped: photons, electrons, muons and protons leave as primaries, neutrons as products.
+/// @return the number of failures.
+int VerifyWorldBoundary(G4RunManager* rm) {
+  using Rec = StepRecord<G4double>;
+  struct Beam { const char* particle; double energy; int events; };
+  const Beam beams[] = {{"gamma", 6, 1000}, {"e-", 100, 50}, {"mu-", 300, 500}, {"proton", 300, 500}};
+  const int capacity = 1000000;
+  G4ParticleGun* gun = rm->GetGun();
+  Rec* d_rec = nullptr;
+  int* d_ctl = nullptr;
+  if (gun == nullptr || cudaMalloc(&d_rec, sizeof(Rec) * static_cast<size_t>(capacity)) != cudaSuccess
+      || cudaMalloc(&d_ctl, sizeof(int) * 2) != cudaSuccess) {
+    std::printf("  FAIL: no gun, or no room for %d steps, to check who leaves the world.\n", capacity);
+    return 1;
+  }
+  int fails = 0;
+  long long left[static_cast<int>(g4gpu::ParticleType::kNumTypes)] = {};
+  long long wrong[static_cast<int>(g4gpu::ParticleType::kNumTypes)] = {}, inside = 0;
+  for (const Beam& b : beams) {
+    cudaMemset(d_ctl, 0, sizeof(int) * 2);
+    StepTap<G4double> tap;
+    tap.records = d_rec;
+    tap.count = d_ctl;
+    tap.overflow = d_ctl + 1;
+    tap.capacity = capacity;
+    rm->SetStepHook(tap);
+    gun->SetParticleDefinition(G4ParticleTable::GetParticleTable()->FindParticle(b.particle));
+    gun->SetParticleEnergy(b.energy * MeV);
+    rm->BeamOn(b.events);
+    int ctl[2] = {0, 0};
+    cudaMemcpy(ctl, d_ctl, sizeof(ctl), cudaMemcpyDeviceToHost);
+    if (ctl[1] != 0 || ctl[0] == 0) {
+      std::printf("  FAIL: %s: %d steps tapped, %d dropped.\n", b.particle, ctl[0], ctl[1]);
+      ++fails;
+      continue;
+    }
+    std::vector<Rec> rec(ctl[0]);
+    cudaMemcpy(rec.data(), d_rec, sizeof(Rec) * rec.size(), cudaMemcpyDeviceToHost);
+    for (const Rec& r : rec) {
+      const bool says = r.status == static_cast<int>(g4gpu::StepStatus::fWorldBoundary);
+      if (r.volume_post == g4gpu::geom::kOutsideWorld) {
+        ++left[r.species];
+        if (!says) { ++wrong[r.species]; }
+      } else if (says) {
+        ++inside;
+      }
+    }
+  }
+  cudaFree(d_rec);
+  cudaFree(d_ctl);
+  std::printf("  left the world:");
+  for (int i = 0; i < static_cast<int>(g4gpu::ParticleType::kNumTypes); ++i) {
+    if (left[i] > 0) { std::printf(" species %d: %lld", i, left[i]); }
+    if (wrong[i] > 0) {
+      std::printf("\n  FAIL: %lld of them were not told fWorldBoundary\n", wrong[i]);
+      ++fails;
+    }
+  }
+  std::printf("\n");
+  for (g4gpu::ParticleType t : {g4gpu::ParticleType::kGamma, g4gpu::ParticleType::kElectron, g4gpu::ParticleType::kMuonMinus,
+                                g4gpu::ParticleType::kProton, g4gpu::ParticleType::kNeutron}) {
+    if (left[static_cast<int>(t)] < 20) {
+      std::printf("  FAIL: species %d left %lld times, too few to show anything.\n", static_cast<int>(t), left[static_cast<int>(t)]);
+      ++fails;
+    }
+  }
+  if (inside != 0) {
+    std::printf("  FAIL: %lld steps that ended inside the world were told fWorldBoundary.\n", inside);
+    ++fails;
+  }
+  return fails;
+}
+
 /// -verify-step-hook. See the note at the top of this file for what is being asserted.
 ///
 /// Runs in this process rather than a child: it needs to reach into the engine and read a
@@ -437,6 +513,8 @@ bool VerifyStepHook(const std::string& scene_name, int n_events, unsigned int se
     std::printf("  (dose-averaged LET %.4f MeV/mm, peak %.4f, over %lld steps that moved)\n",
                 dose_w_let / dose_tot, max_let, moved);
   }
+
+  fails += VerifyWorldBoundary(rm);  // last: it runs other beams, and `run` above is the manager's current one
 
   std::printf("\n%s (%d failures)\n", fails ? "FAILED" : "PASSED", fails);
   return fails == 0;
