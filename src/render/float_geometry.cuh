@@ -53,6 +53,7 @@
 #include <cstdlib>
 #include <vector>
 
+#include "core/stop.cuh"
 #include "geometry/mesh.cuh"
 #include "geometry/navigator.cuh"
 
@@ -244,11 +245,11 @@ class FloatGeometry {
     const std::size_t n = sizeof(T) * v.size();
     if (cudaMalloc(&d, n) != cudaSuccess) {
       std::printf("FATAL: cannot allocate %zu bytes for the float render geometry\n", n);
-      std::exit(2);
+      exit_after_cuda_error(2);
     }
     if (cudaMemcpy(d, v.data(), n, cudaMemcpyHostToDevice) != cudaSuccess) {
       std::printf("FATAL: cannot upload the float render geometry\n");
-      std::exit(2);
+      exit_after_cuda_error(2);
     }
     bytes_ += n;
     return d;
