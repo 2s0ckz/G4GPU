@@ -24,6 +24,7 @@
 #include "data/materials.cuh"
 #include "host/pe_upload.cuh"
 #include "physics/em/lepton_lambda.cuh"
+#include "lambda_between.cuh"
 
 using namespace g4gpu;
 using real_t = double;
@@ -69,15 +70,16 @@ int main(int argc, char** argv) {
     return 1;
   }
   static em::LeptonLambdaTables<real_t> t;
-  if (!em::build_lepton_lambda_tables<real_t>(mats, data::kNumMaterials, sb, t)) {
+  if (!em::build_lepton_lambda_tables<real_t>(mats, data::kNumMaterials, sb, real_t(0.7), t)) {
     std::printf("FAIL: build\n");
     return 1;
   }
   const char* names[4] = {"air", "water", "A-150", "bone"};
   int fails = 0;
-  for (int proc = 0; proc < 2; ++proc) {
+  const char* procs[3] = {"eIoni", "eBrem", "CoulombScat"};
+  for (int proc = 0; proc < 3; ++proc) {
     for (int p = 0; p < 2; ++p) {
-      const std::string file = dir + "/Lambda." + (proc == 0 ? "eIoni." : "eBrem.") +
+      const std::string file = dir + "/Lambda." + procs[proc] + "." +
                                (p == 0 ? "e-" : "e+") + ".asc";
       std::vector<G4Vec> g4;
       if (!read_table(file, g4)) {
@@ -85,10 +87,12 @@ int main(int argc, char** argv) {
         return 1;
       }
       for (int m = 0; m < data::kNumMaterials && m < static_cast<int>(g4.size()); ++m) {
-        const em::LepLamVec<real_t>& v = (proc == 0) ? t.ioni[p][m] : t.brem[p][m];
+        const em::LepLamVec<real_t>& v = (proc == 0)   ? t.ioni[p][m]
+                                         : (proc == 1) ? t.brem[p][m]
+                                                       : t.coul[p][m];
         double worst_e = 0, worst_v = 0, worst_v_e = 0, worst_low = 0;
         if (v.n != static_cast<int>(g4[m].e.size())) {
-          std::printf("FAIL %s %s %s: %d nodes, Geant4 %zu\n", proc == 0 ? "eIoni" : "eBrem",
+          std::printf("FAIL %s %s %s: %d nodes, Geant4 %zu\n", procs[proc],
                       p == 0 ? "e-" : "e+", names[m], v.n, g4[m].e.size());
           ++fails;
           continue;
@@ -111,10 +115,11 @@ int main(int argc, char** argv) {
         // the three condensed materials below 100 GeV and up to 1.1e-3 at 10-100 TeV (the LPM
         // model); those are the model's, printed, and the pass line is the 100 GeV one.
         const bool ok = (worst_e < 2e-9)
-                        && ((proc == 0) ? (worst_v < 2e-9) : (worst_low < 5e-5));
+                        && v.spline == (proc != 2)
+                        && ((proc != 1) ? (worst_v < 2e-9) : (worst_low < 5e-5));
         if (!ok) { ++fails; }
         std::printf("%s %s %s %-6s %3d nodes: worst energy %.2e, worst value %.2e (at %.6g MeV), below 100 GeV %.2e\n",
-                    ok ? "pass" : "FAIL", proc == 0 ? "eIoni" : "eBrem", p == 0 ? "e-" : "e+",
+                    ok ? "pass" : "FAIL", procs[proc], p == 0 ? "e-" : "e+",
                     names[m], v.n, worst_e, worst_v, worst_v_e, worst_low);
       }
     }
@@ -159,6 +164,15 @@ int main(int argc, char** argv) {
   }
   std::printf("majorant below the table inside [0.8E, E]: %d points, worst %.3e (E = %.4g MeV)\n",
               bad_major, worst_major, worst_major_e);
+  fails += check_lambda_between(
+      (argc >= 3) ? argv[2] : "ref/oracle/lambda_between.csv", 2 * 3 * 3,
+      [&](const std::string& proc, const std::string& particle, int m, double e) {
+        if (particle != "e-" && particle != "e+") { return -1.0; }
+        const bool pos = particle == "e+";
+        return proc == "eIoni"   ? t.ioni_post(m, pos, e)
+               : proc == "eBrem" ? t.brem_post(m, pos, e)
+                                 : t.coul_at(m, pos, e);
+      });
   std::printf("%s: %d failures\n", fails == 0 ? "PASS" : "FAIL", fails);
   return fails == 0 ? 0 : 1;
 }

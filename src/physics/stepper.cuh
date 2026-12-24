@@ -800,11 +800,15 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     // which is what Geant4 runs there.
     const real_t coul_xs =
         (s.processes.coulomb_scattering && p.ekin >= em::kMscEnergyLimit<real_t>())
-            ? em::coulomb_xs_per_volume(s.materials[mat],
-                                        is_positron ? ParticleType::kPositron
-                                                    : ParticleType::kElectron,
-                                        p.ekin, em::coulomb_secondary_cut(s.range_cut),
-                                        real_t(-1), real_t(-1))
+            // Geant4's table, seven nodes a decade and linear between them: off the model it is made of
+            // by several per cent between 100 and 139 MeV (P52, docs/RISK.md V1061).
+            ? ((llt != nullptr)
+                   ? llt->coul_at(mat, is_positron, p.ekin)
+                   : em::coulomb_xs_per_volume(s.materials[mat],
+                                               is_positron ? ParticleType::kPositron
+                                                           : ParticleType::kElectron,
+                                               p.ekin, em::coulomb_secondary_cut(s.range_cut),
+                                               real_t(-1), real_t(-1)))
             : real_t(0);
     const real_t d_coul = (coul_xs > real_t(0)) ? -log(rng.uniform()) / coul_xs
                                                 : geom::kInfinity<real_t>();
@@ -1374,10 +1378,14 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     // Geant4 runs them in: every AlongStepDoIt, `G4Step::UpdateTrack`, then the one PostStepDoIt
     // that won. So `p.ekin` here is `track.GetKineticEnergy()`, which is the energy
     // `G4VEmProcess::PostStepDoIt` reads and passes to SampleSecondaries.
-    if (coulomb_scatters && p.ekin > real_t(0)) {
+    // Not below 100 MeV: `G4VEmProcess::PostStepDoIt` returns where the model is not active.
+    if (coulomb_scatters && p.ekin >= em::kMscEnergyLimit<real_t>()) {
       const ParticleType lt =
           is_positron ? ParticleType::kPositron : ParticleType::kElectron;
-      coulomb_apply(s, p, lt, mat, coul_xs, rng, em, edep, rep);
+      coulomb_apply(s, p, lt, mat, coul_xs, rng, em, edep, rep,
+                    (s.lepton_lambda != nullptr)
+                        ? s.lepton_lambda->coul_at(mat, is_positron, p.ekin)
+                        : real_t(-1));
     }
 
     if (p.ekin >= em::kElectronTrackingCut<real_t>() && p.volume != geom::kOutsideWorld) {

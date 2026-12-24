@@ -23494,3 +23494,35 @@ Host runs without nuclear reactions, before and after with the same random numbe
 MeV in water the same in every digit printed (place where they stop to 0.001 um, width 0.001 um), as are 300,000 of 150
 MeV. pi+ of 5 MeV in lead stop 0.035 um earlier of 305 um, width -0.03% (the single run's error is 0.10%), backscatter
 the same 647 tracks; behind 0.15 mm of lead energy and angle the same.
+
+### V1061: an electron's single scattering above 100 MeV was drawn from the model; Geant4 reads a coarse table, 8% lower at 115 MeV in water (P52)
+
+`CoulombScat` of e- and e+ has a lambda table in Geant4: seven nodes a decade from 100 MeV and straight lines between
+them. P44 gave the port the tables of eIoni and eBrem and left this one on `coulomb_xs_per_volume`; P52 did the same table
+for muons and hadrons and did not come back to the electron. Found by going through the list of V1062.
+
+Geant4's table against its own model, e-:
+
+| MeV | air | water | A-150 | bone |
+|--:|--:|--:|--:|--:|
+| 105 | -0.59% | -5.68% | -4.61% | -3.79% |
+| 115 | -1.07% | -8.34% | -7.06% | -5.99% |
+| 130 | -0.66% | -4.29% | -3.74% | -3.26% |
+| 165 | -0.53% | -2.81% | -2.52% | -2.25% |
+| 320 | -0.13% | -0.60% | -0.55% | -0.50% |
+| 1200 | -0.01% | -0.04% | -0.04% | -0.03% |
+
+Now `LeptonLambdaTables::coul`, read before the step and for the rejection after it. In pure hydrogen the table starts at 203
+MeV (`MinPrimaryEnergy`), where the port had the process from 100. And an electron that the step brings below 100 MeV no
+longer scatters at its end: `G4VEmProcess::PostStepDoIt` returns where the model is not active.
+
+It moves no dose that can be seen: the process happens once in half a kilometre of water. The rate is computed afresh each
+step, where Geant4 keeps the last one until 20% of the energy is gone; the table rises with energy up to 1 TeV, so both
+are upper bounds and give the same scatters.
+
+**Tests.** The nodes against 11.1.1's own table, 5e-12. New: `ref/settings/loss_tables.cc` with "lambda" writes `GetLambda` of
+the running QBBC between the nodes, and `test_lepton_lambda` (18 tables) and `test_hadron_lambda` (60) hold the port's
+values against it to 3e-7. Until now only the nodes were compared. Broken: a spline instead of the straight lines, 15
+FAIL lines; the table begun at 0.1 keV, the number of nodes.
+
+`build_lepton_lambda_tables` and `upload_lepton_lambda` take the range cut as a new argument.

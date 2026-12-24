@@ -31,7 +31,8 @@ template <typename real_t>
 inline em::LeptonLambdaTables<real_t>* upload_lepton_lambda(const std::string& sb_dir,
                                                             const data::Material<real_t>* h_mats,
                                                             int n_materials,
-                                                            const std::vector<int>& zs) {
+                                                            const std::vector<int>& zs,
+                                                            real_t range_cut) {
   if (!lepton_integral_requested()) {
     std::printf("e+- integral approach: OFF (G4GPU_EM_INTEGRAL=0) - the models at the pre-step "
                 "energy, no rejection\n");
@@ -43,7 +44,7 @@ inline em::LeptonLambdaTables<real_t>* upload_lepton_lambda(const std::string& s
     std::exit(1);
   }
   static em::LeptonLambdaTables<real_t> h{};
-  if (!em::build_lepton_lambda_tables<real_t>(h_mats, n_materials, h_sb, h)) {
+  if (!em::build_lepton_lambda_tables<real_t>(h_mats, n_materials, h_sb, range_cut, h)) {
     std::printf("FATAL: e+- lambda tables could not be built\n");
     std::exit(1);
   }
@@ -53,7 +54,7 @@ inline em::LeptonLambdaTables<real_t>* upload_lepton_lambda(const std::string& s
     std::printf("FATAL: e+- lambda tables: device upload of %zu bytes failed\n", sizeof(h));
     std::exit(1);
   }
-  std::printf("e+- integral approach: eIoni and eBrem lambda tables for %d materials (%zu kB), "
+  std::printf("e+- integral approach: eIoni, eBrem and CoulombScat lambda tables for %d materials (%zu kB), "
               "e- eIoni type %d, eBrem type %d\n",
               n_materials, sizeof(h) / 1024, static_cast<int>(h.ioni_type[0]),
               static_cast<int>(h.brem_type[0]));

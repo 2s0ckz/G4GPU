@@ -148,7 +148,7 @@ void count_leptons(const data::Material<real_t>* mats) {
   auto wv = std::make_unique<em::WentzelLeptonTable<real_t>>();
   auto lt = std::make_unique<em::LeptonLambdaTables<real_t>>();
   if (!data::load_sb_tables<real_t>(host::default_sb_dir(), zs, nz, sb)
-      || !em::build_lepton_lambda_tables<real_t>(mats, data::kNumMaterials, sb, *lt)) {
+      || !em::build_lepton_lambda_tables<real_t>(mats, data::kNumMaterials, sb, real_t(0.7), *lt)) {
     std::printf("  FAIL: the e+- tables\n");
     ++g_fails;
     return;

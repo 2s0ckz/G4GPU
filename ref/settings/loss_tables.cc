@@ -3,6 +3,8 @@
 // With "repair" as second argument the tables are those of 11.1.2 (repair2531.hh).
 // With "share": the unrestricted losses by ionisation, bremsstrahlung and pair production of the six hadrons whose last
 // two the port leaves out (V1058).
+// With "lambda": the cross section per mm of every tabulated discrete EM process of a charged particle, GetLambda,
+// between the nodes (V1061).
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -18,6 +20,7 @@
 #include "G4ProductionCutsTable.hh"
 #include "G4RunManager.hh"
 #include "G4VUserDetectorConstruction.hh"
+#include "G4VEmProcess.hh"
 #include "G4VUserPrimaryGeneratorAction.hh"
 #include "repair2531.hh"
 
@@ -66,6 +69,29 @@ int main(int argc, char** argv) {
             std::fprintf(f, ",%.17g", calc.ComputeDEDX(e, p, process, G4NistManager::Instance()->FindMaterial(mn), e));
           }
           std::fprintf(f, "\n");
+        }
+      }
+    }
+    std::fclose(f);
+    return 0;
+  }
+  if (argc > 2 && std::string(argv[2]) == "lambda") {
+    std::fprintf(f, "process,particle,material,energy,lambda\n");
+    const auto* couples = G4ProductionCutsTable::GetProductionCutsTable();
+    for (const char* pn : {"e-", "e+", "mu-", "mu+", "pi-", "pi+", "kaon-", "kaon+", "anti_proton", "proton"}) {
+      const G4ProcessVector* pv = G4ParticleTable::GetParticleTable()->FindParticle(pn)->GetProcessManager()->GetProcessList();
+      for (std::size_t i = 0; i < pv->size(); ++i) {
+        auto* em = dynamic_cast<G4VEmProcess*>((*pv)[static_cast<G4int>(i)]);
+        auto* loss = dynamic_cast<G4VEnergyLossProcess*>((*pv)[static_cast<G4int>(i)]);
+        if ((em == nullptr || em->LambdaTable() == nullptr) && (loss == nullptr || loss->LambdaTable() == nullptr)) { continue; }
+        for (std::size_t k = 0; k < couples->GetTableSize(); ++k) {
+          const auto* c = couples->GetMaterialCutsCouple(static_cast<G4int>(k));
+          for (int j = 0; j <= 176; ++j) {
+            const double e = 1.03e-3 * std::pow(10.0, j / 16.0);
+            const double x = em != nullptr ? em->GetLambda(e, c, G4Log(e)) : loss->GetLambda(e, c);
+            std::fprintf(f, "%s,%s,%s,%.17g,%.17g\n", (*pv)[static_cast<G4int>(i)]->GetProcessName().c_str(), pn,
+                         c->GetMaterial()->GetName().c_str(), e, x);
+          }
         }
       }
     }

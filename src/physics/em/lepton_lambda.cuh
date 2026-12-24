@@ -50,6 +50,8 @@
 //   G4VEmProcess, fEmDecreasing               e+ annihilation in flight (G4eplusAnnihilation:
 //                                             no table, `SetCrossSectionType(fEmDecreasing)`):
 //                                             majorant at lambdaFactor*E, rejection at E_post
+//   G4VEmProcess, CoulombScat                 seven nodes a decade from 100 MeV, LINEAR (fEmIncreasing;
+//                                             P52, docs/RISK.md V1061)
 //
 // THE ONE THING NOT CARRIED, AND WHY IT IS THE SAME DISTRIBUTION. Geant4 caches `preStepLambda`
 // and `mfpKinEnergy` across a track's steps and recomputes them only when the energy leaves the
@@ -137,12 +139,13 @@ struct LepTwoPeaks {
   real_t e1peak, e1deep, e2peak, e2deep, e3peak;
 };
 
-/// eIoni and eBrem of e- [0] and e+ [1], per material, and their cross-section types.
+/// eIoni, eBrem and CoulombScat of e- [0] and e+ [1], per material, and their cross-section types.
 template <typename real_t>
 struct LeptonLambdaTables {
   int n_materials = 0;
   LepLamVec<real_t> ioni[2][data::kMaxMaterials];
   LepLamVec<real_t> brem[2][data::kMaxMaterials];
+  LepLamVec<real_t> coul[2][data::kMaxMaterials];
   LepXsType ioni_type[2];
   LepXsType brem_type[2];
   real_t ioni_epeak[2][data::kMaxMaterials];  ///< `theEnergyOfCrossSectionMax`, DBL_MAX: none
@@ -183,6 +186,11 @@ struct LeptonLambdaTables {
     const int p = pos ? 1 : 0;
     return majorant(brem[p][mat], brem_type[p], brem_epeak[p][mat], brem_peaks[p][mat], e, loge);
   }
+  /// CoulombScat: the table at the energy itself, before the step (`fEmIncreasing`, and it does rise
+  /// with energy) and after it. Both only from the model's activation limit, 100 MeV, up - the caller's.
+  __host__ __device__ real_t coul_at(int mat, bool pos, real_t e) const {
+    return lam(coul[pos ? 1 : 0][mat], e);
+  }
   /// `lx` of the rejection: the table at the POST-step energy.
   __host__ __device__ real_t ioni_post(int mat, bool pos, real_t e) const {
     return (e > real_t(0)) ? fmax(lam(ioni[pos ? 1 : 0][mat], e), real_t(0)) : real_t(0);
@@ -208,18 +216,20 @@ __host__ __device__ inline bool integral_accept(real_t pre_step_lambda, real_t l
 
 // ------------------------------------------------------------------------------- host builder
 
-/// `G4EmTableUtil::BuildLambdaTable` for one couple of a G4VEnergyLossProcess, into `out`.
+/// `G4EmTableUtil::BuildLambdaTable` for one couple of a G4VEnergyLossProcess, into `out`. With @p min_kin
+/// = the process's own `minKinEnergy` and no spline it is the overload for a G4VEmProcess.
 /// `xs(e)` is the model's `CrossSection(couple, particle, e, cut, DBL_MAX)`, 1/mm.
 template <typename real_t, typename XsFn>
 __host__ inline bool build_eloss_lambda_vec(double min_primary_energy, XsFn xs,
-                                            LepLamVec<real_t>& out) {
+                                            LepLamVec<real_t>& out, bool spline = true,
+                                            double min_kin = kEmParamMinKinEnergy) {
   double scale = kEmParamMaxKinEnergy / kEmParamMinKinEnergy;
   const int nbin = kEmParamBinsPerDecade * g4_lrint(std::log10(scale));
   scale = nbin / std::log(scale);
   bool start_null = true;
   double emin = min_primary_energy;
-  if (kEmParamMinKinEnergy > emin) {
-    emin = kEmParamMinKinEnergy;
+  if (min_kin > emin) {
+    emin = min_kin;
     start_null = false;
   }
   double emax = kEmParamMaxKinEnergy;
@@ -227,7 +237,7 @@ __host__ inline bool build_eloss_lambda_vec(double min_primary_energy, XsFn xs,
   int bin = g4_lrint(scale * std::log(emax / emin));
   if (bin < 5) { bin = 5; }
   LogVecHost h;
-  h.make(emin, emax, bin, /*spline=*/true);
+  h.make(emin, emax, bin, spline);
   if (h.n() > kLepLamMaxNodes) {
     std::printf("FATAL: an e+- lambda vector of %d nodes is past kLepLamMaxNodes = %d\n", h.n(),
                 kLepLamMaxNodes);
@@ -350,10 +360,11 @@ __host__ inline bool fill_peaks_structure(const LepLamVec<real_t>* vecs, int n,
 }
 
 /// The four processes' tables for every material of the scene. `sb` must hold the
-/// Seltzer-Berger tables of every element of `mats` (the brems model needs them).
+/// Seltzer-Berger tables of every element of `mats` (the brems model needs them); @p range_cut, in mm,
+/// is the proton's production cut, which CoulombScat takes for its recoils.
 template <typename real_t>
 __host__ inline bool build_lepton_lambda_tables(const data::Material<real_t>* mats, int n,
-                                                const data::SBTableSet<real_t>& sb,
+                                                const data::SBTableSet<real_t>& sb, real_t range_cut,
                                                 LeptonLambdaTables<real_t>& out) {
   out.n_materials = n;
   for (int p = 0; p < 2; ++p) {
@@ -382,6 +393,22 @@ __host__ inline bool build_lepton_lambda_tables(const data::Material<real_t>* ma
                 return static_cast<double>(xs);
               },
               out.brem[p][m])) {
+        return false;
+      }
+      // CoulombScat: `SetMinKinEnergy(100 MeV)`, and its MinPrimaryEnergy, which is above that only
+      // where there is little but hydrogen (203 MeV in pure hydrogen).
+      const ParticleType t = pos ? ParticleType::kPositron : ParticleType::kElectron;
+      if (!build_eloss_lambda_vec<real_t>(
+              static_cast<double>(coulomb_process_min_primary_energy<real_t>(
+                  units::electron_mass_c2<real_t>(), mat.inv_a23)),
+              [&](double e) {
+                return static_cast<double>(
+                    coulomb_xs_per_volume<real_t>(mat, t, static_cast<real_t>(e),
+                                                  coulomb_secondary_cut(range_cut), real_t(-1),
+                                                  real_t(-1)));
+              },
+              out.coul[p][m], /*spline=*/false,
+              static_cast<double>(kMscEnergyLimit<real_t>()))) {
         return false;
       }
     }

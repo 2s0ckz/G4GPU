@@ -22,6 +22,7 @@
 #include "data/materials.cuh"
 #include "host/hadron_lambda_upload.cuh"
 #include "physics/em/hadron_lambda.cuh"
+#include "lambda_between.cuh"
 
 using namespace g4gpu;
 using real_t = double;
@@ -337,6 +338,22 @@ int main(int argc, char** argv) {
     }
     std::printf("\n");
   }
+  fails += check_lambda_between(
+      (argc >= 4) ? argv[3] : "ref/oracle/lambda_between.csv", (8 + 8 + 4) * 3,
+      [&](const std::string& proc, const std::string& particle, int m, double e) {
+        const std::map<std::string, ParticleType> types = {
+            {"mu-", ParticleType::kMuonMinus},   {"mu+", ParticleType::kMuonPlus},
+            {"pi-", ParticleType::kPionMinus},   {"pi+", ParticleType::kPionPlus},
+            {"kaon-", ParticleType::kKaonMinus}, {"kaon+", ParticleType::kKaonPlus},
+            {"proton", ParticleType::kProton},   {"anti_proton", ParticleType::kAntiProton}};
+        const auto p = types.find(particle);
+        if (p == types.end() || proc == "hBrems" || proc == "hPairProd") { return -1.0; }
+        const auto& v = proc == "CoulombScat"  ? t.coul[em::hadron_coul_row(p->second)][m]
+                        : proc == "muBrems"    ? t.mu_brem[m]
+                        : proc == "muPairProd" ? t.mu_pair[m]
+                                               : t.ioni[em::hadron_ioni_row(p->second)][m];
+        return v.value(e, std::log(e));
+      });
   test_cache();
   test_ranges(dir, mats);
   test_peaks(mats, t, (argc >= 3) ? argv[2] : "ref/oracle/had_xs_peaks.csv");
