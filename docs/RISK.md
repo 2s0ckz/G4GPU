@@ -23082,7 +23082,8 @@ muBremsstrahlung: 1,032 against 1,001, so the limit catches 15% and not 10%. Wit
 | taken out | what fails |
 |---|---|
 | the rejection: ionisation; elastic; inelastic | +1.2 to +2.4%, 5 to 18 sigma; +7%, 10 to 14 sigma; +3 and +8%, 5 and 14 sigma |
-| the rejection: CoulombScat; e- and e+ ionisation | a third wanted, all accepted; +7 and +9% at 2 and 3 MeV, 5 and 9 sigma |
+| the rejection: CoulombScat | a third wanted, all accepted |
+| the rejection, e- and e+: ionisation; brems; annihilation | +7 and +9% at 2 and 3 MeV, 5 and 9 sigma; +1.6 and +5.6%, all four rows, 5 to 7 sigma; +11% at 20 MeV, 6 sigma |
 | the forgetting: ionisation; elastic; inelastic | 26; 16; 9 lines (section 2) |
 | the forgetting: CoulombScat | its own line: 1,359 steps, the energy kept on all |
 
@@ -23116,3 +23117,4 @@ every other event balances to 1 eV. They are the events whose target has no prot
 `FillVoidNucleusProducts` finishes. The port has the branch and its rate. Unbalanced events in 300,000,
 port against Geant4: p 115 and 87, n 69 and 63, pi+ 113 and 111, pi- 157 and 153; together 454 and 414, 1.4 sigma.
 The 0.16 MeV between the two means was the noise of about ten such events in each 20,000.
+Both are in `docs/G4_FINDINGS.md` with a program that shows them in 11.1.1 and in 11.5.0.
