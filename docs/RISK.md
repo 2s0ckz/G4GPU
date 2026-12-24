@@ -25025,8 +25025,19 @@ there is nothing to lay together. All nine `transport_run_int_*` units and the h
 `-Xptxas --Ofast-compile=mid -Xptxas --disable-optimizer-constants` (tools/unit_form.bat, a fixed list by unit; the form is part of the recipe, so
 an object made another way is not fresh). 94 to 166 s and 0.9 to 1.5 GB (all nine units, sm_70); they are compiled among the others now. The stepping units stay with plain nvcc.
 
+**One exception, `int_binary` on the Titan V.** The second switch costs the Binary cascade's thread path 11% of the card's time (p 1 GeV in lead), and the flat
+lanes, int_binary_flat, nothing. This unit has 35,592 B of constants, half of the bank, so nothing is pushed together, and it is made with the first switch
+alone (`midc`): +3.0% of plain nvcc's time in its bucket (8 runs of each, 17,592 against 17,087 ms, pairs from +1.1 to +4.4%), -2.5% of the run's rate, no digit differs.
+It is allowed only because `unit_check.ps1` then reads EVERY jump table of it and refuses the unit if one is wrong or cannot be read. The size after the layout proves
+nothing: the wrong units end at 54,376 to 57,128 B, under the limit, because they have been pushed together. With another architecture in
+G4GPU_ARCH, whose instructions the script does not know, the list gives the unit both switches.
+
+**What is documented** (nvcc guide 12.9.2): `--Ofast-compile=<max|mid|min|0>` disables optimizations "at varying levels", and `--disable-optimizer-constants` turns
+the optimizer's constant bank off. A limit of that bank, jump tables in it, or what happens beyond it are not mentioned: those are our findings.
+
 **Three guards.** `tools/unit_check.ps1` reads every unit made so: finished code for each card in G4GPU_ARCH, and no section of functions' own
-constants, or the unit fails and its object is deleted. `tools/jump_tables.pl` compares every table of the engine with the compiler's
+constants, or the unit fails and its object is deleted. With `-Tables` it reads the jump tables of any sm_70 object, without nvdisasm: 53 objects and programs, 48,140 tables, all
+right (8fa5d53 plain and in both forms, two libraries of the hybrid, P59's program), and it refuses int_atrest and int_photonuclear made without the second switch. `tools/jump_tables.pl` compares every table of the engine with the compiler's
 list, as a stage of build_all.bat; it needs `nvdisasm` and says NOT RUN without it, or with one too old to read the card's code. There is no way
 from one form to another by itself. Over the 30 objects of the build of Nov 24 (plain nvcc, sm_70) it finds no wrong table.
 

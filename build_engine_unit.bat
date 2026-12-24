@@ -99,9 +99,10 @@ if errorlevel 1 (
   exit /b 1
 )
 :made
-rem A unit made function by function must have no constants of its own, or its jump tables may be wrong without a word (docs/RISK.md V942).
+rem A unit made function by function must have no constants of its own, or its jump tables may be wrong without a word (docs/RISK.md V942);
+rem in the form `midc` it may, and then every one of its jump tables is read.
 if not "%G4GPU_FORM%"=="whole" (
-  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\unit_check.ps1" -Object "%OUTDIR%\%UNIT%.obj" -Arch "%G4GPU_ARCH%" >> "%OUTDIR%\%UNIT%.log" 2>&1
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\unit_check.ps1" -Object "%OUTDIR%\%UNIT%.obj" -Arch "%G4GPU_ARCH%" %G4GPU_FORM_CHECK% >> "%OUTDIR%\%UNIT%.log" 2>&1
   if errorlevel 1 (
     echo   %UNIT%: its finished code is not safe to run, see the end of its log ^(docs/RISK.md V942^)
     del /q "%OUTDIR%\%UNIT%.obj"
