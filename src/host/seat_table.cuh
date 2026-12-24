@@ -753,6 +753,9 @@ class SeatTable final : public seats::Table {
           seat_count<real_t><<<blocks(made), kBlock>>>(staging_.view, static_cast<int>(before), made, 1,
                                                        d_live_ + made_at_);
         }
+        // The card has counted, so the host's copy is old. In a beat that steps nothing it was still taken for new: the projectile gone,
+        // its products not seen, the event empty and closed while they flew (docs/RISK.md V1187, P61).
+        live_fresh_ = false;
       }
     }
     // Out of the queue goes what was made, in the order that was there.

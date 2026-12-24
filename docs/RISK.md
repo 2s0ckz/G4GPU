@@ -26331,6 +26331,15 @@ flat drain finished 20 and handed back 0", `rounds` with "3946 ... and 3945 were
 1 GeV in lead (60,000) and neutrons of 14 MeV in water (3 million) are the same in every digit, 2 runs a side. Cost: the lead beam 1.1% faster (2 runs a side, which scatter by 2%), the
 water beam 0.5% slower (3 runs a side of 5 million, scatter 0.4%) and 0.8% (2 a side of 3 million). The units of this test were compiled from the sources before the merge with a79480d.
 
+### V1187: an event ended while its products flew (P61, 2026-12-24, repaired; since 339cc2a0 of the same day)
+
+The host keeps a copy of the card's count of live tracks for each event, and `react()` left it marked as new after the card had counted the
+products of a round of reactions. In a beat with no step launched the event then looked empty: the projectile gone, its products not seen. It was
+closed, its slot given to the next event, and the products' tracks came to a thread under that one (HYB044, "tracks of an event
+that is not one of its own"); without that check their dose would have gone to a wrong event. `deep.sh` with `HYB_TEST_CARD_ALONE=1` failed for
+protons and neutrons in every run before the repair and passes after it: protons, 72,271 Binary reactions, all on the card, energy
+leaving -0.6 sigma, energy left 0.0 sigma; neutrons, 137,733, -0.5 and +0.5 sigma.
+
 ### V1076: a neutron that an elastic scattering stops decays in Geant4; the port killed it. Whole steps of neutrons, pi0, eta and the neutral strange hadrons are Geant4's (P52)
 
 **The fault.** An elastic scattering leaves the neutron the difference of two total energies, `e - m`, so less than some 6e-8 eV is 0 to
