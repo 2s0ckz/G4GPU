@@ -21,17 +21,29 @@ inline seats::Tuning seat_tuning() {
   return t;
 }
 
+/// What the engine's own run asks of the seats. The engine sees this and `seat_windows` and never the table's class:
+/// an `extern template` line does not hold back the members a class defines in its body, so transport_run.obj had a
+/// copy of all of them, and the linker took whichever it met first.
+class SeatWindows {
+ public:
+  virtual ~SeatWindows() = default;
+  virtual bool window(const void* primaries, int n, unsigned int key_base) = 0;
+  virtual std::string why() const = 0;
+  virtual const seats::Ledger& ledger() const = 0;
+  virtual long long beats() const = 0;
+};
+
 /// The loop's outside when there are no host threads: a window of primaries already on the device, whose
 /// events keep the score column the two-copy loop gave them.
 template <typename real_t, typename StepHook>
-class SeatRun final : public seats::Outside {
+class SeatRun final : public SeatWindows, public seats::Outside {
  public:
   explicit SeatRun(const SeatEngine<real_t, StepHook>& e)
       : tune_(seat_tuning()), table_(e, tune_, fraction(), 0), loop_(table_, *this, config(e.seed), tune_) {}
 
   /// Runs `n` events to their end. False when it stopped; `why` says at what.
-  bool window(const Primary<real_t>* prim, int n, unsigned int key_base) {
-    prim_ = prim;
+  bool window(const void* primaries, int n, unsigned int key_base) override {
+    prim_ = static_cast<const Primary<real_t>*>(primaries);
     n_ = n;
     next_ = 0;
     key_base_ = key_base;
@@ -54,9 +66,9 @@ class SeatRun final : public seats::Outside {
     table_.report_profile();
     return true;
   }
-  std::string why() const { return stuck_.empty() ? stop_text(loop_.stop()) : stuck_; }
-  const seats::Ledger& ledger() const { return table_.books; }
-  long long beats() const { return loop_.beats(); }
+  std::string why() const override { return stuck_.empty() ? stop_text(loop_.stop()) : stuck_; }
+  const seats::Ledger& ledger() const override { return table_.books; }
+  long long beats() const override { return loop_.beats(); }
 
   seats::ll primaries_waiting() override { return n_ - next_; }
   void admit(seats::Table&, seats::ll n) override {
@@ -98,6 +110,12 @@ class SeatRun final : public seats::Outside {
   std::string stuck_;
 };
 
+/// Not inline, so that the `extern template` line below holds.
+template <typename real_t, typename StepHook>
+std::unique_ptr<SeatWindows> seat_windows(const SeatEngine<real_t, StepHook>& e) {
+  return std::make_unique<SeatRun<real_t, StepHook>>(e);
+}
+
 /// A table with the service in front of it. The table goes last: the service's thread works in it.
 template <typename real_t, typename StepHook>
 struct SeatServer {
@@ -133,8 +151,8 @@ std::shared_ptr<seats::Service> serve_seats(SeatEngine<real_t, StepHook> e, cons
 
 // The stock engine's, in a unit of its own (host/transport_run_seats.cu).
 #ifndef G4GPU_SEATS_UNIT
-extern template class SeatTable<double, StepTap<double>>;
-extern template class SeatRun<double, StepTap<double>>;
+extern template std::unique_ptr<SeatWindows> seat_windows<double, StepTap<double>>(
+    const SeatEngine<double, StepTap<double>>&);
 extern template std::shared_ptr<seats::Service> serve_seats<double, StepTap<double>>(
     SeatEngine<double, StepTap<double>>, const seats::Config&);
 #endif

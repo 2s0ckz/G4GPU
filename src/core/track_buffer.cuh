@@ -556,6 +556,9 @@ inline constexpr int kSeatCaptain = 1 << 24;
 /// A track made by a step since the last scan of the table, which counts it for the ledger and takes the bit off.
 inline constexpr int kSeatNew = 1 << 25;
 
+/// Children of one flowing step whose places its emitter remembers, to empty them if the step is given back.
+inline constexpr int kFlowChildren = 4;
+
 /// The seats one launch may fill: item i of it owns the granted places [first + i per, first + (i + 1) per),
 /// or [offset[i], offset[i + 1]) where the items' numbers differ. Place k is `free[k]`, and past the end
 /// of that list the seats above every seat ever used, which need no list. Off (`free` null) for the
@@ -572,16 +575,14 @@ struct SeatGrants {
   /// Things that cannot happen, counted: a step that filed a reaction and was short of seats.
   int* fault = nullptr;
   __host__ __device__ bool on() const { return free != nullptr; }
-  /// THE OTHER WAY TO WRITE, while the table has room at its head (`top` < 0): a step that makes children takes `per`
-  /// places in a row there, at its first child, and the survivor one more; its own seat is freed. Tracks made
-  /// together then lie together, which is worth a third of a step's time, and the holes stay few. The launch
-  /// has room for 1 + `per` places a step, so none can be short; a step that makes more is taken again, as
-  /// in seats.
+  /// THE OTHER WAY TO WRITE, while the table has room at its head (`top` < 0): every child and every survivor takes
+  /// the next place there, up to `capacity`, and the step's own seat is freed. No holes, so the tracks lie as
+  /// closely as in the two-copy engine. A child that finds no place, or one more than `kFlowChildren`, makes its
+  /// step one to be taken again, as in seats; a survivor that finds none stays in its own seat. So the room
+  /// need not be there for the worst case.
   __host__ __device__ bool flowing() const { return free == nullptr && top < 0; }
   __host__ __device__ bool counted() const { return on() || flowing(); }
-  __host__ __device__ int seat(int k) const {
-    return flowing() ? k : (k < n_free) ? free[k] : top + (k - n_free);
-  }
+  __host__ __device__ int seat(int k) const { return (k < n_free) ? free[k] : top + (k - n_free); }
   __host__ __device__ int first_of(int i) const {
     return (offset != nullptr) ? offset[i] : first + i * per;
   }
@@ -785,14 +786,21 @@ struct TrackBuffer {
   /// engine: append the survivor.
   __device__ void settle(int own, const TrackState<real_t>& t, bool alive, int born) {
     int slot = own;
+    const bool flows = grants.flowing();
     if (grants.counted()) {
-      if (!alive || grants.flowing()) { species[own] = kFreeSeat; }
+      if (!alive) { species[own] = kFreeSeat; }
       const int net = born - (alive ? 0 : 1);
       if (net != 0 && grants.live != nullptr) { atomicAdd(&grants.live[t.event], net); }
     }
     if (alive && !grants.on()) {
-      slot = next_place(t.event);
-      if (slot >= 0) { put_birth(slot, t); }
+      slot = flows ? atomicAdd(count, 1) : next_place(t.event);
+      if (flows && slot >= capacity) {
+        slot = own;
+        atomicAdd(overflow, 1);
+      } else if (slot >= 0) {
+        put_birth(slot, t);
+        if (flows) { species[own] = kFreeSeat; }
+      }
     }
     // One copy of these stores for both engines: written twice they would grow every kernel.
     if (alive && slot >= 0) { put_moved(slot, t); }
@@ -1243,6 +1251,7 @@ struct BufferEmitter {
   /// Seat scheduler: the first granted place of this step, how many it has, and how many tracks it has
   /// wanted to make. Unused, and zero, when `out` appends.
   int grant_first = 0, granted = 0, born = 0;
+  int place1 = 0, place2 = 0, place3 = 0;  ///< flowing: where the later children are, the first at `grant_first`
   /// The parent's `user_data` when that is a host's mark (kHostMark), and that flag.
   unsigned int mark = 0u, mark_flag = 0u;
 
@@ -1252,7 +1261,7 @@ struct BufferEmitter {
     mark_flag = parent.flags & kHostMark;
     mark = (kFullTrackState && mark_flag != 0u) ? parent.user_data : 0u;
     if (out.grants.counted() && item >= 0) {
-      grant_first = out.grants.flowing() ? -1 : out.grants.first_of(item);
+      grant_first = out.grants.first_of(item);
       granted = out.grants.granted_to(item);
     }
   }
@@ -1263,12 +1272,16 @@ struct BufferEmitter {
   /// named by the track's key and step number. The ledgers of tracks not made (`books`) have been
   /// written, which is right once: the second launch is given none.
   __device__ bool short_of_seats() const { return out.grants.counted() && born > granted; }
+  __device__ int place_of(int k) const {
+    if (!out.grants.flowing()) { return out.grants.seat(grant_first + k); }
+    return k == 0 ? grant_first : k == 1 ? place1 : k == 2 ? place2 : place3;
+  }
   __device__ void give_back(int own, bool filed) {
-    for (int k = 0; k < granted && grant_first >= 0; ++k) { out.species[out.grants.seat(grant_first + k)] = kFreeSeat; }
+    for (int k = 0; k < granted; ++k) { out.species[place_of(k)] = kFreeSeat; }
     const int need = (born < kSeatNeedMask) ? born : kSeatNeedMask;
     out.species[own] = (out.species[own] & (kSeatSpeciesMask | kSeatCaptain)) | (need << kSeatNeedShift);
     if (filed && out.grants.fault != nullptr) { atomicAdd(out.grants.fault, 1); }
-    // A flowing launch cannot run out of places, so its overflow counts these: the parent stays behind.
+    // Of a flowing launch the overflow counts the tracks that stayed in their old seats.
     if (out.grants.flowing()) { atomicAdd(out.overflow, 1); }
   }
 
@@ -1367,8 +1380,16 @@ struct BufferEmitter {
     if (out.grants.counted()) {
       const int k = born++;
       if (k >= granted) { return -1; }
-      if (grant_first < 0) { grant_first = atomicAdd(out.count, granted); }
-      slot = out.grants.seat(grant_first + k);
+      if (out.grants.flowing()) {
+        slot = atomicAdd(out.count, 1);
+        if (slot >= out.capacity) {
+          granted = k;  // these it has, and `born` goes on counting what it needs
+          return -1;
+        }
+        (k == 0 ? grant_first : k == 1 ? place1 : k == 2 ? place2 : place3) = slot;
+      } else {
+        slot = out.grants.seat(grant_first + k);
+      }
     } else {
       slot = out.next_place(event);
       if (slot < 0) { return slot; }

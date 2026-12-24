@@ -6,8 +6,8 @@
 
 namespace g4gpu::host {
 
-template class SeatTable<double, StepTap<double>>;
-template class SeatRun<double, StepTap<double>>;
+template std::unique_ptr<SeatWindows> seat_windows<double, StepTap<double>>(
+    const SeatEngine<double, StepTap<double>>&);
 template std::shared_ptr<seats::Service> serve_seats<double, StepTap<double>>(
     SeatEngine<double, StepTap<double>>, const seats::Config&);
 

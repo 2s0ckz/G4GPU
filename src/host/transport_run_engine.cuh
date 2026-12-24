@@ -2436,7 +2436,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
     // P49: THE SEAT SCHEDULER (host/seat_loop.hh), `G4GPU_SCHED=seats`. One table in the arena the two
     // copies share otherwise; a window is seeded into it as seats come free, and no shower can be too large for
     // it. The two-copy loop below stays the default until the new one has passed everything.
-    std::unique_ptr<SeatRun<real_t, StepHook>> seat_run;
+    std::unique_ptr<SeatWindows> seat_run;
     bool seats_take_all = false;
     if (seats_selected()) {
       // Hadrons have not been compared on it yet: a run that would need them says so and ends.
@@ -2451,7 +2451,9 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
           drain_interactions(items, n, out, w, b);
         };
       }
-      seat_run = std::make_unique<SeatRun<real_t, StepHook>>(e);
+      run_clock.at(RunClock::kSetUp);
+      if (run_clock.on) { std::printf("  before the seat table: %.1f ms\n", run_clock.ms[RunClock::kSetUp]); }
+      seat_run = seat_windows<real_t, StepHook>(e);
     }
     run_clock.at(RunClock::kSetUp);
     int base = 0;
