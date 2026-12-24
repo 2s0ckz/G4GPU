@@ -24316,6 +24316,20 @@ million, two seeds), Geant4 11.1.1 2.29211e-12 +- 0.072% (2.0 million): +0.01 +-
 - The row is closed if the two differ by less than 2.5 sigma with a combined error of 0.1% or less. If not, the search starts with
   the numbers of photo- and electronuclear interactions per event.
 
+**The result by this rule, 03:14:** port 2.29808e-12 +- 0.025% (16 million), Geant4 2.29288e-12 +- 0.060% (2,885,960): +0.227 +- 0.065%,
+3.5 sigma. Not closed.
+
+What was then compared, port against 11.1.1: photonuclear interactions 6,751 +- 29 and 6,694 +- 58 per million electrons, lepto-nuclear
+630 +- 9 and 631 +- 18; the products of a photonuclear reaction in water at 22, 30 and 45 MeV, the same within 2% for neutrons, protons,
+photons and nuclei; their deposit in the trapezoid in Geant4 is 0.0125 MeV per electron of 13.4; every step of photons, electrons and
+positrons is Geant4's (V1064, V1070, V1071). Off is not on without the nuclear part: with `G4GPU_PHOTON_NUCLEAR=0` the port takes the
+photon's cross sections from closed forms and not from the general process's tables, which hold that part.
+
+**The second rule, written on Dec 24, 04:05, before its runs.** 80 new pieces of 100,000 in Geant4 with the nuclear part on, seeds
+`8900000+1013i`, i = 1 to 80, taken alone and not pooled with the ones above; none is left out. Against the 16 million of the port the
+error is about 0.045%, so a true difference of 0.227% would be 5 sigma. Below 2.5 sigma the row is closed and the first result
+was chance on Geant4's side; above it the search goes on.
+
 ### V1070: Urban's random limit must not know the distance to the next interaction; both step tests now ask for it (P52)
 
 P64 found the fault, this entry says why V1064 and V1066 did not show it. `G4UrbanMscModel` draws its random limit u only if the
