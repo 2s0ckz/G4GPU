@@ -23288,3 +23288,35 @@ the path: protons of 150 MeV, C12 of 300 MeV/n and mu- of 100 MeV. With twelve t
 vacuum), +0.23 +- 0.23% (p, air), +0.23 +- 0.14% (C12), +0.21 +- 0.18% (mu-); all four a little high, 2.8 sigma
 together, which would be 0.003% of the dose and is not explained (the energy along a step is taken linear in the
 count). In one material the C12 and the mu- agree to 0.1%. With P60's fault put in, the counts are zero.
+
+The four rows were called chance on a criterion set before the repeat: new tracks alone, inside 2 sigma. C12 (80,000)
+gave -0.04 +- 0.07%, mu- (2,000,000) -0.16 +- 0.09%.
+
+### V1055: every setting of the running QBBC is printed and compared with the port's; 8 of 1,971 differ, all of them the hadrons' and muons' WentzelVI mean free path (P52)
+
+The port sampled energy loss with G4UniversalFluctuation because its author had read the class's default and not
+what QBBC's constructor sets. So the question "what is set" goes to the running program now. `ref/settings` holds a
+program that initialises QBBC and prints the data members of its processes, models, cross sections and parameter
+objects, private ones too: 23,305 lines for 11.1.1. It builds against 11.5.0 as well, and `compare.pl` lists what
+two versions do not have in common. `test_settings` asks the port the same questions: models and energy ranges,
+fXSType, tables, cuts, base particles, hadronic data sets and windows, the process list of all 47 species, 1,971 in
+all, and writes `out/settings_table.md` with file and line.
+
+**How the port's side is known.** 721 answers come from a call of the port's code and 429 are its constants. 821
+are written in the test and only tied to a line that must exist, 312 of them names of classes. That is the weak kind:
+a name says what the author believes. For the sampling of the EM models it is all there is here.
+
+**Different**, with P61's fluctuation (V929) and Urban table (V80) in: the table of the transport mean free path of
+mu+-, pi+-, K+-, p and pbar. Geant4 integrates it with a cut of zero; the port calls `wentzel_lambda` with the
+production cut. -5.7% in water and -4.3% in bone above 100 MeV. On a tree without P61's two commits the test fails on
+those too. It is in build_all and stays red until the table is in.
+
+**Not transported.** hBrems and hPairProd of pi, K, p and pbar, and nothing says so: 0.1% of dE/dx at 5, 25 and 45
+GeV (water), 5.3% for a pion at 100 GeV. 46 particles have no species: charm, bottom, tau, anti-hypernuclei. All are
+refused as guns; made in a run the first two are booked by name, the 8 others only among "no species".
+
+Broken once: `finalRange` 1 for 0.1, Bertini's upper limit for pions 6 for 12 GeV, He3 without its base particle: 31
+more lines differ. A process taken out of Geant4's list: three.
+
+**11.5.0** changes, among others: GenericIon and He3 use G4BraggModel and G4UrbanFluctuation; the neutron's general
+process is off; pions and kaons have a charge exchange process; the pre-compound inverse cross section is type 1.
