@@ -25428,9 +25428,9 @@ step is that decay: a proton, an electron and an antineutrino, 0.78 MeV, on aver
 comment said the 10 us cut would end Geant4's track as well: that cut is asked for by G4NeutronGeneralProcess's length, and at rest nobody asks
 for it. In the recording Geant4 decays every one of the 81 it stopped, 2e10 to 4e12 ns later, 8.4e11 on average. Now the port does (`step_neutral`, `decay_at_rest_step`, which
 `step_neutral_strange` uses too; with it a pi0 at rest gets its 8.5e-8 ns). **How often:** one scattering on hydrogen in 90 at 5e-6 eV, in 18,000 at
-1e-3 eV, 5e-14 MeV over the energy (calculated with Geant4's formula, not counted in a run); on oxygen never. In a tank of water of 1.4 m
-(the port's step functions on the host, 20,000 neutrons each of 1 and 14 MeV, 742,386 elastic scatterings) none stopped: the 10 us end a slow neutron before.
-By the formula about 1e-5 of them would, each with 0.78 MeV. No dose of the sweep can show it.
+1e-3 eV, 5e-14 MeV over the energy (calculated with Geant4's formula); on oxygen never. Of 120,000 neutrons
+of 1 and 14 MeV in 1.4 m of water (the port's step functions on the host, 2,236,948 elastic scatterings) 5 stopped; most are ended by the 10 us before. Each adds
+0.78 MeV, some 3e-5 MeV a neutron: no dose of the sweep can show it.
 
 **The comparison.** `ref/settings/neutral_steps.cc` records steps of the running QBBC with given random numbers, as `hadron_steps` does (V1066):
 neutrons of 5e-6 eV to 5 GeV, pi0, K0L, K0S, lambda, sigma0, xi0, eta, eta', anti-neutron, anti-lambda, anti-sigma0, anti-xi0, of 0 to 10 GeV, in air,
