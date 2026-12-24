@@ -1282,7 +1282,11 @@ struct BufferEmitter {
     out.species[own] = (out.species[own] & (kSeatSpeciesMask | kSeatCaptain)) | (need << kSeatNeedShift);
     if (filed && out.grants.fault != nullptr) { atomicAdd(out.grants.fault, 1); }
     // Of a flowing launch the overflow counts the tracks that stayed in their old seats.
-    if (out.grants.flowing()) { atomicAdd(out.overflow, 1); }
+    // Beside that counter, the places it had taken and now leaves empty: the table's books need both.
+    if (out.grants.flowing()) {
+      atomicAdd(out.overflow, 1);
+      if (granted > 0) { atomicAdd(out.overflow + 1, granted); }
+    }
   }
 
   /// The global time a secondary created by this step starts at: the POST-step point's.

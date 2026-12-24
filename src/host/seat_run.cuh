@@ -14,7 +14,7 @@ inline seats::Tuning seat_tuning() {
   seat_grants(&t);
   // Everything that is ready steps while the table has room: the order costs no digit and a pass over tracks
   // that then do not step is a pass for nothing. The queues hold the steps that may file to a million.
-  t.launch_cap = seat_env("G4GPU_SEATS_LAUNCH", 1 << 22);
+  t.launch_cap = seat_env("G4GPU_SEATS_LAUNCH", 1 << 23);
   t.ready_target = seat_env("G4GPU_SEATS_READY", 1 << 21);
   t.admit_first = seat_env("G4GPU_SEATS_ADMIT", static_cast<int>(t.admit_first));
   t.working_set = seat_env("G4GPU_SEATS_SET", 1 << 21);

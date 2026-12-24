@@ -39,9 +39,10 @@ __device__ inline int belongs_to_host(const TrackBuffer<real_t>& t, const HostRu
   return 0;
 }
 
-/// Of a flowing launch: the next place at the head, and the steps given back, whose tracks are still where they were.
+/// Of a flowing launch: the next place at the head; the tracks that are still where they were, of steps given back or
+/// for want of a place; and the places that steps given back had taken. The kernels write the last two as one array.
 struct FlowHead {
-  int next, left;
+  int next, left, emptied;
 };
 
 /// What a flowing launch was given: places [start, end) of a table whose used part was [low, top). `all`: it stepped every
@@ -178,6 +179,35 @@ __global__ void seat_layout(TrackBuffer<real_t> t, int from, int top, const geom
   const int b = (sp >= 0) ? sp * kSortKeys + sort_subkey(t, volumes, i, keyed) : 0;
   const int at = warp_places(sp >= 0, b, l->cursor);
   if (sp >= 0 && at < l->end[b]) { list[at] = i; }
+}
+
+/// Packing a scattered table: `used` tracks somewhere in [0, top) are to lie in [0, used). Lists the free seats below and
+/// the taken ones above, which are equally many. A captain's root stays where the loop knows it, and calls it off.
+struct SeatPack {
+  int n_to, n_from, root;
+};
+template <typename real_t>
+__global__ void seat_pack_list(TrackBuffer<real_t> t, int used, int top, SeatPack* p, int* to, int* from) {
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  const int s = (i < top) ? t.species[i] : kFreeSeat;
+  const bool hole = i < used && s == kFreeSeat, above = i >= used && s != kFreeSeat;
+  const int at = warp_places(hole || above, hole ? 0 : 1, &p->n_to);  // n_to and n_from, one after the other
+  if (hole) { to[at] = i; }
+  if (above) {
+    from[at] = i;
+    if ((s & kSeatCaptain) != 0) { p->root = 1; }
+  }
+}
+template <typename real_t>
+__global__ void seat_pack(TrackBuffer<real_t> t, const int* to, const int* from, int n) {
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= n) { return; }
+  const int a = from[i], b = to[i], word = t.species[a];
+  TrackState<real_t> s;
+  t.load(a, s);
+  t.put(b, s);
+  t.species[b] = word;  // what the step it owes has asked for goes along
+  t.species[a] = kFreeSeat;
 }
 
 /// Test only (G4GPU_SEATS_SPREAD): the free list in a scattered order, so that tracks end up all over the
