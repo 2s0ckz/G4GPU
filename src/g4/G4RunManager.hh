@@ -87,6 +87,11 @@ class G4RunManager {
   /// do, and last writer wins. Doing it in Initialize() would silently outrank that.
   G4RunManager() {
     engine_ = new g4gpu::host::TransportEngine<G4double, G4StepHook>();
+    // QBBC AS IT SHIPS, since V1126. The engine's own member still starts in stage 1, the comparison partner from the
+    // time before the neutron's inelastic reaction and the captures at rest existed: a neutron does not react
+    // inelastically there and a stopped pi-, K- or mu- decays. Every program's engine is made here, so this is the
+    // default that a user meets; the member itself is in a header that every kernel unit reads.
+    engine_->SetHadronicStage(g4gpu::had::HadronicStage::kFinal);
     Instance() = this;
     G4Random::setTheSeed(static_cast<long>(seed_));
   }
@@ -481,6 +486,7 @@ class G4RunManager {
   /// translation unit which CONSTRUCTS a run manager must define the same hook as the one that
   /// instantiated the engine - see the note at the top of transport_run_impl.cuh.
   g4gpu::host::TransportEngine<G4double, G4StepHook>* engine_ = nullptr;
+  bool stage_env_warned_ = false;  ///< a value of G4GPU_HADRONIC_STAGE that means nothing is named once
   g4gpu::host::RunStats last_stats_;
   G4Run run_;
   G4ParticleGun* gun_ = nullptr;
@@ -688,6 +694,28 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
   {
     g4gpu::Source<G4double> s = CurrentSource();
     UploadSpectrum(s);
+  }
+
+  // Stage 1 is a partner for comparisons and not Geant4's QBBC, so a run in it says so where its answer is read.
+  // The variable's first letter decides, as in the engine; any other value is not passed over in silence, because
+  // the run would carry the label of physics that it did not have.
+  {
+    using g4gpu::had::HadronicStage;
+    HadronicStage stage = engine_->GetHadronicStage();
+    const char* env = std::getenv("G4GPU_HADRONIC_STAGE");
+    if (env != nullptr && env[0] == 'f') {
+      stage = HadronicStage::kFinal;
+    } else if (env != nullptr && env[0] == 's') {
+      stage = HadronicStage::kStage1;
+    } else if (env != nullptr && env[0] != '\0' && !stage_env_warned_) {
+      std::printf("WARNING: G4GPU_HADRONIC_STAGE=\"%s\" is neither final nor stage1; the program's setting (%s) is used\n",
+                  env, stage == HadronicStage::kFinal ? "final" : "stage1");
+      stage_env_warned_ = true;
+    }
+    if (stage == HadronicStage::kStage1) {
+      std::printf("HADRONIC STAGE 1, NOT GEANT4'S QBBC: neutrons do not react inelastically, and a stopped pi-, K- or mu- "
+                  "decays instead of being captured\n");
+    }
   }
 
   // stream_pos_, and then advanced by what this run consumed. This is the whole of what makes
