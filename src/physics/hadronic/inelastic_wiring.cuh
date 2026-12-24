@@ -572,11 +572,11 @@ __host__ __device__ inline hxs::Projectile<real_t> inelastic_projectile(Particle
 /// The three-function contract of `xs/sample_za.cuh` for one species at one energy.
 ///
 /// `abundance_only` is NOT constant here, and that is the difference from the elastic side.
-/// `G4ParticleInelasticXS` and `G4NeutronInelasticXS` DO override `SelectIsotope` - they carry
-/// per-isotope files below 20 MeV (`pxs_iso_limit`) and their `SelectIsotope` draws against the
-/// isotope cross sections there - while the two Glauber-Gribov components and
-/// `G4BGGPionInelasticXS` do not. So the target draw's uniform COUNT differs by channel, and
-/// `store_sample_za_rng` is told which through this predicate rather than through a constant.
+/// `G4ParticleInelasticXS` and `G4NeutronInelasticXS` DO override `SelectIsotope`: whenever the element
+/// has a range of isotopes, and AT EVERY ENERGY, they weigh by abundance times `IsoCrossSection` - the
+/// isotope's file up to 20 MeV, the element's cross section times A/aeff above it. The two
+/// Glauber-Gribov components and `G4BGGPionInelasticXS` do not override it. The number of uniforms is the
+/// same either way: one if the element has more than one isotope.
 template <typename real_t>
 struct InelasticXsFn {
   const InelasticTables<real_t>* tables = nullptr;
@@ -627,20 +627,12 @@ struct InelasticXsFn {
     return hxs::pxs_iso_xs<real_t>(*ds, ekin, loge, Z, A);
   }
 
-  /// `G4VCrossSectionDataSet::SelectIsotope`'s two branches, as the data set decides them.
-  ///
-  /// The two G4PARTICLEXS classes answer from their isotope vectors below `elimit` = 20 MeV and
-  /// fall back to the abundance draw above it, which is exactly the shape
-  /// `G4ParticleInelasticXS::SelectIsotope` has. Everything else has no isotope data at all.
-  __host__ __device__ bool abundance_only(int /*Z*/) const {
-    if (channel != InelasticChannel::kParticleInelastic
-        && channel != InelasticChannel::kNeutronInelastic) {
-      return true;
-    }
-    return !(ekin < hxs::pxs_iso_limit<real_t>(
-                        (channel == InelasticChannel::kNeutronInelastic)
-                            ? hxs::PxsKind::kNeutronInelastic
-                            : hxs::PxsKind::kParticleInelastic));
+  /// `G4VCrossSectionDataSet::SelectIsotope`'s two branches, as the data set decides them. The
+  /// condition is on the ELEMENT and not on the energy (docs/RISK.md V1052: this said "abundance above
+  /// 20 MeV" until P52, and lost the A/aeff there).
+  __host__ __device__ bool abundance_only(int Z) const {
+    const hxs::PxsDataSet<real_t>* ds = pxs();
+    return ds == nullptr || hxs::store_abundance_only<real_t>(*ds, Z, ekin);
   }
 };
 
@@ -720,7 +712,7 @@ __host__ __device__ __noinline__ real_t inelastic_length(const InelasticTables<r
 
 /// `G4CrossSectionDataStore::SampleZandA`, with Geant4's draw order and Geant4's draw COUNT.
 /// See `elastic_sample_target`; the only difference is that `abundance_only` is a real question
-/// here, because the two G4PARTICLEXS data sets have isotope data below 20 MeV.
+/// here, because the two G4PARTICLEXS data sets weigh the isotopes by their cross sections.
 template <typename real_t, typename Rng>
 __host__ __device__ inline hxs::TargetZA inelastic_sample_target(
     const InelasticTables<real_t>& t, const data::Material<real_t>& mat, ParticleType type,

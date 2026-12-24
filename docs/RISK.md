@@ -23170,7 +23170,8 @@ Hydrogen's share in percent, port before / Geant4:
 | muPairProd | the same | table | 1.1 GeV 3.1/4.0; 7.5 GeV 4.3/4.0 | 1.4/1.8; 2.0/1.9 |
 | hBrems, hPairProd of pi, K, p | not transported (PORTED 1.4) | table | - | - |
 | hadronic: elastic, inelastic, capture, photo-, electro- and muon-nuclear | the data store's partial sums | the same (`SampleZandA`) | same code | same code |
-| isotope, hadronic | `SelectIsotope`, or the partial sums | the same | same code | same code |
+| isotope, inelastic of n, p, d, t, He3, alpha | above 20 MeV by abundance | by abundance times cross section at any energy | WRONG here at first, see V1052 | V1052 |
+| isotope, the other hadronic processes | `SelectIsotope` | the same | V1052 for G4PARTICLEXS, else same code | same |
 | isotope, CoulombScat | by abundance | the same (`SelectIsotopeNumber`) | same code | same code |
 | capture at rest | `G4ElementSelector` | the same | same code | same code |
 
@@ -23196,3 +23197,36 @@ call `build_lepton_element_selectors`; without it a table says "no selectors" an
 
 **None of this explains an open row.** kaon+ in water and omega- in bone lose energy by ionisation and by the
 strong interaction, whose elements were Geant4's already.
+
+### V1052: above 20 MeV the port drew the isotope of an inelastic interaction by abundance, where Geant4 weighs it by its cross section too - the heavy isotopes were too rare, by a fifth for Ca-48; V1051 had called this "same code" (P61 found it, P52)
+
+`G4NeutronInelasticXS::SelectIsotope` and `G4ParticleInelasticXS::SelectIsotope` fall back to the abundance only if
+the element has no range of isotopes or Z is past the table. There is no condition on the energy: above the 20 MeV
+where the isotope files end, `IsoCrossSection` is the element's cross section times A/aeff.
+`InelasticXsFn::abundance_only` returned true there and its comment claimed that this was the classes' shape. V1051
+listed the row as the same code on a reading that did not open this function. `store_abundance_only`, which has had
+the right test all along, is asked now. One uniform either way.
+
+Share of the isotope above 20 MeV, before / Geant4, in percent, and the change of the mean mass number:
+
+| | isotope | before | Geant4 | mean A |
+|---|---|--:|--:|--:|
+| O | O-18 | 0.205 | 0.231 | +0.0005 |
+| Cl | Cl-35 | 75.78 | 74.75 | +0.02 |
+| Ca | Ca-48 | 0.187 | 0.224 | +0.01 |
+| Pb | Pb-208 | 52.40 | 52.59 | +0.004 |
+
+The largest shift of a threshold in any natural element is 0.015 (boron). The cross section itself does not
+depend on this, only the nucleus the model is given, so no dose of the sweep is expected to move visibly; that is
+an estimate and not a run.
+
+`test_isotope_selector`: the running data sets of QBBC, all natural elements with more than one isotope and two
+enriched ones without isotope files, ten energies from 1 MeV to 100 GeV; the uniform where `SelectIsotope` passes
+to the next isotope and the number of uniforms. 9 data sets, all thresholds equal to the last bit, through
+the interaction kernels' own `inelastic_sample_target`. So neutron elastic (abundance always), capture and
+G4GammaNuclearXS (abundance above 150 MeV) were right. Broken: the old condition (8,552 thresholds off), no A/aeff
+(7,341), the files ending at 10 MeV (3,670), no test for the missing range (134), the photon without its 150 MeV
+(6), one uniform more (14,280 counts); a weight off by 1e-13 A shows as 1e-13.
+
+**Geant4 11.5.0** also has no energy condition, but its weights differ: the neutron's have no A/aeff, the others'
+only above the table. P61 has them behind `G4GPU_G4_PHYSICS`; its `#if` in `abundance_only` is not needed any more.
