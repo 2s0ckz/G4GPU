@@ -88,6 +88,8 @@ rem
 rem ALL OF THAT IS THE FORM `whole` (tools\unit_form.bat). In the form these units have now, `mid`, ptxas takes 92 to 119 s and 1.0 to
 rem 1.2 GB for each, less than for a stepping unit, so they go with the others below (docs/RISK.md V942).
 set CAP=6
+rem G4GPU_COMPILES says how many at once on a machine that has other work.
+if not "%G4GPU_COMPILES%"=="" set CAP=%G4GPU_COMPILES%
 if /i "%G4GPU_UNIT_FORM%"=="whole" (
   echo compiling the stale interaction units, one at a time ^(they carry the hadronic models^)
   for %%U in ("%~dp0src\host\transport_run_int_*.cu") do (
