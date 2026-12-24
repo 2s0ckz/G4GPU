@@ -24880,8 +24880,8 @@ out for beams that gain nothing by them: all fourteen were still refused at the 
 
 **The rates were taken on a busy machine** and are no reference. Two kinds of row are slower than in the sweep for reasons of their own, neither
 of them the plan. *Pions of 30 MeV:* V1126 builds the flat pools for pions above 30 MeV only, and had measured pions at 5 and 300. In water, face,
-1,600,000 events, order A B B A: 32.1 and 33.5 s as the rule has it, 15.0 and 15.1 s with the pools (`G4GPU_CASCADE_FLAT=1`). The rule still
-stands as it was; where between 5 and 30 MeV a pion begins to gain is not measured. *Kaons:* kaon+ of 3 MeV in bone, 1,600,000 events, P59's program and this one in the order A B B A: 31.8 and
+1,600,000 events, order A B B A: 32.1 and 33.5 s as the rule has it, 15.0 and 15.1 s with the pools (`G4GPU_CASCADE_FLAT=1`). The border
+is at 10 MeV since V1008. *Kaons:* kaon+ of 3 MeV in bone, 1,600,000 events, P59's program and this one in the order A B B A: 31.8 and
 32.3 s against 68.0 and 62.1 s, all of the difference in one kernel, `run_interaction<kBertini>` (2.1 s against 31 to 37 s for some hundred
 reactions). A slow kaon can leave its nucleus almost unexcited; Geant4's cascade then finds its energy balance broken and starts over, up to
 100 times 20, and one such reaction takes a thread of the card about a second while its launch waits (found by P61). Since V1081 the port
@@ -24895,6 +24895,29 @@ A window that shrinks when the raise fails is not possible: the raise comes in t
 **What keeps the number true.** `G4GPU_CHECK_KERNEL_CODE=1` loads all stepping kernels, prints what they take and ends the program with 3
 when less than 16 MB of the 160 are left; `build_all.bat` runs it. With 130 in place of 160 it ends so. The 64 for the flat pools' code
 has no such check, only the mark at the end of a run.
+
+### V1008: pion beams between 10 and 30 MeV ran without the flat pools and up to twice as long as with them (P49)
+
+V1126 decides per beam whether the flat pools of the Binary cascade are built, a rule of speed. It had measured pions at 5 and 300 MeV and
+put the border at 30, where p and n have theirs. Here in water, gun at the face of the scoring volume, the same program and seeds with and without the
+pools (`G4GPU_CASCADE_FLAT=1` against the rule), each pair in the order A B B A, Titan V:
+
+| beam | events | event loop without, s | with, s | without / with |
+|---|---|---|---|---|
+| pi+ 10 MeV | 1,600,000 | 6.95, 7.06 | 7.25, 7.19 | 0.97 |
+| pi+ 20 MeV | 1,600,000 | 21.6, 22.9 | 12.5, 12.7 | 1.77 |
+| pi+ 30 MeV | 1,600,000 | 32.1, 33.5 | 15.0, 15.1 | 2.18 |
+| pi- 10 MeV | 100,000 | 7.04, 6.91 | 6.90, 6.88 | 1.01 |
+| pi- 20 MeV | 100,000 | 7.59, 7.59 | 7.67, 7.69 | 0.99 |
+
+The making of the pools, about 0.4 s once, is in these times. The card alone is busy 7% and 10% less with the pools at 10 MeV (pi+, pi-) and 6% less for
+pi- of 20, so a longer pi- run gains a little. Its time is the captures' and hardly depends on the cascade: nearly every pi- of these energies stops in the water.
+The first pi- runs, of 1,600,000 events, did not end in their 120 s and are not used.
+
+**So the border of pi+ and pi- is 10 MeV.** Between 10 and 20 nothing is measured. That of p and n stays at 30: V1126 has them losing at 20 (0.91 and 0.77) and gaining at 40
+(neutrons) and 70 (protons). *What changes for the user:* pion beams with a primary above 10 and none above 30 MeV take the flat path and give other digits
+of the same distribution (pi+ 20 MeV: 5.23344 uGy both ways, rms 3.3846 nGy). `tests/test_beam_pools.cu` has pions of 10 MeV without and of 11 with the pools. Only host code changes: `transport_run.cu`
+and the programs' links are stale, no kernel.
 
 ### V1126: a program without any setting did not run QBBC: no inelastic reaction of neutrons, and stopped pi-, K- and mu- decayed instead of being captured; it does now, and photon beams pay nothing for it (P64, found by P49)
 
@@ -24929,7 +24952,7 @@ the 20, 40 and 70 MeV rows with the engine named below):
 | pions | pi- 5 MeV 0.71, 300 MeV 1.43, 1 GeV 1.30; pi+ 10 GeV 1.08 |
 | others | K- 500 MeV 1.50, d 400 MeV 1.23, alpha 840 MeV 1.46 |
 
-So none for photons, electrons and muons, none for p, n and pi+- up to 30 MeV, and for everything else yes. The rule looks at the
+So none for photons, electrons and muons, none for p and n up to 30 MeV and for pi+- up to 10 (V1008; it was 30), and for everything else yes. The rule looks at the
 beam and never at the memory, since the two ways give other digits; one primary above the border is enough, and one line of the
 output says which way and why. Once built they stay until the next Upload: photons after protons in one process run as before
 this change. Where they do not fit beside a quarter of the tracks the run keeps the thread path and says that.
