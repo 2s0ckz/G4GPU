@@ -23540,3 +23540,39 @@ is up to 1.2% (e-) and 3.4% (e+) off there on this branch: V80, which P61 has fi
 
 `test_electron_hi` allowed 3% and 5% between 0.1 and 1 keV (on the list of V1045) and nothing at all to say between 1 keV and 1 MeV;
 now 1e-8 at every node. Broken: without the limit, and with the old nodes, 4 FAIL lines each.
+
+### V1063: 151,800 events of every electromagnetic sampler of the running QBBC, each the port's to rounding (P52)
+
+`ref/settings/em_sampling.cc` asks the model objects QBBC made for itself, on a given sequence of random numbers, and
+`test_em_sampling` gives the port the same. Water, compact bone and lead, 200 events a point, for
+ionisation, bremsstrahlung and pairs half of them from 0.3 of the largest transfer up, where form factors, spin terms and the
+LPM effect are. An event without a secondary counts too:
+
+| process | particles | energies |
+|---|---|---|
+| eBrem (Seltzer-Berger and the relativistic model) | e-, e+ | 3 keV to 30 TeV |
+| eIoni (Moller, Bhabha) | e-, e+ | 0.3 MeV to 30 TeV |
+| annihilation | e+ | at rest, 1 keV to 30 TeV |
+| Compton, photoelectric with its angle, Rayleigh, conversion | photon | 1 keV to 30 TeV |
+| hIoni, muIoni, ionIoni | mu+-, pi+-, K-, p, pbar, alpha, C12 | 0.1 MeV to 10 TeV |
+| muBrems, muPairProd | mu+- | 150 MeV to 10 TeV |
+
+Same element, same count of random numbers, energies to 4e-15 and directions to 3e-14. **No sampler is the reason for any
+row that is still open** (e+ 100 MeV, e- 1 GeV in water, the first 2 cm behind 6 MeV photons).
+
+Where the two do not do the same thing, and why it is no difference:
+
+- Geant4 caps the bremsstrahlung majorant of e- with the value at 10 GeV (`gYLimitData`); the port has no cap. For Z = 1 to
+  92, 1 keV to 20 keV and 300 MeV to 1 GeV, where the model asks for it, the cap is never the smaller one, and the cross
+  section is never above either majorant: neither the distribution nor the number of tries can differ.
+- A Compton electron of 0.1 to 1 keV is a track in Geant4 that leaves all it has in its first step; the port leaves it at once.
+- Photons of an annihilation at rest: `G4RandomDirection` against cosine and azimuth, both isotropic. Only the energies and
+  that they are back to back are compared.
+- The polarisation of annihilation photons is not followed (QBBC has no polarised model).
+- For one-element materials the port draws a random number for the element, Geant4 none.
+
+Not covered: the electron's direction after bremsstrahlung in `step_lepton` is P61's (f179875; the test computes it as
+Geant4 does), and `CoulombScat`, which has its own (V1060).
+
+**Broken:** the factor 1.2 of the bremsstrahlung majorant left out (some 360 of 4,000 differ), `b1` of Bhabha by 1% (115 in all), the
+proton's magnetic moment in the form factor (5 to 9 of 1,000).
