@@ -1573,7 +1573,9 @@ struct LoopProfile {
     if (!on) { return; }
     ev.resize(2 * 4 * kNumClasses);
     for (cudaEvent_t& e : ev) { G4GPU_CUDA_CHECK(cudaEventCreate(&e)); }
-    if (const char* path = std::getenv("G4GPU_LOOP_PROFILE_CSV")) {
+    // The seats write a row a beat of their own to this path (SeatProfile).
+    const char* path = seats_selected() ? nullptr : std::getenv("G4GPU_LOOP_PROFILE_CSV");
+    if (path != nullptr) {
       csv = std::fopen(path, "w");
       if (csv != nullptr) {
         std::fprintf(csv, "iteration,n_live,pool,steps,wall_ms,gpu_ms,step_ms,int_ms,"
