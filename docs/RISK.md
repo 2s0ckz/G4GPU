@@ -22960,6 +22960,10 @@ the triton in water must repeat -1.19% within 0.3. Speed: mu- 1 GeV in bone was 
 muPairProd's cross section integrated every step (P46) and 480,533 before P46; the table replaces the
 integral, so between the two and nearer the second.
 
+The 44 muon rows of the sweep will be rerun, 8M events each on new seeds, against the stored Geant4 rows.
+Predicted, before any dose of the new build was seen: mu- and mu+ at 100 MeV in bone lower by 0.28 and at
+300 MeV in lead by 0.15 (Geant4's switch); the other 40 where they are, within 0.1.
+
 ### V1043: the port's dE/dx tables did not join the two ionisation models at their boundary and Geant4's do - one factor, `1 + del/e`, and the first node above every hand-over was up to several per cent off; it is also the "undiagnosed charge-odd anomaly in air" (P52)
 
 `G4EmModelManager::FillDEDXVector` walks the grid and, at each hand-over from one model to the next at
