@@ -16,6 +16,7 @@
 
 class QBBC : public G4VModularPhysicsList {
  public:
+  G4bool IsWhole() const override { return true; }
   QBBC() {
     RegisterPhysics(new G4EmStandardPhysics(1));
     std::printf(
