@@ -18,6 +18,7 @@
 #include "core/units.cuh"
 #include "core/vec3.cuh"
 #include "data/brems_data.cuh"   // tsai_cos_theta
+#include "data/g4pow.hh"
 #include "data/materials.cuh"    // coulomb_factor
 #include "physics/em/brems_rel.cuh"  // lpm_constant
 
@@ -354,7 +355,7 @@ __host__ __device__ inline PairResult<real_t> sample_pair_production(
       const real_t r0 = rng.uniform(), r1 = rng.uniform(), r2 = rng.uniform();
       real_t greject;
       if (norm_cond > r0) {
-        eps = real_t(0.5) - eps_range * cbrt(r1);  // G4Pow::A13 is the cube root
+        eps = real_t(0.5) - eps_range * data::g4pow_a13(r1);  // the table's cube root, to 4e-6
         const real_t delta = delta_factor / (eps * (real_t(1) - eps));
         if (is_lpm) {
           real_t xi_s, gs, phis, phi1, phi2;
