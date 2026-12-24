@@ -469,6 +469,7 @@ __device__ __noinline__ void flat_emit(
   ds.sec_last = em.last_secondary;
   ds.status = srep.status;
   ds.process = srep.process;
+  p.status = status_after_step<real_t>(alive, p.ekin);
   hook(ds);
   const bool requeue = resolve_track_status<real_t>(alive, p.status);
   if (status_warn != nullptr && is_unsupported_track_status(p.status)) {

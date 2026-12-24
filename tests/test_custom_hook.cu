@@ -209,6 +209,61 @@ int main() {
     ++fails;
   }
 
+  // ---- 4. a track that stops, and an action that ends it there or before (docs/RISK.md V1075).
+  //
+  // By species, the tracks that the action finds fStopButAlive are those that take a step at rest afterwards: captures, decays and
+  // annihilations. Ended by the action on that step, or on their first, they take none, and nothing is made of them. ref/settings/stops.cc
+  // is the same action in Geant4: 0 steps at rest of 10,800 tracks ended so.
+  std::printf("\n== tracks that stop ==\n");
+  using Q = QualityFactorScoring;
+  constexpr int kSpecies = static_cast<int>(ParticleType::kNumTypes);
+  int* d_ends = nullptr;
+  if (cudaMalloc(&d_ends, sizeof(int) * kSpecies * Q::kEnds) != cudaSuccess) {
+    std::printf("FAIL: cudaMalloc\n");
+    return 1;
+  }
+  struct Beam { const char* name; ParticleType type; double energy; int made_least; };
+  const Beam beams[] = {{"mu+", ParticleType::kMuonPlus, 3, 3}, {"mu-", ParticleType::kMuonMinus, 3, 1}, {"pi+", ParticleType::kPionPlus, 3, 2},
+                        {"pi-", ParticleType::kPionMinus, 3, 1}, {"kaon-", ParticleType::kKaonMinus, 3, 1}, {"e+", ParticleType::kPositron, 1, 2},
+                        {"anti_proton", ParticleType::kAntiProton, 3, 1}, {"triton", ParticleType::kTriton, 3, 0}, {"proton", ParticleType::kProton, 3, 0}};
+  const int n_each = 2000;
+  for (const Beam& b : beams) {
+    for (const int kill : {static_cast<int>(Q::kNone), static_cast<int>(Q::kStopped), static_cast<int>(Q::kFirstStep)}) {
+      cudaMemset(d_ends, 0, sizeof(int) * kSpecies * Q::kEnds);
+      rm->SetStepHook(Q(d_ends, kill));
+      rm->GetGun()->SetParticleDefinition(G4ParticleTable::GetParticleTable()->FindParticle(b.name));
+      rm->GetGun()->SetParticleEnergy(b.energy * MeV);
+      rm->BeamOn(n_each);
+      std::vector<int> ends(kSpecies * Q::kEnds);
+      cudaMemcpy(ends.data(), d_ends, sizeof(int) * ends.size(), cudaMemcpyDeviceToHost);
+      const int* mine = ends.data() + Q::kEnds * static_cast<int>(b.type);
+      int bad = 0;
+      long long stops = 0, rests = 0, made = 0;
+      for (int k = 0; k < kSpecies; ++k) {
+        const int* e = ends.data() + Q::kEnds * k;
+        const int rest = e[Q::kDecays] + e[Q::kAnnihilations] + e[Q::kCaptures];
+        stops += e[Q::kStops];
+        rests += rest;
+        made += e[Q::kMadeAtRest];
+        // Ended on its first step, a primary that had stopped in it takes none either; what it made lives on.
+        if (rest != (kill == Q::kStopped ? 0 : kill == Q::kFirstStep && k == static_cast<int>(b.type) ? 0 : e[Q::kStops])) { ++bad; }
+      }
+      const bool waits = b.type != ParticleType::kProton;  // a proton has no process at rest
+      if (kill == Q::kFirstStep) {
+        // On its first step already stopped, or not yet: either way that was its last.
+        bad += mine[Q::kDecays] + mine[Q::kAnnihilations] + mine[Q::kCaptures] != 0 || mine[Q::kSteps] != n_each;
+      } else {
+        bad += waits ? mine[Q::kStops] < n_each * 9 / 10 : mine[Q::kStops] != 0;
+        bad += kill == Q::kStopped ? made != 0 : made < static_cast<long long>(b.made_least) * mine[Q::kStops];
+      }
+      std::printf("  %-11s %-14s %5d of %d stopped; all species: %lld stopped, %lld steps at rest, %lld made in them  %s\n", b.name,
+                  kill == Q::kNone ? "" : kill == Q::kStopped ? "ended there" : "ended at once", mine[Q::kStops], n_each, stops, rests, made,
+                  bad == 0 ? "pass" : "FAIL");
+      fails += bad;
+    }
+  }
+  cudaFree(d_ends);
+
   std::printf("\n%s (%d failures)\n", fails ? "FAILED" : "PASSED", fails);
   return fails ? 1 : 0;
 }

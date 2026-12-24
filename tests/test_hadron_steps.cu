@@ -31,6 +31,7 @@
 #include "physics/scene.cuh"
 #include "physics/stepper.cuh"
 #include "step_blocks.cuh"
+#include "step_ends.cuh"
 
 using namespace g4gpu;
 using real_t = double;
@@ -233,15 +234,6 @@ double relative(double a, double b) { return std::fabs(a - b) / std::max(1e-300,
 
 /// The process of the port's report and Geant4's name of one, as one of a few words. Geant4 calls a step that multiple
 /// scattering cut "msc" and one the loss cut after the ionisation; to the port both are the continuous part.
-/// What the port reports where Geant4's step ended with `g4` (G4StepStatus: 0 the world's face, 1 a face, 3 the loss or
-/// scattering, 4 an interaction). A track that dies in the step is fStopAndKill in the port, whatever Geant4 has.
-bool same_status(StepStatus mine, int volume, int g4, bool died) {
-  if (g4 == 0) { return mine == StepStatus::fGeomBoundary && volume == geom::kOutsideWorld; }  // the kernel makes it fWorldBoundary
-  if (volume == geom::kOutsideWorld) { return false; }
-  if (died) { return mine == StepStatus::fStopAndKill; }
-  return mine == (g4 == 1 ? StepStatus::fGeomBoundary : g4 == 3 ? StepStatus::fAlongStepDoItProc : StepStatus::fPostStepDoItProc);
-}
-
 const char* name_of(ProcessId p, bool muon) {
   switch (p) {
     case ProcessId::fTransportation: return "boundary";
@@ -388,7 +380,11 @@ bool same_gamma() {
 struct Tally { int n = 0, bad = 0; double worst = 0; int shown = 0; };
 
 /// One recording, in water and bone or with @p metals in lead, aluminium and polyethylene; @p strange: hyperons and antinuclei.
-int replay(const std::string& path, bool metals, bool strange = false) {
+double mass_of(ParticleType t, const TrackState<real_t>& p) {
+  return t == ParticleType::kGenericIon ? em::ion_particle_def<real_t>(ion_z_of(p.ion_za), ion_a_of(p.ion_za)).mass : particle_def<real_t>(t).mass;
+}
+
+int replay(const std::string& path, bool metals, bool strange = false, bool slow = false) {
   const int show = std::getenv("STEPS_SHOW") != nullptr ? std::atoi(std::getenv("STEPS_SHOW")) : 2;
   em::loss_tables_choice() = em::LossTables::k11_1_1;  // the running Geant4 is the released 11.1.1
   auto blocks = std::make_unique<step_blocks::Blocks>();
@@ -415,6 +411,8 @@ int replay(const std::string& path, bool metals, bool strange = false) {
     return 1;
   }
 
+  had_->w.stage = had::HadronicStage::kFinal;  // with the captures at rest
+
   Scene<real_t> scene{};
   scene.geometry = geom::Geometry<real_t>{blocks->vol, 4, 0};
   scene.materials = mats;
@@ -432,9 +430,10 @@ int replay(const std::string& path, bool metals, bool strange = false) {
   }
   // The range agrees to 1e-7 in water and bone and to 6e-7 in lead (the tables of V1066), and with it the lengths.
   const double loose = metals ? 10 : 1;
+  const auto rests = step_ends::read_rests();
   std::map<std::string, Tally> tally;
   std::map<std::string, int> seen, wrong_of;
-  int steps = 0, wrong = 0, stale = 0, isomers = 0, rounded = 0;
+  int steps = 0, wrong = 0, stale = 0, isomers = 0, rounded = 0, undecayed = 0;
   // What the port kept at the end of the last line's step, for the next line if it is the next step of that track.
   struct { unsigned long long step = 0; std::string who; real_t kept[6] = {}; int mat = 0; } last;
   while (std::getline(in, line)) {
@@ -510,7 +509,7 @@ int replay(const std::string& path, bool metals, bool strange = false) {
     had_->cursor = had_->cursor_mu = 0;
     TrackState<real_t> far = p;
     const int in_volume = p.volume;
-    step_hadron(scene, p, type, had_->w, t, em_, deposit, r, vis::no_capture(), &queued);
+    const bool alive = step_hadron(scene, p, type, had_->w, t, em_, deposit, r, vis::no_capture(), &queued);
     double handed_far = -1;
     if (t.handed >= 0) {  // the same step with every interaction far away
       Tape u;
@@ -563,9 +562,33 @@ int replay(const std::string& path, bool metals, bool strange = false) {
     } else if (e < em::kHadronTrackingCut<real_t>()) {
       check("energy lost", relative(deposit, v(44)), 1e-12);
     } else {
-      const bool stops = e_post < em::kHadronTrackingCut<real_t>();  // at rest: the port goes on to the decay or the capture
-      check("process", (stops && mine == "Decay") || mine == g4 ? 0 : 1, 0);
-      check(v(42) == 0 ? "status, left the world" : "status", same_status(r.status, p.volume, std::atoi(f[42].c_str()), stops && !queued && g4 != "Decay") ? 0 : 1, 0);
+      const bool stops = e_post < em::kHadronTrackingCut<real_t>();
+      check("process", mine == g4 ? 0 : 1, 0);
+      check(v(42) == 0 ? "status, left the world" : "status", step_ends::same_status(r.status, p.volume, std::atoi(f[42].c_str())) ? 0 : 1, 0);
+      // What an elastic scattering leaves below 1 keV Geant4 stops in one more step, the port in this one; a queued track is not back yet.
+      const bool stopped = e_post == 0;
+      undecayed += stopped && g4 == "Decay" && f[56] == "1";
+      if (!queued && !(stops && !stopped)) { check(stopped ? "track status, stopped" : "track status", step_ends::same_track_status(alive, p.ekin, std::atoi(f[56].c_str())) ? 0 : 1, 0); }
+      if (alive && !(p.ekin > 0)) {
+        const auto rest = rests.find(f[1]);
+        if (rest == rests.end()) { std::printf("FAIL: stops.csv has no %s\n", f[1].c_str()); return 1; }
+        Philox<real_t> own(static_cast<unsigned int>(step), 1u, 0xB19Du);
+        Emitter made;
+        StepReport<real_t> last_one;
+        real_t nothing = 0;
+        bool handed = false;
+        had_->cursor = 0;
+        p.advance(r.true_length, e, mass_of(type, p));  // as the kernel does
+        const char* unfit = step_ends::unfit_to_wait(p);
+        const real_t clock = p.global_time;
+        const bool more = step_hadron(scene, p, type, had_->w, own, made, nothing, last_one, vis::no_capture(), &handed);
+        p.advance(last_one.true_length, 0, mass_of(type, p));
+        const char* differs = step_ends::rest_differs(rest->second, last_one, more, handed, made.child_count, nothing);
+        if (unfit == nullptr) { unfit = step_ends::unfit_to_wait(p); }
+        check(unfit != nullptr ? unfit : "stopped: fit to wait", unfit != nullptr ? 1 : 0, 0);
+        if (differs == nullptr && (p.global_time - clock != last_one.rest_time || made.parent_time != last_one.rest_time)) { differs = "at rest: clock"; }
+        check(differs != nullptr ? differs : "the step at rest", differs != nullptr ? 1 : 0, 0);
+      }
       check("draws, step limit", t.n[kLimit] == std::atoi(f[52].c_str()) ? 0 : 1, 0);
       check("numbers of lengths used", t.n[kLengths] == t.lengths ? 0 : 1, 0);
       check("true length", std::max(0.0, std::fabs(r.true_length - v(43)) - (born_on || face ? 1.1 * geom::kPushDistance<real_t>() : 0)) / std::max(v(43), 1e-9), loose * 1e-7);
@@ -621,11 +644,13 @@ int replay(const std::string& path, bool metals, bool strange = false) {
                         "hPairProd"}) {
     std::printf(" %s %d", k, seen[k]);
     const bool not_theirs = k[0] == 'C' || k[0] == 'm' || k[0] == 'h';  // no hyperon and no antinucleus has these in QBBC
-    all = all && seen[k] >= (strange && not_theirs ? 0 : 20);
+    all = all && seen[k] >= (slow || (strange && not_theirs) ? 0 : 20);
   }
   std::printf("; left out %d of isomers and %d with an interaction at less than 1e-8 of its length, %d with a range Geant4's safety does not see is short\n", isomers, rounded, stale);
   const bool gamma = same_gamma();
-  const bool ok = gamma && all && steps > (strange ? 4000 : 10000) && wrong == 0 && stale < 500;
+  // The decay had the step, and the loss took all the energy: no decay in flight, and what comes next is the step at rest (V1075).
+  if (slow) { std::printf("decays that a stop prevented: %d\n", undecayed); }
+  const bool ok = gamma && all && steps > (slow ? 1000 : strange ? 4000 : 10000) && wrong == 0 && stale < 500 && (!slow || undecayed >= 20);
   std::printf("%s: %d steps, %d not Geant4's\n", ok ? "PASS" : "FAIL", steps, wrong);
   return ok ? 0 : 1;
 }
@@ -640,6 +665,8 @@ int main(int argc, char** argv) {
   std::printf("hyperons and antinuclei\n");
   bad += replay("ref/oracle/hadron_steps_strange.csv", false, true);
   bad += replay("ref/oracle/hadron_steps_strange_metals.csv", true, true);
+  std::printf("hyperons that stop\n");
+  bad += replay("ref/oracle/hadron_steps_slow.csv", false, true, true);
   std::printf("%s\n", bad == 0 ? "PASS" : "FAIL");
   return bad == 0 ? 0 : 1;
 }

@@ -409,6 +409,7 @@ struct DeviceStep {
   real_t ekin_post;  ///< MeV, after
   real_t edep;       ///< MeV deposited by this step in this volume
   real_t length;     ///< mm actually travelled - the TRUE path, not |pos_post - pos_pre|
+  real_t rest_time;  ///< ns waited at rest before a decay; 0 for a step in flight
   Vec3<real_t> pos_pre;
   Vec3<real_t> pos_post;
   Vec3<real_t> dir_pre;
@@ -423,7 +424,7 @@ struct DeviceStep {
   /// action's setters reach the transport rather than a copy. Null only in a synthetic step
   /// built by a test.
   TrackState<real_t>* track_ptr;
-  /// G4Step::IsFirstStepInVolume - true if the PREVIOUS step of this track ended on a
+  /// G4Step::IsFirstStepInVolume - true on the first step of a track, and if the PREVIOUS one ended on a
   /// boundary. Captured before the kernel updates the flag for the next step.
   bool first_in_volume;
 
@@ -467,7 +468,7 @@ struct DeviceStep {
   __host__ __device__ real_t GetDeltaTime() const {
     const real_t v =
         units::c_light<real_t>() * dynamic_particle_beta(ekin_pre, GetPreStepPoint().GetMass());
-    return (v > real_t(0)) ? length / v : real_t(0);
+    return (v > real_t(0)) ? length / v : rest_time;
   }
   /// How many secondaries this step created. Always exact, whatever the arena did.
   __host__ __device__ int GetNumberOfSecondariesInCurrentStep() const { return n_secondaries; }
@@ -546,10 +547,17 @@ struct DeviceStep {
   }
 };
 
+/// G4Track::GetTrackStatus as a stepping action finds it: what the physics of the step proposed. A track that lives without kinetic
+/// energy has stopped, and what it does at rest is its next step.
+template <typename real_t>
+__host__ __device__ inline TrackStatus status_after_step(bool alive, real_t ekin) {
+  return !alive ? TrackStatus::fStopAndKill : ekin > real_t(0) ? TrackStatus::fAlive : TrackStatus::fStopButAlive;
+}
+
 /// Whether the transport should requeue a track, after a stepping action has had its say.
 ///
 /// `proposed` is what the physics decided. `asked` is what the hook set through
-/// G4Track::SetTrackStatus - fAlive unless it touched it. The two statuses that cannot be
+/// G4Track::SetTrackStatus - `status_after_step` unless it touched it. The two statuses that cannot be
 /// honoured here are reported by the caller rather than resolved silently; see
 /// kUnsupportedTrackStatus.
 template <typename real_t>
@@ -557,9 +565,8 @@ __host__ __device__ inline bool resolve_track_status(bool proposed, TrackStatus 
   switch (asked) {
     case TrackStatus::fAlive:
     case TrackStatus::fStopButAlive:
-      // fStopButAlive means "stop moving but stay in the world" - Geant4 keeps the track for
-      // at-rest processes. There are none here, so a track that stops is a track that is done;
-      // whatever the physics decided stands.
+      // fStopButAlive is what a stopped track carries into its step at rest; asked for on a track that still moves it does nothing here,
+      // where Geant4 would take the step at rest with the energy it has. Whatever the physics decided stands.
       return proposed;
     case TrackStatus::fStopAndKill:
     case TrackStatus::fKillTrackAndSecondaries:

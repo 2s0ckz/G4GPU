@@ -33,6 +33,7 @@
 #include "physics/scene.cuh"
 #include "physics/stepper.cuh"
 #include "step_blocks.cuh"
+#include "step_ends.cuh"
 
 using namespace g4gpu;
 using real_t = double;
@@ -158,15 +159,6 @@ double distance(const Vec3<real_t>& a, const Vec3<real_t>& b) {
 double relative(double a, double b) { return std::fabs(a - b) / std::max(1e-300, std::max(std::fabs(a), std::fabs(b))); }
 
 /// The process of the port's report in Geant4's names.
-/// What the port reports where Geant4's step ended with `g4` (G4StepStatus: 0 the world's face, 1 a face, 3 the loss or
-/// scattering, 4 an interaction). A track that dies in the step is fStopAndKill in the port, whatever Geant4 has.
-bool same_status(StepStatus mine, int volume, int g4, bool died) {
-  if (g4 == 0) { return mine == StepStatus::fGeomBoundary && volume == geom::kOutsideWorld; }  // the kernel makes it fWorldBoundary
-  if (volume == geom::kOutsideWorld) { return false; }
-  if (died) { return mine == StepStatus::fStopAndKill; }
-  return mine == (g4 == 1 ? StepStatus::fGeomBoundary : g4 == 3 ? StepStatus::fAlongStepDoItProc : StepStatus::fPostStepDoItProc);
-}
-
 const char* name_of(ProcessId p) {
   switch (p) {
     case ProcessId::fTransportation: return "Transportation";
@@ -230,6 +222,7 @@ int replay(const std::string& path, bool metals) {
     std::printf("FAIL: no %s\n", path.c_str());
     return 1;
   }
+  const auto rests = step_ends::read_rests();
   std::map<std::string, Tally> tally;
   int steps = 0, wrong = 0, beyond = 0, kept_wrong = 0, carried = 0;
   struct { unsigned long long step = 0; std::string who; real_t kept[4] = {}; } last;
@@ -282,7 +275,8 @@ int replay(const std::string& path, bool metals) {
     StepReport<real_t> r;
     real_t deposit = 0;
     TrackState<real_t> far = p;
-    step_lepton(scene, p, positron, t, em_, deposit, r);
+    const bool alive = step_lepton(scene, p, positron, t, em_, deposit, r);
+    const bool stopped = alive && !(p.ekin > 0);
     last = {t.step, f[1], {p.mfp_lepton_ioni(), p.mfp_brem(), p.mfp_annihil(), p.mfp_lepton_coulomb()}};
     double handed_far = -1;
     if (t.handed >= 0) {  // the same step with every interaction far away
@@ -297,15 +291,15 @@ int replay(const std::string& path, bool metals) {
     }
     ++steps;
 
-    // A positron at rest annihilates in the same call of the port and in the next step of Geant4; what is left below 1 keV
-    // after an interaction is deposited at once, where Geant4 takes one more step for it.
+    // What is left below 1 keV after an interaction is deposited at once, where Geant4 takes one more step for it.
     // An electron of 1 keV or less leaves all it has in the volume it is in: with or without that last step of nanometres.
     double e_post = v(31), dep = v(30);
     const int n_sec = std::atoi(f[42].c_str());
     const bool left_over = e_post > 0 && e_post < em::kElectronTrackingCut<real_t>();
-    if (positron && (e_post == 0 || left_over) && (f[27] != "annihil" || (n_sec == 0 && f[41] == "0"))) { em_.child_count -= 2u; }
+    // An annihilation with no products did not happen: it was rejected, or the loss had taken all the energy.
+    const bool ends = f[27] == "annihil" && n_sec > 0, lives = !ends && v(31) >= em::kElectronTrackingCut<real_t>(), still = !ends && v(31) == 0;
     if (left_over) { dep += e_post; e_post = 0; }
-    if (f[27] == "annihil") { p.ekin = 0; e_post = 0; }  // the track ends there
+    if (ends) { p.ekin = 0; e_post = 0; }  // the track ends there
     const bool below = e <= em::kElectronTrackingCut<real_t>();
     if (below || p.ekin < em::kElectronTrackingCut<real_t>()) { p.ekin = 0; }
 
@@ -328,7 +322,24 @@ int replay(const std::string& path, bool metals) {
     // left out of it. In a gas that can decide whether the electron is far from any face, and so whether it is displaced.
     if (v(21) > r.safety * (1 + 1e-6) && t.n[kScatter] != std::atoi(f[39].c_str())) { ++beyond; continue; }
     check("process", mine == f[27] ? 0 : 1, 0);
-    check(v(28) == 0 ? "status, left the world" : "status", same_status(r.status, p.volume, std::atoi(f[28].c_str()), e_post == 0 && f[27] != "annihil") ? 0 : 1, 0);
+    check(v(28) == 0 ? "status, left the world" : "status", step_ends::same_status(r.status, p.volume, std::atoi(f[28].c_str())) ? 0 : 1, 0);
+    // The recording has no track status: of stops.csv, a positron without energy is fStopButAlive and an electron is fStopAndKill.
+    if (p.volume != geom::kOutsideWorld) {
+      check(still ? "track status, stopped" : "track status", alive == (lives || (positron && !ends)) && stopped == (positron && !ends && !lives) ? 0 : 1, 0);
+    }
+    if (stopped) {
+      p.advance(r.true_length, e, units::electron_mass_c2<real_t>());  // as the kernel does
+      const char* unfit = step_ends::unfit_to_wait(p);
+      check(unfit != nullptr ? unfit : "stopped: fit to wait", unfit != nullptr ? 1 : 0, 0);
+      Philox<real_t> own(static_cast<unsigned int>(t.step), 1u, 0xB19Du);
+      Emitter made;
+      StepReport<real_t> last_one;
+      real_t nothing = 0;
+      const bool more = step_lepton(scene, p, positron, own, made, nothing, last_one);
+      const char* differs = step_ends::rest_differs(rests.at("e+"), last_one, more, false, made.child_count, nothing);
+      if (differs == nullptr && (made.child_count != 2u || relative(made.sec[0].e, units::electron_mass_c2<real_t>()) > 1e-12)) { differs = "at rest: two photons of the electron's mass"; }
+      check(differs != nullptr ? differs : "the step at rest", differs != nullptr ? 1 : 0, 0);
+    }
     if (t.handed >= 0) { check("limit does not know the distance", relative(t.handed, handed_far), 0); }
     check("draws, step limit", t.n[kLimit] == std::atoi(f[38].c_str()) ? 0 : 1, 0);
     check("true length", relative(r.true_length, v(29)), 1e-7);

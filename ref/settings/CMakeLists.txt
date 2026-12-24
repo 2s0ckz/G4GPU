@@ -36,6 +36,9 @@ target_link_libraries(hadron_steps ${Geant4_LIBRARIES})
 # The same of neutrons, pi0 and the neutral strange hadrons (V1076): neutral_steps.csv, neutral_steps_metals.csv
 add_executable(neutral_steps neutral_steps.cc repair2531.cc)
 target_link_libraries(neutral_steps ${Geant4_LIBRARIES})
+# The step that stops a track and the step at rest after it (V1075): stops.csv
+add_executable(stops stops.cc)
+target_link_libraries(stops ${Geant4_LIBRARIES})
 # Whole calls of the Binary cascade of p, n and pions (V957): bic_calls.exe <directory>, two files; run.bat takes the directory as output
 add_executable(bic_calls bic_calls.cc)
 target_link_libraries(bic_calls ${Geant4_LIBRARIES})

@@ -184,7 +184,7 @@ __global__ void Follow(Scene<real_t> scene, bool is_positron, real_t ekin0, int 
     b.path += static_cast<double>(rep.true_length);
     // A refusal kills the track with its energy still on it; `step_lepton` has booked that
     // energy in the ledger, so it is NOT counted again here - it is read back on the host.
-    if (rep.status == StepStatus::fStopAndKill && rep.process == ProcessId::fNotDefined
+    if (rep.status == StepStatus::fUndefined && rep.process == ProcessId::fNotDefined
         && before > scene.range_table->e_max) {
       ++b.refused;
       break;

@@ -495,7 +495,7 @@ int main() {
               // In flight the products carry the parent's total energy at the decay point,
               // which for a charged parent is AFTER the step's continuous loss; at rest, its
               // mass. The charged parent's post-step energy is `p.ekin` at return.
-              const bool at_rest = (rep.status == StepStatus::fStopAndKill);
+              const bool at_rest = (rep.status == StepStatus::fAtRestDoItProc);
               const double e_in = is_strange_charged_track(pt)
                                       ? (at_rest ? pd.mass : static_cast<double>(p.ekin) + pd.mass)
                                       : e_parent;
@@ -569,7 +569,7 @@ int main() {
           p.volume = 0;
           p.rng_key = 77001u + static_cast<unsigned int>(k) * 2654435761u + 104729u * static_cast<unsigned int>(pt);
           const bool neutral = pt == ParticleType::kLambda || pt == ParticleType::kKaonZeroShort;
-          p.begin(Vec3<real_t>{0, 0, 0}, Vec3<real_t>{0, 0, 1}, neutral ? real_t(0) : real_t(1e-4), 0, 0u, ProcessId::fNotDefined, real_t(0), real_t(1));
+          p.begin(Vec3<real_t>{0, 0, 0}, Vec3<real_t>{0, 0, 1}, real_t(0), 0, 0u, ProcessId::fNotDefined, real_t(0), real_t(1));
           Philox<real_t> rng(p.rng_key, p.step, 0xB19Du);
           BalanceEmitter em;
           StepReport<real_t> rep;
@@ -581,7 +581,7 @@ int main() {
           } else {
             step_hadron(scene, p, pt, had, rng, em, edep, rep, vis::no_capture(), &queued, pt);
           }
-          if (rep.process != ProcessId::fDecay || rep.status != StepStatus::fStopAndKill) { continue; }
+          if (rep.process != ProcessId::fDecay || rep.status != StepStatus::fAtRestDoItProc) { continue; }
           ++n;
           none += !(em.parent_time > 0);
           s1 += em.parent_time;

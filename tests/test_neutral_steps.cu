@@ -12,6 +12,7 @@
 // Usage: test_neutral_steps [oracle csv [metals]], without arguments both recordings. Host only.
 #define main hadron_steps_main  // for its tables of cross sections
 #include "test_hadron_steps.cu"
+#include "step_ends.cuh"
 #undef main
 #include "data/level_data.cuh"
 #include "host/g4data.cuh"
@@ -120,7 +121,8 @@ const char* neutral_name(ProcessId p, StepStatus s, bool queued) {
     case ProcessId::fNeutronCapture: return "nCapture";
     case ProcessId::fNeutronKiller: return "NeutronGeneralProc";  // its time limit, before it names one of the three
     case ProcessId::fDecay: return "Decay";
-    default: return queued && s == StepStatus::fStopAndKill ? "hFritiofCaptureAtRest" : "?";
+    case ProcessId::fHadronAtRest: return queued && s == StepStatus::fAtRestDoItProc ? "hFritiofCaptureAtRest" : "?";
+    default: return "?";
   }
 }
 
@@ -243,8 +245,13 @@ int neutral_replay(const std::string& path, bool metals) {
       check("length", std::max(0.0, std::fabs(r.true_length - v(26)) - push - 1e-12) / std::max(v(26), 1e-9), rounding);  // 1e-12: a length is the difference of two places
       check("position (mm)", std::max(0.0, distance(p.pos, vec(30)) - push), 1e-9 + rounding * v(26));
       check("handed over", queued == handed ? 0 : 1, 0);
-      if (!handed) { check("alive", alive == (f[38] != "2" && f[25] != "0") ? 0 : 1, 0); }
-      if (e_pre > 0) { check("time (ns)", std::max(0.0, std::fabs(p.global_time - v(36)) - push / em.velocity) / std::max(1e-3, v(36)), 1e-9 + rounding); }
+      if (alive && !(p.ekin > 0)) {
+        const char* unfit = step_ends::unfit_to_wait(p);
+        check(unfit != nullptr ? unfit : "stopped: fit to wait", unfit != nullptr ? 1 : 0, 0);
+      }
+      check(at_rest ? "status, at rest" : "status", step_ends::same_status(r.status, p.volume, std::atoi(f[25].c_str())) ? 0 : 1, 0);
+      if (!handed && f[25] != "0") { check("track status", step_ends::same_track_status(alive, p.ekin, std::atoi(f[38].c_str())) ? 0 : 1, 0); }
+      if (!handed || e_pre > 0) { check("time (ns)", std::max(0.0, std::fabs(p.global_time - v(36)) - push / em.velocity) / std::max(1e-3, v(36)), 1e-9 + rounding); }
       if (handed) {
         if (g4_short == "Inelastic") {
           const had::InelasticModel m = had_->item[0].model;

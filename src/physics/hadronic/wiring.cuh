@@ -926,6 +926,15 @@ __host__ __device__ inline HadronicRefusal stopped_refusal(ParticleType t) {
   }
 }
 
+/// Whether a species that has stopped takes a step at rest: G4VEnergyLossProcess asks its process manager for at-rest processes and
+/// proposes fStopButAlive if there are any, fStopAndKill if not (docs/RISK.md V1075). The triton has one, G4Decay, for its lifetime
+/// of 17.8 years, that then does nothing for its being stable; the decay tables here have no row for it, so it is named. A real ion has none in QBBC; the caller asks that.
+template <typename real_t>
+__host__ __device__ inline bool has_at_rest_process(ParticleType t, const HadronicWiring<real_t>& had) {
+  return (had.decay && (t == ParticleType::kTriton || decay::decay_is_applicable(pdg_code(t))))
+         || (had.stage == HadronicStage::kFinal && stopped_refusal(t) != HadronicRefusal::kNumHadronicRefusals);
+}
+
 /// P23c: |B| for the anti-neutron and the four anti-nuclei, 0 for anything else.
 __host__ __device__ inline int baryon_count_of_anti(ParticleType t) {
   switch (t) {

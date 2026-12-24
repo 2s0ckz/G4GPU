@@ -385,8 +385,8 @@ int main() {
   // because a `>` would pass the first assertion below on the second track and only the pair
   // pins the boundary.
   std::printf("== a neutron at or past 10 us is killed, and deposits nothing ==\n");
-  Check(got[1].status == static_cast<int>(StepStatus::fStopAndKill),
-        "at exactly 10 us: fStopAndKill");
+  Check(got[1].status == static_cast<int>(StepStatus::fPostStepDoItProc),
+        "at exactly 10 us: fPostStepDoItProc");
   Check(got[1].process == static_cast<int>(ProcessId::fNeutronKiller),
         "at exactly 10 us: process fNeutronKiller");
   CheckClose(got[1].edep, 0.0, 0.0, "the kill deposits nothing, exactly");

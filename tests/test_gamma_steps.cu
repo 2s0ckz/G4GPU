@@ -27,6 +27,7 @@
 #include "physics/scene.cuh"
 #include "physics/stepper.cuh"
 #include "step_blocks.cuh"
+#include "step_ends.cuh"
 
 using namespace g4gpu;
 using real_t = double;
@@ -74,15 +75,6 @@ double distance(const Vec3<real_t>& a, const Vec3<real_t>& b) {
   return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z));
 }
 double relative(double a, double b) { return std::fabs(a - b) / std::max(1e-300, std::max(std::fabs(a), std::fabs(b))); }
-
-/// What the port reports where Geant4's step ended with `g4` (G4StepStatus: 0 the world's face, 1 a face, 3 the loss or
-/// scattering, 4 an interaction). A track that dies in the step is fStopAndKill in the port, whatever Geant4 has.
-bool same_status(StepStatus mine, int volume, int g4, bool died) {
-  if (g4 == 0) { return mine == StepStatus::fGeomBoundary && volume == geom::kOutsideWorld; }  // the kernel makes it fWorldBoundary
-  if (volume == geom::kOutsideWorld) { return false; }
-  if (died) { return mine == StepStatus::fStopAndKill; }
-  return mine == (g4 == 1 ? StepStatus::fGeomBoundary : g4 == 3 ? StepStatus::fAlongStepDoItProc : StepStatus::fPostStepDoItProc);
-}
 
 const char* name_of(ProcessId p) {
   switch (p) {
@@ -206,7 +198,7 @@ int replay(const std::string& path, bool metals) {
     };
     check("process", mine == f[12] ? 0 : 1, 0);
     if (f[12] != "photonNuclear") {  // refused here, this test has no queue for it
-      check(v(32) == 0 ? "status, left the world" : "status", same_status(r.status, p.volume, std::atoi(f[32].c_str()), false) ? 0 : 1, 0);
+      check(v(32) == 0 ? "status, left the world" : "status", step_ends::same_status(r.status, p.volume, std::atoi(f[32].c_str())) ? 0 : 1, 0);
     }
     check("length (relative)", std::fabs(r.true_length - v(13)) / std::max(1.0, v(13)), 3e-7);
     check("position (mm)", distance(p.pos, Vec3<real_t>{v(16), v(17), v(18)}), 1e-6);

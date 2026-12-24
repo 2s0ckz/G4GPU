@@ -101,7 +101,7 @@ __device__ __forceinline__ void run_interaction_entry(
   srep.non_ionizing = q.non_ionizing;
   srep.material = q.material;
   srep.status = q.status;
-  srep.process = ProcessId::fHadronInelastic;
+  srep.process = (q.kind == had::InteractionKind::kAtRest) ? ProcessId::fHadronAtRest : ProcessId::fHadronInelastic;
 
   const real_t track_mass =
       (q.species == ParticleType::kGenericIon)
@@ -300,7 +300,6 @@ __device__ __forceinline__ void run_interaction_entry(
       had::book_refusal<real_t>(had.books, had::HadronicRefusal::kRefusedEnergyScored, p.ekin);
     }
     p.ekin = real_t(0);
-    srep.status = StepStatus::fStopAndKill;
   }
 
   ++p.step;
@@ -365,6 +364,7 @@ __device__ __forceinline__ void run_interaction_entry(
   ds.sec_last = em.last_secondary;
   ds.status = srep.status;
   ds.process = srep.process;
+  p.status = status_after_step<real_t>(alive, p.ekin);
   hook(ds);
   const bool requeue = resolve_track_status<real_t>(alive, p.status);
   if (status_warn != nullptr && is_unsupported_track_status(p.status)) {
@@ -561,7 +561,6 @@ __global__ void run_emextra_drain(Scene<real_t> scene, const had::PendingInterac
         had::book_refusal<real_t>(had.books, had::HadronicRefusal::kRefusedEnergyScored, p.ekin);
       }
       p.ekin = real_t(0);
-      srep.status = StepStatus::fStopAndKill;
     }
 
     ++p.step;
@@ -603,6 +602,7 @@ __global__ void run_emextra_drain(Scene<real_t> scene, const had::PendingInterac
     ds.sec_last = em.last_secondary;
     ds.status = srep.status;
     ds.process = srep.process;
+    p.status = status_after_step<real_t>(alive, p.ekin);
     hook(ds);
     const bool requeue = resolve_track_status<real_t>(alive, p.status);
     if (status_warn != nullptr && is_unsupported_track_status(p.status)) {

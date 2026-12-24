@@ -53,7 +53,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "g4/G4RunManager.hh"
@@ -277,6 +279,77 @@ int VerifyWorldBoundary(G4RunManager* rm) {
     std::printf("  FAIL: %lld steps that ended inside the world were told fWorldBoundary.\n", inside);
     ++fails;
   }
+  return fails;
+}
+
+/// Section 5: a track that stops and has a process at rest takes one more step, and only such a track does (docs/RISK.md V1075). By
+/// species, on the tape: the steps after which a track lives without energy, against the steps at rest, which are its next ones.
+/// @return the number of failures.
+int VerifyStops(G4RunManager* rm) {
+  using Rec = StepRecord<G4double>;
+  using g4gpu::ParticleType;
+  struct Beam { const char* particle; ParticleType type; double energy; };
+  const Beam beams[] = {{"e+", ParticleType::kPositron, 1},     {"mu+", ParticleType::kMuonPlus, 3},   {"mu-", ParticleType::kMuonMinus, 3},
+                        {"pi+", ParticleType::kPionPlus, 3},    {"pi-", ParticleType::kPionMinus, 3},  {"kaon-", ParticleType::kKaonMinus, 3},
+                        {"anti_proton", ParticleType::kAntiProton, 3}, {"triton", ParticleType::kTriton, 3}, {"gamma", ParticleType::kGamma, 20}};
+  const int capacity = 1000000, events = 500;
+  G4ParticleGun* gun = rm->GetGun();
+  Rec* d_rec = nullptr;
+  int* d_ctl = nullptr;
+  if (gun == nullptr || cudaMalloc(&d_rec, sizeof(Rec) * static_cast<size_t>(capacity)) != cudaSuccess
+      || cudaMalloc(&d_ctl, sizeof(int) * 2) != cudaSuccess) {
+    std::printf("  FAIL: no gun, or no room for %d steps, to check what stops.\n", capacity);
+    return 1;
+  }
+  int fails = 0;
+  for (const Beam& b : beams) {
+    G4GPU_CUDA_CHECK(cudaMemset(d_ctl, 0, sizeof(int) * 2));
+    StepTap<G4double> tap;
+    tap.records = d_rec;
+    tap.count = d_ctl;
+    tap.overflow = d_ctl + 1;
+    tap.capacity = capacity;
+    rm->SetStepHook(tap);
+    gun->SetParticleDefinition(G4ParticleTable::GetParticleTable()->FindParticle(b.particle));
+    gun->SetParticleEnergy(b.energy * MeV);
+    rm->BeamOn(events);
+    int ctl[2] = {0, 0};
+    G4GPU_CUDA_CHECK(cudaMemcpy(ctl, d_ctl, sizeof(ctl), cudaMemcpyDeviceToHost));
+    if (ctl[1] != 0 || ctl[0] == 0) {
+      std::printf("  FAIL: %s: %d steps tapped, %d dropped.\n", b.particle, ctl[0], ctl[1]);
+      ++fails;
+      continue;
+    }
+    std::vector<Rec> rec(ctl[0]);
+    G4GPU_CUDA_CHECK(cudaMemcpy(rec.data(), d_rec, sizeof(Rec) * rec.size(), cudaMemcpyDeviceToHost));
+    std::map<std::pair<unsigned int, unsigned int>, const Rec*> stop;  // by track and step
+    for (const Rec& r : rec) {
+      if (r.alive != 0 && r.ekin_post == 0) { stop[{r.track_key, r.step_index}] = &r; }
+    }
+    const int stops = static_cast<int>(stop.size());
+    int rests = 0, wrong = 0, mine = 0;
+    for (const Rec& r : rec) {
+      const bool at_rest = r.status == static_cast<int>(g4gpu::StepStatus::fAtRestDoItProc);
+      if (!at_rest) { continue; }
+      ++rests;
+      mine += r.species == static_cast<int>(b.type);
+      const auto before = stop.find({r.track_key, r.step_index - 1});
+      // The step before it stopped the same track there; it has no length, no energy, ends the track, and a positron makes its two photons.
+      wrong += before == stop.end() || before->second->species != r.species || before->second->x != r.x || before->second->z != r.z
+               || r.length != 0 || r.ekin_pre != 0 || r.ekin_post != 0 || r.alive != 0
+               || (r.species == static_cast<int>(ParticleType::kPositron) && (r.n_secondaries != 2 || r.edep != 0));
+      if (before != stop.end()) { stop.erase(before); }
+    }
+    const bool few = b.type == ParticleType::kGamma ? rests < 20 : mine < events * 9 / 10;
+    std::printf("  %-11s %4d stopped with a process at rest, %4d steps at rest, %d of them not the next of their track; %zu stops without one\n",
+                b.particle, stops, rests, wrong, stop.size());
+    if (wrong != 0 || !stop.empty() || few) {
+      std::printf("  FAIL: %s\n", few ? "too few stopped to show anything" : "a stopped track takes one step at rest, and it is its next");
+      ++fails;
+    }
+  }
+  cudaFree(d_rec);
+  cudaFree(d_ctl);
   return fails;
 }
 
@@ -514,7 +587,8 @@ bool VerifyStepHook(const std::string& scene_name, int n_events, unsigned int se
                 dose_w_let / dose_tot, max_let, moved);
   }
 
-  fails += VerifyWorldBoundary(rm);  // last: it runs other beams, and `run` above is the manager's current one
+  fails += VerifyWorldBoundary(rm);  // these two last: they run other beams, and `run` above is the manager's current one
+  fails += VerifyStops(rm);
 
   std::printf("\n%s (%d failures)\n", fails ? "FAILED" : "PASSED", fails);
   return fails == 0;

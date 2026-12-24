@@ -14,8 +14,8 @@
 
 namespace g4gpu {
 
-/// G4StepStatus. Same names and same meanings as Geant4's, minus the ones that cannot arise
-/// in this transport - there is no at-rest process table here, and nothing is forced.
+/// G4StepStatus. Same names and same meanings as Geant4's, minus the two that cannot arise in this transport: fUserDefinedLimit and
+/// fExclusivelyForcedProc. The numbers are the port's own.
 enum class StepStatus : int {
   fUndefined = 0,
   /// The step ended on a volume boundary. G4Step::IsLastStepInVolume is this.
@@ -28,8 +28,11 @@ enum class StepStatus : int {
   /// Nothing discrete happened. The step was limited by the continuous-loss step limit or by
   /// multiple scattering, and the track simply lost energy along it.
   fAlongStepDoItProc = 4,
-  /// The track fell below its tracking cut and was stopped and killed where it stood.
-  fStopAndKill = 5,
+  /// The step of a track that stands still: length 0, no energy before or after. A positron annihilates in it, a muon or a hadron decays
+  /// or is captured. The step that stopped the track comes before it and keeps the status of what limited it, and on that one
+  /// G4Track::GetTrackStatus is fStopButAlive (docs/RISK.md V1075).
+  fAtRestDoItProc = 6,
+  // 5 was `fStopAndKill` until V1075, which is no step status in Geant4 but a track status: G4Track::GetTrackStatus says it.
 };
 
 /// Which process defined the step - the device answer to
@@ -49,8 +52,8 @@ enum class ProcessId : int {
   fAnnihilation = 8,
   fMultipleScattering = 9,
   fNuclearStopping = 10,
-  /// Below the tracking cut - Geant4 would call this the tracking manager rather than a
-  /// process, and reports fStopAndKill on the track instead.
+  /// The track was below its tracking cut before it moved, and its energy was deposited where it stood. In Geant4 the ionisation takes it
+  /// in a step no longer than its range; one that falls below the cut during a step keeps the process that limited the step.
   fBelowTrackingCut = 11,
 
   // Nothing below is produced by any stepper in this port yet. They are here so that the
@@ -87,6 +90,10 @@ enum class ProcessId : int {
   /// loses energy indistinguishable from one that gives it to a volume, which is the whole
   /// difference between the two.
   fNeutronKiller = 30,
+  /// G4HadronStoppingProcess: the capture of a stopped mu-, pi-, K- or negative hyperon, the annihilation of a stopped antiproton,
+  /// antineutron, anti-hyperon or anti-nucleus. Geant4 has four names for it (muMinusCaptureAtRest, hBertiniCaptureAtRest,
+  /// hFritiofCaptureAtRest, hFritiofWithBinaryCascadeCaptureAtRest); the species tells them apart.
+  fHadronAtRest = 31,
 };
 
 /// G4TrackStatus. The complete Geant4 set, not the subset this transport can act on.
@@ -121,6 +128,8 @@ struct StepReport {
   /// deflects inside a step, so the displacement is shorter than the distance run and a LET
   /// taken from it is biased high. This is what G4Step::GetStepLength returns.
   real_t true_length = 0;
+  /// ns that the track waited at rest before it decayed. 0 for a step in flight, whose time is the length over the velocity.
+  real_t rest_time = 0;
   /// Isotropic safety at the pre-step point, mm. Negative when the stepper did not need it -
   /// only the lepton path computes one, because only it asks multiple scattering for a limit.
   /// Geant4 has the same property for the same reason and returns whatever the navigator last
