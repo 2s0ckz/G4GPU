@@ -185,7 +185,8 @@ __host__ inline real_t element_rad_tsai(int z) {
 template <typename real_t>
 __host__ inline Material<real_t> from_weight_fractions(real_t density_g_cm3, int n,
                                                        const int* zs, const real_t* w,
-                                                       real_t mean_excitation_eV) {
+                                                       real_t mean_excitation_eV,
+                                                       const real_t* own_a = nullptr) {
   Material<real_t> m{};
   // Refused, not truncated, and not silently overrun. A material is a fixed-size device record,
   // so this bound is real; what it must never do is write past it. The eleven NIST materials
@@ -217,12 +218,14 @@ __host__ inline Material<real_t> from_weight_fractions(real_t density_g_cm3, int
   // existed, and nothing asserted on it.
   real_t wt_sum = real_t(0);
   for (int i = 0; i < n; ++i) { wt_sum += w[i]; }
+  // G4Element::GetN() has one more reader in Geant4, the nuclear stopping, which QBBC does not have: no kernel needs an element's own mass.
+  const auto a_of = [&](int i) { return own_a != nullptr ? own_a[i] : atomic_mass<real_t>(zs[i]); };
   const real_t wt_coeff = (wt_sum > real_t(0)) ? real_t(1) / wt_sum : real_t(1);
   for (int i = 0; i < n; ++i) {
     m.z[i] = real_t(zs[i]);
     const real_t wi = w[i] * wt_coeff;
     // n_i = rho * w_i * N_A / A_i, with the cm^3 -> mm^3 factor folded into number_density
-    m.n_atoms[i] = units::number_density<real_t>(density_g_cm3 * wi, atomic_mass<real_t>(zs[i]));
+    m.n_atoms[i] = units::number_density<real_t>(density_g_cm3 * wi, a_of(i));
     m.electron_density += m.z[i] * m.n_atoms[i];
     z_by_mass += wi * m.z[i];
     atom_density += m.n_atoms[i];
@@ -233,7 +236,7 @@ __host__ inline Material<real_t> from_weight_fractions(real_t density_g_cm3, int
     // Wentzel cut-off angle. It also goes through G4Pow::A23, which is a Taylor expansion of
     // the cube root and not the cube root: an exact power is ~1e-5 away from what Geant4
     // computes, so g4pow_a23 reproduces the approximation rather than improving on it.
-    inv_a23 += m.n_atoms[i] / g4pow_a23<real_t>(atomic_mass<real_t>(zs[i]));
+    inv_a23 += m.n_atoms[i] / g4pow_a23<real_t>(a_of(i) < real_t(1) ? real_t(1) : a_of(i));
     vf += m.n_atoms[i] * static_cast<real_t>(fermi_velocity_table(zs[i]));
   }
   m.z_eff = (atom_density > real_t(0)) ? m.electron_density / atom_density : real_t(1);
@@ -424,16 +427,18 @@ __host__ inline void set_nist_stopping(Material<real_t>& m, const char* g4_name,
 /// range cut, so a user-supplied material needs no hand-entered cut values.
 ///
 /// @param range_cut_mm  production range cut; Geant4's QBBC default is 0.7 mm
+/// @param own_a  each element's molar mass in g/mole, as G4Element was given it; null for the natural ones
 /// @return index of the new material, or -1 if the table is full
 template <typename real_t>
 __host__ inline int add_material(MaterialTable<real_t>& t, real_t density_g_cm3, int n,
                                  const int* zs, const real_t* w, real_t mean_excitation_eV,
                                  real_t range_cut_mm = real_t(0.7),
-                                 MaterialState state = MaterialState::kAuto) {
+                                 MaterialState state = MaterialState::kAuto,
+                                 const real_t* own_a = nullptr) {
   if (t.count >= kMaxMaterials) { return -1; }
   const int idx = t.count;
   Material<real_t>& m = t.m[idx];
-  m = from_weight_fractions<real_t>(density_g_cm3, n, zs, w, mean_excitation_eV);
+  m = from_weight_fractions<real_t>(density_g_cm3, n, zs, w, mean_excitation_eV, own_a);
 
   // Thresholds computed from the range cut, matching G4VRangeToEnergyConverter.
   m.cut_gamma = convert_cut_gamma<real_t>(range_cut_mm, m.n_elements, m.z, m.n_atoms);

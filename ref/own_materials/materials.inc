@@ -1,0 +1,41 @@
+// Materials that a program makes itself, written once for Geant4 (ref/own_materials/g4_materials.cc) and for the port (tests/test_own_materials.cu).
+std::vector<G4Material*> make() {
+  auto* H = new G4Element("Hydrogen", "H", 1., 1.01 * g / mole);
+  auto* C = new G4Element("Carbon", "C", 6., 12.01 * g / mole);
+  auto* N = new G4Element("Nitrogen", "N", 7., 14.01 * g / mole);
+  auto* O = new G4Element("Oxygen", "O", 8., 16.00 * g / mole);
+  auto* D = new G4Element("Deuterium", "D", 1., 2.014 * g / mole);
+  auto* Pb = new G4Element("LeadE", "Pb", 82., 207.19 * g / mole);
+  auto* W = new G4Element("Tungsten", "W", 74., 183.84 * g / mole);
+  auto* Ni = new G4Element("Nickel", "Ni", 28., 58.6934 * g / mole);
+  std::vector<G4Material*> v;
+  G4Material* m;
+  v.push_back(new G4Material("Lead", 82., 207.19 * g / mole, 11.35 * g / cm3));
+  v.push_back(new G4Material("Silicon", 14., 28.09 * g / mole, 2.33 * g / cm3));
+  v.push_back(new G4Material("LooseSilicon", 14., 28.09 * g / mole, 1.9 * g / cm3));
+  v.push_back(new G4Material("SiliconFoam", 14., 28.09 * g / mole, 0.4 * g / cm3));
+  v.push_back(new G4Material("liquidArgon", 18., 39.95 * g / mole, 1.390 * g / cm3));
+  v.push_back(new G4Material("ArgonGas", 18., 39.95 * g / mole, 1.782 * mg / cm3, kStateGas));
+  v.push_back(new G4Material("LiquidHydrogen", 1., 1.01 * g / mole, 0.0708 * g / cm3, kStateLiquid));
+  v.push_back(m = new G4Material("Air", 1.290 * mg / cm3, 2)); m->AddElement(N, 0.7); m->AddElement(O, 0.3);
+  v.push_back(m = new G4Material("Water", 1.000 * g / cm3, 2)); m->AddElement(H, 2); m->AddElement(O, 1);
+  G4Material* water = m;
+  v.push_back(m = new G4Material("Scintillator", 1.032 * g / cm3, 2)); m->AddElement(C, 9); m->AddElement(H, 10);
+  v.push_back(m = new G4Material("HeavyWater", 1.107 * g / cm3, 2)); m->AddElement(D, 2); m->AddElement(O, 1);
+  v.push_back(m = new G4Material("Aerogel", 0.200 * g / cm3, 2)); m->AddMaterial(water, 0.374); m->AddElement(C, 0.626);
+  v.push_back(m = new G4Material("LeadedWater", 1.5 * g / cm3, 2)); m->AddMaterial(water, 0.5); m->AddElement(Pb, 0.5);
+  v.push_back(m = new G4Material("Densimet", 18.0 * g / cm3, 2)); m->AddElement(W, 0.98); m->AddElement(Ni, 0.02);
+  v.push_back(m = new G4Material("PbWO4", 8.28 * g / cm3, 3)); m->AddElement(O, 4); m->AddElement(Pb, 1); m->AddElement(W, 1);
+  v.push_back(m = new G4Material("Methane", 0.717 * mg / cm3, 2, kStateGas)); m->AddElement(C, 1); m->AddElement(H, 4);
+  v.push_back(m = new G4Material("CO2cold", 1.842 * mg / cm3, 2, kStateGas, 200. * kelvin, 0.8 * atmosphere)); m->AddElement(C, 1); m->AddElement(O, 2);
+  v.push_back(m = new G4Material("Xenon10atm", 54.9 * mg / cm3, 1, kStateGas, 293.15 * kelvin, 10. * atmosphere)); m->AddElement(new G4Element("Xe", "Xe", 54., 131.293 * g / mole), 1.0);
+  v.push_back(new G4Material("Argon200K", 18., 39.95 * g / mole, 2.6 * mg / cm3, kStateGas, 200. * kelvin, 1. * atmosphere));
+  v.push_back(new G4Material("Vacuum", 1., 1.01 * g / mole, 1.e-25 * g / cm3, kStateGas, 2.73 * kelvin, 3.e-18 * 1.e-5 * bar));
+  v.push_back(new G4Material("OddLead", 82., 100. * g / mole, 11.35 * g / cm3));
+  v.push_back(new G4Material("Foam10mg", 6., 12.01 * g / mole, 10. * mg / cm3));
+  auto* U5 = new G4Element("U235", "U", 92., 235.04 * g / mole);
+  v.push_back(m = new G4Material("UO2", 10.5 * g / cm3, 2)); m->AddElement(U5, 1); m->AddElement(O, 2);
+  v.push_back(m = new G4Material("Twice", 2. * g / cm3, 3)); m->AddElement(C, 0.3); m->AddElement(O, 0.4); m->AddElement(C, 0.3);
+  v.push_back(m = new G4Material("Slurry", 1.8 * g / cm3, 2)); m->AddMaterial(v[10], 0.7); m->AddMaterial(v[14], 0.3);
+  return v;
+}
