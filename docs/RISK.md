@@ -24960,8 +24960,21 @@ its idle value in every run, the one with 0 MB included, so nothing was seen to 
 **A real small card is not this**: its stack goes with its own processors. CALCULATED, not run: an RTX 3070 (70,656 threads) needs 0.81 GB for the
 raise and keeps the batch of its share. All runs here: engine of Nov 24 (74e5850) with this block in its host source; the joined source
 has gone through nvcc to PTX.
-**These figures are the engine of Nov 24's, and will be measured again.** With the hadronic units in their new form (V942) `run_interaction<kLightIon>` has 31,176 B
-of stack where it had 20,784, so the reserve goes from 28,672 to 36,864 B a thread. CALCULATED: 5.6 GB in place of 4.4 on the Titan V, 0.5 GB more on an RTX 3070.
+**Measured again with today's engine** (3a06024, "lib83", 24 December): the reserve is the thread path's largest frame, 10,496 B, which lies under the 16,384 B the
+stepping kernels have anyway (V945), so a beam without the flat pools raises no stack at all, and every size runs all four beams:
+
+| free | batch | with the flat pools (protons of 200 MeV) | slots without them |
+|---|--:|---|--:|
+| 11 GB (10,984 MB) | 2,344,640 | 1,493,048, 766 slots, stack 27,648 B | 1,782 |
+| 8 GB (7,984) | 1,493,184 | 515,088, 140 slots, stack 27,648 B | 1,005 |
+| 6 GB (5,984) | 925,552 | no room for them, said once | 486 |
+| 5 GB (4,984) | 641,728 | no room | 233 |
+| 4 GB (3,984) | 357,912 | no room | 128 |
+| 3 GB (2,984) | 56,176 instead of 74,096 | no room | 32 |
+
+One process a size, one run a beam. Neutrons and photons have the same ten digits at every size (0.9892526428, 3.578588944 and 0.7643612975 MeV an event); protons 71.790 +- 0.146 with the
+flat pools and 71.735 +- 0.146 without, whose nuclei come from another stream (V319). At the end 130 to 510 MB were free, and the shared card memory stood at its idle value.
+What stands above about 28,672 B a thread, 4 GB and a refused proton beam is the engine of Nov 24. A real small card was still not run.
 
 ### V1128: a thousand reactions of each hadronic unit, as it is linked, against the host; what becomes another reaction there is rounding, and the host does as much to itself (P64)
 
