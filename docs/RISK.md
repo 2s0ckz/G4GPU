@@ -13258,6 +13258,12 @@ line in the port's selection, and `ref/gammagp/` measures what the target releas
 The user's rule for such targets (2026-09-27): read the upstream git diff against v11.1.1 over the
 classes docs/PORTED.md names, and let the hunks drive the port's updates.
 
+**What it does to a dose (P52, V1069).** A 300 MeV photon beam in B1 with water, 8 million photons each: the port with the share
+6.77079 uGy, without it 6.69449, +1.14 +- 0.10%. Geant4's stored row (1,815,720 photons, 8.4490e-13 Gy each, +- 0.14%) is
+0.17 +- 0.16% below the port with it and 0.97 +- 0.16% above the port without it. The size had been predicted as +0.45% and that was wrong: the
+share was read off the table at 193 MeV (0.5%) and not at 300 MeV, where the Delta raises it to 1.2%. Less the attenuation that is
+1.0%, an explanation found after the result and not a prediction that passed.
+
 ### V208: the general process has no Rayleigh scattering above 2 m_e, and this port's photon does
 
 `G4GammaGeneralProcess` sums Rayleigh into zones 0 and 1 only (below 2 m_e); zones 2 and 3 are
