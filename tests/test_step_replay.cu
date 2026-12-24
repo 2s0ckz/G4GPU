@@ -634,11 +634,11 @@ int main(int argc, char** argv) {
 // ------------------------------------------------------------------------------------------------------------------ the host's side
 /// Other steps of the host against itself when it rounds otherwise (this file's host side built with /arch:AVX2 /fp:fast, `-to` there and
 /// `-from` here): by digits (a number differs by more than 1e-9 of itself) and by what happened (another process, volume or particle).
-/// `recount`: the kernel's physics has changed since it was counted. The rule stays, but a failure on the counts alone is named for what it is.
+/// `recount`, set by hand when a kernel's physics changes: the rule stays, but a failure on the counts alone is named for what it is. tools/recount_step_replay.sh counts.
 struct Reference { int digits, branch; bool recount = false; };
 constexpr Reference kReference[kNumKernels] = {  // in the order of kKernels
     {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {1, 0}, {1, 0},
-    {0, 0}, {0, 0}, {0, 0}, {0, 0}, {6, 0}, {3, 0}, {11, 0, true}, {572, 0}, {0, 0}, {0, 0}};
+    {0, 0}, {0, 0}, {0, 0}, {0, 0}, {6, 0}, {3, 0}, {1, 0}, {572, 0}, {0, 0}, {0, 0}};
 int limit(int n) { return n == 0 ? 0 : n + int(3 * std::sqrt(2 * n * (1 - double(n) / kTracks))); }
 
 /// The card's memory at the card's addresses. Whole pages of 64 KB, which is what Windows gives out; blocks share them.

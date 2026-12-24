@@ -25189,8 +25189,10 @@ secondary removed passed in 16 of the 18 kernels that were right, so now none ma
 overwritten, and one track written three places behind the end of its list fail in all twenty kernels each. One number of one step off by 1e-6 fails in the fourteen whose
 limit is 0; in the other six it is one more of the few allowed.
 
-**The neutral kernel has to be counted again.** Its number, 11, is from before the neutron repair (P62), which gives it longer tables and another order. The row is marked in
-`kReference`: a failure by the counts alone says RECOUNT, and is still a failure. `tools/recount_step_replay.sh neutron` counts, once the units exist.
+**Counted again with the engine of 3c0efb1** (Titan V, the engine's default physics), after the neutron repair (P62) had given the
+neutral kernel longer tables, another order and decays at rest: all twenty kernels do what the host does. Nineteen rows of the host against itself are the ones above, the neutron's is 1 step where it was
+11, and the card has 2 where the limit is now 5. `tools/recount_step_replay.sh` does this in two minutes; a row whose physics changes is marked in `kReference`, and its failure by the counts
+alone says RECOUNT and is still a failure.
 
 **Not covered**: a launch with fewer tracks than asked, the throttle's pass-through, trajectories, other hooks, other cards.
 
