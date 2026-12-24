@@ -39,12 +39,15 @@ rem "LNK1104: cannot open file 'g4dose.exe'" with no hint that a window is open.
 rem pipeline run, so the check is here rather than in the reader's memory. These are the four
 rem this file links; the viewer and the builder, the two that get left open, are checked by
 rem build_extras.bat, which is where they are built now.
-for %%E in (g4dose.exe b1_gpu_sched.exe exampleB1.exe proton_depth.exe) do (
-  tasklist /fi "imagename eq %%E" 2>nul | findstr /i /c:"%%E" >nul
-  if not errorlevel 1 (
-    echo FATAL: %%E is running, and a running executable cannot be relinked.
-    echo        Close its window - or: taskkill /f /im %%E
-    exit /b 1
+rem ASKED OF THE FILE and not of the process list: Windows does not let anybody write to a running program's file, and the same
+rem program run from another folder does not matter here.
+for %%E in (g4dose.exe b1_gpu_sched.exe examples\B1\exampleB1.exe proton_depth.exe) do (
+  if exist "%~dp0%%~E" (
+    (call ) 2>nul >>"%~dp0%%~E" || (
+      echo FATAL: %%~E is running, and a running executable cannot be relinked.
+      echo        Close its window.
+      exit /b 1
+    )
   )
 )
 

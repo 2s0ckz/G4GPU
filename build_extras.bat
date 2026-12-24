@@ -28,12 +28,15 @@ rem A running executable cannot be relinked, and the error the linker gives is
 rem "LNK1104: cannot open file 'g4builder.exe'" with no hint that a window is open. That cost
 rem a pipeline run, so the check is here rather than in the reader's memory. The viewer and the
 rem builder are the two that get left open; the rest are listed because the same applies.
-for %%E in (g4builder.exe g4view.exe exampleB1.exe MyDetector.exe) do (
-  tasklist /fi "imagename eq %%E" 2>nul | findstr /i /c:"%%E" >nul
-  if not errorlevel 1 (
-    echo FATAL: %%E is running, and a running executable cannot be relinked.
-    echo        Close its window - or: taskkill /f /im %%E
-    exit /b 1
+rem ASKED OF THE FILE and not of the process list: Windows does not let anybody write to a running program's file, and the same
+rem program run from another folder does not matter here.
+for %%E in (g4builder.exe g4view.exe examples\B1\exampleB1.exe out\selftest_project\MyDetector.exe) do (
+  if exist "%~dp0%%~E" (
+    (call ) 2>nul >>"%~dp0%%~E" || (
+      echo FATAL: %%~E is running, and a running executable cannot be relinked.
+      echo        Close its window.
+      exit /b 1
+    )
   )
 )
 
