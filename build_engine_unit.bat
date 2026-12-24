@@ -27,6 +27,9 @@ call "%~dp0setupenv.bat" || exit /b 1
 set UNIT=%~n1
 set OUTDIR=%~2
 if exist "%OUTDIR%\%UNIT%.rc" del /q "%OUTDIR%\%UNIT%.rc"
+rem The recipe says that the object beside it was finished and checked. The last one must not speak for this one: stopped between nvcc and
+rem the check below, the new object would be fresh at the next build and never be looked at (docs/RISK.md V942).
+if exist "%OUTDIR%\%UNIT%.recipe" del /q "%OUTDIR%\%UNIT%.recipe"
 rem THE FORM OF A UNIT COMES FROM A FIXED LIST (tools\unit_form.bat, docs/RISK.md V942). There is no way from one form to another by itself: they
 rem are different programs, and a build must not choose between them by what happened to go wrong. The recipe beside the object names the form.
 call "%~dp0tools\unit_form.bat" "%UNIT%"

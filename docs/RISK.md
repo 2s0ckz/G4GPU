@@ -24960,6 +24960,8 @@ its idle value in every run, the one with 0 MB included, so nothing was seen to 
 **A real small card is not this**: its stack goes with its own processors. CALCULATED, not run: an RTX 3070 (70,656 threads) needs 0.81 GB for the
 raise and keeps the batch of its share. All runs here: engine of Nov 24 (74e5850) with this block in its host source; the joined source
 has gone through nvcc to PTX.
+**These figures are the engine of Nov 24's, and will be measured again.** With the hadronic units in their new form (V942) `run_interaction<kLightIon>` has 31,176 B
+of stack where it had 20,784, so the reserve goes from 28,672 to 36,864 B a thread. CALCULATED: 5.6 GB in place of 4.4 on the Titan V, 0.5 GB more on an RTX 3070.
 
 ### V942: the units that carry the hadronic models are compiled function by function, and that alone gave wrong jump tables without a word (P61, P64)
 
@@ -24987,11 +24989,19 @@ A jump that lands on another valid place would not stop anything: it would be wr
 **The cure** is `--disable-optimizer-constants`: the tables stand in the code, reached by a relative jump, no function has constants of its own, and
 there is nothing to lay together. All nine `transport_run_int_*` units and the hook projects' `hook_int_*` are made with
 `-Xptxas --Ofast-compile=mid -Xptxas --disable-optimizer-constants` (tools/unit_form.bat, a fixed list by unit; the form is part of the recipe, so
-an object made another way is not fresh). 92 to 119 s and 1.0 to 1.2 GB for the units measured; they are compiled among the others now. The stepping units stay with plain nvcc.
+an object made another way is not fresh). 94 to 166 s and 0.9 to 1.5 GB (all nine units, sm_70); they are compiled among the others now. The stepping units stay with plain nvcc.
 
 **Three guards.** `tools/unit_check.ps1` reads every unit made so: finished code for each card in G4GPU_ARCH, and no section of functions' own
 constants, or the unit fails and its object is deleted. `tools/jump_tables.pl` compares every table of the engine with the compiler's
-list, as a stage of build_all.bat; it needs `nvdisasm` and says NOT RUN without it. There is no way from one form to another by itself.
+list, as a stage of build_all.bat; it needs `nvdisasm` and says NOT RUN without it, or with one too old to read the card's code. There is no way
+from one form to another by itself. Over the 30 objects of the build of Nov 24 (plain nvcc, sm_70) it finds no wrong table.
+
+**The scripts let old objects through** (P64, found by reading them against this change, then shown on a small tree, old scripts against new):
+- A build that ended after its last unit and before `lib` left the old library, and the next build said "up to date". Older than this change. The library is deleted now
+  as soon as one unit is stale.
+- A powershell that could not start gave no answer about a unit, and no answer counted as fresh. Older too; build_hook_engine.bat had the same.
+- A unit whose build was stopped between nvcc and unit_check was fresh at the next build, by the recipe of the build before, and nobody looked at it. The recipe goes first now.
+- G4GPU_ARCH without any sm_NN (PTX alone) is allowed as before; setupenv.bat says that the driver compiles at the first start and that nothing checks its result.
 
 **The numbers are the same.** int_atrest alone in the new form beside the same program with plain nvcc's (8fa5d53, Titan V, A D D A, one seed): no
 digit differs on any beam.
@@ -25021,4 +25031,5 @@ it still answers with an error the program ends by `_Exit`, without a clean-up. 
 `std::exit` as before. The same faulty program now ends by itself with exit code 1 and the message in the file, 17 s after its start.
 
 `tests/test_stop.cu` has both: an illegal address must end without the program's own clean-up, a refused allocation with it. With `std::exit` put back the
-six cases that end in a fault fail. **Not covered**: files a user's program holds open are not closed by `_Exit`; stdout and every C stream are flushed.
+six cases that end in a fault fail. **Open**: src/host/g4builder.cu and src/render/vis_manager.cu have a CUDA check of their own, which still calls
+`std::exit`, so the viewer and the builder can still hang after a fault. **Not covered**: files a user's program holds open are not closed by `_Exit`; stdout and every C stream are flushed.

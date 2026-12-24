@@ -13,13 +13,14 @@
 # such section exists. Allowed are .nv.constant0, the kernel's parameters, .nv.constant3, the program's own __constant__, and .nv.constant4,
 # addresses; the functions' own are .nv.constant2 on sm_70, sm_80, sm_86 and sm_90. Any other number is refused too: nobody has looked at it.
 #
+# A G4GPU_ARCH without any sm_NN asks for PTX alone. That is allowed, there is nothing here to look at, and setupenv.bat says what it means.
+#
 # Plain nvcc lays them together as well and does it right (every table of int_atrest was compared with the compiler's own list of targets).
 param([Parameter(Mandatory)][string]$Object, [Parameter(Mandatory)][string]$Arch)
 $ErrorActionPreference = "Stop"
 function Refuse([string]$why) { Write-Output "unit_check: $why"; exit 1 }
 
 $want = @([regex]::Matches($Arch, 'sm_\w+') | ForEach-Object { $_.Value } | Sort-Object -Unique)
-if ($want.Count -eq 0) { Refuse "no sm_NN in '$Arch'" }
 $full = (Resolve-Path -LiteralPath $Object).Path
 $dir = Join-Path ([IO.Path]::GetTempPath()) ("g4gpu_unit_" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory $dir | Out-Null
@@ -42,6 +43,7 @@ try {
     }
     if ($code -eq 0) { Refuse "no code in $($f.Name)" }
   }
-  Write-Output "unit_check: finished code for $($want -join ', '), no function with constants of its own"
+  if ($files.Count -eq 0) { Write-Output "unit_check: NOT CHECKED, G4GPU_ARCH asks for no finished code"; exit 0 }
+  Write-Output "unit_check: finished code for $(($files | ForEach-Object { $_.Name -replace '^.*\.(sm_\w+)\.cubin$', '$1' }) -join ', '), no function with constants of its own"
 } finally { Remove-Item -LiteralPath $dir -Recurse -Force -Confirm:$false }
 exit 0

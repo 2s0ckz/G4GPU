@@ -7,13 +7,13 @@
 # list can be compared: every entry must be on the list, and every place on the list must be in the table.
 #
 # One line per cubin; exit code 1 if a table is wrong or a jump could not be read. Needs cuobjdump, and nvdisasm, which the smaller CUDA packages
-# leave out: without it the check says NOT RUN and ends with 0 (build_all.bat); users have tools/unit_check.ps1, which needs neither.
+# leave out: without it, or where it cannot read a file at all, the check says NOT RUN and ends with 0 (build_all.bat); users have tools/unit_check.ps1, which needs neither.
 # nvdisasm may be older than the toolkit, if it knows the card. NVDISASM names it by hand.
 use strict; use warnings; use File::Temp qw(tempdir); use File::Basename; use File::Glob qw(bsd_glob); use Cwd qw(getcwd);
 
 my $nvd = $ENV{NVDISASM};
 if (!$nvd) { for my $p (split /;|(?<=[^:]):(?=\/)/, $ENV{PATH}) { my $q = "$p/nvdisasm.exe"; if (-f $q) { $nvd = $q; last } } }
-if (!$nvd) { my $r = $ENV{ProgramFiles} || 'C:/Program Files'; $r =~ s{\\}{/}g; my @c = sort { $b cmp $a } bsd_glob("$r/NVIDIA GPU Computing Toolkit/CUDA/v*/bin/nvdisasm.exe"); $nvd = $c[0]; }
+if (!$nvd) { my $r = $ENV{ProgramFiles} || 'C:/Program Files'; $r =~ s{\\}{/}g; my $v = sub { $_[0] =~ m{/v(\d+)\.(\d+)/} ? $1 * 1000 + $2 : 0 }; my @c = sort { $v->($b) <=> $v->($a) } bsd_glob("$r/NVIDIA GPU Computing Toolkit/CUDA/v*/bin/nvdisasm.exe"); $nvd = $c[0]; }
 if (!$nvd) { print "jump tables: NOT RUN, there is no nvdisasm on this machine\n"; exit 0 }
 
 my $failed = 0;
@@ -70,7 +70,12 @@ sub check {
     push @jump, [$a, $offset + ($add // 0), $last, [split /,/, $t]];
   }
   $close->() if defined $fn;
-  my $ok = close($d) && $seen == $functions;  # every function of the file was read
+  my $closed = close($d);
+  if ($functions && !$seen) {  # an nvdisasm older than the card reads nothing: that is no wrong table
+    my $m = ''; if (open my $q, '<', 'nvdisasm.err') { $m = <$q> // ''; $m =~ s/\s+$// }
+    print "  NOT RUN $name: $nvd could not read it: $m\n"; return 0;
+  }
+  my $ok = $closed && $seen == $functions;  # every function of the file was read
   if ($ok && !$functions) { print "  ok   $name: no functions\n"; return 0 }
   if (!$ok) { open my $q, '<', 'nvdisasm.err'; my $m = <$q> // ''; $m =~ s/\s+$//; push @text, "    nvdisasm: $m ($seen of $functions functions read)" }
   my $bytes = 0; $bytes = length $_ > $bytes ? length $_ : $bytes for values %bank;

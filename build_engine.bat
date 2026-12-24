@@ -54,6 +54,14 @@ if not defined STALE if exist "%~dp0out\transport_run.lib" (
   echo transport_run.lib is up to date
   exit /b 0
 )
+rem THE OLD LIBRARY GOES FIRST. The question above is whether there IS one: with the old one left in place, a build that ended after its last unit
+rem and before `lib` was followed by one that found every unit fresh and handed out the old engine (docs/RISK.md V942).
+if exist "%~dp0out\transport_run.lib" del /q "%~dp0out\transport_run.lib"
+if exist "%~dp0out\transport_run.lib" (
+  popd
+  echo FATAL: out\transport_run.lib is out of date and cannot be deleted. Is a program being linked against it?
+  exit /b 1
+)
 
 rem SIX AT A TIME, and the cap is a measurement. A single-kernel unit's ptxas peaks at 2.1 to
 rem 2.8 GB of working set, so six is about 18 GB of the 64 this machine has - and it leaves
@@ -85,11 +93,13 @@ rem invoke - splitting it by arm would put Bertini in both halves and cost twice
 rem V189 has the whole table, and the reason nobody had found this before: every model test in
 rem this project is host-only, so no model had ever been compiled as device code at all.
 rem
-rem ALL OF THAT IS THE FORM `whole` (tools\unit_form.bat). In the form these units have now, `mid`, ptxas takes 92 to 119 s and 1.0 to
-rem 1.2 GB for each, less than for a stepping unit, so they go with the others below (docs/RISK.md V942).
+rem ALL OF THAT IS THE FORM `whole` (tools\unit_form.bat). In the form these units have now, `mid`, ptxas takes 94 to 166 s and 0.9 to
+rem 1.5 GB for each, less than for a stepping unit, so they go with the others below (docs/RISK.md V942).
 set CAP=6
 rem G4GPU_COMPILES says how many at once on a machine that has other work.
-if not "%G4GPU_COMPILES%"=="" set CAP=%G4GPU_COMPILES%
+if not "%G4GPU_COMPILES%"=="" set /a CAP=%G4GPU_COMPILES%
+rem None at once would wait for ever.
+if %CAP% LSS 1 set CAP=1
 if /i "%G4GPU_UNIT_FORM%"=="whole" (
   echo compiling the stale interaction units, one at a time ^(they carry the hadronic models^)
   for %%U in ("%~dp0src\host\transport_run_int_*.cu") do (
@@ -235,6 +245,8 @@ for /f "usebackq delims=" %%R in (`powershell -NoProfile -ExecutionPolicy Bypass
     echo   %~1: %%R
   )
 )
+rem No answer at all, a powershell that could not start, is not "up to date".
+if not exist "%~dp0out\%~1.rc" set STALE=1
 exit /b 0
 
 rem ---------------------------------------------------------------- the throttled launcher

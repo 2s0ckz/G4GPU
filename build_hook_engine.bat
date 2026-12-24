@@ -78,6 +78,8 @@ rem timestamps cannot say so. Gate ba62, the first with two -gencode pairs, foun
 rem to date" at one. The engine's units have carried a recipe since V221; this is the same file.
 rem And against the form of the units that carry the hadronic models (tools\unit_form.bat); the at-rest one stands for all of them.
 call "%~dp0tools\unit_form.bat" hook_int_interaction_kAtRest
+rem build_extras.bat calls this twice: without an answer the first project's "fresh" would still stand here.
+set FRESH=stale
 for /f "usebackq delims=" %%R in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\freshness.ps1" -Obj "%G4GPU_HOOK_LIB%" -Unit "%HOOK_HDR%" -SrcDir "%~dp0src" -Recipe "%G4GPU_HOOK_LIB%.recipe" -RecipeNow "%G4GPU_RECIPE%"`) do set FRESH=%%R
 if /i "%FRESH%"=="fresh" (
   popd
