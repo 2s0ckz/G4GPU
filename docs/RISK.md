@@ -24445,9 +24445,18 @@ P64's two lines of V1070 in the source.)
 - The model of muonNuclear leaves a muon below 0.67 GeV as it is, and the port asks it as well; the test took that for a rejection (3 steps).
 - He3's energy after a step agrees to 3e-7, the others' to 2e-7 or better: its range is the alpha's table, scaled.
 
-**What moves.** The steps of these six particles above 100 MeV, because two more numbers are
-drawn in each step. At 1 GeV a pion radiates once in 1.4 km of water, a proton once in 84 km: no row of the sweep, which ends at 1 GeV,
-moves by more than 1e-4. Above 5 GeV for pions, 23 for kaons and 45 for protons every older result was too low in loss by what V1058 lists.
+**What moves.** The steps of these six particles above 100 MeV take other random numbers, so every row of theirs from 100 MeV up has
+new last digits. What the dose can gain is less than the share of the two processes in the primary's own loss (G4EmCalculator, no cut):
+
+| | 3 GeV water, lead | 10 GeV water, bone, lead | 100 GeV water, lead | 1 TeV water, lead |
+|---|--:|--:|--:|--:|
+| pions | 0.04%, 0.45% | 0.21%, 0.27%, 2.5% | 3.8%, 30% | 34%, 84% |
+| kaons | 0.001%, 0.01% | 0.02%, 0.03%, 0.26% | 0.6%, 6.9% | 9.4%, 53% |
+| protons, antiprotons | 0 | 0.006%, 0.007%, 0.07% | 0.25%, 3.0% | 4.6%, 34% |
+
+At 1 GeV a pion radiates once in 1.4 km of water, a proton once in 84 km. The sweep has rows to 10 GeV. Only the pions' at 10 GeV can
+move by a visible amount: in water and bone by less than their 0.15% statistics or just that, in lead by less than 2.5%, most of the dose there
+being the shower's (its rows have 0.7%).
 
 **Broken, one at a time:** the muon's differential cross section for a hadron (2,900 of 210,000 events of `test_em_sampling`); the
 muon's tables for all (599 steps more than without the break); the energy of the majorant not forgotten after a pair (128 more); no

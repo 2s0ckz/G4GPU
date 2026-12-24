@@ -4,7 +4,7 @@
 // With "cut50" the production cuts are 50 mm, so that the cut for the pairs is above 4 electron masses. Below it no pair is
 // a continuous loss, and with cuts of 0.7 mm the radiative losses are 1e-9 of dE/dx: nothing would show their absence.
 // With "share": the unrestricted losses by ionisation, bremsstrahlung and pair production of the six hadrons whose last
-// two the port leaves out (V1058).
+// two the port left out until V1072.
 // With "lambda": the cross section per mm of every tabulated discrete EM process of a charged particle, GetLambda,
 // between the nodes (V1061), and in the same columns dE/dx, range, the energy at half the range and the transport mean
 // free path of e- and e+ (V1062).
@@ -36,6 +36,7 @@ class Block : public G4VUserDetectorConstruction {
   G4VPhysicalVolume* Construct() override {
     auto* nist = G4NistManager::Instance();
     auto* w = new G4LogicalVolume(new G4Box("w", 1000, 1000, 1000), nist->FindOrBuildMaterial("G4_AIR"), "w");
+    nist->FindOrBuildMaterial("G4_Pb");  // for "share"
     auto* top = new G4PVPlacement(nullptr, G4ThreeVector(), w, "w", nullptr, false, 0);
     for (int i = 0; i < 2; ++i) {
       auto* l = new G4LogicalVolume(new G4Box(kNames[i], 50, 50, 50), nist->FindOrBuildMaterial(kNames[i]), kNames[i]);
@@ -69,7 +70,7 @@ int main(int argc, char** argv) {
     G4EmCalculator calc;
     std::fprintf(f, "particle,material,energy,hIoni,hBrems,hPairProd\n");
     for (const char* pn : {"pi+", "pi-", "kaon+", "kaon-", "proton", "anti_proton"}) {
-      for (const char* mn : kNames) {
+      for (const char* mn : {kNames[0], kNames[1], kNames[2], "G4_Pb"}) {
         for (double e : {3e3, 1e4, 3e4, 1e5, 1e6, 1e7}) {
           std::fprintf(f, "%s,%s,%.17g", pn, mn, e);
           for (const char* process : {"hIoni", "hBrems", "hPairProd"}) {
