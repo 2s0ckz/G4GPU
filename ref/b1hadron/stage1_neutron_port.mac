@@ -4,8 +4,8 @@
 # C++ in it, because `EnableNeutronGeneralProcess` has no UI command; see stage1_neutron.mac's
 # own header and docs/RISK.md V60.
 #
-# THE PORT'S SIDE NEEDS NOTHING SWITCHED ON EITHER. `HadronicStage` defaults to `kStage1`, which
-# is the configuration those two macros produce: `hadElastic` and `nCapture` as two competing
+# THE PORT'S SIDE NEEDS G4GPU_HADRONIC_STAGE=stage1 (stage1_compare.ps1 sets it), as every stage1_*_port.mac here:
+# since V1126 the port's default is QBBC as it ships. `kStage1` is the configuration those two macros produce: `hadElastic` and `nCapture` as two competing
 # processes on their own tables, no inelastic. The engine uploads the tables for both stages at
 # `Upload` so that one binary can produce both columns (docs/RISK.md V45).
 #
@@ -14,11 +14,7 @@
 # Geant4's processes would fail here - and the two sides therefore cannot be the same file. What
 # each side switches off is in its own file, next to the number it produced.
 #
-# NO STAGE COMMAND EITHER. The engine's HadronicStage defaults to kStage1, which is what these
-# runs compare against, and there is no UI command for the other value on purpose: the final
-# configuration refuses the at-rest capture of every stopped negative hadron by name (P12), so
-# its dose is missing a rest mass per stopped track and is not a number to quote. When P12
-# lands, TransportEngine::SetHadronicStage is the one line that changes.
+# NO STAGE COMMAND EITHER: the stage is the environment variable above, or TransportEngine::SetHadronicStage.
 #
 # See stage1_README.md for what stage 1 is and why there are two Geant4-side macros.
 

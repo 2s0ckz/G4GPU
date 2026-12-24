@@ -7,8 +7,8 @@
 #   powershell -File ref\b1ngp\rows.ps1 -Side g4 -Patch 0|1 [-Rows ...] [-Out <prefix>]
 #
 # THE PORT SIDE is examples\B1\exampleB1.exe (or -PortExe) at the B1 sweep's like-for-like
-# settings: `G4GPU_HADRONIC_STAGE=final` (G4NeutronGeneralProcess as QBBC builds it - the engine's
-# default stage is kStage1, docs/RISK.md V194), `G4GPU_LIVE_PER_EVENT=32` (tools\b1_sweep.ps1's
+# settings: `G4GPU_HADRONIC_STAGE=final` (G4NeutronGeneralProcess as QBBC builds it - the
+# default since V1126, stage 1 before it, V194), `G4GPU_LIVE_PER_EVENT=32` (tools\b1_sweep.ps1's
 # hadron pool; the pool does not move the dose, build_all.bat's pool check asserts it), and
 # `G4GPU_ION_INELASTIC` cleared. `-NeutronOrder` sets `G4GPU_NEUTRON_GP_ORDER`, the P22 switch
 # between 11.1.1's charging of a boundary step (the default) and the reordered one; empty leaves
