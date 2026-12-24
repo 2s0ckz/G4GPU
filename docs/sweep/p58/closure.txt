@@ -6,7 +6,7 @@ P58: what closes a lead row. Written on 2026-12-24 before the first dose of the 
 3. The port's change against P59's port has to agree with the predicted change inside 3 sigma, row by row.
 4. Geant4's side is the stored row plus every unaltered run made since: the "on" halves of em_pairs.txt and the list below, all of them
    used whatever they give. Batches of one beam energy, seeds and number of events fixed here.
-5. The port's side is every run of the list, each part with its own seed (3 to 18 times 16777216). A failed or refused run is named.
+5. The port's side is every run of the list, each part with its own seed (3 and 40 to 164 times 16777216, no two runs of any rows alike). A failed or refused run is named.
 
 row                        G4 events   err %   port ev   err %  both %  shift, pred %  a row not fixed would stand at
 anti_neutron_300_G4_Pb        150960    0.50   1600000    0.15    0.52  +0.32 +- 0.01   0.6 sigma counts in the mean only
@@ -39,9 +39,9 @@ pi+_10000_G4_Pb               347280    0.33    800000    0.22    0.40  +0.33 +-
 pi-_10000_G4_Pb               346720    0.33    800000    0.22    0.40  +0.33 +- 0.04   0.8 sigma counts in the mean only
 proton_10000_G4_Pb            349720    0.31    800000    0.20    0.37  +0.38 +- 0.02   1.0 sigma counts in the mean only
 triton_10000_G4_Pb            124680    0.43    396000    0.24    0.50  +0.36 +- 0.02   0.7 sigma counts in the mean only
-weighted mean,   300 MeV: error 0.055 %
-weighted mean,  1000 MeV: error 0.075 %
-weighted mean, 10000 MeV: error 0.128 %
+mean,   300 MeV: 0.055 % if the rows were independent, 0.077 % with the shared primaries
+mean,  1000 MeV: 0.075 % if the rows were independent, 0.089 % with the shared primaries
+mean, 10000 MeV: 0.128 % if the rows were independent, 0.136 % with the shared primaries
 
 New Geant4 events: key, particle, MeV, events in each of 20 batches, seed
 neutron_10000 neutron 10000 10000 921
@@ -65,3 +65,7 @@ kaon-_1000 kaon- 1000 25000 937
 The electromagnetic half of the integral approach (em_pairs.txt, 11 rows, before the first lead dose): Geant4 without it moves by
 +0.03 +- 0.05 % on the mean of the rows, chi2 12.6 for 11; no row is resolved. The table carries each row's value with its error; the
 "shift" column above is the two fixes alone.
+
+Corrected on 2026-12-24 at 05:45, with one lead run made and none looked at: the sweep ran all rows on one default seed, so Geant4's
+stored rows start their events at the same places and their noise is partly common (pool.pl). The errors of the means above count that;
+the first version of this file did not. The port's runs had seeds 3, 4, ... in every row; each run has its own now.

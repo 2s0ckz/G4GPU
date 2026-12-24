@@ -23476,3 +23476,25 @@ a peak is of that unit's own ptxas.
 The stepping units, seconds: lepton 610, strange_charged 356, gamma 326, neutral 326, muon_plus 325, muon_minus 311, alpha 291, generic_ion 288,
 triton 275, pion_minus 271, pion_plus 267, proton 261, he3 255, kaon_minus 254, deuteron 252, kaon_plus 240, strange_neutral 233,
 antiproton 222; transport_run 39, npool_factory 19, pool 12.
+
+### V1091: the sweep's rows share their primaries, so the mean over many rows has a far larger error than 1/sqrt(sum of weights) says
+
+The sweep of P27 and P59 ran every row on the default seed, on both sides. Event i starts at the same place in every row (V1122), and in B1
+the dose goes with the chord through the trapezoid. The relative variance of that chord per event is 0.5496, from the geometry alone; the
+smallest variance per event of a muon row in Geant4 is 0.5530. **So nearly all of a muon row's noise is the same noise in every muon row.** The rows say it
+too: about their own mean the ten muon rows in water have chi2 1, those at 10 GeV chi2 0 for 9.
+
+`docs/sweep/p58/pool.pl` forms the mean of a group of rows and its error with this common part (rule and weights in its head). On
+P59's port (`docs/sweep/p27/rerun/compare.csv`):
+
+| rows, light materials | mean | if independent | with the common part |
+|---|--:|--:|--:|
+| muons, 38 | +0.058% | 0.012 (5.0 sigma) | 0.062 (0.9) |
+| e-, e+, gamma, 57 | +0.112% | 0.020 (5.7) | 0.080 (1.4) |
+| gamma alone, 19 | +0.178% | 0.039 (4.6) | 0.069 (2.6) |
+| hadrons, 196 | -0.030% | 0.021 (1.5) | 0.103 (0.3) |
+| hadrons in lead, 30 | +1.058% | 0.065 (16) | 0.152 (7.0) |
+
+I had reported the first two as findings at 5 sigma. They are not. The photons' 2.6 sigma is a pointer, and the common part is an upper bound for them.
+A single row's error is not touched by this. V1087's means for lead keep their size and lose significance: 10 GeV's +1.00% is no longer
+3.4 sigma. **To test a small common shift, each row needs a seed of its own on both sides**; `pool.pl <file> indep` is for a port that has them.
