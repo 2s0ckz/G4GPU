@@ -64,6 +64,7 @@
 #include "physics/em/hadron_range.cuh"
 #include "physics/scene.cuh"
 #include "physics/stepper.cuh"
+#include "stop_report.cuh"
 
 using real_t = double;
 using namespace g4gpu;
@@ -447,6 +448,7 @@ __global__ void BufferRoundTrip(TrackBuffer<real_t> buf, real_t* out) {
 }  // namespace
 
 int main() {
+  report_stops();  // a kernel that stops says why
   const cudaError_t lim = cudaDeviceSetLimit(cudaLimitStackSize, 16384);
   if (lim != cudaSuccess) {
     std::printf("FATAL: cudaDeviceSetLimit: %s\n", cudaGetErrorString(lim));

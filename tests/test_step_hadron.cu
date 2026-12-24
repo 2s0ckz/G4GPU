@@ -53,6 +53,7 @@
 #include "physics/em/hadron_range.cuh"
 #include "physics/scene.cuh"
 #include "physics/stepper.cuh"
+#include "stop_report.cuh"
 
 using real_t = double;
 using namespace g4gpu;
@@ -315,6 +316,7 @@ int compare(const Outcome& h, const Outcome& d, const char* tag, int idx, double
 }  // namespace
 
 int main() {
+  report_stops();  // a kernel that stops says why
   // See tests/test_neutron.cu: the solid engine recurses, so the kernels need a real stack and
   // CUDA's 1 KB default is not enough. `run_step_hadron`'s frame is measured at 3696 bytes.
   const cudaError_t lim = cudaDeviceSetLimit(cudaLimitStackSize, 16384);

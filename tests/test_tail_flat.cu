@@ -44,6 +44,7 @@
 #include "host/level_upload.cuh"
 #include "physics/hadronic/deexcitation/flat/tail_pool.cuh"
 #include "physics/hadronic/interaction_apply.cuh"
+#include "stop_report.cuh"
 
 using namespace g4gpu;
 namespace dfl = g4gpu::deex::flat;
@@ -442,6 +443,7 @@ std::vector<Class> classes() {
 }  // namespace
 
 int main(int argc, char** argv) {
+  report_stops();  // a kernel that stops says why
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   std::printf("== the de-excitation tail on the pool's compact workspace against the thread "
               "path (P41) ==\n");

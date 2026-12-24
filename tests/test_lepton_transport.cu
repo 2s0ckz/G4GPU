@@ -84,6 +84,7 @@
 #include "physics/stepper.cuh"
 #include "render/trajectory.cuh"
 #include "lepton_exit.cuh"
+#include "stop_report.cuh"
 
 using real_t = double;
 using namespace g4gpu;
@@ -284,6 +285,7 @@ struct Totals {
 }  // namespace
 
 int main() {
+  report_stops();  // a kernel that stops says why
   std::printf("== a lepton on the device: where every MeV went ==\n\n");
 
   int dev = 0;

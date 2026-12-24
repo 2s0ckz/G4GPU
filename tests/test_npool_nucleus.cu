@@ -35,6 +35,7 @@
 
 #include "core/rng.cuh"
 #include "physics/hadronic/npool/nucleus_factory.cuh"
+#include "stop_report.cuh"
 
 using namespace g4gpu;
 
@@ -334,6 +335,7 @@ Sample run_thread(int a, int z, int n) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  report_stops();  // a kernel that stops says why
   const int n = (argc > 1) ? std::atoi(argv[1]) : 20000;
   struct Nuclide { int z, a; const char* name; };
   // Every natural isotope of H, C, N, O, F, Mg, P, S, Ca and Ar - the elements of

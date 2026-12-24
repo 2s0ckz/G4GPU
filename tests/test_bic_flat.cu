@@ -53,6 +53,7 @@
 #include "physics/hadronic/bic/flat/ion_flat.cuh"
 #include "physics/hadronic/deexcitation/flat/tail_pool.cuh"
 #include "physics/hadronic/interaction_apply.cuh"
+#include "stop_report.cuh"
 
 using real_t = double;
 using namespace g4gpu;
@@ -1021,6 +1022,7 @@ std::vector<std::vector<std::string>> read_csv(const std::string& path) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  report_stops();  // a kernel that stops says why
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   std::printf(kIon ? "== the flat light-ion reaction against the thread path and Geant4 (P36) ==\n"
                    : "== the flat Binary cascade against the thread path and Geant4 (P36) ==\n");
