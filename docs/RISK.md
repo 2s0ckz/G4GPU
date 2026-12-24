@@ -24410,3 +24410,21 @@ photoelectric effect, Rayleigh scattering). It changes no distribution; the test
 - The range in lead agrees to 6e-7, in water and bone to 1e-7.
 
 **Broken:** the grid from 1 keV, 64,271 steps of e- and e+ and 1,588 of hadrons fail, and `test_cuts` in six materials.
+
+### V1073: photons of 1 and 10 GeV in water and bone, the plan before the runs (P52)
+
+P58 took the stored sweep together: every row ran on one default seed on each side, so all B1 rows share the places of the gun and
+their mean says little (V1091). What was left as a pointer: photons +0.178 +- 0.069%, most at 1 GeV (+0.23 +- 0.09) and 10 GeV
+(+0.30 +- 0.11). These four rows are made anew, with seeds no other row has:
+
+| | Geant4 11.1.1, 16 pieces of a million, `setSeeds` | port, two runs of 8 million, seeds |
+|---|---|---|
+| 1 GeV, water | 9100000 + 1013 i | 1001, 1002 |
+| 1 GeV, bone | 9200000 + 1013 i | 1003, 1004 |
+| 10 GeV, water | 9300000 + 1013 i | 1005, 1006 |
+| 10 GeV, bone | 9400000 + 1013 i | 1007, 1008 |
+
+QBBC as it ships on both sides, the port with the binary of the gate that is running now and `G4GPU_LOSS_TABLES=11.1.1`. The error of a
+comparison will be 0.065 to 0.07%. Expected: 0 in each; what the stored rows had beyond it is V1050 (0.04 to 0.05% at 1 GeV) and
+chance. A row is closed below 2.5 sigma; the four together by their chi-square and their mean, which is allowed here because they
+share nothing. No piece is left out; one that crashes is named and run again with its seed.
