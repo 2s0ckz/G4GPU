@@ -2164,7 +2164,9 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
                - s.hadron_range->energy_from_range_for(
                      mm, h, mat, fmax(range - step_len, real_t(0)), e_before);
       }
-      loss = fmin(fmax(loss, real_t(0)), e_before);
+      // Not held above 0, for Geant4 does not until the energy is set: where 11.1.1's range table of a negative hadron runs backwards
+      // (problem 2531, V1057; G4GPU_LOSS_TABLES=11.1.1) the inversion gives more energy than the track has, and it leaves with that (V1077).
+      loss = fmin(loss, e_before);
 
       // ---- P26: "Corrections, which cannot be tabulated" - `currentModel->CorrectionsAlongStep`
       // under `if(isIon)`, where `AlongStepDoIt` calls it: on the mean loss, before the
@@ -2173,7 +2175,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
       // (`em::ion_corrections_along_step`).
       if (h.is_real_ion() || em::uses_dynamic_effective_charge(type)) {
         loss = em::ion_corrections_along_step<real_t>(mm, h, e_before, loss);
-        loss = fmin(loss, e_before);
+        loss = fmin(fmax(loss, real_t(0)), e_before);
       }
 
       // ---- energy-loss fluctuations.
@@ -2220,9 +2222,10 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
           loss = em::sample_fluctuation(mm, pd, e_before, tcut, tmax, step_len, loss,
                                         pd.charge * pd.charge, rng);
         }
-        loss = fmin(fmax(loss, real_t(0)), e_before);
+        loss = fmin(loss, e_before);
       }
       e_after = e_before - loss;
+      loss = fmax(loss, real_t(0));  // `finalT = preStepKinEnergy - eloss`, and only then `eloss = std::max(eloss, 0.0)`
     }
 
     // ---- nuclear stopping, G4NuclearStopping::AlongStepDoIt.
@@ -2661,6 +2664,25 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
   return false;
 }
 
+/// G4Decay::AtRestDoIt of a neutral track: the products are born when it decays, the lengths left times the mean life later
+/// (AtRestGetPhysicalInteractionLength; docs/RISK.md V1076). False, and nothing done, where the species does not decay at rest.
+template <typename real_t, typename Rng, typename Emitter>
+__host__ __device__ inline bool decay_at_rest_step(ParticleType type, const Vec3<real_t>& dir, const had::HadronicWiring<real_t>& had,
+                                                   Rng& rng, Emitter& em, StepReport<real_t>& rep) {
+  if (!had.decay || !had::decay_at_rest_allowed(type, had.stage)) { return false; }
+  const real_t dir3[3] = {dir.x, dir.y, dir.z};
+  decay::DecayProducts<real_t> products;
+  em.parent_time += decay::at_rest_interaction_length<real_t>(pdg_code(type), -log(rng.uniform()));
+  decay::sample_decay<real_t>(pdg_code(type), particle_def<real_t>(type).mass, real_t(0), dir3, true, rng, products);
+  if (products.status == decay::DecayStatus::kOK) {
+    had::emit_decay_products<real_t>(products, em, had.books);
+    rep.process = ProcessId::fDecay;
+  } else if (products.status != decay::DecayStatus::kStable) {
+    had::book_refusal<real_t>(had.books, had::HadronicRefusal::kDecayChannel, real_t(0));
+  }
+  return true;
+}
+
 /// Advances one neutral hadron - a neutron or a pi0 - by a single step.
 ///
 /// A third of the length of step_hadron, and the two thirds that are missing are missing for a
@@ -2754,6 +2776,19 @@ __host__ __device__ inline bool step_neutral(const Scene<real_t>& s, TrackState<
 
   const int mat = geom::material_at(s.geometry, p.volume, p.pos);
   rep.material = mat;
+
+  // ---- at rest. An elastic scattering that leaves a neutron less than the last bit of its total energy, some 6e-8 eV, leaves it
+  // none: it stops, alive, and of its processes only G4Decay acts at rest - 880 s later, for the time cut below is the general
+  // process's and that is not asked (V1076). One scattering in 90 on hydrogen at 5e-6 eV, one in 18,000 at 1e-3 eV.
+  if (!(p.ekin > real_t(0))) {
+    rep.status = StepStatus::fStopAndKill;
+    rep.process = ProcessId::fBelowTrackingCut;
+    em.pos = p.pos;
+    em.volume = p.volume;
+    em.event = p.event;
+    decay_at_rest_step(type, p.dir, had, rng, em, rep);
+    return false;
+  }
 
   // ---- the neutron time cut. Before geometry, before the cross section, as above.
   //
@@ -3068,14 +3103,8 @@ __host__ __device__ inline bool step_neutral(const Scene<real_t>& s, TrackState<
       }
     }
     if (!er.primary_survives) {
-      // `efinal == 0`, which an elastic scatter off hydrogen at 180 degrees produces. Geant4
-      // proposes fStopButAlive here (the neutron has `G4Decay` on its at-rest vector) and keeps
-      // a zero-energy track; this transport cannot step one, because `TrackState::advance`
-      // moves the clock by `L/(beta c)`. Killed with nothing left to deposit - which is where
-      // Geant4's track ends up as well, one step later and through the 10 us cut.
-      rep.status = StepStatus::fStopAndKill;
+      // `efinal == 0`: fStopButAlive, for the neutron has `G4Decay` on its at-rest vector. The next step is the branch at the top.
       p.ekin = real_t(0);
-      return false;
     }
     // `fPreviousStepSize` is set after every step, this one included; with the count cleared
     // above the next step draws and does not read it, which is Geant4's order as well.

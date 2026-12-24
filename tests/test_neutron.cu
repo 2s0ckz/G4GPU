@@ -128,6 +128,7 @@ struct CountingEmitter {
     ++child_count;
     return -1;
   }
+  real_t parent_time = 0;  // a decay at rest puts its delay here (V1076)
 };
 
 /// @param had P8's wiring. The default has every hadronic process ON, and that is what the
