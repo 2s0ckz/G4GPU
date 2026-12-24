@@ -2591,6 +2591,9 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // stay there. See P4's `sample_decay`, whose `at_rest` argument is exactly this.
     const real_t dir3[3] = {p.dir.x, p.dir.y, p.dir.z};
     decay::DecayProducts<real_t> products;
+    // The products are born when it decays, not when it stopped: AtRestGetPhysicalInteractionLength gives the lengths left
+    // times the mean life, 2.2 us for a mu+. A new draw for the lengths left has the same law (V1075).
+    em.parent_time += decay::at_rest_interaction_length<real_t>(pdg_code(type), -log(rng.uniform()));
     decay::sample_decay<real_t>(pdg_code(type), pd.mass, p.ekin, dir3, true, rng, products);
     em.pos = p.pos;
     em.volume = p.volume;
@@ -3308,6 +3311,7 @@ __host__ __device__ inline bool step_neutral_strange(const Scene<real_t>& s, Tra
   if (had.decay && had::decay_at_rest_allowed(type, had.stage)) {
     const real_t dir3[3] = {p.dir.x, p.dir.y, p.dir.z};
     decay::DecayProducts<real_t> products;
+    em.parent_time += decay::at_rest_interaction_length<real_t>(pdg_code(type), -log(rng.uniform()));  // V1075
     decay::sample_decay<real_t>(pdg_code(type), mass, real_t(0), dir3, true, rng, products);
     if (products.status == decay::DecayStatus::kOK) {
       had::emit_decay_products<real_t>(products, em, had.books);

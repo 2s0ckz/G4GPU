@@ -131,6 +131,7 @@ struct RecEmitter {
                                        int event_id) {
     return push(particle_type_of_nucleus(z, a), dir, ekin, event_id, ion_za_of(z, a));
   }
+  real_t parent_time = 0;  // a decay at rest puts its delay here (V1075)
 };
 
 __device__ TrackState<real_t> fresh_track(ParticleType t, real_t e0, unsigned int key) {

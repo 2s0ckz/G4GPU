@@ -62,6 +62,7 @@ struct CountingEmitter {
   __host__ __device__ int push_nucleus(int z, int a, const Vec3<real_t>& d, real_t e, int ev) {
     return push(particle_type_of_nucleus(z, a), d, e, ev, ion_za_of(z, a));
   }
+  real_t parent_time = 0;  // a decay at rest puts its delay here (V1075)
 };
 
 struct Beam {
