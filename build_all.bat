@@ -73,6 +73,15 @@ rem link-time artefact of an exe that exports symbols, not something anyone runs
 %NVG% -o b1_gpu_sched.exe src\host\b1_gpu_sched.cu -Xlinker /IMPLIB:out/b1_gpu_sched.lib || exit /b 1
 call "%~dp0build_dose.bat" || exit /b 1
 
+rem Every jump table in the engine's finished code against the compiler's own list of targets (docs/RISK.md V942): a wrong one is wrong
+rem physics in silence, and no test need come by it. Without nvdisasm, or without perl, it was NOT run, and says so.
+where perl >nul 2>&1
+if errorlevel 1 (
+  echo jump tables: NOT RUN, there is no perl on this machine
+) else (
+  call :jump_tables || exit /b 1
+)
+
 echo --- example B1 (Geant4-shaped API) ---
 call "%~dp0examples\B1\build.bat" || exit /b 1
 
@@ -117,6 +126,16 @@ call :gpu_phase
 set "GPU_RC=%ERRORLEVEL%"
 del /q "%~dp0out\gpu.lock" 2>nul
 exit /b %GPU_RC%
+
+:jump_tables
+set JT=
+for %%O in ("%~dp0out\transport_run*.obj") do set JT=!JT! "%%~fO"
+perl "%~dp0tools\jump_tables.pl" !JT!
+if errorlevel 1 (
+  echo FATAL: a jump table in the engine's finished code is wrong or could not be read, see above. docs/RISK.md V942.
+  exit /b 1
+)
+exit /b 0
 
 :gpu_phase
 echo --- running tests ---

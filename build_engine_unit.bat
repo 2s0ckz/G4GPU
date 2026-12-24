@@ -27,7 +27,17 @@ call "%~dp0setupenv.bat" || exit /b 1
 set UNIT=%~n1
 set OUTDIR=%~2
 if exist "%OUTDIR%\%UNIT%.rc" del /q "%OUTDIR%\%UNIT%.rc"
-nvcc -std=c++17 -O2 %G4GPU_ARCH% -I "%~dp0src" -I "%~dp0src\g4" -Xptxas -v -c -MD -MF "%OUTDIR%\%UNIT%.d" ^
+rem THE FORM OF A UNIT COMES FROM A FIXED LIST (tools\unit_form.bat, docs/RISK.md V942). There is no way from one form to another by itself: they
+rem are different programs, and a build must not choose between them by what happened to go wrong. The recipe beside the object names the form.
+call "%~dp0tools\unit_form.bat" "%UNIT%"
+if "%G4GPU_FORM%"=="parts" (
+  call :in_parts "%~1"
+  if not errorlevel 1 goto :made
+  echo   %UNIT%: could not be made in parts, see its log ^(docs/RISK.md V942^)
+  > "%OUTDIR%\%UNIT%.rc" echo 1
+  exit /b 1
+)
+nvcc -std=c++17 -O2 %G4GPU_ARCH% %G4GPU_FORM_FLAGS% -I "%~dp0src" -I "%~dp0src\g4" -Xptxas -v -c -MD -MF "%OUTDIR%\%UNIT%.d" ^
   -o "%OUTDIR%\%UNIT%.obj" "%~1" > "%OUTDIR%\%UNIT%.log" 2>&1
 
 rem ---------------------------------------------------------------- the -O1 retry, and why
@@ -68,7 +78,7 @@ rem slow and correct - the ion stepping kernel's speed is the performance phase'
 rem the marker file records which rung the build actually took.
 if errorlevel 1 (
   findstr /c:"ACCESS_VIOLATION" "%OUTDIR%\%UNIT%.log" >nul
-  if not errorlevel 1 (
+  if not errorlevel 1 if "%G4GPU_FORM%"=="whole" (
     copy /y "%OUTDIR%\%UNIT%.log" "%OUTDIR%\%UNIT%.O3.log" >nul
     for %%L in (2 1 0) do (
       echo   %UNIT%: ptxas died with an access violation above -O%%L; retrying at -Xptxas -O%%L ^(docs/RISK.md V63, V195^)
@@ -76,7 +86,7 @@ if errorlevel 1 (
         -o "%OUTDIR%\%UNIT%.obj" "%~1" > "%OUTDIR%\%UNIT%.log" 2>&1
       if not errorlevel 1 (
         > "%OUTDIR%\%UNIT%.o1" echo ptxas -O%%L
-        powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\freshness.ps1" -Recipe "%OUTDIR%\%UNIT%.recipe" -RecipeNow "%G4GPU_ARCH%" -Stamp
+        powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\freshness.ps1" -Recipe "%OUTDIR%\%UNIT%.recipe" -RecipeNow "%G4GPU_RECIPE%" -Stamp
         > "%OUTDIR%\%UNIT%.rc" echo 0
         exit /b 0
       )
@@ -85,12 +95,42 @@ if errorlevel 1 (
   > "%OUTDIR%\%UNIT%.rc" echo 1
   exit /b 1
 )
+:made
+rem A unit made function by function must have no constants of its own, or its jump tables may be wrong without a word (docs/RISK.md V942).
+if not "%G4GPU_FORM%"=="whole" (
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\unit_check.ps1" -Object "%OUTDIR%\%UNIT%.obj" -Arch "%G4GPU_ARCH%" >> "%OUTDIR%\%UNIT%.log" 2>&1
+  if errorlevel 1 (
+    echo   %UNIT%: its finished code is not safe to run, see the end of its log ^(docs/RISK.md V942^)
+    del /q "%OUTDIR%\%UNIT%.obj"
+    > "%OUTDIR%\%UNIT%.rc" echo 1
+    exit /b 1
+  )
+)
 if exist "%OUTDIR%\%UNIT%.O3.log" del /q "%OUTDIR%\%UNIT%.O3.log"
 rem The redirection comes FIRST on both lines. `echo 0 > file` writes "0 " - echo takes
 rem everything up to the redirect, trailing space included - and build_engine.bat compares the
 rem line against "0", so that one space would have reported every successful unit as a
 rem failure. Found by reading it; it is the sort of thing that only fails once it matters.
 if exist "%OUTDIR%\%UNIT%.o1" del /q "%OUTDIR%\%UNIT%.o1"
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\freshness.ps1" -Recipe "%OUTDIR%\%UNIT%.recipe" -RecipeNow "%G4GPU_ARCH%" -Stamp
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\freshness.ps1" -Recipe "%OUTDIR%\%UNIT%.recipe" -RecipeNow "%G4GPU_RECIPE%" -Stamp
 > "%OUTDIR%\%UNIT%.rc" echo 0
+exit /b 0
+
+rem nvcc prints its steps (--dryrun) with its temporary files in a directory of this unit's own, so that no other nvcc's can have the same name;
+rem tools\unit_in_parts.ps1 changes the ptxas step; -M writes the dependency file -MD would have written. The old object goes first.
+:in_parts
+setlocal
+set PT=%OUTDIR%\%UNIT%.tmp
+if exist "%PT%" rmdir /s /q "%PT%"
+mkdir "%PT%"
+if exist "%OUTDIR%\%UNIT%.obj" del /q "%OUTDIR%\%UNIT%.obj"
+set NVF=-std=c++17 -O2 %G4GPU_ARCH% -I "%~dp0src" -I "%~dp0src\g4"
+nvcc %NVF% -M -o "%OUTDIR%\%UNIT%.d" "%~1" > "%OUTDIR%\%UNIT%.log" 2>&1 || exit /b 1
+set TEMP=%PT%
+set TMP=%PT%
+nvcc %NVF% -Xptxas -v --dryrun -c -o "%OUTDIR%\%UNIT%.obj" "%~1" > "%PT%\dryrun.txt" 2>&1 || (type "%PT%\dryrun.txt" >> "%OUTDIR%\%UNIT%.log" & exit /b 1)
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\unit_in_parts.ps1" -DryRun "%PT%\dryrun.txt" -Out "%PT%\steps.bat" >> "%OUTDIR%\%UNIT%.log" 2>&1 || exit /b 1
+call "%PT%\steps.bat" >> "%OUTDIR%\%UNIT%.log" 2>&1 || exit /b 1
+if not exist "%OUTDIR%\%UNIT%.obj" exit /b 1
+rmdir /s /q "%PT%"
 exit /b 0
