@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <vector>
 #include "core/step_hook.cuh"
@@ -236,6 +237,12 @@ struct RunStats {
   long long abandoned = 0;
   int overflow = 0;
 };
+
+/// `G4GPU_SCHED=seats`: the seat scheduler (host/seat_loop.hh) instead of the two-copy loop.
+inline bool seats_selected() {
+  const char* env = std::getenv("G4GPU_SCHED");
+  return env != nullptr && std::strcmp(env, "seats") == 0;
+}
 
 /// A RUN'S PRIMARIES, ASKED FOR A WINDOW AT A TIME, so that a run of any length needs the host memory of one
 /// window. `Take` gives `n` of them from `first` on, and fewer only when the run ends there; what it returns
@@ -793,6 +800,8 @@ class TransportEngine {
   /// not written down here; see the function for why that is the right number and the only one
   /// that cannot go stale when a model's frame grows.
   void RaiseStackForInteractions();
+  /// The stack a thread the interaction kernels need, read off them; `frame` takes the largest frame.
+  std::size_t InteractionStackBytes(std::size_t* frame);
   void WireLaunch(had::HadronicWiring<real_t>& had_wiring, EmitterBooks& books, double* carried);
   void LendSeats(SeatEngine<real_t, StepHook>* e, double* score, double* carried, int stride,
                  unsigned int seed);

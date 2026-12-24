@@ -402,9 +402,7 @@ __global__ void scatter_interactions(const had::PendingInteraction<real_t>* item
 /// illegal memory access, and the run after it reports a plausible number. Lowering the slot
 /// count or the batch is what a caller does about it, and the message says so.
 template <typename real_t, typename StepHook>
-void TransportEngine<real_t, StepHook>::RaiseStackForInteractions() {
-  if (stack_raised_) { return; }
-  stack_raised_ = true;
+std::size_t TransportEngine<real_t, StepHook>::InteractionStackBytes(std::size_t* frame) {
   // THE NUMBER IS READ OFF THE FIVE KERNELS, and until P15's second pass it was written down -
   // 86,016, "81,584 rounded up to a 4 kB boundary with one page of margin". A constant like that
   // is right for exactly one build: P9e's `G4BinaryLightIonReaction::Interact` puts a whole
@@ -432,18 +430,24 @@ void TransportEngine<real_t, StepHook>::RaiseStackForInteractions() {
     const char* name;
     cudaFuncAttributes attr;
   };
+  // `frame` is given by the raise, which must know them all. A plan (Upload) takes what it can get: a test
+  // program linked without the interaction kernels has none to launch either.
+  const auto ask = [&](cudaError_t e) {
+    if (frame != nullptr) { G4GPU_CUDA_CHECK(e); }
+    if (e != cudaSuccess) { cudaGetLastError(); }
+  };
   KernelFrame k[5] = {{"run_interaction<kFtfp>", {}},     {"run_interaction<kBertini>", {}},
                       {"run_interaction<kBinary>", {}},   {"run_interaction<kLightIon>", {}},
                       {"run_interaction<kAtRest>", {}}};
-  G4GPU_CUDA_CHECK(cudaFuncGetAttributes(
+  ask(cudaFuncGetAttributes(
       &k[0].attr, run_interaction<real_t, had::InteractionBucket::kFtfp, StepHook>));
-  G4GPU_CUDA_CHECK(cudaFuncGetAttributes(
+  ask(cudaFuncGetAttributes(
       &k[1].attr, run_interaction<real_t, had::InteractionBucket::kBertini, StepHook>));
-  G4GPU_CUDA_CHECK(cudaFuncGetAttributes(
+  ask(cudaFuncGetAttributes(
       &k[2].attr, run_interaction<real_t, had::InteractionBucket::kBinary, StepHook>));
-  G4GPU_CUDA_CHECK(cudaFuncGetAttributes(
+  ask(cudaFuncGetAttributes(
       &k[3].attr, run_interaction<real_t, had::InteractionBucket::kLightIon, StepHook>));
-  G4GPU_CUDA_CHECK(cudaFuncGetAttributes(
+  ask(cudaFuncGetAttributes(
       &k[4].attr, run_interaction<real_t, had::InteractionBucket::kAtRest, StepHook>));
   std::size_t need = 0;
   for (const KernelFrame& kf : k) {
@@ -456,7 +460,16 @@ void TransportEngine<real_t, StepHook>::RaiseStackForInteractions() {
   // stepping kernels' floor, because the stepping kernels run under the same limit and theirs
   // is the one the driver cannot enforce for them.
   std::size_t want = ((need + 4095u) / 4096u) * 4096u + 4096u;
-  want = std::max(want, stepping_stack_bytes());
+  if (frame != nullptr) { *frame = need; }
+  return std::max(want, stepping_stack_bytes());
+}
+
+template <typename real_t, typename StepHook>
+void TransportEngine<real_t, StepHook>::RaiseStackForInteractions() {
+  if (stack_raised_) { return; }
+  stack_raised_ = true;
+  std::size_t need = 0;
+  const std::size_t want = InteractionStackBytes(&need);
   std::size_t have = 0;
   cudaDeviceGetLimit(&have, cudaLimitStackSize);
   stack_reserved_ = std::max(want, have);
@@ -897,11 +910,40 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
         }
       }
     }
+    long long seat_pool = 0;  // P49: places for tracks when the seat scheduler runs, else 0
     {
       size_t free_b = 0, total_b = 0;
       const cudaError_t mem_err = cudaMemGetInfo(&free_b, &total_b);
 
-      if (batch_ <= 0) {
+      // P49: THE SEAT TABLE NEEDS NO SIZE FROM THE BATCH, and the interaction kernels' stack comes first: sized
+      // the other way round, the raise was short by 2 to 30 MB of 1.9 GB in sixteen runs of P59's sweep and
+      // the run ended there. A run that never meets a hadron leaves that memory unused, which costs it nothing:
+      // it keeps to its working set (seat_rules.hh).
+      if (seats_selected()) {
+        std::size_t have = 0;
+        cudaDeviceGetLimit(&have, cudaLimitStackSize);
+        const std::size_t want = InteractionStackBytes(nullptr);
+        const host::SelectedDevice& dev = host::select_device();
+        const std::size_t stack =
+            (want > have ? want - have : 0) * static_cast<std::size_t>(dev.prop.multiProcessorCount)
+            * static_cast<std::size_t>(dev.prop.maxThreadsPerMultiProcessor);
+        if (mem_err != cudaSuccess || free_b <= stack) {
+          std::printf("\nFATAL: %.2f GB of the card is free, and the interaction kernels' stack alone takes %.2f GB.\n",
+                      double(free_b) / 1073741824.0, double(stack) / 1073741824.0);
+          seats::leave(2);
+        }
+        const std::size_t budget = static_cast<std::size_t>(static_cast<double>(free_b - stack) * mem_fraction_);
+        long long lo = 1024, hi = 16777216;
+        while (lo < hi) {
+          const long long mid = lo + (hi - lo + 1) / 2;
+          if (track_arena_half_bytes<real_t>(mid) * 2 <= budget) { lo = mid; } else { hi = mid - 1; }
+        }
+        seat_pool = lo;
+        if (batch_ <= 0) { batch_ = 1048576; }
+        std::printf("seats: %.2f GB of tracks, %.0f%% of %.2f GB free less %.2f GB for the interaction kernels' "
+                    "stack; windows of %d events or more\n", double(track_arena_half_bytes<real_t>(lo) * 2) / 1073741824.0,
+                    mem_fraction_ * 100.0, double(free_b) / 1073741824.0, double(stack) / 1073741824.0, batch_);
+      } else if (batch_ <= 0) {
         if (mem_err != cudaSuccess || free_b == 0) {
           // No way to ask: fall back to something that fits any card this runs on at all.
           batch_ = 262144;
@@ -995,7 +1037,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
         const double v = std::atof(env);
         if (v >= 1.0) { live_per_event_ = v; }
       }
-      pool_ = static_cast<long long>(batch_ * live_per_event_);
+      pool_ = (seat_pool > 0) ? seat_pool : static_cast<long long>(batch_ * live_per_event_);
       // A capacity is an int the whole way down. The automatic sizer cannot ask for more than
       // this - it bisects to at most 4194304 events - but a caller who sets both a batch and a
       // live-track count can, and the arithmetic that follows would truncate rather than fail.
@@ -2361,7 +2403,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
     // it. The two-copy loop below stays the default until the new one has passed everything.
     std::unique_ptr<SeatRun<real_t, StepHook>> seat_run;
     bool seats_take_all = false;
-    if (const char* env = std::getenv("G4GPU_SCHED"); env != nullptr && std::strcmp(env, "seats") == 0) {
+    if (seats_selected()) {
       // Hadrons have not been compared on it yet: a run that would need them says so and ends.
       const bool hadrons = seat_env("G4GPU_SEATS_HADRONS", 0) != 0;
       seats_take_all = hadrons;
