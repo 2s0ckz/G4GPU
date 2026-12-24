@@ -94,7 +94,6 @@ __device__ __forceinline__ void run_interaction_entry(
   // `RngPurpose::kInteraction`: Philox cannot resume a partly consumed stream, so the
   // interaction opens its own rather than pretending to continue one.
   Philox<real_t> rng = track_rng<real_t>(scene, p, RngPurpose::kInteraction);
-  const RngEnd<Philox<real_t>> rng_end{rng, RngPurpose::kInteraction};
 
   StepReport<real_t> srep{};
   srep.true_length = q.true_length;
@@ -479,7 +478,6 @@ __global__ void run_emextra_drain(Scene<real_t> scene, const had::PendingInterac
     // `RngPurpose::kInteraction`, keyed by the step as `run_interaction` keys it. The two
     // drains never see the same (key, step): a track queues at most one interaction per step.
     Philox<real_t> rng = track_rng<real_t>(scene, p, RngPurpose::kInteraction);
-    const RngEnd<Philox<real_t>> rng_end{rng, RngPurpose::kInteraction};
 
     const had::EmExtraProcess process = had::emextra_process_of(q.species);
     StepReport<real_t> srep{};

@@ -169,8 +169,7 @@ __global__ void flat_claim(FlatArgs<Pol> a, Scene<double> scene,
   en.rejected = 0;
   const had::PendingInteraction<double>& q = a.q[en.qi];
   const TrackState<double>& p = q.track;
-  // The generator `run_interaction_entry` makes, from the same key. It lives on in the record; its end is
-  // looked at where a record that kept its result leaves: `flat_reap`, and `flat_grow` for the larger copy.
+  // The generator `run_interaction_entry` makes, from the same key.
   Philox<double> rng = track_rng<double>(scene, p, RngPurpose::kInteraction);
   const fhp::HadProjectile<double> proj = flat_projectile(q);
   const int pz = (q.species == ParticleType::kGenericIon) ? ion_z_of(p.ion_za) : 0;
@@ -696,7 +695,6 @@ __global__ void flat_grow(FlatArgs<Pol> a, Scene<double> scene, TrackBuffer<doub
     if (b.c.stage < bf::kStModel || b.c.stage > bf::kStTail) { done = 0; }
   }
   if (done == 1) {
-    if (b.c.rng.ran_past(RngPurpose::kInteraction)) { rng_stream_ended(); }  // V1123
     __threadfence();
     c.stage = bf::kStDone;
     return;
@@ -853,7 +851,6 @@ __global__ void flat_reap(FlatArgs<Pol> a) {
     atomicAdd(&a.ctr[kFcHand0 + (c.hand_off & 7)], 1);
     c.stage = bf::kStFree;
   } else if (c.stage == bf::kStDone) {
-    if (c.rng.ran_past(RngPurpose::kInteraction)) { rng_stream_ended(); }  // V1123
     atomicAdd(&a.ctr[kFcFinished], 1);
     c.stage = bf::kStFree;
   }

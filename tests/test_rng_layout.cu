@@ -10,9 +10,9 @@
 //   2. EACH FIELD IS NEEDED: over the grid of the edges no two sets share a counter, and with any one
 //      field left out some do. Without this part 1 could be true of a grid that tests nothing.
 //   3. THE WINDOW'S BASE: a track's event word is the base plus its own index, up to 2^32 - 1.
-//   4. THE BLOCK'S END, in child processes: the last block draws, and past it the program stops by name with
-//      exit code 5 - the factory's stream at the next draw, a track's where its kernel is left, by a return in
-//      the middle too. The track's also with the limit lowered to 2^8 blocks, drawn from the first one on.
+//   4. THE BLOCK'S END, in child processes: the last block draws, one draw more stops the program by name
+//      with exit code 5 - a track's stream, the factory's, one that returns early, and one with its limit
+//      lowered to 2^8 blocks and drawn from the first block on.
 //   5. THE FACTORY'S 19 BITS hold its own trial budget, by arithmetic, and the draws a nucleus really
 //      takes, counted: the whole of `nucleus_init`, which is more than any one lane.
 //   6. HOW OFTEN A KEY REPEATS among 2e7 tracks: never within an event here, and across events it no
@@ -126,21 +126,17 @@ long long factory_twice(int drop) {
   return n;
 }
 
-/// A track's kernel in small: its generator, the guard, and a way out before the end. Only what is printed
-/// AFTER it has returned was kept.
-template <typename Rng>
-double kernel(uint32_t block, int n, bool early) {
-  Rng rng = Rng::of(RunKey{}, 1u, 2u, 3u, RngPurpose::kHadron);
-  const RngEnd<Rng> rng_end{rng, RngPurpose::kHadron};
-  if (block != 0u) { rng.set_block(block); }
+/// A kernel in small, with a way out before its end. Only what it prints was kept.
+int leave_early(int n) {
+  Philox<double> r = Philox<double>::of(RunKey{}, 1u, 2u, 3u, RngPurpose::kHadron);
+  r.set_block(Philox<double>::kLastBlock - 1u);
   double sum = 0;
-  for (int i = 0; i < n; ++i) { sum += rng.uniform(); }
-  if (early) { return sum; }
-  return 2.0 * sum;
-}
-int kept(int n, double sum) {
-  std::printf("DREW %d %.3f\n", n, sum);
-  return 0;
+  for (int i = 0; i < n; ++i) { sum += r.uniform(); }
+  if (n > 0) {
+    std::printf("DREW %d %.3f\n", n, sum);
+    return 0;
+  }
+  return 1;
 }
 
 template <typename Rng>
@@ -170,11 +166,15 @@ int main(int argc, char** argv) {
   if (argc == 5 && std::strcmp(argv[1], "-draw") == 0) {
     const uint32_t before = static_cast<uint32_t>(std::atoi(argv[3]));
     const int n = std::atoi(argv[4]);
-    using Track = Philox<double>;
-    if (std::strncmp(argv[2], "track", 5) == 0) {
-      return kept(n, kernel<Track>(Track::kLastBlock - before, n, argv[2][5] != 0));
+    if (std::strcmp(argv[2], "early") == 0) { return leave_early(n); }
+    using Low = Philox<double, 8>;
+    if (std::strcmp(argv[2], "low") == 0) {
+      return draw_at(Low::of(RunKey{}, 1u, 2u, 3u, RngPurpose::kHadron), 0u, n);
     }
-    if (std::strcmp(argv[2], "low") == 0) { return kept(n, kernel<Philox<double, 8, false>>(0u, n, true)); }
+    if (std::strcmp(argv[2], "track") == 0) {
+      return draw_at(Philox<double>::of(RunKey{}, 1u, 2u, 3u, RngPurpose::kHadron),
+                     Philox<double>::kLastBlock - before, n);
+    }
     return draw_at(npool::factory_stream(1u, 2u, 3, npool::kFactoryPositions, 4u, RunKey{}, 5u),
                    Factory::kLastBlock - before, n);
   }
@@ -262,14 +262,11 @@ int main(int argc, char** argv) {
   }
 
   std::printf("4. the block's end\n");
-  for (const char* which : {"track", "track, left early", "low", "factory"}) {
-    const bool low = std::strcmp(which, "low") == 0, fac = std::strcmp(which, "factory") == 0;
-    const char* arg = low || fac ? which : which[5] != 0 ? "track_early" : "track";
-    // A track's stream is past its blocks when the count has carried: one block after the last.
-    const int last = low ? 255 * 4 : 4, more = low ? 256 * 4 : fac ? 5 : 8;
-    const auto in = child(argv[0], arg, 1, last), past = child(argv[0], arg, 1, more);
-    std::snprintf(msg, sizeof msg, "%s: %d draws up to the last block, exit %d; %d draws, exit %d",
-                  which, last, in.first, more, past.first);
+  for (const char* which : {"track", "early", "low", "factory"}) {
+    const int last = std::strcmp(which, "low") == 0 ? 255 * 4 : 4;
+    const auto in = child(argv[0], which, 1, last), past = child(argv[0], which, 1, last + 1);
+    std::snprintf(msg, sizeof msg, "%s: %d draws up to the last block, exit %d; one more, exit %d", which,
+                  last, in.first, past.first);
     check(in.first == 0 && in.second.find("DREW ") != std::string::npos
               && past.first == kExitRngStream && past.second.find("DREW") == std::string::npos
               && past.second.find("FATAL: a random stream was drawn past") != std::string::npos, msg);

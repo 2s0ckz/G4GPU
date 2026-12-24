@@ -23346,19 +23346,32 @@ over the grid of edges, and with any one of the five fields (seven for the facto
 fifth, for both streams. `tests/test_seeds.cu` reads the sources for a generator built by hand from a
 track's key.
 Each fix taken out of the sources in turn, `test_rng_layout` fails: the event, the window's base, the
-purpose or the tag left out (counters met twice), no stop (the fifth draw comes), 14 bits (the trial
+purpose or the tag left out (counters met twice), no stop (the draw past the end comes), 14 bits (the trial
 budget). `test_seeds` fails with one generator built by hand, one factory stream without the event, a
 request that does not pass it on, and with the seed left out of the key (86 of 100 pairs share all).
 
-**What it costs, on the host** (one process, old and new in turn, 401 pairs, other jobs running, so the
-ratios and not the times are the result): a draw takes 1.09 to 1.11 times as long, 1.04 when a step makes
-one draw. All of it is the check for the end: without that line the ratio is 0.99 to 1.02, so the event word
-is free there. Four other ways to write the check cost the same.
+**What the check for the end costs.** It stands in every draw, one comparison for four numbers. A form with
+one look where a track's kernel is left was written and dropped (commit 6b6be06): it is not cheaper, and
+its count would come round after 2^32 blocks. MEASURED on the Titan V, kernels that do nothing but draw,
+the median of 120 alternating runs, time against the old generator (other jobs on the CPU):
+
+| draws a step | check in every draw | one look at the end | no check |
+|---|--:|--:|--:|
+| 1 | 0.990 | 1.001 | 0.983 |
+| 4 | 1.029 | 1.035 | 1.000 |
+| 12 | 1.014 | 1.006 | 0.990 |
+| 40 | 1.009 | 0.994 | 0.988 |
+
+CALCULATED for a real step: the check is some 0.15 ps a draw averaged over the card, and a step of B1's
+6 MeV photons takes 334,000 ps on the same scale, so a step of 1,000 draws pays 0.05% and an ordinary one
+far less. On the host a draw takes 1.09 to 1.11 times as long with the check and 0.99 to 1.02 without
+(measured, 401 alternating pairs); four other ways to write it cost the same.
 
 **Not done yet**: nvcc's front end takes the factory's unit and the gamma unit (`-ptx`), and the trap is in
-both; ptxas has not compiled them, nothing has run on a card, and the check's cost there is not known. That
-the stop arrives on the card as `cudaErrorIllegalInstruction`, by which `G4GPU_CUDA_CHECK` names it, is read
-from CUDA's documentation and not seen.
+both. ptxas has compiled the generator in the bench only, and the engine has not run with it. With the next
+full build: ptxas's time and memory per unit, and the B1 photon rate, before and after. That the stop arrives
+on the card as `cudaErrorIllegalInstruction`, by which `G4GPU_CUDA_CHECK` names it, is read from CUDA's
+documentation and not seen.
 
 ### V1124: the shared keys and the sweep's error bars: 117 of 700 could be more than 5% too small, one verdict sits on its line, omega- in bone and kaon+ in water stand (P64)
 
