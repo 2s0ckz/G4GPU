@@ -23266,7 +23266,9 @@ line: 28 pairs of 76,278 showers equal in the front and the back half. **Not a s
 too weak.** The 28 are ten events of a million: a pair whose electron and positron stop in one half leaves 6 - 2 m =
 4.978 MeV there, one annihilation photon absorbed in the other half leaves 0.511, and neither number is random. The
 fingerprint is the deposit in twenty slices of 5 mm since then. With it seeds 1 to 101 share
-**0 of 183,046**, and the control, seed 1 begun 5,000 events later, shares all 886 it should; every other line passes too.
+**0 of 183,046**, and the control, seed 1 begun 5,000 events later, shares all 886 it should; every other line passes too. On the engine
+of before P64 the same test fails in the four lines it should: 9,157,885 pairs shared among seeds 1 to 101, 1,817 with
+a second seed, 1,817 past 2^32, 5,451 among (1, 5), (1, 6) and (1, 0).
 `tests/test_seed_spread.cu`, through the engine: a gun that draws nothing, seeds 1 to 20 at 100,000
 events. On the engine of before P64 it FAILS as it should: all twenty seeds give 0.934095694 MeV per
 event, chi2 0.00 on 19 (-9.1 sigma), where one run's own error is 0.005958. With the fix (8fa5d53) it passes: chi2 12.86 on 19, and a second
