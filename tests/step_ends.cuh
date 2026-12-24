@@ -63,7 +63,8 @@ inline std::map<std::string, Rest> read_rests(const char* path = "ref/oracle/sto
 template <typename real_t>
 const char* unfit_to_wait(const TrackState<real_t>& p) {
   if (p.ekin != real_t(0) || std::signbit(p.ekin)) { return "stopped: the energy is not +0"; }
-  for (const real_t x : {p.pos.x, p.pos.y, p.pos.z, p.dir.x, p.dir.y, p.dir.z, p.global_time, p.local_time, p.proper_time, p.track_length}) {
+  const real_t all[] = {p.pos.x, p.pos.y, p.pos.z, p.dir.x, p.dir.y, p.dir.z, p.global_time, p.local_time, p.proper_time, p.track_length};
+  for (const real_t x : all) {
     if (!std::isfinite(x)) { return "stopped: a number is not finite"; }
   }
   return nullptr;
