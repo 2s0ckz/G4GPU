@@ -127,6 +127,45 @@ int main() {
     expect(all_exact, "SetParticleMomentumDirection after an angular spread is unidirectional");
   }
 
+  // ---- an energy spectrum from a file: every primary has an energy of it, in the shares that the file gives. In every version up to V363 they all had 0 MeV
+  // (docs/RISK.md V1130): the sampling had moved to the host and the table's address had not.
+  {
+    const char* path = "test_gun_position_spectrum.csv";
+    FILE* f = std::fopen(path, "w");
+    expect(f != nullptr, "the spectrum's file can be written");
+    if (f != nullptr) {
+      std::fputs("energy,intensity\n1,0\n2,1\n4,3\n10,6\n", f);  // 10% in 1 to 2 MeV, 30% in 2 to 4, 60% in 4 to 10
+      std::fclose(f);
+      G4ParticleGun gun(1);
+      gun.SetParticleDefinition(table->FindParticle("gamma"));
+      expect(gun.SetEnergySpectrumFromCSV(path), "the spectrum is read");
+      const auto count = [](G4ParticleGun& g, int n, int (&in)[4]) {
+        for (int i = 0; i < n; ++i) {
+          G4Event event(0);
+          g.GeneratePrimaryVertex(&event);
+          const G4double e = event.GetPrimaryVertex(0).GetPrimary(0).GetKineticEnergy() / MeV;
+          ++in[e < 1 || e > 10 ? 3 : e < 2 ? 0 : e < 4 ? 1 : 2];
+        }
+      };
+      int in[4] = {0, 0, 0, 0};
+      count(gun, 10000, in);
+      std::printf("spectrum: %d, %d, %d of 10,000 in its three bins (1,000, 3,000, 6,000), %d outside\n", in[0], in[1], in[2], in[3]);
+      // Five standard deviations of each share: 150, 229 and 245.
+      expect(in[3] == 0 && std::abs(in[0] - 1000) < 150 && std::abs(in[1] - 3000) < 230 && std::abs(in[2] - 6000) < 245,
+             "the primaries' energies follow the spectrum");
+      // A copy of the gun has a table of its own, whatever becomes of the first one's.
+      G4ParticleGun copy = gun;
+      f = std::fopen(path, "w");
+      if (f != nullptr) { std::fputs("20,1\n30,1\n40,1\n50,1\n60,1\n", f); std::fclose(f); }
+      expect(gun.SetEnergySpectrumFromCSV(path), "a second, longer spectrum is read");
+      int of_copy[4] = {0, 0, 0, 0}, of_gun[4] = {0, 0, 0, 0};
+      count(copy, 100, of_copy);
+      count(gun, 100, of_gun);
+      expect(of_copy[3] == 0 && of_gun[3] == 100, "each gun samples its own spectrum");
+      std::remove(path);
+    }
+  }
+
   if (failures == 0) { std::printf("test_gun_position: OK\n"); }
   return (failures == 0) ? 0 : 1;
 }

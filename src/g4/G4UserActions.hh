@@ -317,6 +317,8 @@ inline void G4ParticleGun::GeneratePrimaryVertex(G4Event* event) {
 
   g4gpu::Vec3<G4double> pos, dir;
   G4double ekin = 0;
+  // Set here and not where the file is read, because a copied gun has its own table at another address.
+  src_.spectrum = {spec_e_.data(), spec_cdf_.data(), static_cast<int>(spec_e_.size())};
   g4gpu::sample_primary(src_, rng, pos, dir, ekin);
 
   // Built in place in the event rather than on the stack and copied: see

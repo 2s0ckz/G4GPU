@@ -262,7 +262,6 @@ class G4RunManager {
  public:
 
   /// The gun the primary generator configured, so the messenger and the GUI can read it.
-  g4gpu::Source<G4double>& GunSource() { return gun_source_; }
   void SetGun(G4ParticleGun* g) { gun_ = g; }
   G4ParticleGun* GetGun() const { return gun_; }
 
@@ -429,28 +428,6 @@ class G4RunManager {
     return def->GetType();
   }
 
-  g4gpu::Source<G4double> CurrentSource() const {
-    g4gpu::Source<G4double> s = (gun_ != nullptr) ? gun_->GetSource() : gun_source_;
-    s.seed = seed_;
-    return s;
-  }
-
-  /// Copies a loaded spectrum to the device and repoints the source at it.
-  void UploadSpectrum(g4gpu::Source<G4double>& src) {
-    if (gun_ == nullptr || gun_->SpectrumCdf().empty()) { return; }
-    const auto& e = gun_->SpectrumEnergies();
-    const auto& c = gun_->SpectrumCdf();
-    if (d_spec_e_ == nullptr) {
-      cudaMalloc(&d_spec_e_, sizeof(G4double) * e.size());
-      cudaMalloc(&d_spec_c_, sizeof(G4double) * c.size());
-    }
-    cudaMemcpy(d_spec_e_, e.data(), sizeof(G4double) * e.size(), cudaMemcpyHostToDevice);
-    cudaMemcpy(d_spec_c_, c.data(), sizeof(G4double) * c.size(), cudaMemcpyHostToDevice);
-    src.spectrum.energy = d_spec_e_;
-    src.spectrum.cdf = d_spec_c_;
-    src.spectrum.n = static_cast<int>(e.size());
-  }
-
   /// One placement and one material per scorer slot, for the aggregated step's touchable.
   void MapScorerSlots();
 
@@ -490,7 +467,6 @@ class G4RunManager {
   g4gpu::host::RunStats last_stats_;
   G4Run run_;
   G4ParticleGun* gun_ = nullptr;
-  g4gpu::Source<G4double> gun_source_{};
   /// Per-cell voxel deposit for the whole run. The engine zeroes its own copy per call, so a
   /// run split between sources has to accumulate here or keep only the last sub-run.
   std::vector<double> run_voxel_scores_;
@@ -521,8 +497,6 @@ class G4RunManager {
   long long stream_pos_ = 0;
   g4gpu::ProcessFlags processes_{};
   G4bool initialised_ = false;
-  G4double* d_spec_e_ = nullptr;
-  G4double* d_spec_c_ = nullptr;
 };
 
 // Defined here rather than in G4UserActions.hh because they forward to the run manager, which
@@ -688,13 +662,6 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
     std::exit(2);
   }
   if (shares != nullptr) { shares->assign(1, n_events); }
-
-  // The spectrum, if the gun loaded one, still lives on the device for the sampling the gun
-  // does. Uploaded once per run rather than per event.
-  {
-    g4gpu::Source<G4double> s = CurrentSource();
-    UploadSpectrum(s);
-  }
 
   // Stage 1 is a partner for comparisons and not Geant4's QBBC, so a run in it says so where its answer is read.
   // The variable's first letter decides, as in the engine; any other value is not passed over in silence, because

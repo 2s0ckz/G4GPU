@@ -25119,6 +25119,19 @@ limit is 0; in the other six it is one more of the few allowed.
 
 **Not covered**: a launch with fewer tracks than asked, the throttle's pass-through, trajectories, other hooks, other cards.
 
+### V1130: a gun with an energy spectrum from a file shot every primary with 0 MeV (P64)
+`G4ParticleGun::SetEnergySpectrumFromCSV` (`/gun/spectrum`, and the builder's "Import spectrum CSV") read the file and noted how many points it has. The table's addresses were
+set only in a copy of the source for the card, from the time when the card drew the primaries. The gun draws them on the host since before the first published
+version; there the addresses were null, `sample_spectrum` answers 0 for that, and every primary had no energy. The run went to its end with the message
+"energy spectrum: n points". So this was wrong in every published version up to V363, and nobody can have had a dose from it. No test
+and no published number used a spectrum. Found because the lead asked for the allocations that nobody checks: the copy to the card was one, and it had no reader.
+
+The gun gives the sampler its own table now, at every primary, so that a copied gun uses its own. The upload is gone, and with it a fault that could not be seen: a second, longer
+spectrum was written past the end of the first one's memory. `tests/test_gun_position.cu` has a spectrum of three bins (10,000 primaries: 969, 2,986, 6,045 where the file
+gives 1,000, 3,000, 6,000) and two guns with different tables. Without the fix all 10,000 have 0 MeV and both checks fail.
+
+**What the numbers of the file mean** is this program's own rule, G4ParticleGun has no spectrum: a row's intensity is the probability of the interval that ends at its energy, and
+the first row's is added to the first interval. A file whose rows name the middle or the lower edge of a bin has to be shifted by the user.
 ### V945: Fermi break-up kept its lists on the device stack, 6 KB in every function that de-excites, twice in one chain, and they are in the slot now (P61)
 
 **Found** by the price of V942's form: `transport_run_int_lightion` came to 25,064 B of stack a thread, the reserve went from 28,672 to 32,768 B, and
@@ -25242,6 +25255,12 @@ six cases that end in a fault fail.
 kernel had left. The first two use the engine's macro now; b1_gpu_sched, which has no engine, calls the same two functions; the upload of the render
 geometry ends the same way with its code 2. Compiled up to PTX and through the host's compiler; NOT RUN with a fault, so what stands behind it is test_stop's cases for that macro.
 What the user has not saved in the builder is lost after such a fault, as it was with `std::exit`.
+
+**The drain of the flat pools never ended after a fault** (P64). `flat_drain` goes on until the card's counts say that nothing is left, and it did not look whether the copy of
+those counts had worked: after a fault `h` kept its old numbers and the rounds went on for ever, on one core, without a word, and with the card in use. Seen on the Titan V with
+the units of lib83 and the queue's address made wrong on purpose: Binary and light ions were both still running 30 s later. The counts, the launches of a round
+and the set-up of the pools are checked now; `test_unit_replay` runs itself with that fault for both units and wants exit code 1. A launch that the driver refuses
+is an error too now: the copy after it succeeds, so it was the same endless loop.
 
 **Not covered**: files a user's program holds open are not closed by `_Exit`; stdout and every C stream are flushed.
 
