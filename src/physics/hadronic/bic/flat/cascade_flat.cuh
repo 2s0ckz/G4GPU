@@ -201,20 +201,20 @@ struct FlatEnv {
 /// The lists the per-cascade stages fill and empty within one call - `DoTimeStep`'s five,
 /// `Capture`'s, `StepParticlesOut`'s two, `Propagate`'s initial list and `FindAndFillCluster`'s
 /// three - ON THE CALLING THREAD'S FRAME, where the thread path keeps them in the slot's
-/// `BicScratch` (51,200 B). A cascade's lists hold pool indices, so `P` entries bound every
+/// `BicScratch` (102,400 B). A cascade's lists hold pool indices, so `P` entries bound every
 /// list, and the cluster lists hold target nucleons, at most `N`.
 ///
-/// P42 (docs/RISK.md V331): the lists' length is `min(P, kCascadeMaxScratch)` - the thread path's
-/// own 256 - and no longer the pool's size. Until P42 a `static_assert(P <= kCascadeMaxScratch)`
+/// P42 (docs/RISK.md V331): the lists' length is `min(P, kFlatMaxScratch)` - 256, half the thread
+/// path's since V962 - and no longer the pool's size. Until P42 a `static_assert(P <= kFlatMaxScratch)`
 /// tied the two, so no flat record could hold more than 256 tracks however much memory it had;
-/// the thread path's slot holds 1,024 tracks with these same 256-entry lists. Every write into
+/// the thread path's slot holds 1,024 tracks with lists of 512. Every write into
 /// them is bounded as the thread path bounds it (cascade_step.cuh, cascade_propagate.cuh,
 /// cascade_finish.cuh): a silent cut at 256 where it cuts, a capacity refusal where it refuses
 /// (`flat_prologue`'s initial list, `flat_capture`). For a pool of at most 256 nothing changes:
 /// a list never holds more entries than the pool has tracks, so no bound can bind.
 template <int N, int P>
 struct FlatScratch {
-  static constexpr int kLen = (P < kCascadeMaxScratch) ? P : kCascadeMaxScratch;
+  static constexpr int kLen = (P < kFlatMaxScratch) ? P : kFlatMaxScratch;
   int initial[kLen];
   int was_outside[kLen], was_inside[kLen], gone_in[kLen], gone_out[kLen], captured[kLen];
   int capture[kLen];
@@ -528,7 +528,7 @@ __host__ __device__ inline bool flat_prologue(FlatCascade<N, P, C>& c, CascadeTr
   for (int i = 0; i < st.lists.n_pool; ++i) {
     if (st.lists.pool[i].list != kListSecondary) { continue; }
     // P42: the thread path's bound (cascade_propagate.cuh), unreachable below 257 tracks.
-    if (n_initial >= kCascadeMaxScratch) {
+    if (n_initial >= kFlatMaxScratch) {
       flat_hand_off(c, kHandCapacity);
       return false;
     }
@@ -622,7 +622,7 @@ __host__ __device__ inline bool flat_capture(FlatCascade<N, P, C>& c, const Flat
     if (t.pdg != imr::kPdgProton && t.pdg != imr::kPdgNeutron) { continue; }
     // P42: the thread path's bound on `captured` (cascade_propagate.cuh: a capacity refusal of
     // the whole call). Unreachable for a pool of at most 256 tracks.
-    if (n_cap >= kCascadeMaxScratch) {
+    if (n_cap >= kFlatMaxScratch) {
       flat_hand_off(c, kHandCapacity);
       return false;
     }
@@ -672,7 +672,7 @@ __host__ __device__ inline bool flat_room_for_step(const FlatCascade<N, P, C>& c
   const int per_track = 1 + 2 * n_target;
   int colls = 4 * per_track;
   if (c.mode == kModeOut && c.out_steps >= 100) {
-    const int reset = (n_sec + 4 < kCascadeMaxScratch) ? n_sec + 4 : kCascadeMaxScratch;
+    const int reset = (n_sec + 4 < kFlatMaxScratch) ? n_sec + 4 : kFlatMaxScratch;
     colls += reset * per_track;
   }
   return c.colls.n + colls <= C;
@@ -781,8 +781,8 @@ __host__ __device__ inline TimeStepReport flat_after_transport(FlatCascade<N, P,
   for (int i = 0; i < st.lists.n_pool; ++i) {
     const int s = c.prestate[i];
     if (s < 0) { continue; }
-    if (s == kOutside && n_was_out < kCascadeMaxScratch) { was_outside[n_was_out++] = i; }
-    if (s == kInside && n_was_in < kCascadeMaxScratch) { was_inside[n_was_in++] = i; }
+    if (s == kOutside && n_was_out < kFlatMaxScratch) { was_outside[n_was_out++] = i; }
+    if (s == kInside && n_was_in < kFlatMaxScratch) { was_inside[n_was_in++] = i; }
     sum = sum + c.transfer[i];
   }
   c.prop.momentum_transfer = sum;
@@ -793,12 +793,12 @@ __host__ __device__ inline TimeStepReport flat_after_transport(FlatCascade<N, P,
   int n_in = 0;
   int n_out = 0;
   for (int k = 0; k < n_was_out; ++k) {
-    if (st.lists.pool[was_outside[k]].state == kInside && n_in < kCascadeMaxScratch) {
+    if (st.lists.pool[was_outside[k]].state == kInside && n_in < kFlatMaxScratch) {
       gone_in[n_in++] = was_outside[k];
     }
   }
   for (int k = 0; k < n_was_in; ++k) {
-    if (st.lists.pool[was_inside[k]].state == kGoneOut && n_out < kCascadeMaxScratch) {
+    if (st.lists.pool[was_inside[k]].state == kGoneOut && n_out < kFlatMaxScratch) {
       gone_out[n_out++] = was_inside[k];
     }
   }
@@ -810,12 +810,12 @@ __host__ __device__ inline TimeStepReport flat_after_transport(FlatCascade<N, P,
     n_in = 0;
     n_out = 0;
     for (int k = 0; k < n_was_out; ++k) {
-      if (st.lists.pool[was_outside[k]].state == kInside && n_in < kCascadeMaxScratch) {
+      if (st.lists.pool[was_outside[k]].state == kInside && n_in < kFlatMaxScratch) {
         gone_in[n_in++] = was_outside[k];
       }
     }
     for (int k = 0; k < n_was_in; ++k) {
-      if (st.lists.pool[was_inside[k]].state == kGoneOut && n_out < kCascadeMaxScratch) {
+      if (st.lists.pool[was_inside[k]].state == kGoneOut && n_out < kFlatMaxScratch) {
         gone_out[n_out++] = was_inside[k];
       }
     }
@@ -823,7 +823,7 @@ __host__ __device__ inline TimeStepReport flat_after_transport(FlatCascade<N, P,
   out.n_gone_in = n_in;
   for (int k = 0; k < n_was_out; ++k) {
     const int s = st.lists.pool[was_outside[k]].state;
-    if ((s == kMissNucleus || s == kGoneOut) && n_out < kCascadeMaxScratch) {
+    if ((s == kMissNucleus || s == kGoneOut) && n_out < kFlatMaxScratch) {
       gone_out[n_out++] = was_outside[k];
     }
   }
@@ -833,7 +833,7 @@ __host__ __device__ inline TimeStepReport flat_after_transport(FlatCascade<N, P,
   int n_cap = 0;
   for (int i = 0; i < st.lists.n_pool; ++i) {
     const CascadeTrack& t = st.lists.pool[i];
-    if (t.list == kListSecondary && t.state == kCaptured && n_cap < kCascadeMaxScratch) {
+    if (t.list == kListSecondary && t.state == kCaptured && n_cap < kFlatMaxScratch) {
       captured[n_cap++] = i;
     }
   }
@@ -927,7 +927,7 @@ __host__ __device__ inline void stage_post(FlatCascade<N, P, C>& c, const FlatEn
       AbsorbRefusal abs_ref;
       int* secondaries = scr.stepout_secondaries;
       int n_sec = 0;
-      for (int i = 0; i < st.lists.n_pool && n_sec < kCascadeMaxScratch; ++i) {
+      for (int i = 0; i < st.lists.n_pool && n_sec < kFlatMaxScratch; ++i) {
         if (st.lists.pool[i].list == kListSecondary) { secondaries[n_sec++] = i; }
       }
       absorb(st.lists.pool, st.lists.n_pool, cut_on_p_absorb(), abs_ref);
@@ -936,7 +936,7 @@ __host__ __device__ inline void stage_post(FlatCascade<N, P, C>& c, const FlatEn
       if (cap.capture) {
         int* captured = scr.stepout_captured;
         int n_cap = 0;
-        for (int i = 0; i < st.lists.n_pool && n_cap < kCascadeMaxScratch; ++i) {
+        for (int i = 0; i < st.lists.n_pool && n_cap < kFlatMaxScratch; ++i) {
           CascadeTrack& t = st.lists.pool[i];
           if (t.list != kListSecondary || t.state != kInside) { continue; }
           if (t.pdg != imr::kPdgProton && t.pdg != imr::kPdgNeutron) { continue; }
@@ -948,7 +948,7 @@ __host__ __device__ inline void stage_post(FlatCascade<N, P, C>& c, const FlatEn
       }
       if (c.out_steps > 100 && c.colls.size() == 0) {
         n_sec = 0;
-        for (int i = 0; i < st.lists.n_pool && n_sec < kCascadeMaxScratch; ++i) {
+        for (int i = 0; i < st.lists.n_pool && n_sec < kFlatMaxScratch; ++i) {
           if (st.lists.pool[i].list == kListSecondary) { secondaries[n_sec++] = i; }
         }
         const CascadeSpecies sp = flat_species();
@@ -1265,7 +1265,7 @@ __host__ __device__ inline bool stage_tail(FlatCascade<N, P, C>& c, const Cascad
     }
     KineticDecayRefusal kref;
     int m = n;
-    decay_kinetic_tracks(dl, m, decay_capacity, c.rng, kref);
+    decay_kinetic_tracks(dl, m, decay_capacity, c.rng, kref, TrackWidths{st.lists.pool});
     if (kref.any()) {
       flat_hand_off(c, kHandRefused);
       return false;

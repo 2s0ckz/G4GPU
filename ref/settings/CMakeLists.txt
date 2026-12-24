@@ -34,9 +34,16 @@ target_link_libraries(hadron_steps ${Geant4_LIBRARIES})
 # Whole calls of the Binary cascade of p, n and pions (V957): bic_calls.exe <directory>, two files; run.bat takes the directory as output
 add_executable(bic_calls bic_calls.cc)
 target_link_libraries(bic_calls ${Geant4_LIBRARIES})
-# One collision of two hadrons in it (V960): nn_collisions.exe <directory>, nn_collisions.csv
+# One collision of two hadrons in the Binary cascade, and the decays of its resonances (V960, V961): nn_collisions.exe <directory>, two files
 add_executable(nn_collisions nn_collisions.cc)
 target_link_libraries(nn_collisions ${Geant4_LIBRARIES})
 # The spread of a pencil beam in water (V1066): pencil <particle> <MeV> <events> <seed> <depth mm>...
 add_executable(pencil pencil.cc)
 target_link_libraries(pencil ${Geant4_LIBRARIES})
+
+# Whole calls of the Bertini cascade (V963): dump_bert.exe <directory>, bert_calls_*.csv
+add_executable(dump_bert dump_bert.cc)
+target_link_libraries(dump_bert ${Geant4_LIBRARIES})
+# Whole calls of FTFP, and Geant4 against itself with the beam a few last digits off (V970): dump_ftfp.exe <directory>, ftfp_calls_*.csv
+add_executable(dump_ftfp dump_ftfp.cc)
+target_link_libraries(dump_ftfp ${Geant4_LIBRARIES})

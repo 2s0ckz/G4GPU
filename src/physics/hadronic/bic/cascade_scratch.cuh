@@ -29,9 +29,8 @@
 // they were never initialised either, apart from `DecayTrack`'s default member initialisers,
 // which `propagate` overwrites entry by entry (`dl[n] = DecayTrack{}`) before it reads one.
 //
-// The bound is `kCascadeMaxScratch` = 256 for every list, which is what the locals were. An
-// overflow is the refusal or the clamp each function already had; nothing here changes a
-// capacity.
+// The bound is `kCascadeMaxScratch` for every list: 256 as the locals had, 512 since docs/RISK.md V962. An overflow is the refusal or
+// the clamp each function already had.
 #ifndef G4GPU_BIC_CASCADE_SCRATCH_CUH
 #define G4GPU_BIC_CASCADE_SCRATCH_CUH
 
@@ -40,10 +39,13 @@
 namespace g4gpu::bic {
 
 /// The most tracks one of the cascade's scratch index lists will hold. These index the SECONDARY,
-/// CAPTURED and FINAL lists, or the target list for `FindAndFillCluster`, and 256 is the bound
-/// every file in this package used for them; the overflow is a refusal or a clamp, never a silent
-/// truncation of physics.
-inline constexpr int kCascadeMaxScratch = 256;
+/// CAPTURED and FINAL lists, or the target list for `FindAndFillCluster`. Fe56 on Pb208 at 3.5 GeV/n ends with more than 256 tracks
+/// (docs/RISK.md V962); two nuclei have 264 nucleons there and the pions come on top.
+inline constexpr int kCascadeMaxScratch = 512;
+
+/// The same in the flat records (bic/flat/), whose lists are on a thread's stack: their nuclei have 64 nucleons at most, so 256 tracks are more
+/// than they can make. Larger nuclei go to the thread path.
+inline constexpr int kFlatMaxScratch = 256;
 
 /// One thread's scratch lists for the Binary cascade's `Propagate` and everything it calls - the
 /// arrays that were stack locals until docs/RISK.md V256. Members are grouped by the function
@@ -51,11 +53,11 @@ inline constexpr int kCascadeMaxScratch = 256;
 struct BicScratch {
   // ---- `propagate` (cascade_propagate.cuh), `G4BinaryCascade::Propagate`.
   /// `FindCollisions(&theSecondaryList)`, "if called stand alone find first collisions": the
-  /// pool indices of the secondary list, in pool order. 1,024 bytes.
+  /// pool indices of the secondary list, in pool order. 2,048 bytes.
   int initial[kCascadeMaxScratch];
   /// `G4DecayKineticTracks decay(&theFinalState)` after `DeExcite`: theFinalState in its own
   /// order, which the shared decay engine grows in place with each short-lived track's
-  /// daughters. 88 bytes an entry, 22,528 - the largest single array the frame held.
+  /// daughters. 88 bytes an entry, 45,056 - the largest single array the frame held.
   DecayTrack decay_list[kCascadeMaxScratch];
 
   // ---- `capture_secondaries` (cascade_propagate.cuh), `G4BinaryCascade::Capture`.
@@ -69,7 +71,7 @@ struct BicScratch {
   /// Their PDG masses, `G4KineticTrack::Get4Momentum` of the nucleons the Kopylov decay shares
   /// the remnant's energy over.
   double void_mass[kCascadeMaxScratch];
-  /// `fermi_phase_space_decay`'s answer, one four-momentum per nucleon. 8,192 bytes.
+  /// `fermi_phase_space_decay`'s answer, one four-momentum per nucleon. 16,384 bytes.
   imr::LorentzVector void_momenta[kCascadeMaxScratch];
 
   // ---- `schedule_absorption` (cascade_find.cuh), `G4Absorption`'s `FindAndFillCluster`.

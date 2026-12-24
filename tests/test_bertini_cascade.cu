@@ -924,7 +924,8 @@ void check_cascader(ModelCache& mc) {
     if (out->has_recoil_fragment && c.nfrag > 0) {
       cmp_int(bk, out->recoil_fragment.a, c.fa, where + " frag A");
       cmp_int(bk, out->recoil_fragment.z, c.fz, where + " frag Z");
-      cmp(bf, out->recoil_fragment.excitation, c.fexc, where + " frag exc");
+      // The difference of two rest energies of 193 GeV has a last digit of 2.9e-11 MeV: against the excitation itself, and at least 4 MeV.
+      cmp_at(bf, out->recoil_fragment.excitation, c.fexc, std::fmax(std::fabs(c.fexc), 4.0), where + " frag exc");
       // The fragment is in Geant4's MeV; the oracle dumped it divided by GeV.
       const double sc = out->recoil_fragment.momentum.e * 0.001;
       cmp_at(bf, out->recoil_fragment.momentum.v.x * 0.001, c.fmom.v.x, sc, where + " frag px");

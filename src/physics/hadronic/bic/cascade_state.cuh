@@ -55,6 +55,7 @@
 
 #include <cfloat>
 #include <cmath>
+#include <cstdint>
 
 #include "physics/hadronic/bic/bic_params.cuh"
 #include "physics/hadronic/bic/im_r/collision_final_state.cuh"
@@ -84,9 +85,13 @@ enum TrackList : int {
 /// momenta are the same four-vector (docs/RISK.md V69).
 struct CascadeTrack {
   int pdg = 0;
-  double pdg_mass = 0.0;     ///< the DEFINITION's mass, which the elastic final state puts out
   int charge = 0;
+  double pdg_mass = 0.0;     ///< the DEFINITION's mass, which the elastic final state puts out
+  /// The mass its decay widths belong to, or 0 for its own. `G4KineticTrack` computes theActualWidth when it is made and a copy
+  /// takes them over: a rho that scatters elastically goes on with the pole mass and the widths of the mass it was born with (V961).
+  double width_mass = 0.0;
   int baryon = 0;
+  int final_seq = -1;        ///< position in theFinalState; see `push_final`
   imr::LorentzVector momentum;
   deex::Vec3d position{0.0, 0.0, 0.0};
   double formation_time = 0.0;
@@ -99,7 +104,8 @@ struct CascadeTrack {
   /// nucleus too and hands `Propagate` one track per projectile nucleon, each constructed from
   /// its own `G4Nucleon` - and the whole of `SortResult` is that the projectile nucleons NOTHING
   /// hit come back with `IsParticipant()` false and become the spectator fragment.
-  int nucleon_owner = 0;
+  std::int8_t nucleon_owner = 0;
+  bool hit = false;          ///< `G4KineticTrack::Hit()`, which marks the G4Nucleon
   /// Position in theCapturedList; see `push_captured`. HERE, between an int and a double,
   /// because these are four bytes of padding the struct already had: 1,280 of these sit in
   /// every interaction slot, and a field anywhere else would grow the slot by 10,240 bytes past
@@ -110,13 +116,19 @@ struct CascadeTrack {
   int parent_resonance_pdg = 0;
   int parent_resonance_id = 0;
   int list = kListNone;      ///< which of the four G4KineticTrackVectors; see `TrackList`
-  int final_seq = -1;        ///< position in theFinalState; see `push_final`
-  bool hit = false;          ///< `G4KineticTrack::Hit()`, which marks the G4Nucleon
 
   /// `G4KineticTrack::GetActualMass` - `sqrt(|the4Momentum.mag2()|)`.
   __host__ __device__ double actual_mass() const {
     return std::sqrt(std::fabs(momentum.e * momentum.e - g4gpu::mag2(momentum.v)));
   }
+};
+
+static_assert(sizeof(CascadeTrack) == 136, "1,280 of these are in every interaction slot (docs/RISK.md V167)");
+
+/// `decay_kinetic_tracks`' masses of the widths, for a list whose caller_tag is the index in the pool.
+struct TrackWidths {
+  const CascadeTrack* pool;
+  __host__ __device__ double operator()(int i) const { return pool[i].width_mass; }
 };
 
 /// What the cascade could not do.

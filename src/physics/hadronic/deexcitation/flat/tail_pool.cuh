@@ -66,10 +66,10 @@ struct TailCaps {
 /// `bic::flat::TailFallback`): every list the tail writes AFTER the record has moved on (the
 /// PreCompound and cascade products, the decay list, `SortResult`'s two) is at the slot's own
 /// capacity, so it refuses exactly when the slot tail would. The final state is the model's own
-/// (`kBicMaxSecondaries` 128, `kBlirMaxSecondaries` 168), so `copy_final_state` never counts an
+/// (`kBicMaxSecondaries` 128, `kBlirMaxSecondaries` 512), so `copy_final_state` never counts an
 /// overflow the slot's 856 would not.
 using BinaryTailCaps = TailCaps<16, 64, 64, 64, 64, bic::kSlotPrecoCap, bic::kSlotProductCap,
-                                bic::kCascadeMaxScratch, 1, 1, bic::kBicMaxSecondaries>;
+                                bic::kFlatMaxScratch, 1, 1, bic::kBicMaxSecondaries>;
 using IonTailCaps =
     TailCaps<16, 64, 64, 64, 64, bic::kSlotPrecoCap, bic::kSlotProductCap, bic::kCascadeMaxScratch,
              bic::kSlotSpectatorCap, bic::kSlotCascaderCap, bic::kBlirMaxSecondaries>;

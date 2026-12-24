@@ -246,7 +246,8 @@ __host__ __device__ inline bool void_decay_list(BicCascadeState& st, int list, R
       continue;
     }
     KineticDecayRefusal kref;
-    const int nd = kinetic_decay_one(void_decay_input(st.lists.pool[i]), daughters, rng, kref);
+    const int nd = kinetic_decay_one(void_decay_input(st.lists.pool[i]), daughters, rng, kref,
+                                     st.lists.pool[i].width_mass);
     void_fold_decay_refusal(kref, ref);
     if (nd == 0) { continue; }   // Geant4's NULL from `Decay()`: the parent stays in the list
     if (st.lists.n_pool + nd > st.lists.capacity) {
@@ -342,7 +343,7 @@ __host__ __device__ __noinline__ int fill_void_nucleus_products(BicCascadeState&
       } else {
         DecayTrack out[imr::kDecayMaxDaughters];
         KineticDecayRefusal kref;
-        const int nd = kinetic_decay_one(void_decay_input(pro), out, rng, kref);
+        const int nd = kinetic_decay_one(void_decay_input(pro), out, rng, kref, pro.width_mass);
         ++vr.n_late_decays;
         if (nd == 0) {
           // `lates->size()` on a null. See the file header.

@@ -1,7 +1,7 @@
 // One collision of two hadrons in the Binary cascade, replayed against a running Geant4 (docs/RISK.md V960).
 //
 // The oracle is ref/settings/nn_collisions.cc: 20,000 calls (times its second argument) of G4Scatterer::Scatter on given random numbers,
-// nucleons and pions of 0.02 to 12 GeV on nucleons. Built for 1150 this test wants 11.5.0's file, built for 1110 11.1.1's:
+// nucleons and pions of 0.02 to 12 GeV on nucleons, and 5,000 of the other mesons. Built for 1150 this test wants 11.5.0's file, built for 1110 11.1.1's:
 //   test_nn_collisions.exe [directory of nn_collisions.csv]
 //
 // Each must have Geant4's cross section, take as many random numbers and make the same particles, energies to 1e-9. Up to
@@ -27,6 +27,7 @@
 #include "physics/hadronic/bic/im_r/decay.cuh"
 #include "physics/hadronic/bic/im_r/resonance_fs.cuh"
 #include "physics/hadronic/bic/im_r/scatterer.cuh"
+#include "physics/hadronic/bic/kinetic_decay.cuh"
 
 using namespace g4gpu;
 namespace imr = g4gpu::bic::imr;
@@ -94,16 +95,16 @@ int main(int argc, char** argv) {
   std::map<std::pair<int, int>, imr::NNChannelBuffers> nucleons;
   std::map<std::pair<int, int>, imr::MesonBaryonBuffers> mesons;
   static char line[4096];
-  int n_cases = 0, n_differ = 0, n_high = 0;
+  int n_other = 0, n_other_met = 0, n_cases = 0, n_differ = 0, n_high = 0;
   double worst = 0.0, worst_sigma = 0.0;
   std::set<int> reached;
   if (!std::fgets(line, sizeof line, f)) { line[0] = 0; }
   while (std::fgets(line, sizeof line, f)) {
     int id = 0, a = 0, b = 0, n = 0, at = 0;
-    double ekin = 0.0, sigma = 0.0;
+    double ekin = 0.0, sigma = 0.0, ma = 0.0;
     unsigned long long seed = 0;
     long draws = 0;
-    if (std::sscanf(line, "%d,%d,%d,%lf,%llu,%lf,%ld,%d%n", &id, &a, &b, &ekin, &seed, &sigma, &draws, &n, &at) != 8) { continue; }
+    if (std::sscanf(line, "%d,%d,%d,%lf,%lf,%llu,%lf,%ld,%d%n", &id, &a, &b, &ma, &ekin, &seed, &sigma, &draws, &n, &at) != 9) { continue; }
     std::vector<double> made;
     for (const char* p = line + at; *p == ',';) {
       char* end = nullptr;
@@ -111,7 +112,7 @@ int main(int argc, char** argv) {
       p = end;
     }
     ++n_cases;
-    const double ma = mass_of(a), mb = mass_of(b), e = ekin + ma;
+    const double mb = mass_of(b), e = ekin + ma;
     const deex::Vec3d pb{37.0, -29.0, 19.0};
     const imr::LorentzVector qa(deex::Vec3d{0.0, 0.0, std::sqrt(e * e - ma * ma)}, e);
     const imr::LorentzVector qb(pb, std::sqrt(mag2(pb) + mb * mb));
@@ -128,6 +129,12 @@ int main(int argc, char** argv) {
       fs = imr::nn_scatter_final_state(chans, n_chan, a, b, qa, qb, ma, mb, ma, mb, mp, mn, mpi, buf, rng, ref);
       if (fs.concrete >= 0) { reached.insert(fs.concrete); }
       if ((qa + qb).mag() > 3500.0) { ++n_high; }
+    } else if (imr::is_other_meson(a)) {
+      const double pole = imr::decay_species_mass()[imr::decay_species_index(a)];
+      mine = imr::scatterer_cross_section(a, b, qa, qb, ma, mb, pole, mb, ref);
+      if (mine > 0.0) { fs = imr::other_meson_final_state(a, b, qa, qb, ma, mb, pole, mb, rng, ref); }
+      ++n_other;
+      if (fs.n == 2) { ++n_other_met; }
     } else {
       imr::MesonBaryonBuffers& buf = mesons[{a, b}];
       imr::AnnihRefusal bad;
@@ -151,14 +158,73 @@ int main(int argc, char** argv) {
     }
   }
   std::fclose(f);
-  char text[200];
-  std::snprintf(text, sizeof text, "%d, %d of nucleons above sqrt(s) 3.5 GeV; %d of the %d channels were chosen", n_cases, n_high,
-                static_cast<int>(reached.size()), n_chan);
-  check(n_cases >= 20000 && n_high >= 3000 && reached.size() >= 280, "collisions: ", text);
+  char text[240];
+  std::snprintf(text, sizeof text, "%d, %d of nucleons above sqrt(s) 3.5 GeV; %d of the %d channels were chosen; %d of %d other mesons scattered", n_cases, n_high,
+                static_cast<int>(reached.size()), n_chan, n_other_met, n_other);
+  check(n_cases >= 20000 && n_high >= 3000 && reached.size() >= 280 && n_other_met >= 2000, "collisions: ", text);
   std::snprintf(text, sizeof text, "%d, energies within %.1e", n_differ, worst);
   check(n_differ == 0 && worst < 1e-9, "other than Geant4's: ", text);
   std::snprintf(text, sizeof text, "%.1e", worst_sigma);
   check(worst_sigma < 1e-11, "cross sections within ", text);
+
+  // One resonance, decayed to the end
+  f = std::fopen((dir + "/resonance_decays.csv").c_str(), "r");
+  if (!f) {
+    std::printf("FAIL: no %s/resonance_decays.csv\n", dir.c_str());
+    return 1;
+  }
+  int n_decays = 0, n_unknown = 0, n_bad = 0;
+  double worst_decay = 0.0;
+  std::map<int, int> bad;
+  std::set<int> species;
+  if (!std::fgets(line, sizeof line, f)) { line[0] = 0; }
+  while (std::fgets(line, sizeof line, f)) {
+    int id = 0, pdg = 0, n = 0, at = 0;
+    double mass = 0.0, pz = 0.0;
+    unsigned long long seed = 0;
+    long draws = 0;
+    if (std::sscanf(line, "%d,%d,%lf,%lf,%llu,%ld,%d%n", &id, &pdg, &mass, &pz, &seed, &draws, &n, &at) != 7) { continue; }
+    if (!bic::kinetic_decay_knows(pdg)) { ++n_unknown; continue; }
+    std::vector<double> made;
+    for (const char* p = line + at; *p == ',';) {
+      char* end = nullptr;
+      made.push_back(std::strtod(p + 1, &end));
+      p = end;
+    }
+    ++n_decays;
+    species.insert(pdg);
+    bic::DecayTrack tracks[64];
+    tracks[0].pdg = pdg;
+    tracks[0].momentum = imr::LorentzVector(deex::Vec3d{0.0, 0.0, pz}, std::sqrt(pz * pz + mass * mass));
+    SplitMixRng rng;
+    rng.state = seed;
+    bic::KineticDecayRefusal ref;
+    int m = 1;
+    bic::decay_kinetic_tracks(tracks, m, 64, rng, ref);
+    bool same = !ref.any() && m == n && rng.count == draws;
+    for (int j = 0; same && j < n; ++j) { same = tracks[j].pdg == static_cast<int>(made[2 * j]); }
+    if (same) {
+      double off = 0.0;
+      for (int j = 0; j < n; ++j) { off = std::max(off, std::fabs(tracks[j].momentum.e - made[2 * j + 1]) / made[2 * j + 1]); }
+      worst_decay = std::max(worst_decay, off);
+      if (off < 1e-9) { continue; }
+    }
+    ++bad[pdg];
+    if (++n_bad <= 12) {
+      std::printf("  decay %d: %d of %.6g MeV, %ld random numbers for %ld, refused %d, made", id, pdg, mass, rng.count, draws, ref.any());
+      for (int j = 0; j < m; ++j) { std::printf(" %d", tracks[j].pdg); }
+      std::printf(" for");
+      for (std::size_t j = 0; j < made.size(); j += 2) { std::printf(" %d", static_cast<int>(made[j])); }
+      std::printf("\n");
+    }
+  }
+  std::fclose(f);
+  for (const auto& b : bad) { std::printf("  %d: %d differ\n", b.first, b.second); }
+  std::snprintf(text, sizeof text, "%d of %d species (%d of species the cascade cannot make are left out)", n_decays,
+                static_cast<int>(species.size()), n_unknown);
+  check(n_decays >= 5000 && species.size() >= 60, "decays: ", text);
+  std::snprintf(text, sizeof text, "%d, energies within %.1e", n_bad, worst_decay);
+  check(n_bad == 0, "other than Geant4's: ", text);
   std::printf("%s test_nn_collisions, physics %d\n", fails ? "FAIL" : "PASS", G4GPU_G4_PHYSICS);
   return fails ? 1 : 0;
 }

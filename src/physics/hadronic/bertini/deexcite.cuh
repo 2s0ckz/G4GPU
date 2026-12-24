@@ -135,7 +135,7 @@ __host__ __device__ inline DeexTarget deex_target_data(const deex::Fragment& f) 
 /// fragment handed on from one module to the next carries no memory of how it was excited.
 __host__ __device__ inline deex::Fragment deex_make_fragment(const LV& mom, int a, int z,
                                                              double ex_MeV) {
-  const double mass = inucl_nuclei_mass(a, z) + ex_MeV * 0.001;
+  const double mass = inucl_nuclei_mass(a, z) + ex_MeV / 1000.0;
   const LV m = lv_set_vect_m(mom.v, mass);
   deex::Fragment f;
   f.set_za_and_momentum(LV(m.v * 1000.0, m.e * 1000.0), z, a);
@@ -320,7 +320,7 @@ __host__ __device__ inline void bang_deexcite(const deex::Fragment& target,
   }
   const Vec3d to_lab = t.pex.boost_vector();
 
-  double etot = (t.eexs - inucl_binding_energy(t.a, t.z)) * 0.001;
+  double etot = (t.eexs - inucl_binding_energy(t.a, t.z)) / 1000.0;
   if (etot < 0.0) { etot = 0.0; }
 
   const int n = bang_generate_in_scm(etot, t.a, t.z, ws.bang_modules, ws.bang_momenta, rng);
@@ -572,7 +572,7 @@ __host__ __device__ inline void noneq_deexcite(const deex::Fragment& target,
               }
               if (itry == itry_max || eexs_new < 0.0) { icase = 0; continue; }
 
-              epart *= 0.001;             // MeV -> GeV
+              epart /= 1000.0;           // MeV -> GeV
               const double mass = inucl_particle_mass(ptype);
               const double pmod = std::sqrt(epart * (2.0 * mass + epart));
               LV mom = inucl_with_random_angles(pmod, mass, rng);
@@ -886,8 +886,8 @@ __host__ __device__ inline int fission_deexcite(const deex::Fragment& target,
     a2 = t.a - a1;
     const double x3 = 1.0 / inucl_cbrt_int(a1);
     const double x4 = 1.0 / inucl_cbrt_int(a2);
-    // G4lrint is a round-to-nearest, and the `- 1.` is applied BEFORE it.
-    int z1 = int(std::floor(fission_zopt(a1, a2, t.z, x3, x4, r12) - 1.0 + 0.5));
+    // G4lrint is std::lrint: a half goes to the EVEN number. The two halves of an even nucleus with an odd charge meet it (docs/RISK.md V964).
+    int z1 = int(std::rint(fission_zopt(a1, a2, t.z, x3, x4, r12) - 1.0));
     int z2 = t.z - z1;
     double edef1[2];
     double vpot = 0.0, vcoul = 0.0;
@@ -1168,7 +1168,7 @@ __host__ __device__ inline bool eq_deexcite_one(const deex::Fragment& target,
         if (itry == itry_max) { try_again = false; break; }
 
         if (s < t.eexs) {
-          s *= 0.001;                        // MeV -> GeV
+          s /= 1000.0;                      // MeV -> GeV
           LV mom = inucl_with_random_angles(s, 0.0, rng);
           mom = lc_back_to_the_lab(to_nuclei_rest, mom);
           t.pex -= mom;
@@ -1213,7 +1213,7 @@ __host__ __device__ inline bool eq_deexcite_one(const deex::Fragment& target,
           }
 
           if (s > v[icase] && s < t.eexs) {
-            s *= 0.001;                       // MeV -> GeV
+            s /= 1000.0;                     // MeV -> GeV
             if (icase < 2) {
               const int ptype = 2 - icase;    // icase 0 -> neutron (2), 1 -> proton (1)
               const double mass = inucl_particle_mass(ptype);

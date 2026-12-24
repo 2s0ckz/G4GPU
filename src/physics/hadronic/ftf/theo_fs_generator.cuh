@@ -565,12 +565,14 @@ __host__ __device__ __noinline__ bool ftf_decay_kinetic_tracks(
     d.position = t.position;
     d.formation_time = t.formation_time;
     d.creator_model_id = t.creator_model_id;
+    d.caller_tag = i;  // the hadron of the strings it is: `width_mass` is by that index
     ws->decay_list[i] = d;
   }
   const int n_before = ws->n_tracks;
   int n = n_before;
   ws->report.decay = bic::KineticDecayRefusal();
-  bic::decay_kinetic_tracks(ws->decay_list, n, kT, rng, ws->report.decay);
+  // The partial widths of a string's resonance are those of the mass it was made with (`width_mass`), its daughters' of their own.
+  bic::decay_kinetic_tracks(ws->decay_list, n, kT, rng, ws->report.decay, [ws](int i) { return ws->strings.width_mass[i]; });
 
   // 2. Everything the engine reports except `unknown_species`. See the enumerator's note: that
   // one flag is set for any code the table lacks, and the codes FTFP produces in that class -

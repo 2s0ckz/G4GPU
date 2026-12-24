@@ -138,11 +138,12 @@ template <typename Rng>
 __host__ __device__ inline double kinetic_decay_residual_lifetime(int pdg,
                                                                   const imr::LorentzVector& p,
                                                                   Rng& rng,
-                                                                  KineticDecayRefusal& ref) {
+                                                                  KineticDecayRefusal& ref,
+                                                                  double width_mass = 0.0) {
   const double actual_mass = std::sqrt(std::fabs(p.e * p.e - g4gpu::mag2(p.v)));
   double widths[kKineticDecayMaxChannels];
   imr::DecayRefusal dref;
-  const int n = imr::kinetic_track_actual_widths(pdg, actual_mass, widths,
+  const int n = imr::kinetic_track_actual_widths(pdg, width_mass > 0.0 ? width_mass : actual_mass, widths,
                                                  kKineticDecayMaxChannels, dref);
   if (n < 0) {
     ref.unknown_species = dref.unknown_species;
@@ -161,12 +162,13 @@ __host__ __device__ inline double kinetic_decay_residual_lifetime(int pdg,
 /// have room for `kDecayMaxDaughters`; returns the number of products, or 0 for Geant4's NULL.
 template <typename Rng>
 __host__ __device__ inline int kinetic_decay_one(const DecayTrack& track, DecayTrack* out,
-                                                 Rng& rng, KineticDecayRefusal& ref) {
+                                                 Rng& rng, KineticDecayRefusal& ref,
+                                                 double width_mass = 0.0) {
   const imr::LorentzVector& p = track.momentum;
   const double actual_mass = std::sqrt(std::fabs(p.e * p.e - g4gpu::mag2(p.v)));
   double widths[kKineticDecayMaxChannels];
   imr::DecayRefusal dref;
-  const int n = imr::kinetic_track_actual_widths(track.pdg, actual_mass, widths,
+  const int n = imr::kinetic_track_actual_widths(track.pdg, width_mass > 0.0 ? width_mass : actual_mass, widths,
                                                  kKineticDecayMaxChannels, dref);
   if (n < 0) {
     ref.unknown_species = dref.unknown_species;
@@ -218,9 +220,16 @@ __host__ __device__ inline int kinetic_decay_one(const DecayTrack& track, DecayT
 /// (docs/RISK.md V151).
 ///
 /// `n` is updated in place and the return is the new length.
-template <typename Rng>
+/// The default of `width_mass`, which gives the mass that a track's decay widths belong to (CascadeTrack::width_mass) from its
+/// `caller_tag`: 0, the widths of the mass it has.
+struct OwnWidths {
+  __host__ __device__ double operator()(int) const { return 0.0; }
+};
+
+template <typename Rng, typename WidthMass = OwnWidths>
 __host__ __device__ inline int decay_kinetic_tracks(DecayTrack* tracks, int& n, int capacity,
-                                                    Rng& rng, KineticDecayRefusal& ref) {
+                                                    Rng& rng, KineticDecayRefusal& ref,
+                                                    const WidthMass& width_mass = {}) {
   // A decayed parent's slot is marked by `pdg = 0`, which is Geant4's `(*tracks)[i] = nullptr`.
   // No real track carries code 0, and marking in place means there is no auxiliary array and so
   // no second capacity to get wrong.
@@ -234,7 +243,8 @@ __host__ __device__ inline int decay_kinetic_tracks(DecayTrack* tracks, int& n, 
       }
       continue;
     }
-    const int nd = kinetic_decay_one(tracks[i], daughters, rng, ref);
+    const int nd = kinetic_decay_one(tracks[i], daughters, rng, ref,
+                                     tracks[i].caller_tag >= 0 ? width_mass(tracks[i].caller_tag) : 0.0);
     if (nd == 0) { continue; }  // Geant4's NULL: the parent stays in the list
     if (n + nd > capacity) {
       ref.list_full = true;

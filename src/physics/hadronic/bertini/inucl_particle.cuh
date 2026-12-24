@@ -385,7 +385,9 @@ __host__ __device__ inline double inucl_binding_energy(int a, int z) {
 /// the AME12 table with Geant4's own formula fallback. `(0, 0)` is G4InuclNuclei's "dummy
 /// without definition" case and returns 0 here as GetNuclearMass does.
 __host__ __device__ inline double inucl_nuclei_mass(int a, int z, double exc_MeV = 0.0) {
-  return (deex::nuclear_mass(a, z) + exc_MeV) * 0.001;
+  // Divided and not multiplied by 0.001, which is one last digit off for some nuclei. For two neutrons that digit decides whether they part
+  // with a random direction or together (docs/RISK.md V965). CLHEP's vectors do multiply.
+  return (deex::nuclear_mass(a, z) + exc_MeV) / 1000.0;
 }
 
 /// G4InuclSpecialFunctions::bindingEnergyAsymptotic - the smooth liquid-drop formula, used only
@@ -639,8 +641,12 @@ constexpr double kInuclEnergyMRA2 = 1.0e-10;
 /// conserved due to binding energy" beside its only call: the three nucleons that went in had
 /// more mass between them than the triton that comes out, and the difference is discarded here,
 /// not accounted anywhere.
+///
+/// @p mass_gev is the mass the particle has NOW and @p dynamical_mass_gev what it has afterwards: within the 10 keV of `setMomentum`
+/// it takes the four-vector's, and leaves the model with that (docs/RISK.md V963).
 __host__ __device__ inline LV inucl_store_momentum_mass(const LV& mom, double mass_gev,
-                                                        double* stored_ekin_gev = nullptr) {
+                                                        double* stored_ekin_gev = nullptr,
+                                                        double* dynamical_mass_gev = nullptr) {
   const Vec3d p{mom.v.x * 1000.0, mom.v.y * 1000.0, mom.v.z * 1000.0};
   const double t = mom.e * 1000.0;
   const double pmod2 = g4gpu::mag2(p);
@@ -666,7 +672,8 @@ __host__ __device__ inline LV inucl_store_momentum_mass(const LV& mom, double ma
       ekin = pmod2 / (std::sqrt(pmod2 + dyn * dyn) + dyn);
     }
   }
-  if (stored_ekin_gev != nullptr) { *stored_ekin_gev = ekin * 0.001; }
+  if (stored_ekin_gev != nullptr) { *stored_ekin_gev = ekin / 1000.0; }
+  if (dynamical_mass_gev != nullptr) { *dynamical_mass_gev = dyn / 1000.0; }
   const double pm = std::sqrt(ekin * ekin + 2.0 * dyn * ekin);
   return LV(Vec3d{dir.x * pm * 0.001, dir.y * pm * 0.001, dir.z * pm * 0.001},
             (ekin + dyn) * 0.001);

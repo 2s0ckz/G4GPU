@@ -24744,6 +24744,133 @@ Size: 2 of the 8,000 reactions; on 11.5.0, whose cascade is the same, 6 of 40,00
 
 **Not in it:** the antiproton's and the Sigmas' fields were in no event; they are transcribed and unproven.
 
+### V970: a string's short-lived hadron decayed with the widths of its new mass; 12,000 whole calls of FTFP are Geant4's but for its own last digits (P62)
+
+`ref/settings/dump_ftfp.cc` calls G4TheoFSGenerator::ApplyYourself of a running 11.1.1 on given random numbers: nucleons, pions, kaons, hyperons, ions and
+their antiparticles to 150 GeV on H to Pb, and 2,000 antibaryons and antinuclei at rest. `test_ftfp_calls` replays each.
+
+**The fault.** G4KineticTrack computes the partial widths of the decay channels when it is made, from its definition's mass. G4ExcitedStringDecay then gives a short-lived
+hadron a mass of its own by Set4Momentum, which leaves the widths. The engine took the widths of the new mass, so a Delta, Sigma*, rho or K* of a string chose its decay
+channel by other shares. `StringsWorkspace::width_mass` keeps the first mass. FTFP's workspace: 677,936 bytes where it was 671,280 (without ions 462,208 for 458,112).
+
+**The rest is noise, and Geant4 has the same.** FTFP turns the last two hadrons of a string by the azimuth of a momentum whose transverse part is rounding only
+(G4LundStringFragmentation::SplitLast), and that angle decides later what the nucleus captures. dump_ftfp repeats the 10,000 calls in flight with the beam moved by
+1 to 89 last digits, 20 times:
+
+| another event than 11.1.1's, of 10,000 calls in flight | |
+|---|--:|
+| 11.1.1 with the beam moved, mean of 20 | 445 +- 12 |
+| 11.1.1 compiled with another rounding (AVX2, fused) | 480 |
+| the engine | 425 |
+| the engine, where none of the 20 moves changes 11.1.1 | 4; one more move of 11.1.1 finds 3.8 |
+| **the same before the repair** | **34** |
+
+At rest 4 of 2,000. Three calls (triton and He3 beams) were a tie by algebra, which nucleon of three G4Fancy3DNucleus::ReduceSum turns round; broken the other way they are Geant4's.
+In the 11,571 equal events every kind of particle agrees. The energy differs by 0.003 MeV on average: an eta of an eta' decay may be up to 3 keV off its
+table mass, and the transport puts it back.
+
+**Size:** 0.3% of the calls get another decay. No cross section and no energy: no dose can show it and none was run.
+
+**Broken:** with the widths of the new mass 34 calls differ where Geant4 never changes, for 4.
+
+### V966: 51 floating levels without transitions decay by the continuum in 11.1.1 (P62)
+
+G4PhotonEvaporation looks at a floating level's neighbour of the same energy only if the level has its object, and G4LevelReader makes none for a level without transitions
+that is not stable. 51 levels of 44 nuclides. The engine went to the neighbour and could make a conversion electron where 11.1.1 has only a photon: 1 of 10,000 calls, Ir188.
+11.5.0 makes the object, and the 1150 engine was right. **Broken:** without it 1 call differs, that one.
+
+### V965: a mass times 0.001 is not a mass divided by 1000 (P62)
+
+Geant4's `mass*MeV/GeV` divides. The product with 0.001 has another last digit for some nuclei. For two neutrons left over that digit decides: the mass of the pair is above two
+neutrons' by a digit or it is not, and only then do they part in a random direction. Every pi- at rest on deuterium that made a pi0 was another event (4 of 7). CLHEP's vectors do multiply
+by 1/1000, and so does the engine there. One momentum in 10^16; the bound of `test_bertini_cascade` on a small excitation counts digits of the rest energy now.
+
+**Broken:** with the product 4 of 10,000 calls are other events, all pi- at rest on deuterium.
+
+### V964: the fission of a nucleus of odd charge into two equal masses took the other charge (P62)
+
+G4lrint is std::lrint: a half goes to the even number. The engine's Bertini fissioner had floor(x + 0.5). An even mass number and an odd charge begin their list of 50 ways
+to part with two equal halves and exactly x.5 protons: the first way got one proton more than Geant4's when the even number is below. The search for the shape goes on from the
+way before, so all fifty may move. 2 of the 10,000 calls, both on Pb208.
+
+**Size:** rare, and in Bertini's own evaporators only: photons, kaons, hyperons and captured muons on heavy nuclei. No dose run.
+
+**Broken:** with floor(x + 0.5) 2 calls differ.
+
+### V963: 10,000 whole Bertini cascades of 11.1.1 and 10,000 of 11.5.0 are the engine's; light ions of the precompound model had the wrong place, masses lost 10 keV (P62)
+
+`ref/settings/dump_bert.cc` calls G4CascadeInterface::ApplyYourself on given random numbers: p, n, the pions, kaons, photon and the seven hyperons, at rest to 10 GeV, on
+hydrogen to Pb208, half with Bertini's own evaporators and half with the precompound model. `test_bert_calls` replays each.
+
+| | calls | secondaries | another event |
+|---|--:|--:|--:|
+| 1110 against 11.1.1 | 10,000 | 111,334 | none |
+| 1150 against 11.5.0 | 10,000 | 110,273 | none |
+
+Momenta to 1e-9 of the event's largest energy, but for 64 and 62 calls further off by up to 1e-3: there the beam's last digit moves the engine's own momenta as far (loops of
+thousands of tries by a slow hyperon). 2 and 1 calls are Geant4's only after a last-digit move, and one Omega- of 5.7 MeV makes another event at every second last digit.
+
+Even before the repairs the engine drew as many random numbers as 11.1.1 in every call. **Two faults, both in main's engine:**
+
+1. d, t, He3 and alpha of the precompound de-excitation. G4CollisionOutput gives each a type code and lists it with the particles; the engine listed it with the nuclei. The
+   order of the products changed, and what `setOnShell` moves to balance energy and momentum. 2,550 of the 10,000 calls.
+2. G4InuclParticle holds a G4DynamicParticle, whose mass may leave the definition's by up to 10 keV when a momentum is set. The engine forgot that mass at each
+   step. 919 calls differed by 1e-9 to 3e-6. `OutgoingParticle::mass` keeps it (5,888 bytes a slot: 1,702,280; 1,749,392 at 1150).
+
+**Broken:** in the 1150 engine, without 2, 173 calls differ by more than 1e-9.
+
+**Size:** the order of the products, momenta by 1e-6 of the largest energy. No cross section, number or kind of particle: no dose can show it and none was run.
+
+### V962: one reaction in six of Fe56 above 1 GeV/n was refused for having more than 168 products; 512 fit now (P62)
+
+V235 read 168 off Geant4's own iron on iron at 1 GeV/n. QBBC gives the light-ion reaction every ion up to 6 GeV/n and every target. 6,000 of Geant4's own reactions at 1 to 6 GeV/n
+(ref/version_diff/dump_blir.cc's program with other beams) say how many products there are:
+
+| projectile, on Fe56, I127, W184, Pb208 | reactions | with more than 168 | most in one |
+|---|--:|--:|--:|
+| C12 | 3,035 | 21 (0.7%) | 204 |
+| O16 | 1,442 | 31 (2%) | 215 |
+| Fe56 | 1,523 | 271 (18%) | 319 |
+
+A refused reaction ends as `kBinaryRefused`: counted, and its products lost. Three lists were too short:
+
+1. `kBlirMaxSecondaries`, 168 to 512: what the reaction returns.
+2. `kCascadeMaxScratch`, 256 to 512: the lists of one cascade, among them the decay's, where a refused daughter ended the reaction.
+3. The pool of 1,024 tracks. The last decays wrote every survivor into a new entry, up to 280 of them. A survivor keeps its own now.
+
+Cost: 78,720 bytes a slot (1,696,392; 1,743,496 at 1150) and 50,112 a tail entry of the ion drain, about 105 MB of the card with 688 slots and 1,024 entries.
+The replay of the 13,000 other calls prints the same as before.
+
+**In the sweep** (docs/sweep/p27/rerun): a refused ion stops and its kinetic energy is deposited where it is. Two of the rows with ions have such refusals, both with lead in the
+trapezoid behind water: Fe56 of 1 GeV/n 270 in 100,000 events, 50 MeV an event of 10,900, **at most 0.46% of the dose too much**; Si28 of 1 GeV/n 83 in 200,000, 0.12%. The rows stand at
+-0.75% and -0.18% with 1% of error. None in water, bone, air, aluminium or polyethylene, none at 10 GeV/n (FTFP has it). No row has iron of 2 to 6 GeV/n on something heavy, where
+it would be worst.
+
+**Cheaper, not done:** the light-ion reaction could write into the slot's own final state, which has 856 places, instead of `blir_fs`: 41 kB a slot and an entry less.
+
+**Not refused any more, and right:** 700 of C12, O16 and Fe56 on Fe56 to Pb208 at 1 to 6 GeV/n, 54,119 products, up to 285 in one: none refused, none different from
+11.5.0's, momenta to 8e-10 of the event's largest. Another 1,000 like them are in `test_blir_1150`'s standing set. Without 2 one of 203 was refused, without 3 three of 700.
+
+### V961: a rho, omega or K* of more than 2 GeV/c never scattered on a nucleon, and a scattered one had the wrong widths; 25,000 collisions and 11,340 decays are Geant4's now (P62)
+
+G4CollisionMesonBaryon has two halves. One makes resonances and is for pions. The other, G4CollisionMesonBaryonElastic, takes any meson of two partons on a
+nucleon, with the cross section of G4XPDGElastic, which begins at 2 GeV/c: at 1 GeV 7.4 mb for an f2 and 3.8 for a K*0 on a proton. The engine
+had both halves for pions and nothing for the others, and said so nowhere. The cascade makes them: nucleon resonances decay to rho, omega, eta and K.
+
+**Two faults.** (1) No collision: `is_other_meson` and `other_meson_cross_section` (`im_r/collision_meson.cuh`) have it now, made on demand and not as a table per meson.
+(2) Found after (1): G4KineticTrack computes its decay widths when it is made, and a copy takes them over. The elastic collision copies the track and gives it
+the mass of the definition, so a rho born with 766.70 MeV goes on with 775.11 MeV and the widths of 766.70. `CascadeTrack::width_mass` keeps that mass;
+the slot is not larger (two members moved into padding).
+
+**Shown by** `ref/settings/nn_collisions.cc` and `test_nn_collisions`: 5,000 collisions of rho, omega, eta, eta', phi, K, K*, f2, a2 beside V960's 20,000, 3,718
+scattered, none different; and 40,000 decays of G4DecayKineticTracks on given random numbers, 11,340 of 95 species the cascade can make, none different,
+energies to 5e-14 (the others the cascade never makes). In whole reactions: two of 1,000 light-ion calls above 1.5 GeV/n were another reaction by (1), and one of those
+two was 1.2e-6 off in its momenta by (2).
+
+**Broken:** without (1) 1,253 of the 5,000 collisions differ. Without (2) 8 of 14,000 whole light-ion reactions, by 1.2e-6 of the largest energy at most.
+
+**Size.** Not in 14,000 calls of the Binary cascade below 1.5 GeV nor in 12,000 of light ions below 1.5 GeV/n; 2 of 1,000 above. No dose can show it; none was run.
+
 ### V960: the heaviest nucleon resonances beside a Delta were never made in the Binary cascade; 20,000 single collisions are Geant4's now (P62)
 
 `ref/settings/nn_collisions.cc` calls G4Scatterer::Scatter of a running 11.1.1 with given random numbers: nucleons and pions of 0.02 to 12 GeV on

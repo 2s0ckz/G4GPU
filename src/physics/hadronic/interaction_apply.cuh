@@ -189,9 +189,10 @@ struct InteractionSlot {
 /// beside the 86,016-byte device stack. docs/RISK.md V257 took it to 1,617,672 (+51,200, the
 /// `bic_scratch` above): a slot and FTFP's workspace 2,288,928 bytes, the default 128 slots
 /// 293.0 MB (279.4 MiB, as `Upload` prints it), paid once per slot instead of once per resident
-/// thread of the card on the stack. A change to any array here fails the build until this
+/// thread of the card on the stack. docs/RISK.md V962: 1,696,392, +27,520 for `blir_fs` at 512 and +51,200 for `bic_scratch`'s
+/// lists of 512. V963: 1,702,280, +5,888 for the mass of each of Bertini's particles. A change to any array here fails the build until this
 /// number, the comment and docs/RISK.md move together.
-static_assert(sizeof(InteractionSlot<double>) == 1617672,
+static_assert(sizeof(InteractionSlot<double>) == 1702280,
               "InteractionSlot<double> changed size - update this pin, its comment and the "
               "slot budget in docs/RISK.md (V234-V237) together. docs/RISK.md V167.");
 

@@ -287,7 +287,9 @@ __host__ __device__ inline GammaEmission generate_gamma(PhotonEvaporationState& 
     is_discrete = (std::fabs(elevel - eexc) < tolerance);
     if (is_discrete && s.level_index > 0) {
       ntrans = data::level_ntrans(lt, m, s.level_index);
-      if (data::level_floating(lt, m, s.level_index) > 0 && ntrans == 0 &&
+      // 11.1.1 looks at the level below only from a level that has its object, and a level without transitions has one only if it is stable: 51
+      // floating levels of 44 nuclides decay by the continuum instead (docs/RISK.md V966).
+      if (lt.levels[lt.managers[m].level_offset + s.level_index].has_level && data::level_floating(lt, m, s.level_index) > 0 && ntrans == 0 &&
           std::fabs(elevel - data::level_energy(lt, m, s.level_index - 1)) < tolerance) {
         const int prev = s.level_index - 1;
         if (data::level_ntrans(lt, m, prev) > 0) {

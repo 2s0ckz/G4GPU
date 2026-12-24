@@ -81,7 +81,7 @@ struct IonPolicy {
   }
 
   // ---- P41 (docs/RISK.md V325, V327): the tail pool. The light-ion arm's products (85 at most,
-  // V680/V325) and `SortResult`'s two lists at 256; the final state 168 = the model's own
+  // V680/V325) and `SortResult`'s two lists at 256; the final state is the model's own
   // `BlirFinalState`, so `copy_final_state` never counts an overflow the slot would not.
   using TailCaps = deex::flat::IonTailCaps;
   using Tail = deex::flat::TailEntry<TailCaps, bic::BlirFinalState>;
