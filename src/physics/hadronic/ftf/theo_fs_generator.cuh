@@ -672,9 +672,20 @@ __host__ __device__ __noinline__ preco::NuclNuclResiduals ftf_propagate_nucl_nuc
 /// A list of tracks, as `G4HadFinalState` secondaries.
 ///
 /// `time = max(GetFormationTime(), 0)` and the primary's global time is added by the process,
-/// not here. The mass is the PDG one when the table has the code, because that is what the
-/// G4ReactionProduct the interface builds carries; a deuteron out of `MakeCoalescence` is not
-/// in `data/ftf_hadrons.hh` and falls back to its own invariant mass.
+/// not here.
+///
+/// The product is made as G4TheoFSGenerator.cc:264-269 makes it: `new G4DynamicParticle(def,
+/// totalEnergy, momentum)`, G4DynamicParticle.cc:132-175, which `capture::set_four_momentum`
+/// transcribes. Until P64 this wrote `ekin = E - m_PDG` with a direction of its own, and the
+/// constructor's `if (pModule2 > 0.0)` was not there - which matters because it is all that stands
+/// between a Geant4 run and a NaN: `Create3QuarkAntiQuarkStrings` leaves its rejection loop
+/// through `continue` when a uniform is within ~7e-9 of 1, with alfa = beta = 0 and a 0/0 in the
+/// string momenta (annihilation.cuh says where), and the comparison of a NaN is false. So
+/// Geant4's hadron comes out AT REST, along +x, and the port's came out with a NaN kinetic energy
+/// that reached the dose. docs/RISK.md V1120.
+///
+/// The definition's mass is the PDG one when the table has the code; a deuteron out of
+/// `MakeCoalescence` is not in `data/ftf_hadrons.hh` and takes the ion table's.
 ///
 /// Both callers want the same three lines. `G4GeneratorPrecompoundInterface` fills its
 /// `G4ReactionProduct` with `SetDefinition`/`SetMomentum`/`SetTotalEnergy`, and
@@ -693,19 +704,14 @@ __host__ __device__ inline void ftf_emit_tracks(const preco::CascadeTrack* track
     s.z = 0;
     s.a = 0;
     // An ION - the 1000-attempt fallback's primary, or a deuteron out of `MakeCoalescence` - has
-    // no hadron-table row, so its mass is its own invariant mass and its (Z, A) go out with it.
-    s.mass = static_cast<real_t>((d != nullptr) ? d->mass : t.momentum.mag());
+    // no hadron-table row, so its mass is the ion table's and its (Z, A) go out with it.
+    double def_mass = (d != nullptr) ? d->mass : t.momentum.mag();
     if (d == nullptr && t.pdg > 1000000000) {
       s.z = (t.pdg / 10000) % 1000;
       s.a = (t.pdg / 10) % 1000;
+      def_mass = deex::nuclear_mass(s.a, s.z);
     }
-    s.kin_energy = static_cast<real_t>(t.momentum.e) - s.mass;
-    const double p = std::sqrt(g4gpu::mag2(t.momentum.v));
-    s.direction = (p > 0.0)
-                      ? Vec3<real_t>{static_cast<real_t>(t.momentum.v.x / p),
-                                     static_cast<real_t>(t.momentum.v.y / p),
-                                     static_cast<real_t>(t.momentum.v.z / p)}
-                      : Vec3<real_t>{real_t(0), real_t(0), real_t(1)};
+    g4gpu::physics::hadronic::capture::set_four_momentum(s, t.momentum, def_mass);
     s.time = static_cast<real_t>((t.formation_time > 0.0) ? t.formation_time : 0.0);
     s.creator_model_id = t.creator_model_id;
     if (!out.add_secondary(s)) { ws->report.secondary_overflow = true; }

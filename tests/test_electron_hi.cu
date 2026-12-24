@@ -903,13 +903,9 @@ int main() {
         }
         std::printf("  at exactly 100 MeV Geant4's msc model is URBAN: worst %.4f%% over %d "
                     "rows  %s\n", 100 * uworst, un, uwhere.c_str());
-        // A recorded measurement and not a tolerance: the port's Urban table is a 240-point
-        // LINEAR grid from 1 keV where Geant4's is 43 points from 100 eV with a spline, so the
-        // two disagree by their interpolation even where the model agrees exactly
-        // (tests/test_urban_general.cu, 41,952 points at 6.7e-16). docs/RISK.md V80. What this
-        // row establishes is which MODEL answers at the boundary, and a WentzelVI answer would
-        // be 5% away rather than a fraction of a per cent.
-        if (un == 0 || uworst > 0.01) {
+        // 100 MeV is the last node of both, so the row agrees to rounding. A WentzelVI answer would
+        // be 5% away. tests/test_msc.cu holds the table between its nodes (docs/RISK.md V80, V922).
+        if (un == 0 || uworst > 1e-9) {
           std::printf("  FAIL: the 100 MeV msc row is not Urban's, %d rows, worst %.4f%%\n", un,
                       100 * uworst);
           ++fails;

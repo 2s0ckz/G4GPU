@@ -23,6 +23,7 @@
 #include "host/neutron_upload.cuh"
 #include "host/element_selectors_upload.cuh"  // P52
 #include "host/hadron_lambda_upload.cuh"  // P52
+#include "host/nonfinite.cuh"  // P64
 #include "host/lepton_lambda_upload.cuh"  // P44
 #include "host/pe_upload.cuh"
 // P15's interaction pool as the host sees it: declared types, sizes, a builder - and no model
@@ -37,12 +38,19 @@
 
 namespace g4gpu::host {
 
+/// What `rng_stream_ended` (core/rng.cuh) comes back as: the one assertion in a kernel of src/.
+inline constexpr cudaError_t kRngStreamError = cudaErrorAssert;
+
 #define G4GPU_CUDA_CHECK(call)                                                             \
   do {                                                                                     \
     const cudaError_t err__ = (call);                                                      \
     if (err__ != cudaSuccess) {                                                            \
       std::printf("CUDA error %s at %s:%d\n", cudaGetErrorString(err__), __FILE__,         \
                   __LINE__);                                                               \
+      if (err__ == ::g4gpu::host::kRngStreamError) {                                       \
+        std::printf("%s", ::g4gpu::kRngStreamEnded);                                       \
+        std::exit(::g4gpu::kExitRngStream);                                                \
+      }                                                                                    \
       std::exit(1);                                                                        \
     }                                                                                      \
   } while (0)
@@ -373,14 +381,16 @@ class TransportEngine {
   /// Source description instead, which was faster and closed the set of possible primaries to
   /// whatever distributions the gun offered - a Gaussian beam spot could not be written.
   ///
-  /// @p seed keys the per-track RNG, so a given seed reproduces a run's showers.
+  /// @p seed keys the per-track RNG, so a given seed reproduces a run's showers, and two different
+  /// seeds are independent runs (docs/RISK.md V1122). Its low word is the first number of
+  /// `/random/setSeeds`, its high word the second.
   /// A non-empty @p traj captures trajectory segments for the first `traj.max_event` events.
   /// A non-null @p sink is called once per event with that event's scores.
   /// @param stream_pos where in the seed's random stream this run's first primary sits. Zero
   ///        replays the start of the stream, which is what a freshly started process wants;
   ///        G4RunManager advances it by one per primary so that a second BeamOn in the same
   ///        process is an independent sample rather than a repeat of the first.
-  RunStats BeamOn(int n_events, const Primary<real_t>* primaries, unsigned int seed,
+  RunStats BeamOn(int n_events, const Primary<real_t>* primaries, unsigned long long seed,
                   std::vector<double>& score_sum, std::vector<double>& score_sum_sq,
                   vis::TrajectoryBuffer traj = vis::TrajectoryBuffer{},
                   EventSink* sink = nullptr, long long stream_pos = 0);
@@ -563,6 +573,8 @@ class TransportEngine {
   /// instead of the whole batch. See the repair block in BeamOn.
   int* d_dropped_ = nullptr;
   int* d_dropped_count_ = nullptr;
+  /// P64: the first track with a number that is not finite. See TrackBuffer::nonfinite.
+  NonFiniteTrack* d_nonfinite_ = nullptr;
   int dropped_capacity_ = 0;
   /// Bytes in each half of the arena; the two halves ping-pong.
   size_t arena_half_ = 0;
@@ -766,6 +778,10 @@ class TransportEngine {
   /// not written down here; see the function for why that is the right number and the only one
   /// that cannot go stale when a model's frame grows.
   void RaiseStackForInteractions();
+  /// The stack a thread the interaction kernels need, read off them; `frame` takes the largest frame.
+  std::size_t InteractionStackBytes(std::size_t* frame);
+  /// Device bytes the raise will take, 0 once it is done.
+  std::size_t StackRaiseBytes();
 
   /// How many interactions the run queued, and the largest number any one launch produced.
   /// The second is what a slot count is chosen against; see the report.

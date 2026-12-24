@@ -362,6 +362,10 @@ int main(int argc, char** argv) {
     CUDA_CHECK(cudaMemcpy(h_edep.data(), d_edep, sizeof(double) * n_batch,
                           cudaMemcpyDeviceToHost));
     for (int i = 0; i < n_batch; ++i) {
+      if (!std::isfinite(h_edep[i])) {  // P64: as the engine does, docs/RISK.md V1121
+        printf("\n*** EVENT %lld SCORED %g MeV: NOT A FINITE NUMBER ***\n", (long long)base + i, h_edep[i]);
+        return 4;
+      }
       sum += h_edep[i];
       sum_sq += h_edep[i] * h_edep[i];
     }

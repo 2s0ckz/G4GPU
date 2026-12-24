@@ -738,7 +738,7 @@ int main() {
               ++cell.ran;
               // FillResult, then the balance.
               for (int i = 0; i < slot.fs.n_secondaries; ++i) {
-                slot.pdg_mass[i] = had::definition_mass_of<real_t>(slot.fs.secondaries[i]);
+                slot.pdg_mass[i] = had::definition_mass_of<real_t>(slot.fs.secondaries[i], 0);
               }
               slot.filled = hp::fill_result<real_t, had::kInteractionSecondaryCap,
                                             had::kInteractionSecondaryCap>(
@@ -1019,9 +1019,9 @@ int main() {
             // AND WHAT THE KERNEL DOES NEXT, which this section did not do until V199 and which
             // is where the defect lived: `fill_result` snaps each secondary onto
             // `slot.pdg_mass[j]` and adds the difference to its kinetic energy. So every
-            // secondary must come out with its own model energy plus its own `m_dyn - m_def`
-            // off-shell correction and NOTHING ELSE - a proton that gained 938 MeV is a proton
-            // snapped against a zero.
+            // secondary must come out with its own model energy and NOTHING ELSE - a proton that
+            // gained 938 MeV is a proton snapped against a zero. (Until P58 this allowed the
+            // `m_dyn - m_def` correction; AtRestDoIt never calls FillResult, V1083.)
             if (oc.ran) {
               slot.filled = hp::fill_result<real_t, had::kInteractionSecondaryCap,
                                             had::kInteractionSecondaryCap>(
@@ -1029,10 +1029,8 @@ int main() {
                   had::has_at_rest_arm(q.species), slot.pdg_mass);
               for (int j = 0; j < slot.fs.n_secondaries && j < slot.filled.n_secondaries; ++j) {
                 const auto& m = slot.fs.secondaries[j];
-                const double dm = double(m.mass) - double(had::definition_mass_of<real_t>(m));
-                double expect = double(m.kin_energy) + ((dm > 1e-3 || dm < -1e-3) ? dm : 0.0);
-                if (expect < 1e-9) { expect = 1e-9; }
-                if (std::fabs(double(slot.filled.secondaries[j].kin_energy) - expect) > 1e-6) {
+                const double expect = double(m.kin_energy);
+                if (std::fabs(double(slot.filled.secondaries[j].kin_energy) - expect) > 1e-9) {
                   ++snapped_wrong;
                   if (snapped_wrong == 1) {
                     std::printf("   first wrong snap: pdg %d z %d a %d  model T %.4f  handed on "
@@ -1099,6 +1097,209 @@ int main() {
       std::printf("  %-4s fill_result snapped every at-rest secondary against its own mass: %s\n",
                   s.name, snapped_wrong == 0 ? "yes" : "NO");
       (void)ref0;
+    }
+  }
+
+  // ============================================================================================
+  // 5b. P58: which de-excitation each species' cascade has, and what a level's energy becomes
+  // ============================================================================================
+  //
+  // Two wiring facts no model campaign can see, because each lives between the model and the
+  // track. (a) QBBC gives the nucleon and pion cascades PreCompound and leaves the kaon and hyperon
+  // cascade its own evaporators. Bertini's evaporators emit no conversion electron, ever;
+  // PreCompound's photon evaporation emits 0.67 an interaction on lead - so the electrons say which
+  // one ran (Geant4: none in 60,000 kaon interactions). (b) A residual left on a level longer than
+  // 1 ns keeps its excitation in its DEFINITION (`GetIon(Z, A, eexc)`), so FillResult adds nothing
+  // to its kinetic energy. docs/RISK.md V1081-V1083.
+  //
+  // Run twice. With `LevelTable::test_p58` set the two old faults must COME BACK - which proves the
+  // study switch, and proves on every run that the assertions of the first pass can fail.
+  for (const int faults : {0, data::kTestKaonPreco | data::kTestLevelsPaid}) {
+  std::printf("\n-- 5b. one interaction at a time on lead%s --\n",
+              faults != 0 ? ", BOTH OLD FAULTS SWITCHED BACK ON" : "");
+  data::LevelTable lt5 = lt;
+  lt5.test_p58 = faults;
+  {
+    data::Material<real_t> lead{};
+    lead.n_elements = 1;
+    lead.z[0] = 82;
+    lead.n_atoms[0] = real_t(3.2989e19);
+    had::InteractionSlot<real_t>& slot = pool.slots[0];
+    struct Shot { ParticleType t; real_t e; int n; int electrons; int levels; const char* name; };
+    // electrons / levels: 1 = there must be some, 0 = there must be none, -1 = not asserted.
+    const Shot shots[] = {
+        {ParticleType::kKaonMinus, 1000, 60, 0, 0, "kaon- 1 GeV"},
+        {ParticleType::kKaonPlus, 1000, 60, 0, 0, "kaon+ 1 GeV"},
+        {ParticleType::kLambda, 1000, 60, 0, 0, "lambda 1 GeV"},
+        {ParticleType::kProton, 2000, 60, 1, -1, "proton 2 GeV"},
+        {ParticleType::kPionMinus, 2000, 60, 1, -1, "pi- 2 GeV"},
+        {ParticleType::kNeutron, 20, 200, 1, 1, "neutron 20 MeV"},
+        {ParticleType::kTriton, 300, 60, 1, 1, "triton 300 MeV"},
+        {ParticleType::kProton, 10000, 40, 1, 1, "proton 10 GeV"},
+        {ParticleType::kAntiProton, 0, 60, 1, 1, "anti_proton at rest"},
+    };
+    for (const Shot& sh : shots) {
+      long long ran = 0, electrons = 0, levels = 0, moved = 0;
+      double e_level = 0.0;
+      for (int ev = 0; ev < sh.n; ++ev) {
+        Philox<real_t> rng(static_cast<uint32_t>(ev), 58u, 0x5EACu);
+        hp::HadProjectile<real_t> proj;
+        proj.pdg = pdg_code(sh.t);
+        proj.charge = particle_def<real_t>(sh.t).charge;
+        proj.mass = particle_def<real_t>(sh.t).mass;
+        proj.kin_energy = sh.e;
+        proj.baryon_number = had::baryon_number_of(sh.t, 0);
+        had::InteractionOutcome oc;
+        if (sh.e == real_t(0)) {
+          had::CompositionScratch<real_t> sc{};
+          const hp::MaterialComposition<real_t> mc =
+              had::material_composition_of<real_t>(lead, sc);
+          stop::AtRestResult ar;
+          oc = had::run_at_rest<real_t>(proj, mc, slot, pool.view, 0, lt5, pool.view.fermi,
+                                        had::NuclearMassMeV(), rng, ar);
+        } else {
+          hp::ModelChoice st;
+          const had::InelasticModel m =
+              had::choose_inelastic_model<real_t>(sh.t, sh.e, proj.baryon_number, rng, st);
+          hxs::MaterialXs<real_t> mxs{};
+          const real_t x = had::inelastic_xs_per_volume<real_t>(xs, lead, sh.t, sh.e, 0, 0, mxs);
+          switch (m) {
+            case had::InelasticModel::kFtfp:
+              oc = had::run_inelastic<real_t, had::InelasticModel::kFtfp>(
+                  proj, sh.t, lead, xs, x, slot, pool.view, 0, lt5, pool.view.fermi, 0, 0, rng);
+              break;
+            case had::InelasticModel::kBertini:
+              oc = had::run_inelastic<real_t, had::InelasticModel::kBertini>(
+                  proj, sh.t, lead, xs, x, slot, pool.view, 0, lt5, pool.view.fermi, 0, 0, rng);
+              break;
+            case had::InelasticModel::kBinary:
+              oc = had::run_inelastic<real_t, had::InelasticModel::kBinary>(
+                  proj, sh.t, lead, xs, x, slot, pool.view, 0, lt5, pool.view.fermi, 0, 0, rng);
+              break;
+            case had::InelasticModel::kLightIon:
+              oc = had::run_inelastic<real_t, had::InelasticModel::kLightIon>(
+                  proj, sh.t, lead, xs, x, slot, pool.view, 0, lt5, pool.view.fermi, 0, 0, rng);
+              break;
+            default:
+              break;
+          }
+        }
+        if (!oc.ran) { continue; }
+        ++ran;
+        slot.filled = hp::fill_result<real_t, had::kInteractionSecondaryCap,
+                                      had::kInteractionSecondaryCap>(
+            slot.fs, Vec3<real_t>{0, 0, 1}, real_t(0), real_t(1), had::has_at_rest_arm(sh.t),
+            slot.pdg_mass);
+        for (int j = 0; j < slot.fs.n_secondaries; ++j) {
+          const auto& m = slot.fs.secondaries[j];
+          if (m.pdg == 11) { ++electrons; }
+          if (!had::secondary_is_nucleus(m)) { continue; }
+          const double ex = double(m.mass) - deex::nuclear_mass(m.a, m.z);
+          if (!(ex > 1e-3)) { continue; }
+          ++levels;
+          e_level += ex;
+          if (std::fabs(double(slot.filled.secondaries[j].kin_energy) - double(m.kin_energy))
+              > 1e-3) {
+            ++moved;
+          }
+        }
+      }
+      std::printf("  %-20s %3lld ran: %4lld conversion electrons, %3lld residuals on a level "
+                  "(%.1f MeV of E*), %lld of them given E* as kinetic energy\n",
+                  sh.name, ran, electrons, levels, e_level, moved);
+      const std::string who = std::string("5b ") + sh.name + ": ";
+      if (faults != 0) {
+        const bool strange = sh.t == ParticleType::kKaonMinus || sh.t == ParticleType::kKaonPlus
+                             || sh.t == ParticleType::kLambda;
+        if (strange && electrons == 0) { fail(who + "the kaon switch did not reach the cascade"); }
+        if (sh.levels == 1 && sh.e > real_t(0) && moved != levels) {
+          fail(who + "the level switch did not reach the mass-shell step");
+        }
+        continue;
+      }
+      if (ran < sh.n * 9 / 10) { fail(who + "fewer than 90% of the interactions ran"); }
+      if (sh.electrons == 0 && electrons != 0) {
+        fail(who + "conversion electrons from a cascade whose own evaporators emit none - the "
+                   "PreCompound de-excitation ran");
+      }
+      if (sh.electrons == 1 && electrons == 0) {
+        fail(who + "no conversion electron - PreCompound's photon evaporation did not run");
+      }
+      if (sh.levels == 0 && levels != 0) { fail(who + "a Bertini nucleus left on a level"); }
+      if (sh.levels == 1 && levels == 0) { fail(who + "no residual on a level: vacuous"); }
+      if (moved != 0) {
+        fail(who + std::to_string(moved) + " residuals were given their excitation as kinetic "
+                   "energy; their definition's mass already holds it");
+      }
+    }
+  }
+  }
+
+  // ============================================================================================
+  // 5c. P58: the balance test over a projectile at rest, and the particle Geant4 lets vanish
+  // ============================================================================================
+  std::printf("\n-- 5c. the cascade's balance at rest, and its negative path --\n");
+  {
+    // G4CascadeCheckBalance.hh:126-142. |dP| below 1e-6 GeV/c is 0; above it, over no initial
+    // momentum, it is 1 and fails, which is what makes G4CascadeInterface regenerate the event.
+    // docs/RISK.md V1084.
+    namespace bert = g4gpu::physics::hadronic::bert;
+    using LV = decltype(bert::CascadeBalance{}.initial);
+    using V3 = decltype(LV{}.v);
+    bert::CascadeBalance b;
+    b.relative_limit = 0.05;
+    b.absolute_limit = 0.01;
+    b.initial = LV(V3{0, 0, 0}, 194.0);
+    struct Row { double dp; double pin; bool ok; };
+    const Row rows[] = {{5e-7, 0.0, true}, {2e-6, 0.0, false}, {2e-6, 1e-3, true},
+                        {6e-4, 1e-3, false}};
+    for (const Row& r : rows) {
+      b.initial.v = V3{0, 0, r.pin};
+      b.final_lv = LV(V3{r.dp, 0, r.pin}, 194.0);
+      std::printf("   |dP| %.1e over |P| %.1e GeV/c: %s\n", r.dp, r.pin,
+                  b.okay() ? "kept" : "regenerated");
+      if (b.okay() != r.ok) {
+        fail("5c: |dP| " + std::to_string(r.dp * 1e6) + " keV/c over |P| "
+             + std::to_string(r.pin * 1e6) + " keV/c is " + (r.ok ? "kept" : "regenerated")
+             + " by Geant4's G4CascadeCheckBalance and not here");
+      }
+    }
+    // SelectIsotope weighs by the isotope cross section at every energy: above 20 MeV that is A,
+    // so deuterium is drawn twice as often as its abundance. docs/RISK.md V1086.
+    for (const double e : {19.0, 20.0, 300.0}) {
+      for (const ParticleType t : {ParticleType::kNeutron, ParticleType::kProton}) {
+        const auto fn = had::inelastic_xs_fn<real_t>(xs, t, e, 0, 0);
+        if (fn.abundance_only(1) || fn.abundance_only(82)) {
+          fail("5c: " + std::string(t == ParticleType::kNeutron ? "neutron" : "proton") + " at "
+               + std::to_string(e) + " MeV draws its isotope by abundance alone");
+        }
+      }
+    }
+    // A path that comes back negative leaves no outgoing particle; the recoil takes the energy.
+    // Refused by name until P58, 0.4% of these interactions. docs/RISK.md V1085.
+    data::Material<real_t> lead{};
+    lead.n_elements = 1;
+    lead.z[0] = 82;
+    lead.n_atoms[0] = real_t(3.2989e19);
+    had::InteractionSlot<real_t>& slot = pool.slots[0];
+    hp::HadProjectile<real_t> proj;
+    proj.pdg = -321;
+    proj.charge = -1;
+    proj.mass = particle_def<real_t>(ParticleType::kKaonMinus).mass;
+    proj.kin_energy = 10;
+    long long refused = 0;
+    const int n = 3000;
+    for (int ev = 0; ev < n; ++ev) {
+      Philox<real_t> rng(static_cast<uint32_t>(ev), 59u, 0x5EACu);
+      const had::InteractionOutcome oc = had::run_inelastic<real_t, had::InelasticModel::kBertini>(
+          proj, ParticleType::kKaonMinus, lead, xs, real_t(0), slot, pool.view, 0, lt,
+          pool.view.fermi, 0, 0, rng);
+      if (oc.refusal != had::HadronicRefusal::kNumHadronicRefusals) { ++refused; }
+    }
+    std::printf("   kaon- 10 MeV on lead: %lld of %d interactions refused\n", refused, n);
+    if (refused != 0) {
+      fail("5c: " + std::to_string(refused) + " kaon- interactions on lead refused; Geant4 "
+           "finishes every one");
     }
   }
 

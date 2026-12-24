@@ -3154,6 +3154,64 @@ int main() {
     }
   }
 
+  // -------------------------------------------------------------------------------------------
+  // The question G4Scatterer::Scatter asks a second time
+  // -------------------------------------------------------------------------------------------
+  // A collision was scheduled when its cross section was positive. When it happens, `Scatter` evaluates it again
+  // (G4Scatterer.cc:300-301) and returns nothing if it is zero. Two protons up to about half an MeV above threshold
+  // are below the first entry of G4XNNTotalLowE's table; no other pair of nucleons is. The rows are the running
+  // 11.1.1's: GetCrossSection in mb, and the number of products Scatter returned (docs/RISK.md V949).
+  {
+    struct Row { int pdg1, pdg2; double above, sigma; int products; };
+    const Row rows[] = {{2212, 2212, 0.05, 0.0, 0},     {2212, 2212, 0.2, 0.0, 0},      {2212, 2212, 0.46, 0.0, 0},
+                        {2212, 2212, 0.6, 1912.43, 2},  {2212, 2212, 5.0, 345.118, 2},  {2112, 2212, 0.05, 2928.4, 2},
+                        {2112, 2212, 0.45, 2451.24, 2}, {2112, 2112, 0.05, 725.478, 2}, {2112, 2112, 5.0, 199.76, 2}};
+    const int b_twice = new_bucket("ScatterAsksTwice", 0.0);
+    const int b_twice_sigma = new_bucket("ScatterAsksTwice.sigma", 1e-5);   // six printed digits
+    static imr::ConcreteChannel chans[imr::kConcreteChannelCount];
+    const int n_chan = imr::build_concrete_channels(chans, imr::kConcreteChannelCount);
+    static bic::CascadeBuffers buffers;
+    static bic::CascadeTrack pool[2];
+    bic::CascadeSpecies sp;
+    sp.proton_mass = units::proton_mass_c2<double>();
+    sp.neutron_mass = units::neutron_mass_c2<double>();
+    sp.pi_plus_mass = bic::pdg_mass_pion_charged();
+    sp.pi_zero_mass = bic::pdg_mass_pion_zero();
+    for (const Row& r : rows) {
+      const double m1 = sp.mass_of(r.pdg1), m2 = sp.mass_of(r.pdg2), w = m1 + m2 + r.above;
+      const double k = std::sqrt((w * w - (m1 + m2) * (m1 + m2)) * (w * w - (m1 - m2) * (m1 - m2))) / (2.0 * w);
+      for (int j = 0; j < 2; ++j) {
+        pool[j] = bic::CascadeTrack{};
+        pool[j].pdg = (j == 0) ? r.pdg1 : r.pdg2;
+        pool[j].pdg_mass = (j == 0) ? m1 : m2;
+        pool[j].charge = (pool[j].pdg == 2212) ? 1 : 0;
+        pool[j].baryon = 1;
+        pool[j].momentum.v = {0.0, 0.0, (j == 0) ? k : -k};
+        pool[j].momentum.e = std::sqrt(k * k + pool[j].pdg_mass * pool[j].pdg_mass);
+      }
+      bic::BicCascadeState st;
+      st.lists.pool = pool;
+      imr::CollisionInitialState coll;
+      coll.primary = 0;
+      coll.target = 1;
+      coll.generator = bic::kGenScatterer;
+      CycleRng rng;
+      bic::CascadeRefusal ref;
+      const bic::CollisionProducts out =
+          bic::collision_final_state(st, coll, chans, n_chan, buffers, sp, rng, ref);
+      const std::string where = std::to_string(r.pdg1) + " " + std::to_string(r.pdg2) + " " + std::to_string(r.above);
+      cmp_int(b_twice, out.n, r.products, where + " products");
+      cmp_int(b_twice, out.empty_final_state ? 1 : 0, (r.products == 0) ? 1 : 0, where + " empty");
+      cmp_int(b_twice, ref.any() ? 1 : 0, 0, where + " refused");
+      cmp_int(b_twice, (rng.n > 0) ? 1 : 0, (r.products == 0) ? 0 : 1, where + " random numbers drawn");
+      imr::ScatterRefusal sref;
+      const double sigma =
+          imr::scatterer_cross_section(r.pdg1, r.pdg2, pool[0].momentum, pool[1].momentum, pool[0].actual_mass(),
+                                       pool[1].actual_mass(), m1, m2, sref) / 1e-25;   // mm^2 to mb
+      cmp_scaled(b_twice_sigma, sigma, r.sigma, (r.sigma > 0.0) ? r.sigma : 1.0, where + " cross section");
+    }
+  }
+
   std::printf("\n%-38s %10s %14s  %s\n", "bucket", "points", "worst", "where");
   for (const Bucket& b : buckets) {
     const bool bad = b.worst > b.tol;

@@ -1104,7 +1104,7 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     }
     real_t e_after = e_before - loss;
 
-    // ---- energy-loss fluctuations, G4UniversalFluctuation.
+    // ---- energy-loss fluctuations, G4UrbanFluctuation.
     //
     // Applied to the *whole* continuous loss, not to the ionisation part of it, and that is
     // Geant4's structure rather than a simplification. G4LossTableManager builds one restricted
@@ -1355,6 +1355,9 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
           em.volume = p.volume;
           em.event = p.event;
           em.push(ParticleType::kGamma, gdir, k, p.event);
+          // The electron takes the momentum the photon left (G4SeltzerBergerModel.cc:302,
+          // G4eBremsstrahlungRelModel.cc:602). The nucleus' share is not in it, in either model.
+          p.dir = normalize(sqrt(p.ekin * (total_e + em::units_me<real_t>())) * p.dir - k * gdir);
           p.ekin -= k;
         }
       }
@@ -2181,7 +2184,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
       // G4ionIonisation for alpha and He3 and G4hIonisation for everything else here, and the
       // two ask G4EmStandUtil::ModelOfFluctuations for different models. See
       // uses_ion_fluctuations in core/particle.cuh, which carries the whole table and the
-      // reason it is a table. An alpha has never used the Universal model in a stock physics
+      // reason it is a table. An alpha has never used the Urban model in a stock physics
       // list and a proton has never used the ion one; the two have the same mean, so choosing
       // wrongly costs nothing in a total dose and everything in a straggling width - which is
       // why this was wrong here for as long as it was.
@@ -2190,7 +2193,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
       if (loss < e_before) {
         const real_t tmax = em::hadron_max_secondary_energy(pd, e_before);
         const real_t tcut = fmin(cut, tmax);
-        if (uses_ion_fluctuations(kt)) {
+        if (ionisation_fluctuates_as_ion(kt, e_before)) {
           // THE EFFECTIVE CHARGE SQUARED, and which species get one is `isIon`.
           //
           // `G4IonFluctuations` only ever sees an effective charge through

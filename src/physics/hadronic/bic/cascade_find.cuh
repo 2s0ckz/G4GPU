@@ -413,12 +413,24 @@ __host__ __device__ inline CollisionProducts collision_final_state(
   // target survives.
   imr::ScatterRefusal sref;
   imr::ScatterFinalState fs;
+  // `Scatter` asks for the total cross section again (G4Scatterer.cc:300-301) and returns nothing when it is
+  // zero, before any random number. It was positive when the collision was scheduled, but the field has
+  // turned the track since: a pp pair 0.45 MeV above threshold is below the first entry of
+  // G4XNNTotalLowE's table (docs/RISK.md V949).
+  const auto dead = [&](const imr::MesonBaryonBuffers* mb) {
+    return !(imr::scatterer_cross_section(pro.pdg, tgt.pdg, pro.momentum, tgt.momentum, pro.actual_mass(),
+                                          tgt.actual_mass(), pro.pdg_mass, tgt.pdg_mass, sref, mb) > 0.0);
+  };
   if (CascadeSpecies::is_pion(pro.pdg)) {
     const int slot = ensure_meson_buffer(buf, pro.pdg, tgt.pdg, sp.mass_of(pro.pdg),
                                          sp.mass_of(tgt.pdg), CascadeSpecies::iso3_of(pro.pdg),
                                          CascadeSpecies::iso3_of(tgt.pdg), sp.pi_plus_mass,
                                          sp.proton_mass, ref);
     if (slot < 0) {
+      out.empty_final_state = true;
+      return out;
+    }
+    if (dead(&buf.meson[slot])) {
       out.empty_final_state = true;
       return out;
     }
@@ -433,6 +445,10 @@ __host__ __device__ inline CollisionProducts collision_final_state(
     const int slot = ensure_nn_buffer(buf, chans, n_chan, pro.pdg, tgt.pdg, pro.pdg_mass,
                                       tgt.pdg_mass, ref);
     if (slot < 0) {
+      out.empty_final_state = true;
+      return out;
+    }
+    if (dead(nullptr)) {
       out.empty_final_state = true;
       return out;
     }

@@ -82,7 +82,23 @@ struct Material {
   /// takes the PSTAR path, which is Geant4's default too. When it is set it *replaces* PSTAR:
   /// G4BraggModel resolves iICRU90 first and returns as soon as it has one.
   int icru90 = -1;
+  /// G4IonisParamMat's two-level atom for G4UrbanFluctuation: f1, f2 the shares and e1, e2 (MeV) the energies of the
+  /// two kinds of excitation, with the logarithms that model uses. Set by set_fluctuation_levels.
+  real_t f1_fluct, f2_fluct, e1_fluct, e2_fluct, log_e1_fluct, log_e2_fluct, log_excitation;
 };
+
+/// G4IonisParamMat::ComputeFluctModel. Its "Zeff" is the mean of Z by MASS fraction, not z_eff above.
+/// @param z_by_mass  sum over the elements of mass fraction times Z
+template <typename real_t>
+__host__ inline void set_fluctuation_levels(Material<real_t>& m, real_t z_by_mass) {
+  m.f2_fluct = z_by_mass > real_t(2) ? real_t(2) / z_by_mass : real_t(0);
+  m.f1_fluct = real_t(1) - m.f2_fluct;
+  m.e2_fluct = real_t(1e-5) * z_by_mass * z_by_mass;  // 10 eV
+  m.log_e2_fluct = std::log(m.e2_fluct);
+  m.log_excitation = std::log(m.mean_excitation);
+  m.log_e1_fluct = (m.log_excitation - m.f2_fluct * m.log_e2_fluct) / m.f1_fluct;
+  m.e1_fluct = std::exp(m.log_e1_fluct);
+}
 
 /// 2*ln(10), the Sternheimer slope.
 template <typename real_t> __host__ __device__ constexpr real_t twoln10() {
@@ -192,6 +208,7 @@ __host__ inline Material<real_t> from_weight_fractions(real_t density_g_cm3, int
   real_t inv_a23 = real_t(0);
   real_t vf = real_t(0);  // atom-density-weighted Fermi velocity, per G4IonisParamMat
   real_t radinv = real_t(0);  // 1/X0 = sum(n_i * radTsai_i), per G4Material
+  real_t z_by_mass = real_t(0);
   // Geant4 normalises the mass fractions - G4Material::FillProperties computes
   // `coeff = 1/wtSum` and scales every fraction by it - and the NIST compositions do not sum
   // to one. G4_AIR's four tabulated fractions sum to 0.999999, so without this the port's
@@ -207,6 +224,7 @@ __host__ inline Material<real_t> from_weight_fractions(real_t density_g_cm3, int
     // n_i = rho * w_i * N_A / A_i, with the cm^3 -> mm^3 factor folded into number_density
     m.n_atoms[i] = units::number_density<real_t>(density_g_cm3 * wi, atomic_mass<real_t>(zs[i]));
     m.electron_density += m.z[i] * m.n_atoms[i];
+    z_by_mass += wi * m.z[i];
     atom_density += m.n_atoms[i];
     radinv += m.n_atoms[i] * element_rad_tsai<real_t>(zs[i]);
     // G4IonisParamMat divides by G4Element::GetN()^(2/3). GetN() returns fNeff, the
@@ -224,6 +242,7 @@ __host__ inline Material<real_t> from_weight_fractions(real_t density_g_cm3, int
   const real_t vf_mean = (atom_density > real_t(0)) ? vf / atom_density : real_t(0);
   m.fermi_energy = real_t(0.025) * vf_mean * vf_mean;
   m.radiation_length = (radinv > real_t(0)) ? real_t(1) / radinv : real_t(1e30);
+  set_fluctuation_levels<real_t>(m, z_by_mass);
   return m;
 }
 

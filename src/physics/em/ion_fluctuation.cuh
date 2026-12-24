@@ -219,9 +219,12 @@ __host__ __device__ inline real_t ion_dispersion(const data::Material<real_t>& m
 /// it directly: a wrong factor here - the proton mass in place of the alpha's, say - moves the
 /// handover from 79.45 MeV to 20 MeV while leaving every dispersion below it correct, so it
 /// needs a check of its own rather than one that only samples either side of it.
+///
+/// The charge has its sign, as in Geant4: for a mu- the product is negative, so below 200 keV, where
+/// G4MuIonisation has this model, a mu+ is sampled here and a mu- always by the universal one.
 template <typename real_t>
 __host__ __device__ inline real_t ion_vavilov_threshold(const ParticleDef<real_t>& pd) {
-  return kIonFlucParameter<real_t>() * fabs(pd.charge) * pd.mass;
+  return kIonFlucParameter<real_t>() * pd.charge * pd.mass;
 }
 
 /// G4IonFluctuations::SampleFluctuations.
@@ -241,7 +244,7 @@ __host__ __device__ inline real_t sample_ion_fluctuation(
   // SetParticleAndCharge, which would change it, is not called for an alpha.
   if (kinetic > ion_vavilov_threshold<real_t>(pd)) {
     const real_t q = fabs(pd.charge);
-    return sample_fluctuation<real_t>(m, pd, kinetic, tcut, tmax, length, mean_loss, q * q, rng);
+    return sample_universal_fluctuation<real_t>(m, pd, kinetic, tcut, tmax, length, mean_loss, q * q, rng);
   }
 
   real_t siga = ion_dispersion<real_t>(m, pd, kinetic, tcut, tmax, length, eff_charge_square);

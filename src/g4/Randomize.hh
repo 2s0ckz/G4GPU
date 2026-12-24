@@ -11,11 +11,11 @@
 // **It does not generate the shower.** Once a primary is on the device, every random number the
 // transport consumes is drawn by a counter-based Philox generator keyed on the track's own
 // (rng_key, step) - see src/core/rng.cuh - which is what makes the transport of a given set of
-// primaries bit-reproducible regardless of batch size or thread count. That key is seeded from
-// G4RunManager::SetRandomSeed.
+// primaries bit-reproducible regardless of batch size or thread count. The generator's own key
+// is G4RunManager::SetRandomSeed's.
 //
 // So a fully reproducible run needs both: this engine seeded for the primaries, and the run's
-// seed for the showers. /random/setSeeds sets both from one number - see G4UImanager, including
+// seed for the showers. /random/setSeeds sets both from its numbers - see G4UImanager, including
 // what it cannot do.
 //
 // **Both streams carry on across runs within a process**, which is why two successive
@@ -53,6 +53,12 @@ class MixMaxRng : public HepRandomEngine {
   G4double flat() override { return dist_(gen_); }
   const char* name() const override { return "MixMaxRng"; }
   void setSeed(long s, int = 0) { gen_.seed(static_cast<unsigned long long>(s)); }
+  /// Two numbers in one 64-bit seed; with a second of 0 it is `setSeed` of the first.
+  void setSeeds(long long s1, long long s2) {
+    gen_.seed(s2 == 0 ? static_cast<unsigned long long>(s1)
+                      : (static_cast<unsigned long long>(static_cast<unsigned int>(s2)) << 32)
+                            | static_cast<unsigned int>(s1));
+  }
 
  private:
   std::mt19937_64 gen_{5489ULL};
@@ -83,6 +89,13 @@ class HepRandom {
   static void setTheSeed(long s, int lux = 0) {
     Default().setSeed(s, lux);
   }
+
+  /// CLHEP's `setTheSeeds(const long*, int)`, whose list ends at a zero. The first two count.
+  static void setTheSeeds(const long* seeds, int = -1) {
+    Default().setSeeds(seeds[0], (seeds[0] != 0) ? seeds[1] : 0);
+  }
+  /// The run manager's: two numbers, either of which may be zero.
+  static void setBothSeeds(long long s1, long long s2) { Default().setSeeds(s1, s2); }
 
   static G4double flat() { return Current()->flat(); }
 

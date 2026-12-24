@@ -65,7 +65,7 @@ table below is marked with whether the class is in QBBC's chain at all.
 | G4BetheHeitlerModel, G4BetheHeitler5DModel | opt | - | not the default conversion model |
 | G4PEEffectFluoModel | opt | - | Livermore is the default photoelectric model |
 | G4XrayRayleighModel | opt | - | Livermore is the default Rayleigh model |
-| G4UrbanFluctuation | opt | - | `fUrbanFluctuation` is opt-in; default is `fUniversalFluctuation` |
+| **G4UrbanFluctuation** | **y** | **V** | `em/fluctuation.cuh`, `sample_fluctuation`: eIoni, hIoni and muIoni, because `G4EmStandardPhysics`'s constructor sets `fUrbanFluctuation` over `G4EmParameters`' default (V929). `test_loss_fluct` compares it with the processes' own models draw by draw, 20,576 losses, worst 3e-14 |
 | G4LossFluctuationDummy | opt | - | |
 | G4GoudsmitSaundersonMscModel, G4GoudsmitSaundersonTable, G4GSMottCorrection, G4GSPWACorrections | opt | - | EM opt3/opt4 |
 | G4LindhardSorensenIonModel, G4LindhardSorensenData | opt | - | ion physics variants |
@@ -950,7 +950,8 @@ carries - `urban_step_limit` freezes it at the first step and after each boundar
 Geant4 holds its member, and one recomputed at the sampling site would be a different number
 wherever the branch fires. Decided by the gate and not by preference: five seeds of B1's
 2,000,000-event run with one `constexpr` different move the dose by at most **0.0023 pGy**, and
-by **-0.00036 +/- 0.00053 pGy** on the mean of the five, against a per-run uncertainty of 0.87 -
+by **-0.00036 +/- 0.00053 pGy** on the mean of the five (which shared their showers, RISK V1122),
+against a per-run uncertainty of 0.87 -
 so 1.25138 sigma from Geant4 becomes **1.25195**, the shipped gate reads **425.847 pGy +/-
 0.86768**, and the stage-1 alpha row is **12,316.4 +/- 12.9790 nGy** to every printed digit
 either way. The kernel costs nothing for it: 3024 bytes of stack frame, 84/32 spill, 255
@@ -2219,17 +2220,20 @@ part = G4He3::He3();            ph->RegisterProcess(new G4ionIonisation(), part)
 ```
 
 `G4ionIonisation` calls `SetFluctModel(G4EmStandUtil::ModelOfFluctuations(true))`, and that
-factory returns **`G4IonFluctuations`**, not `G4UniversalFluctuation`. `G4hIonisation` passes
+factory returns **`G4IonFluctuations`**, not `G4UrbanFluctuation` (V929: `G4EmStandardPhysics` sets
+`fUrbanFluctuation`; this table named the universal model for e-, protons and the rest until then, and the port
+had it). `G4hIonisation` passes
 `(pname == "GenericIon" || pname == "alpha")` and so reaches the same answer for an alpha by a
 second route; `G4MuIonisation` passes `true` for its low-energy model only.
 
 | species | Geant4's model | this port, before | now |
 |---|---|---|---|
-| e-, e+ | G4UniversalFluctuation | Universal | Universal |
-| proton, pi±, K±, pbar | G4UniversalFluctuation | Universal | Universal |
-| deuteron, triton | G4UniversalFluctuation | not transported | not transported |
+| e-, e+ | G4UrbanFluctuation | Universal - wrong | Urban (V929) |
+| proton, pi±, K±, pbar | G4UrbanFluctuation | Universal - wrong | Urban (V929) |
+| deuteron, triton | G4UrbanFluctuation | not transported | Urban (V929) |
 | **alpha, He3, GenericIon** | **G4IonFluctuations** | **Universal - wrong** | **Ion** |
-| mu± below the Bragg boundary | G4IonFluctuations | not transported | not transported |
+| mu± up to 200 keV | G4IonFluctuations; for a mu- it always defers to its G4UniversalFluctuation | not transported | as Geant4 (V929) |
+| mu± above | G4UrbanFluctuation | not transported | Urban (V929) |
 
 The two models share a mean by construction, so the alpha B1 comparison in `RESULT.md` was
 right with either and the error lived entirely in the width of the straggling - the one thing
