@@ -602,6 +602,8 @@ class G4RunManager::GeneratorFeed final : public g4gpu::host::PrimaryFeed<G4doub
     const long long done = std::min<long long>(first - from_, static_cast<long long>(window_.size()));
     window_.erase(window_.begin(), window_.begin() + static_cast<std::ptrdiff_t>(done));
     from_ += done;
+    // At least one primary an event. Growing to it by doubling cost 70 ns a primary, of 190 with B1's own code.
+    window_.reserve(std::min<std::size_t>(static_cast<std::size_t>(n), window_.size() + static_cast<std::size_t>(n_events_ - next_event_)));
     // One G4Event reused across the run: two million allocations of a vector holding one vertex
     // is a measurable slice of a run and none of it is physics. Reset() clears the vertices.
     for (; next_event_ < n_events_ && window_.size() < static_cast<std::size_t>(n); ++next_event_) {
