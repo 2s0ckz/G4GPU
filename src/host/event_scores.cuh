@@ -7,10 +7,10 @@
 //
 // There is no call for `voxel_score`, on purpose: it misses the steps whose reaction a host thread made.
 #pragma once
+#include <algorithm>
 #include <climits>
 #include <cstddef>
 #include <cstdint>
-#include <unordered_map>
 #include <vector>
 
 #include "core/track_buffer.cuh"
@@ -46,13 +46,17 @@ class EventScores {
     stride_ = stride;
   }
 #ifdef G4GPU_TREE_GEOMETRY
-  /// @p spill: at least the adds of one launch, else no launch fits. Before the seats take their share of the card.
-  cudaError_t use_table(std::uint64_t entries, int spill) {
-    cudaError_t e = table_.create(entries, spill);
+  /// @p spill: at least the adds of two steps of a track, 2 each, else no launch fits; more is better, see room(). Before the seats take their share
+  /// of the card. On the host the sums of events still open take 16 bytes a part, and an event keeps at most 4096 parts or twice its rows.
+  /// @p memory: table_bytes(entries, spill) of the caller's, for one who has shared out the card already; null: of its own.
+  cudaError_t use_table(std::uint64_t entries, int spill, void* memory = nullptr) {
+    if (spill < 4) { return cudaErrorInvalidValue; }
+    cudaError_t e = table_.create(entries, spill, memory);
     if (e == cudaSuccess) { e = cudaMalloc(&on_card_, sizeof(scoring::EventTable)); }
     if (e == cudaSuccess) { e = cudaMemcpy(on_card_, &table_.view(), sizeof(scoring::EventTable), cudaMemcpyHostToDevice); }
     return e;
   }
+  static std::size_t table_bytes(std::uint64_t entries, int spill) { return scoring::CardTable::bytes(entries, spill); }
   void free() {
     if (on_card_ == nullptr) { return; }
     cudaFree(on_card_);
@@ -83,7 +87,7 @@ class EventScores {
   /// Takes the parts off the card. After it room() is the whole spill list.
   cudaError_t make_room() {
 #ifdef G4GPU_TREE_GEOMETRY
-    if (on_card_ != nullptr) { return take_out(); }
+    if (on_card_ != nullptr) { return take_out(nullptr, 0); }
 #endif
     return cudaSuccess;
   }
@@ -93,7 +97,7 @@ class EventScores {
     *lost = 0;
 #ifdef G4GPU_TREE_GEOMETRY
     if (on_card_ != nullptr) {
-      parts_on_card_ = true;
+      ++launches_;
       return table_.read_counts(&spilled_, lost);
     }
 #endif
@@ -105,7 +109,7 @@ class EventScores {
     if (n <= 0) { return cudaSuccess; }
 #ifdef G4GPU_TREE_GEOMETRY
     if (on_card_ != nullptr) {
-      for (int i = 0; i < n; ++i) { of(d[i].event)[static_cast<std::uint64_t>(d[i].row)] += d[i].mev; }
+      for (int i = 0; i < n; ++i) { of(d[i].event).add(static_cast<std::uint64_t>(d[i].row), d[i].mev); }
       return cudaSuccess;
     }
 #endif
@@ -115,15 +119,36 @@ class EventScores {
     return cudaStreamSynchronize(0);
   }
 
-  /// The rows of a complete event that are not 0, in no order. A sum that is not a number comes as it is.
+  /// Memory of the host that the sums of the open events hold.
+  std::size_t host_bytes() const {
+    std::size_t n = 0;
+#ifdef G4GPU_TREE_GEOMETRY
+    n = parts_.capacity() * sizeof(Parts);
+    for (const Parts& p : parts_) { n += p.parts.capacity() * sizeof(RowSum); }
+#endif
+    return n;
+  }
+
+  /// These events are complete and will be read or cleared next: with a table their parts come off the card in one pass. Not needed for the result,
+  /// but a read without it makes a pass over the table for its one event.
+  cudaError_t ended(const int* events, int n) {
+#ifdef G4GPU_TREE_GEOMETRY
+    if (on_card_ != nullptr && n > 0) { return take_out(events, n); }
+#endif
+    return cudaSuccess;
+  }
+
+  /// The rows of a complete event that are not 0, in the order of their numbers. A sum that is not a number comes as it is.
   cudaError_t read(int event, std::vector<RowSum>* out) {
     out->clear();
 #ifdef G4GPU_TREE_GEOMETRY
     if (on_card_ != nullptr) {
-      const cudaError_t e = parts_on_card_ ? take_out() : cudaSuccess;
+      const cudaError_t e = bring(event);
       if (e != cudaSuccess) { return e; }
-      for (const auto& x : of(event)) {
-        if (x.second != 0) { out->push_back({x.first, x.second}); }
+      Parts& p = of(event);
+      p.merge();
+      for (const RowSum& x : p.parts) {
+        if (x.mev != 0) { out->push_back(x); }
       }
       return cudaSuccess;
     }
@@ -161,8 +186,8 @@ class EventScores {
 #ifdef G4GPU_TREE_GEOMETRY
     if (on_card_ != nullptr) {
       // The key on the card is the slot, not the event: parts left there would be the next event's.
-      const cudaError_t e = parts_on_card_ ? take_out() : cudaSuccess;
-      if (e == cudaSuccess) { of(event).clear(); }
+      const cudaError_t e = bring(event);
+      if (e == cudaSuccess) { of(event).empty(); }
       return e;
     }
 #endif
@@ -174,24 +199,56 @@ class EventScores {
   int rows_ = 0, stride_ = 0;
   std::vector<double> column_;
 #ifdef G4GPU_TREE_GEOMETRY
-  std::unordered_map<std::uint64_t, double>& of(int event) {
+  /// What has come of an event so far, a row more than once until merge. A list and not a map: most rows come once, and a map cost 0.2 us each.
+  struct Parts {
+    std::vector<RowSum> parts;
+    std::size_t merge_at = 4096;
+    long long seen = -1;  ///< the launch after which nothing of it was on the card
+    void add(std::uint64_t row, double mev) {
+      parts.push_back({row, mev});
+      if (parts.size() >= merge_at) {  // an event of 10 million deposits in 30,000 rows must not keep 10 million parts
+        merge();
+        merge_at = std::max<std::size_t>(4096, 2 * parts.size());
+      }
+    }
+    void empty() {  // seen stays: nothing of the slot is on the card
+      std::vector<RowSum>().swap(parts);  // "parts = {}" keeps the memory: 1 MB and more a slot that once held a large event
+      merge_at = 4096;
+    }
+    void merge() {
+      std::sort(parts.begin(), parts.end(), [](const RowSum& a, const RowSum& b) { return a.row < b.row; });
+      std::size_t n = 0;
+      for (std::size_t i = 0; i < parts.size(); ++i) {
+        if (n > 0 && parts[n - 1].row == parts[i].row) {
+          parts[n - 1].mev += parts[i].mev;
+        } else {
+          parts[n++] = parts[i];
+        }
+      }
+      parts.resize(n);
+    }
+  };
+  Parts& of(int event) {
     if (parts_.size() <= static_cast<std::size_t>(event)) { parts_.resize(static_cast<std::size_t>(event) + 1); }
     return parts_[static_cast<std::size_t>(event)];
   }
-  cudaError_t take_out() {
-    long long n = 0;
-    const cudaError_t e = table_.hand_out([this](int event, std::uint64_t row, double mev) { of(event)[row] += mev; }, &n);
-    if (e == cudaSuccess) {
-      spilled_ = 0;
-      parts_on_card_ = false;
-    }
-    return e;
+  /// Of these events, or of all, nothing is on the card after it.
+  cudaError_t take_out(const int* events, int n) {
+    long long parts = 0;
+    const cudaError_t e = table_.hand_out([this](int event, std::uint64_t row, double mev) { of(event).add(row, mev); }, &parts, events, n);
+    if (e != cudaSuccess) { return e; }
+    spilled_ = 0;  // the list goes whole every time
+    if (events == nullptr) { all_seen_ = launches_; }
+    for (int i = 0; i < n; ++i) { of(events[i]).seen = launches_; }
+    return cudaSuccess;
   }
+  cudaError_t bring(int event) { return all_seen_ == launches_ || of(event).seen == launches_ ? cudaSuccess : take_out(&event, 1); }
+
   scoring::CardTable table_;
   scoring::EventTable* on_card_ = nullptr;  ///< the view, in the card's memory: the books carry one pointer
-  std::vector<std::unordered_map<std::uint64_t, double>> parts_;
+  std::vector<Parts> parts_;
   int spilled_ = 0;
-  bool parts_on_card_ = false;
+  long long launches_ = 0, all_seen_ = 0;
 #endif
 };
 

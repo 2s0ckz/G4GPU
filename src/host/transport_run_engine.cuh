@@ -17,6 +17,7 @@
 
 #include "host/transport_run_impl.cuh"
 #include "host/flat_drain.cuh"
+#include "host/score_room.hh"
 #include "host/seat_run.cuh"
 #include "host/track_place.cuh"
 #include "host/run_notices.cuh"
@@ -1398,7 +1399,9 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
         tracks_[i].view.dropped_capacity = dropped_capacity_;
       }
     }
-    G4GPU_CUDA_CHECK(cudaMalloc(&d_score_, sizeof(double) * n_scorers_ * batch_));
+    // Twice for Serve, which is told only later whether the non-ionizing part has rows of its own.
+    const std::size_t sums_of = static_cast<std::size_t>((score_events() > 0) ? 2 * score_events() : batch_);
+    G4GPU_CUDA_CHECK(cudaMalloc(&d_score_, sizeof(double) * n_scorers_ * sums_of));
     G4GPU_CUDA_CHECK(cudaMalloc(&d_status_warn_, sizeof(int)));
     G4GPU_CUDA_CHECK(cudaMemset(d_status_warn_, 0, sizeof(int)));
 
@@ -2162,11 +2165,16 @@ std::shared_ptr<seats::Service> TransportEngine<real_t, StepHook>::Serve(const s
     refuse("Config::open_events must be from 1 to the batch the engine was uploaded with, or half of it "
            "with Config::sum_non_ionizing.");
   }
-  SeatEngine<real_t, StepHook> e;
-  G4GPU_CUDA_CHECK(cudaMemset(d_score_, 0, sizeof(double) * n_scorers_ * batch_));
-  if (d_carried_away_ != nullptr) {
-    G4GPU_CUDA_CHECK(cudaMemset(d_carried_away_, 0, sizeof(double) * batch_));
+  const bool by_row = config.event_table > 0;  // then nothing is kept in these rows
+  if (!by_row && score_events() > 0 && config.open_events > score_events()) {
+    refuse("Config::open_events is more than the events this engine was uploaded for (host/score_room.hh).");
   }
+  SeatEngine<real_t, StepHook> e;
+  const std::size_t open = static_cast<std::size_t>(config.open_events);
+  if (!by_row) {
+    G4GPU_CUDA_CHECK(cudaMemset(d_score_, 0, sizeof(double) * static_cast<std::size_t>(n_scorers_) * open * static_cast<std::size_t>(rows)));
+  }
+  if (d_carried_away_ != nullptr) { G4GPU_CUDA_CHECK(cudaMemset(d_carried_away_, 0, sizeof(double) * open)); }
   LendSeats(&e, d_score_, d_carried_away_, config.open_events);
   // An event's numbers begin again in the next run, so the run's number goes where a window's position above 32 bits does.
   e.scene.run_key = run_key_of(config.seed, std::uint64_t{config.run} << 32);
@@ -2182,6 +2190,10 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
                                          std::vector<double>& score_sum_sq,
                                          vis::TrajectoryBuffer traj, EventSink* sink,
                                          long long stream_pos) {
+    if (score_events() > 0) {
+      std::printf("\nFATAL: TransportEngine::BeamOn: this engine keeps the sums of %d events, for Serve alone.\n", score_events());
+      seats::leave(3);
+    }
     score_sum.assign(n_scorers_, 0.0);
     score_sum_sq.assign(n_scorers_, 0.0);
     // Zeroed per run, not per batch: this accumulates the whole run's deposit per cell.

@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "host/event_scores.cuh"
+#include "host/seat_closing.cuh"
 #include "host/seat_kernels.cuh"
 #include "host/seat_loop.hh"
 #include "host/seat_state.cuh"
@@ -553,6 +554,10 @@ class SeatTable final : public seats::Table {
   void report_profile() const {
     prof_.report();
     if (prof_.on) { std::printf("  launches that wrote at the head: %lld, packed %lld times\n", flows_, packs_); }
+    if (prof_.on && closing_.events > 0) {
+      std::printf("  %lld events ended in %lld beats, %.4f calls to the driver for each\n", closing_.events, closing_.beats,
+                  static_cast<double>(closing_.calls) / static_cast<double>(closing_.events));
+    }
   }
 
   void finish_steps() override {
@@ -978,10 +983,12 @@ class SeatTable final : public seats::Table {
   }
   bool by_row() const override { return spill_ > 0; }
   void score_rows(seats::EventSlot e, std::vector<seats::RowSum>* out) override {
-    out->clear();
     flush_deposits();
+    if (finite()) { rows_of(e, out); } else { out->clear(); }
+  }
+  void rows_of(seats::EventSlot e, std::vector<seats::RowSum>* out) {
+    out->clear();
     G4GPU_CUDA_CHECK(sums_.read(e, &h_rows_));
-    if (!finite()) { return; }
     out->reserve(h_rows_.size());
     for (const RowSum& r : h_rows_) {
       sum_is_finite(r.row, e, r.mev);
@@ -1000,6 +1007,27 @@ class SeatTable final : public seats::Table {
     if (e_.books.carried_away != nullptr) {
       G4GPU_CUDA_CHECK(cudaMemset(e_.books.carried_away + e, 0, sizeof(double)));
     }
+  }
+
+  void end_events(const seats::EventSlot* e, int n, double* out) override {
+    static_assert(sizeof(seats::EventSlot) == sizeof(int));
+    flush_deposits();
+    closing_.take(e, n, sums_.array(), sums_.stride(), e_.books.carried_away, out);
+    if (!finite()) { return; }
+    const std::size_t w = static_cast<std::size_t>(n_scores()) + 1;
+    for (int i = 0; i < n; ++i) {
+      for (std::size_t r = 0; r + 1 < w; ++r) { sum_is_finite(r, e[i], out[static_cast<std::size_t>(i) * w + r]); }
+    }
+  }
+  void end_rows(const seats::EventSlot* e, int n, std::vector<seats::RowSum>* out, double* carried) override {
+    flush_deposits();
+    if (!finite()) { return; }
+    G4GPU_CUDA_CHECK(sums_.ended(e, n));  // one pass over the table for all of them
+    for (int i = 0; i < n; ++i) {
+      rows_of(e[i], &out[i]);
+      G4GPU_CUDA_CHECK(sums_.clear(e[i]));
+    }
+    closing_.take(e, n, nullptr, 0, e_.books.carried_away, carried);  // carved for no rows
   }
 
   bool accepts(const seats::Track& t, const char** why) override {
@@ -1129,6 +1157,7 @@ class SeatTable final : public seats::Table {
     queue(&e_.wiring.queue, std::clamp<ll>(slots / 16, 4096, 1 << 20));
     d_captain_items_ = take<Pending>(&slab, 2);
     d_states_ = take<TrackState<real_t>>(&slab, kTransfer);
+    if (live_events > 0) { closing_.carve(&slab, event_table > 0 ? 0 : n_scores()); }
     d_wide_list_ = take<int>(&slab, 2 * seats::kWideList + kNumTrackSpecies + 1);
     // `G4GPU_SEATS_SIZES=1`: how many particles each event of a window made. Out of the arena, so that nothing is asked of
     // the card after it was shared out; the event slots of a service have their count already and no use for this one.
@@ -2024,6 +2053,7 @@ class SeatTable final : public seats::Table {
   std::vector<int> h_wide_list_, h_captain_list_, h_live_, h_owed_, score_of_;
   std::vector<std::uint32_t> h_number_;  ///< whose event is in each slot, Scene::event_number on the card
   std::uint32_t* d_number_ = nullptr;
+  EventClosing closing_;
   std::string nonfinite_text_;
   bool numbers_new_ = false;
   std::vector<TrackState<real_t>> h_states_;

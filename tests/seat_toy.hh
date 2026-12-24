@@ -618,6 +618,12 @@ class ToyTable : public Table {
     if (!part_.empty()) { take_out(); }
     dose_[static_cast<std::size_t>(e)] = path_[static_cast<std::size_t>(e)] = 0;
   }
+  /// One call to the card's driver or a few, however many events: `ClosedTogether` counts them.
+  long long end_calls = 0;
+  void end_events(const EventSlot* e, int n, double* out) override {
+    ++end_calls;
+    Table::end_events(e, n, out);
+  }
   bool accepts(const Track& t, const char** why) override {
     if (t.pdg == 22 || t.pdg == 11 || t.pdg == 2112 || t.pdg == 99) { return true; }
     *why = "species not known to the toy";

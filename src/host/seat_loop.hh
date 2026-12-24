@@ -124,6 +124,24 @@ class Table {
   virtual void score_rows(EventSlot, std::vector<RowSum>* out) { out->clear(); }
   virtual double carried_away(EventSlot e) = 0;
   virtual void clear_event(EventSlot e) = 0;
+  /// The `n` events have ended: for each `n_scores() + 1` numbers into `out`, its sums and what its neutrinos carried away. Their rows
+  /// are 0 when this returns, so a slot is free as soon as its caller closes it. ALL OF A BEAT AT ONCE, because each call to a
+  /// driver costs as much whatever it carries: four of them for every event were the limit of small events (V1009).
+  virtual void end_events(const EventSlot* e, int n, double* out) {
+    for (int i = 0; i < n; ++i, out += n_scores() + 1) {
+      scores(e[i], out);
+      out[n_scores()] = carried_away(e[i]);
+      clear_event(e[i]);
+    }
+  }
+  /// The same where the sums are kept by event and row.
+  virtual void end_rows(const EventSlot* e, int n, std::vector<RowSum>* out, double* carried) {
+    for (int i = 0; i < n; ++i) {
+      score_rows(e[i], &out[i]);
+      carried[i] = carried_away(e[i]);
+      clear_event(e[i]);
+    }
+  }
   /// The slot is this event's from here on, by the number `open_event` was given. Before its first track is admitted. Its random
   /// numbers go by it, so that they are the same whichever slot it got.
   virtual void name_event(EventSlot, std::uint64_t) {}

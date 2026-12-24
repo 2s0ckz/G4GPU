@@ -830,6 +830,77 @@ int StoodStill(const Rules& rules) {
   return still;
 }
 
+/// SMALL EVENTS, one or two primaries each and hundreds of them open, is how a Geant4 program uses the engine. All that end in a beat are
+/// asked for at once, whoever closes them gets the right sums in whatever order, and a slot goes from one event to the next without
+/// one mistaken for the other. The number of times the table was asked, for each event; `callers` is the time outside the beats.
+double ClosedTogether(int open, int events, double* seconds, double* callers) {
+  Case c;
+  c.primaries = 2;
+  c.energy = 200;
+  c.sizes.seats = 8 * open;
+  c.sizes.queue = 4096;
+  c.tuning.max_device_products = c.physics.react_max + 1;
+  Config config;
+  config.open_events = open;
+  toy::ToyTable table(c.physics, c.sizes, c.tuning, open, c.seed);
+  SeatService s(table, config, c.tuning, SeatService::Limits{}, false);
+  std::vector<int> number(static_cast<std::size_t>(open), -1);
+  int next = 0, closed = 0, wrong = 0;
+  long long most = 0;
+  double beats = 0;
+  std::uint64_t dice = 7;
+  const auto close = [&](const EventDone& d) {
+    double sums[2] = {0, 0};
+    const int ev = number[static_cast<std::size_t>(d.event)];
+    wrong += s.scores(d.event, sums, 2) == Answer::kOk && d.event_user == static_cast<std::uint64_t>(ev) ? 0 : 1;
+    if (seconds == nullptr) { wrong += sums[1] == static_cast<double>(WalkEvent(c, ev).path) ? 0 : 1; }
+    EventDone again;
+    wrong += s.event_done(d.event, &again) == Answer::kOk ? 1 : 0;  // told once
+    s.close_event(d.event);
+    number[static_cast<std::size_t>(d.event)] = -1;
+    ++closed;
+  };
+  const auto t0 = std::chrono::steady_clock::now();
+  for (int idle = 0; closed < events && idle < 1000;) {
+    for (EventSlot e; next < events && s.open_event(static_cast<std::uint64_t>(next), &e) == Answer::kOk; ++next) {
+      wrong += number[static_cast<std::size_t>(e)] < 0 ? 0 : 1;  // a slot still in use was given out
+      number[static_cast<std::size_t>(e)] = next;
+      for (int p = 0; p < c.primaries; ++p) {
+        Track t;
+        t.pdg = (p % 2 == 0) ? 2112 : 22;
+        t.ekin = static_cast<double>(c.energy);
+        t.serial = static_cast<std::uint64_t>(next * c.primaries + p);
+        int got = 0;
+        const char* why = "";
+        s.submit(e, &t, 1, &got, &why);
+        wrong += got == 1 ? 0 : 1;
+      }
+      s.no_more_tracks(e);
+    }
+    const long long calls = table.end_calls;
+    const auto t1 = std::chrono::steady_clock::now();
+    idle = s.pump() ? 0 : idle + 1;
+    beats += std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count();
+    most = std::max(most, table.end_calls - calls);
+    EventDone d;
+    dice
+ = toy::Mix(dice);
+    // Some by their slot, so that their entries in the list of the ended stay behind; the others as they come.
+    for (int i = 0; i < open && seconds == nullptr; ++i) {
+      if (number[static_cast<std::size_t>(i)] >= 0 && (dice >> (i % 61) & 1) != 0 && s.event_done(i, &d) == Answer::kOk) { close(d); }
+    }
+    while (s.event_done(kNoEvent, &d) == Answer::kOk) { close(d); }
+  }
+  if (seconds != nullptr) { *seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); }
+  if (callers != nullptr) { *callers = *seconds - beats; }
+  Ledger l;
+  Check(s.finish(&l) == Answer::kOk && l.closes(), "the ledger closes over many small events");
+  Check(closed == events && wrong == 0, "many small events, each with its own sums");
+  Check(most == 1, "the table is asked for the events that ended once in a beat");
+  Check(table.fault.empty(), table.fault.c_str());
+  return static_cast<double>(table.end_calls) / events;
+}
+
 /// The other side of the same rule. Nobody drains the hits, so in the end no step can be taken: the loop must go to sleep, not
 /// turn for ever, and draining them must be enough for the run to end. How many runs were still turning.
 int TurnedForNothing(const Rules& rules, int* unfinished) {
@@ -1368,7 +1439,51 @@ bool FloodIsStopped(const Rules& rules, ll limit, ll* given) {
   return s.stop_reason().event_user == 3;
 }
 
+
+/// `take_branch` and `wait` without a name: a thread with events open gets its own tracks, though another's event has the lower slot, and
+/// one without gets anybody's. Asked for by name for each event of a thread that has sent 1,000 ahead, they cost it 2 ms an event (V919).
+bool UnnamedIsOnesOwn() {
+  Case c;
+  c.physics.host_one_in = 1;
+  c.tuning.max_device_products = c.physics.react_max + 1;
+  Config config;
+  config.open_events = 3;
+  toy::ToyTable table(c.physics, c.sizes, c.tuning, 3, c.seed);
+  SeatService s(table, config, c.tuning, SeatService::Limits{}, false, Rules{});
+  const Consumer me = s.attach(bit(Work::kHostTrack), Order{});
+  const WaitFor any{bit(Work::kHostTrack), false, kNoEvent, 0.0};
+  const auto one = [&](EventSlot* e) {
+    s.open_event(3, e);
+    Track t;
+    t.pdg = 22;
+    t.ekin = 500;
+    int got = 0;
+    const char* why = "";
+    s.submit(*e, &t, 1, &got, &why);
+    for (int i = 0; i < 200; ++i) { s.pump(); }
+  };
+  EventSlot first = kNoEvent, second = kNoEvent;
+  Track out[8];
+  Branch b;
+  one(&first);
+  bool right = true;
+  std::thread([&] {
+    EventSlot empty = kNoEvent;
+    s.open_event(4, &empty);
+    right = right && s.wait(me, any) == Ready::kTimeout && s.take_branch(me, kNoEvent, false, out, 8, &b) == Answer::kNothing;
+    one(&second);
+    right = right && second > first && s.wait(me, any) == Ready::kWork && s.take_branch(me, kNoEvent, false, out, 8, &b) == Answer::kOk
+            && b.event == second;
+  }).join();
+  std::thread([&] {
+    right = right && s.wait(me, any) == Ready::kWork && s.take_branch(me, kNoEvent, false, out, 8, &b) == Answer::kOk && b.event == first
+            && s.wait(me, any) == Ready::kTimeout;
+  }).join();
+  return right;
+}
+
 void Waiting() {
+  Check(UnnamedIsOnesOwn(), "without a name a thread gets the tracks of its own events");
   for (ll seats : {16LL, 200LL, 4000LL}) {
     Recorded("tests/data/e1gev_pb.tree", 8, seats);
     Recorded("tests/data/n1_pb.tree", 8, seats);
@@ -1489,7 +1604,16 @@ int main(int argc, char** argv) {
     Recorded(argv[1], std::atoi(argv[2]), std::atoll(argv[3]));
     return g_fails;
   }
+  if (argc > 2 && std::string(argv[1]) == "small") {  // <events open at once>: what the service's own work costs
+    double t = 0, callers = 0;
+    const int open = std::atoi(argv[2]);
+    ClosedTogether(open, 20 * open, &t, &callers);
+    std::printf("%d events, %d open at once: %.3f s with a table that computes on this thread, %.2f us an event outside the beats\n",
+                20 * open, open, t, callers * 1e6 / (20 * open));
+    return g_fails;
+  }
   if (argc > 1 && std::string(argv[1]) == "stop") {
+
     g_talk = argc > 2;
     EventTableIsSeen();
     SumsAreLookedAt(0);
@@ -1520,6 +1644,10 @@ int main(int argc, char** argv) {
     return g_fails;
   }
   LedgerCloses();
+  {
+    const double calls = ClosedTogether(300, 6000, nullptr, nullptr);
+    std::printf("  small events: the table was asked %.4f times for each\n", calls);
+  }
   PrimaryKeys(false);
   Rules_();
   std::printf("test_seats: %s\n", g_fails == 0 ? "all passed" : "FAILED");
