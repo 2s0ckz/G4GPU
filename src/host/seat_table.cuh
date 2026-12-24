@@ -14,8 +14,10 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <algorithm>
 #include <functional>
 #include <type_traits>
+#include <unordered_map>
 #include <vector>
 
 #include "host/seat_kernels.cuh"
@@ -200,8 +202,9 @@ class SeatTable final : public seats::Table {
 
   /// `fraction` scales the seats alone: a run at 0.01 must give the same doses (Config::seat_fraction).
   /// `live_events` > 0 keeps a live count for that many event slots.
+  /// `c` for the names of its volumes and for those that are the host's.
   SeatTable(const SeatEngine<real_t, StepHook>& e, const seats::Tuning& tune, double fraction,
-            int live_events)
+            int live_events, const seats::Config* c = nullptr)
       : e_(e), tune_(tune), keyed_(seat_env("G4GPU_SORT_KEYS", 1)) {
     if (const char* what = e_.missing()) {
       std::printf("\nFATAL: the seat table was not given %s.\n", what);
@@ -244,12 +247,15 @@ class SeatTable final : public seats::Table {
     G4GPU_CUDA_CHECK(cudaMemcpy(volumes.data(), e_.scene.geometry.volumes,
                                 sizeof(geom::Volume<real_t>) * volumes.size(), cudaMemcpyDeviceToHost));
     for (const auto& v : volumes) { score_of_.push_back(v.score_index); }
+    if (c != nullptr) { name_volumes(*c, static_cast<int>(volumes.size())); }
   }
   ~SeatTable() override {
     cudaFree(d_block_);
     cudaFree(d_captain_);
     cudaFree(d_layout_);
     cudaFree(d_wide_);
+    if (d_host_ != nullptr) { cudaFree(d_host_); }
+    if (d_host_list_ != nullptr) { cudaFree(d_host_list_); }
     if (d_spread_ != nullptr) { cudaFree(d_spread_); }
     if (d_live_ != nullptr) { cudaFree(d_live_); }
     for (cudaStream_t s : stream_) { cudaStreamDestroy(s); }
@@ -269,6 +275,10 @@ class SeatTable final : public seats::Table {
     if (!fresh_) {
       scan();
       tally(0);
+      while (take_host_tracks()) {
+        scan();
+        tally(0);
+      }
     }
     c->clear();
     c->free = h_.n_free + (n_seats_ - top_);
@@ -290,7 +300,7 @@ class SeatTable final : public seats::Table {
     }
     r.free[seats::kRoomEmExtra] = e_.wiring.emx_queue.capacity - em;
     r.free[seats::kRoomReactions] = e_.wiring.queue.capacity - hadronic;
-    r.free[seats::kRoomHostTracks] = 1;  // no volume of this engine is the host's
+    r.free[seats::kRoomHostTracks] = 1;  // one the host has no room for waits in its seat
     r.free[seats::kRoomHits] = hit_places_ - h_.hits - kHitsKept;
     r.uses[seats::kRoomEmExtra] = em_extra_species_;
     r.uses[seats::kRoomReactions] = hadron_species_;
@@ -322,7 +332,7 @@ class SeatTable final : public seats::Table {
     G4GPU_CUDA_CHECK(cudaMemcpy(d_layout_, &h_layout_, sizeof h_layout_, cudaMemcpyHostToDevice));
     prof_.begin();
     seat_layout<real_t><<<blocks(top_), kBlock>>>(table_.view, static_cast<int>(top_),
-                                                 e_.scene.geometry.volumes, keyed_, d_layout_, d_list_);
+                                                 e_.scene.geometry.volumes, keyed_, d_layout_, d_list_, host_);
     G4GPU_CUDA_CHECK(cudaGetLastError());
     prof_.end(SeatProfile::kLayOut, top_);
   }
@@ -453,6 +463,7 @@ class SeatTable final : public seats::Table {
     if (h_.emx_cursor > 0 || h_.queue_cursor > 0) {
       G4GPU_CUDA_CHECK(cudaMemsetAsync(&d_block_->emx_cursor, 0, 2 * sizeof(int)));
     }
+    take_host_tracks();
   }
   const char* broken() const override { return broken_; }
 
@@ -478,7 +489,10 @@ class SeatTable final : public seats::Table {
     live_fresh_ = false;
   }
 
-  ll filed(seats::Work w) const override { return static_cast<ll>(filed_[static_cast<int>(w)].size()); }
+  ll filed(seats::Work w) const override {
+    if (w == seats::Work::kHostTrack) { return static_cast<ll>(host_tracks_.size()); }
+    return static_cast<ll>(filed_[static_cast<int>(w)].size());
+  }
   ll react_width(seats::Work) const override { return e_.pool_slots; }
 
   ll react(seats::Work w, ll n, bool low_first, double* seconds) override {
@@ -519,6 +533,16 @@ class SeatTable final : public seats::Table {
   }
 
   int export_requests(seats::Work w, int n, bool low_first, seats::Request* out) override {
+    if (w == seats::Work::kHostTrack) {
+      n = static_cast<int>(std::min<std::size_t>(host_tracks_.size(), static_cast<std::size_t>(std::max(n, 0))));
+      for (int i = 0; i < n; ++i) {
+        out[i] = host_tracks_.back();
+        uncount(out[i].event, 1);
+        host_tracks_.pop_back();
+      }
+      if (h_.n_host > 0) { fresh_ = false; }  // there was no room for these before
+      return n;
+    }
     std::vector<Pending>& q = filed_[static_cast<int>(w)];
     order(&q, low_first);
     int k = 0;
@@ -544,8 +568,8 @@ class SeatTable final : public seats::Table {
       c.best = ~0ull;
       c.seat = INT32_MAX;
       G4GPU_CUDA_CHECK(cudaMemcpy(d_captain_, &c, sizeof c, cudaMemcpyHostToDevice));
-      seat_lowest<real_t><<<blocks(top_), kBlock>>>(table_.view, static_cast<int>(top_), d_captain_);
-      seat_lowest_seat<real_t><<<blocks(top_), kBlock>>>(table_.view, static_cast<int>(top_), d_captain_);
+      seat_lowest<real_t><<<blocks(top_), kBlock>>>(table_.view, static_cast<int>(top_), host_, d_captain_);
+      seat_lowest_seat<real_t><<<blocks(top_), kBlock>>>(table_.view, static_cast<int>(top_), host_, d_captain_);
       G4GPU_CUDA_CHECK(cudaMemcpy(&c, d_captain_, sizeof c, cudaMemcpyDeviceToHost));
       if (c.seat == INT32_MAX) { return e; }
       seat = c.seat;
@@ -567,6 +591,15 @@ class SeatTable final : public seats::Table {
     int word = 0;
     G4GPU_CUDA_CHECK(cudaMemcpy(&word, table_.view.species + seat, sizeof(int), cudaMemcpyDeviceToHost));
     const int sp = species_index(static_cast<ParticleType>(word & kSeatSpeciesMask));
+    captain_host_ = false;
+    if (host_.on && captain_leaves(seat)) {
+      r.species = sp;
+      r.filed = true;
+      r.work = seats::Work::kHostTrack;
+      if (seat < n_seats_) { --seated_; }
+      ++books.queue[static_cast<int>(r.work)].filed;
+      return r;
+    }
     // It has been tried before, here or as an ordinary wide step: its first attempt did the booking.
     const bool redo = ((word >> kSeatNeedShift) & kSeatNeedMask) != 0;
     h_captain_list_.assign(1, seat);
@@ -628,6 +661,11 @@ class SeatTable final : public seats::Table {
     return c.staged;
   }
   void captain_request(seats::Request* out) override {
+    if (captain_host_) {
+      *out = captain_track_;
+      uncount(out->event, 1);
+      return;
+    }
     to_request(captain_item_, work_of(captain_item_), out);
     uncount(captain_item_.track.event, 1);
   }
@@ -706,6 +744,7 @@ class SeatTable final : public seats::Table {
       h = seats::Hit{};
       h.event = d.event;
       h.volume = d.volume;
+      h.volume_path = path_of(d.volume);
       h.pdg = pdg_code(static_cast<ParticleType>(d.species));
       h.edep = d.edep;
       h.non_ionizing = d.non_ionizing;
@@ -793,7 +832,7 @@ class SeatTable final : public seats::Table {
       scan();
       tally(0);
     }
-    if (h_.n_free != top_ || staged_ > 0) { return false; }
+    if (h_.n_free != top_ || staged_ > 0 || !host_tracks_.empty()) { return false; }
     for (const auto& q : filed_) {
       if (!q.empty()) { return false; }
     }
@@ -1066,7 +1105,7 @@ class SeatTable final : public seats::Table {
     prof_.begin();
     seat_scan<real_t><<<blocks(std::max<ll>(top_, 1)), kBlock>>>(table_.view, static_cast<int>(top_),
                                                                e_.scene.geometry.volumes, keyed_, d_block_,
-                                                               d_free_, d_wide_);
+                                                               d_free_, d_wide_, host_, d_host_list_, kTransfer);
     G4GPU_CUDA_CHECK(cudaGetLastError());
     prof_.end(SeatProfile::kScan, top_);
     G4GPU_CUDA_CHECK(cudaMemcpy(&h_, d_block_, sizeof h_, cudaMemcpyDeviceToHost));
@@ -1132,6 +1171,89 @@ class SeatTable final : public seats::Table {
     }
   }
 
+  // ---------------------------------------------------------------- tracks of the host
+
+  void name_volumes(const seats::Config& c, int n) {
+    if ((c.volume_paths != nullptr || c.host_volumes != nullptr) && c.n_volumes != n) {
+      std::printf("\nFATAL: the caller names %d volumes and the scene has %d.\n", c.n_volumes, n);
+      seats::leave(3);
+    }
+    if (c.volume_paths != nullptr) { path_.assign(c.volume_paths, c.volume_paths + n); }
+    for (int v = 0; v < static_cast<int>(path_.size()); ++v) {
+      if (path_[static_cast<std::size_t>(v)] != 0) { volume_of_[path_[static_cast<std::size_t>(v)]] = v; }
+    }
+    if (c.host_volumes != nullptr && std::count(c.host_volumes, c.host_volumes + n, 0) != n) {
+      host_volumes_.assign(c.host_volumes, c.host_volumes + n);
+      G4GPU_CUDA_CHECK(cudaMalloc(&d_host_, host_volumes_.size()));
+      G4GPU_CUDA_CHECK(cudaMemcpy(d_host_, host_volumes_.data(), host_volumes_.size(), cudaMemcpyHostToDevice));
+      host_.volume = d_host_;
+    }
+    for (int i = 0; i < c.n_host_above; ++i) {
+      const ParticleType p = particle_type_of_pdg(c.host_above[i].pdg);
+      if (p == ParticleType::kNumTypes || p == ParticleType::kGenericIon || host_.n_above == HostRule<real_t>::kMost) {
+        std::printf("\nFATAL: no energy limit can be kept for particle %d.\n", c.host_above[i].pdg);
+        seats::leave(3);
+      }
+      host_.species[host_.n_above] = static_cast<int>(p);
+      host_.ekin[host_.n_above++] = real_t(c.host_above[i].ekin);
+    }
+    host_.on = c.volume_paths != nullptr || host_.volume != nullptr || host_.n_above > 0;
+    if (host_.on) { G4GPU_CUDA_CHECK(cudaMalloc(&d_host_list_, sizeof(int) * kTransfer)); }
+  }
+  std::uint64_t path_of(int volume) const {
+    return (volume >= 0 && volume < static_cast<int>(path_.size())) ? path_[static_cast<std::size_t>(volume)] : 0;
+  }
+  int volume_of(std::uint64_t path) const {
+    const auto it = volume_of_.find(path);
+    return it != volume_of_.end() ? it->second : -1;
+  }
+  /// belongs_to_host once more, for the book: the scan's list says which tracks, not why.
+  seats::HostReason reason(const TrackState<real_t>& t) const {
+    if ((t.flags & kToGeant4) != 0) { return seats::HostReason::kNavigator; }
+    if (t.volume >= 0 && t.volume < static_cast<int>(host_volumes_.size())
+        && host_volumes_[static_cast<std::size_t>(t.volume)] != 0) {
+      return seats::HostReason::kVolume;
+    }
+    for (int k = 0; k < host_.n_above; ++k) {
+      if (host_.species[k] == static_cast<int>(t.species) && t.ekin > host_.ekin[k]) { return seats::HostReason::kEnergy; }
+    }
+    return seats::HostReason::kNone;
+  }
+  void host_request(const TrackState<real_t>& t, seats::Request* r) {
+    *r = seats::Request{};
+    r->work = seats::Work::kHostTrack;
+    r->event = t.event;
+    from_state(t, &r->projectile);
+    r->projectile.to_host = reason(t);
+    ++books.to_host[static_cast<int>(r->projectile.to_host)];
+  }
+  /// Takes the tracks the last scan found to belong to the host out of their seats. True: the scan is old.
+  bool take_host_tracks() {
+    const int n = static_cast<int>(std::min<ll>({static_cast<ll>(h_.n_host), static_cast<ll>(kTransfer),
+                                                 kHostTracks - static_cast<ll>(host_tracks_.size())}));
+    if (n <= 0) { return false; }
+    h_.n_host = 0;
+    take_states(n, true, d_host_list_, true);
+    for (const TrackState<real_t>& t : h_states_) {
+      host_tracks_.emplace_back();
+      host_request(t, &host_tracks_.back());
+    }
+    books.queue[static_cast<int>(seats::Work::kHostTrack)].filed += static_cast<std::uint64_t>(n);
+    seated_ -= n;
+    fresh_ = false;
+    return true;
+  }
+  /// The captain's track may belong to it too. It goes to the host as a filed reaction does.
+  bool captain_leaves(int seat) {
+    G4GPU_CUDA_CHECK(cudaMemcpy(d_captain_list_, &seat, sizeof(int), cudaMemcpyHostToDevice));
+    take_states(1, false, d_captain_list_, true);
+    if (reason(h_states_[0]) == seats::HostReason::kNone) { return false; }
+    take_states(1, true, d_captain_list_, true);
+    host_request(h_states_[0], &captain_track_);
+    live_fresh_ = false;
+    return captain_host_ = true;
+  }
+
   // ---------------------------------------------------------------- the two forms of a track
 
   /// A request's projectile is AT the interaction, its step counted and its clocks advanced; the engine's own
@@ -1162,6 +1284,7 @@ class SeatTable final : public seats::Table {
         h.pos_pre[0] = q.pos_pre.x;  h.pos_pre[1] = q.pos_pre.y;  h.pos_pre[2] = q.pos_pre.z;
         h.length = q.true_length;
         h.volume = q.volume_pre;
+        h.volume_path = path_of(q.volume_pre);
         own_hits_.push_back(h);
       }
     }
@@ -1171,10 +1294,11 @@ class SeatTable final : public seats::Table {
     if (deposits_.size() >= kDeposits) { flush_deposits(); }
   }
   /// A deposit where the reaction is, for a caller that scores for itself.
-  static seats::Hit hit_at(const seats::Request& at, double edep, double non_ionizing) {
+  seats::Hit hit_at(const seats::Request& at, double edep, double non_ionizing) const {
     seats::Hit h;
     h.event = at.event;
     h.volume = at.projectile.volume;
+    h.volume_path = at.projectile.volume_path;
     h.pdg = at.projectile.pdg;
     h.edep = edep;
     h.non_ionizing = non_ionizing;
@@ -1234,7 +1358,8 @@ class SeatTable final : public seats::Table {
     t->pos = Vec3<real_t>{real_t(h.pos[0]), real_t(h.pos[1]), real_t(h.pos[2])};
     t->dir = Vec3<real_t>{real_t(h.dir[0]), real_t(h.dir[1]), real_t(h.dir[2])};
     t->ekin = real_t(h.ekin);
-    t->volume = h.volume;
+    // On a face the place alone does not say which side: the caller's name for the volume does.
+    t->volume = (h.volume < 0 && h.volume_path != 0) ? volume_of(h.volume_path) : h.volume;
     t->event = event;
     if (h.key != 0) {
       t->rng_key = static_cast<unsigned int>(h.key);
@@ -1246,7 +1371,7 @@ class SeatTable final : public seats::Table {
                        : seats::primary_key(e_.seed, h.serial);
       t->step = 0u;
     }
-    t->begin(t->pos, t->dir, t->ekin, h.volume, static_cast<unsigned int>(h.parent_key),
+    t->begin(t->pos, t->dir, t->ekin, t->volume, static_cast<unsigned int>(h.parent_key),
              static_cast<ProcessId>(h.creator_process), real_t(h.global_time), real_t(h.weight));
     t->msc_tlimit = real_t(h.msc_tlimit);
     t->msc_tlimitmin = real_t(h.msc_tlimitmin);
@@ -1268,7 +1393,7 @@ class SeatTable final : public seats::Table {
       }
     }
   }
-  static void from_state(const TrackState<real_t>& t, seats::Track* h) {
+  void from_state(const TrackState<real_t>& t, seats::Track* h) const {
     *h = seats::Track{};
     h->pdg = (t.species == ParticleType::kGenericIon)
                  ? 1000000000 + 10000 * ion_z_of(t.ion_za) + 10 * ion_a_of(t.ion_za)
@@ -1279,6 +1404,7 @@ class SeatTable final : public seats::Table {
     h->dir[0] = t.dir.x;  h->dir[1] = t.dir.y;  h->dir[2] = t.dir.z;
     h->ekin = t.ekin;
     h->volume = t.volume;
+    h->volume_path = path_of(t.volume);
     h->key = t.rng_key;
     h->parent_key = t.parent_key;
     h->step = t.step;
@@ -1312,9 +1438,11 @@ class SeatTable final : public seats::Table {
     G4GPU_CUDA_CHECK(cudaGetLastError());
     G4GPU_CUDA_CHECK(cudaMemcpy(c, d_captain_, sizeof *c, cudaMemcpyDeviceToHost));
   }
-  /// Loads the tracks of the seats listed after the first word of `d_captain_list_`.
-  void take_states(int n, bool vacate) {
-    seat_export<real_t><<<blocks(n), kBlock>>>(table_.view, d_captain_list_ + 1, n, vacate, d_live_, d_states_);
+  /// Loads the tracks of the seats listed after the first word of `d_captain_list_`, or in `list`. `counted`: their event
+  /// goes on counting them, until they are handed over.
+  void take_states(int n, bool vacate, const int* list = nullptr, bool counted = false) {
+    seat_export<real_t><<<blocks(n), kBlock>>>(table_.view, list != nullptr ? list : d_captain_list_ + 1, n, vacate,
+                                              counted ? nullptr : d_live_, d_states_);
     G4GPU_CUDA_CHECK(cudaGetLastError());
     h_states_.resize(static_cast<std::size_t>(n));
     G4GPU_CUDA_CHECK(cudaMemcpy(h_states_.data(), d_states_, sizeof(TrackState<real_t>) * h_states_.size(),
@@ -1367,6 +1495,16 @@ class SeatTable final : public seats::Table {
   std::vector<DepositRecord<real_t>> h_hits_;
   ll hits_taken_ = 0, hit_places_ = 0;
   Pending captain_item_{};
+  std::vector<std::uint64_t> path_;                 ///< the caller's name of each volume
+  std::unordered_map<std::uint64_t, int> volume_of_;
+  HostRule<real_t> host_;
+  std::vector<unsigned char> host_volumes_;
+  unsigned char* d_host_ = nullptr;
+  int* d_host_list_ = nullptr;
+  static constexpr ll kHostTracks = 65536;  ///< more than these wait in their seats
+  std::vector<seats::Request> host_tracks_;
+  bool captain_host_ = false;
+  seats::Request captain_track_{};
   had::HadronicWiring<real_t> captain_wiring_;
   std::uint32_t em_extra_species_ = 0, hadron_species_ = 0;
   int from_band_[seats::kNumRooms][seats::kStepSpecies] = {};

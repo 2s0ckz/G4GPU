@@ -104,7 +104,7 @@ struct SeatServer {
   SeatTable<real_t, StepHook> table;
   seats::SeatService service;
   SeatServer(const SeatEngine<real_t, StepHook>& e, const seats::Config& c, const seats::Tuning& t)
-      : table(e, t, c.seat_fraction, c.open_events), service(table, c, t, seats::SeatService::Limits{}) {}
+      : table(e, t, c.seat_fraction, c.open_events, &c), service(table, c, t, seats::SeatService::Limits{}) {}
 };
 
 /// The first of the arena goes to the hits when the caller scores for itself: room for one deposit from every

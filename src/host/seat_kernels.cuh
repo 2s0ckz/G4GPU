@@ -14,11 +14,36 @@ inline constexpr int kSeatBuckets = kNumTrackSpecies * kSortKeys;
 static_assert(kNumTrackSpecies == seats::kStepSpecies && kSortEnergyBins == seats::kEnergyBands,
               "host/seat_rules.hh names the engine's species and energy bands");
 
+/// Which tracks are Geant4's to step. Off in a standalone run.
+template <typename real_t>
+struct HostRule {
+  static constexpr int kMost = 8;
+  bool on = false;
+  const unsigned char* volume = nullptr;  ///< a byte for each volume, or null
+  int n_above = 0;
+  int species[kMost] = {};                ///< ParticleType
+  real_t ekin[kMost] = {};
+};
+/// The one place that says a track leaves the card for Geant4, and why (seats::HostReason, 0 for none). The scan asks it of
+/// every seat of every beat: after each step, and of each newborn before its first. The step kernels know nothing of it.
+template <typename real_t>
+__device__ inline int belongs_to_host(const TrackBuffer<real_t>& t, const HostRule<real_t>& h, int i) {
+  if (!h.on) { return 0; }
+  if ((t.flags[i] & kToGeant4) != 0) { return static_cast<int>(seats::HostReason::kNavigator); }
+  const int v = (h.volume != nullptr) ? t.volume[i] : -1;
+  if (v >= 0 && h.volume[v] != 0) { return static_cast<int>(seats::HostReason::kVolume); }
+  const int type = t.species[i] & kSeatSpeciesMask;
+  for (int k = 0; k < h.n_above; ++k) {
+    if (h.species[k] == type && t.ekin[i] > h.ekin[k]) { return static_cast<int>(seats::HostReason::kEnergy); }
+  }
+  return 0;
+}
+
 /// Everything one beat reads back, in one copy. The cursors are bumped by the step kernels, the rest is the
 /// scan's.
 struct SeatBlock {
   int emx_cursor, queue_cursor, staged, staging_overflow, hits, hits_lost, fault, unknown;
-  int n_free, last_used, n_wide, n_new;
+  int n_free, last_used, n_wide, n_new, n_host;
   int counts[kSeatBuckets];
 };
 
@@ -50,11 +75,13 @@ __device__ inline int warp_places(bool take, int bucket, int* counter) {
 }
 
 /// Scans seats [0, top): lists the free ones, counts the ready ones by launch order key, lists the wide ones.
+/// A track that belongs to the host is not ready: it is listed for the trip there.
 /// THE FREE LIST KEEPS THE LOW SEATS FIRST, near enough (blocks start in order): seats are filled from
 /// the bottom, so `last_used` comes down with the population and the scan stays short.
 template <typename real_t>
 __global__ void seat_scan(TrackBuffer<real_t> t, int top, const geom::Volume<real_t>* volumes, int keyed,
-                          SeatBlock* out, int* free, seats::WideItem* wide) {
+                          SeatBlock* out, int* free, seats::WideItem* wide,
+                          HostRule<real_t> host, int* host_list, int host_max) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   const bool in = i < top;
   const int s = in ? t.species[i] : 0;
@@ -90,7 +117,12 @@ __global__ void seat_scan(TrackBuffer<real_t> t, int top, const geom::Volume<rea
       wide[at].need = need;
     }
   }
-  warp_places(known && need == 0, sp * kSortKeys + key, out->counts);
+  const bool away = known && need == 0 && belongs_to_host(t, host, i) != 0;
+  if (away) {
+    const int at = atomicAdd(&out->n_host, 1);
+    if (at < host_max) { host_list[at] = i; }
+  }
+  warp_places(known && need == 0 && !away, sp * kSortKeys + key, out->counts);  // every lane comes here
 }
 
 /// Writes the seats a launch steps, in launch order: a bucket's places are [cursor, end) and the tracks that
@@ -101,11 +133,12 @@ struct SeatLayout {
 };
 template <typename real_t>
 __global__ void seat_layout(TrackBuffer<real_t> t, int top, const geom::Volume<real_t>* volumes, int keyed,
-                            SeatLayout* l, int* list) {
+                            SeatLayout* l, int* list, HostRule<real_t> host) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   const int s = (i < top) ? t.species[i] : kFreeSeat;
   const bool ordinary = s >= 0 && (s >> kSeatNeedShift) == 0;  // not free, wide or the captain's
-  const int sp = ordinary ? species_index(static_cast<ParticleType>(s)) : -1;
+  const int sp =
+      (ordinary && belongs_to_host(t, host, i) == 0) ? species_index(static_cast<ParticleType>(s)) : -1;
   const int b = (sp >= 0) ? sp * kSortKeys + sort_subkey(t, volumes, i, keyed) : 0;
   const int at = warp_places(sp >= 0, b, l->cursor);
   if (sp >= 0 && at < l->end[b]) { list[at] = i; }
@@ -175,19 +208,19 @@ __global__ void seat_count(TrackBuffer<real_t> t, int from, int n, int by, int* 
 // ---------------------------------------------------------------- the captain
 
 template <typename real_t>
-__global__ void seat_lowest(TrackBuffer<real_t> t, int top, CaptainBlock* c) {
+__global__ void seat_lowest(TrackBuffer<real_t> t, int top, HostRule<real_t> host, CaptainBlock* c) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= top) { return; }
   const int s = t.species[i];
-  if (s < 0 || (s >> kSeatNeedShift) != 0) { return; }
+  if (s < 0 || (s >> kSeatNeedShift) != 0 || belongs_to_host(t, host, i) != 0) { return; }
   atomicMin(&c->best, static_cast<unsigned long long>(__double_as_longlong(static_cast<double>(t.ekin[i]))));
 }
 template <typename real_t>
-__global__ void seat_lowest_seat(TrackBuffer<real_t> t, int top, CaptainBlock* c) {
+__global__ void seat_lowest_seat(TrackBuffer<real_t> t, int top, HostRule<real_t> host, CaptainBlock* c) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= top) { return; }
   const int s = t.species[i];
-  if (s < 0 || (s >> kSeatNeedShift) != 0) { return; }
+  if (s < 0 || (s >> kSeatNeedShift) != 0 || belongs_to_host(t, host, i) != 0) { return; }
   const double e = static_cast<double>(t.ekin[i]);
   if (static_cast<unsigned long long>(__double_as_longlong(e)) == c->best) { atomicMin(&c->seat, i); }
 }

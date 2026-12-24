@@ -72,7 +72,7 @@
 
 namespace g4gpu::seats {
 
-inline constexpr int kInterfaceVersion = 3;
+inline constexpr int kInterfaceVersion = 4;
 
 // ---------------------------------------------------------------- what travels
 
@@ -80,6 +80,16 @@ inline constexpr int kInterfaceVersion = 3;
 /// event number is `open_event`'s argument and comes back in `EventDone`.
 using EventSlot = int;
 inline constexpr EventSlot kNoEvent = -1;
+
+/// Why the device gives a track to the host (`Track::to_host`, and counted in the ledger).
+enum class HostReason : int {
+  kNone = 0,
+  kVolume,      ///< it stands in a volume the device leaves alone (`Config::host_volumes`)
+  kEnergy,      ///< its species is the host's above some energy (`Config::host_above`)
+  kNavigator,   ///< the device's navigator gave up: a solid it lacks, or too many steps of no length
+  kNumHostReasons
+};
+inline constexpr int kNumHostReasons = static_cast<int>(HostReason::kNumHostReasons);
 
 /// One particle between steps: what a caller submits, what a reaction makes, what a branch carries.
 /// MeV, mm, ns and Geant4's PDG codes (10LZZZAAAI for an ion).
@@ -142,6 +152,8 @@ struct Track {
   /// present one, so it is part of the track's history and CANNOT BE RECOMPUTED: a charged hadron,
   /// ion or muon that crosses in mid-flight takes them along. Not positive: none yet.
   double process_energy[4] = {-1, -1, -1, -1};
+  /// Set by the engine on a track it gives to the host as `kHostTrack`; ignored on the way in.
+  HostReason to_host = HostReason::kNone;
 };
 
 /// The bit of `Track::flags` that says the engine (or a server for it) made this track, set at birth and
@@ -331,13 +343,14 @@ struct Ledger {
   // outside the sum, in `refused_at_submit`.
   std::uint64_t submitted = 0;          ///< tracks taken by `submit`
   std::uint64_t born = 0;               ///< children of steps, products, tracks back from a branch
-  std::uint64_t ended = 0;              ///< tracks that ended in the table
+  std::uint64_t ended = 0;              ///< tracks that ended in the table, those that left the world among them
   std::uint64_t left[static_cast<int>(Left::kNumLeft)] = {};
   std::uint64_t branched = 0;           ///< tracks handed out in branches
   std::uint64_t carried = 0;            ///< neutrinos: energy booked as leaving, never stepped
   std::uint64_t refused_at_birth = 0;   ///< born of a species or level the engine cannot step
   std::uint64_t refused_at_submit = 0;  ///< never taken: the caller kept them
   double refused_at_birth_mev = 0;
+  std::uint64_t to_host[kNumHostReasons] = {};  ///< of `branched`, those the device had no step for, by reason
   std::uint64_t steps = 0;
   std::uint64_t launches = 0, narrow_launches = 0;  ///< narrow: limited by free seats
   std::uint64_t wide_steps = 0;         ///< steps redone because they made more children than granted
@@ -392,6 +405,20 @@ struct Config {
   /// had it on how many were lost and how much energy went with them, zero included.
   bool refuse_failed_reactions = false;
   std::uint64_t seed = 0;
+  /// A caller with a geometry of its own: its name for each volume of the engine's scene (`Track::volume_path`),
+  /// and which of them the device leaves alone, not 0: a track that gets into one becomes a `kHostTrack`.
+  /// Either may be null. Read while the service is made and not kept.
+  const std::uint64_t* volume_paths = nullptr;
+  const unsigned char* host_volumes = nullptr;
+  int n_volumes = 0;
+  /// Species that are the host's above a kinetic energy: at birth, so that no step is taken here with a process
+  /// missing. As above, read while the service is made.
+  struct HostAbove {
+    std::int32_t pdg = 0;
+    double ekin = 0;
+  };
+  const HostAbove* host_above = nullptr;
+  int n_host_above = 0;
 };
 
 /// The ledger as text, for the end of a run. Zero lines are left out, except the one `config` asked for
@@ -410,10 +437,15 @@ inline std::string ledger_text(const Ledger& l, const Config& config) {
   put("ledger: %s\n", l.closes() ? "closes" : "*** DOES NOT CLOSE ***");
   put("  events %llu opened, %llu closed\n", u(l.events_opened), u(l.events_closed));
   put("  tracks in: %llu submitted + %llu born\n", u(l.submitted), u(l.born));
-  put("  tracks out: %llu ended, %llu left the world, %llu left for the host, "
+  put("  tracks out: %llu ended (or left the world), %llu at the world's edge, %llu left for the host, "
       "%llu in branches, %llu neutrinos booked, %llu refused at birth (%.6g MeV)\n",
       u(l.ended), u(l.left[0]), u(l.left[1]), u(l.branched), u(l.carried),
       u(l.refused_at_birth), l.refused_at_birth_mev);
+  const auto h = [&](HostReason r) { return u(l.to_host[static_cast<int>(r)]); };
+  if (h(HostReason::kVolume) + h(HostReason::kEnergy) + h(HostReason::kNavigator) > 0) {
+    put("  given to the host: %llu in its volumes, %llu above the energy its species may have here, %llu by the "
+        "navigator\n", h(HostReason::kVolume), h(HostReason::kEnergy), h(HostReason::kNavigator));
+  }
   if (l.refused_at_submit > 0) {
     put("  %llu tracks refused by submit and left with the caller\n",
         u(l.refused_at_submit));

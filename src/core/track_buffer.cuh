@@ -307,6 +307,9 @@ enum TrackFlag : unsigned int {
   kHostMark = 1u << 3,
   /// This engine made the track; it was not handed in. Set at birth and kept.
   kBornInEngine = 1u << 4,
+  /// Geant4 has to take this track over: set by a navigator that cannot carry it further. The seat scan reads it
+  /// (host/seat_kernels.cuh, belongs_to_host); nothing sets it in a standalone run.
+  kToGeant4 = 1u << 5,
 };
 
 /// One track in flight.
