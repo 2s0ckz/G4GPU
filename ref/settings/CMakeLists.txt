@@ -31,6 +31,12 @@ target_link_libraries(gamma_steps ${Geant4_LIBRARIES})
 # The same of muons, charged hadrons and ions (V1066): hadron_steps_kept.csv, its last beams and column V1068
 add_executable(hadron_steps hadron_steps.cc repair2531.cc)
 target_link_libraries(hadron_steps ${Geant4_LIBRARIES})
+# Whole calls of the Binary cascade of p, n and pions (V957): bic_calls.exe <directory>, two files; run.bat takes the directory as output
+add_executable(bic_calls bic_calls.cc)
+target_link_libraries(bic_calls ${Geant4_LIBRARIES})
+# One collision of two hadrons in it (V960): nn_collisions.exe <directory>, nn_collisions.csv
+add_executable(nn_collisions nn_collisions.cc)
+target_link_libraries(nn_collisions ${Geant4_LIBRARIES})
 # The spread of a pencil beam in water (V1066): pencil <particle> <MeV> <events> <seed> <depth mm>...
 add_executable(pencil pencil.cc)
 target_link_libraries(pencil ${Geant4_LIBRARIES})

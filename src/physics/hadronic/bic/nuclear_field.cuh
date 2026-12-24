@@ -42,12 +42,11 @@
 // fields run to `2*GetOuterRadius() + 0.6 fm` through their table. For iron those are 10.2 fm
 // and 12.0 fm.
 //
-// **REFUSED, by name:** the nine other fields `G4RKPropagation::Init` registers -
-// G4AntiProtonField, G4KaonPlus/Minus/ZeroField, G4SigmaPlus/Minus/ZeroField. Their optical
-// coefficients are recorded below as named constants because they are the only content of
-// those classes that is not shared with the pion fields, but no channel this package reaches
-// produces an anti-proton, a kaon or a hyperon: QBBC registers BIC for p, n, pi+ and pi- only
-// (G4HadronInelasticQBBC.cc:148-186), and `G4BinaryLightIonReaction` feeds it nucleons.
+// **The kaons, the sigmas and the antiproton** have the pions' form with two differences, both Geant4's: `-2` in place of
+// `1 + m/m_N`, and a density WITHOUT the factor A, which the pions have. So their potential is the Coulomb barrier and next to
+// nothing else, while their force, from G4KM_OpticalEqRhs, does have the A. A kaon or a sigma comes from the decay of a
+// nucleon resonance (N* -> Lambda K+, one reaction in some thousands). Until docs/RISK.md V957 they were missing here, and such
+// a track stood still.
 #ifndef G4GPU_BIC_NUCLEAR_FIELD_CUH
 #define G4GPU_BIC_NUCLEAR_FIELD_CUH
 
@@ -61,8 +60,7 @@
 
 namespace g4gpu::bic {
 
-/// The optical coefficients the ten non-nucleon field constructors default to, in fm. The three
-/// pion ones are live; the rest are recorded and refused (see the file header).
+/// The optical coefficients the ten non-nucleon field constructors default to, in fm.
 __host__ __device__ inline constexpr double field_coeff_pion() {
   return 0.042 * 1e-12;  // 0.042 fermi
 }
@@ -181,7 +179,10 @@ __host__ __device__ inline NucleonField make_nucleon_field(bool is_proton,
 
 /// The three pion fields. They differ in the mass they use and in the sign of the barrier;
 /// everything else is one formula.
-enum PionFieldKind : int { kPionPlusField = 0, kPionMinusField = 1, kPionZeroField = 2 };
+enum PionFieldKind : int {
+  kPionPlusField = 0, kPionMinusField = 1, kPionZeroField = 2,
+  kHeavyPlusField = 3, kHeavyMinusField = 4, kHeavyZeroField = 5  ///< K, Sigma, antiproton, by charge
+};
 
 struct PionField {
   int kind = kPionPlusField;
@@ -189,15 +190,15 @@ struct PionField {
   int the_z = 0;
   double radius = 0.0;   ///< G4VNuclearField::radius = GetOuterRadius() + 4 fm
   double the_coeff = 0.0;
-  double pion_mass = 0.0;
+  double pion_mass = 0.0;  ///< of the species, a pion or not
 
   /// G4PionPlusField::GetBarrier / G4PionMinusField::GetBarrier / G4PionZeroField::GetBarrier.
   /// The minus pion's is the NEGATIVE Coulomb barrier - it is attracted - and the neutral
   /// pion's is 0.
   __host__ __device__ double get_barrier() const {
-    if (kind == kPionZeroField) { return 0.0; }
+    if (kind == kPionZeroField || kind == kHeavyZeroField) { return 0.0; }
     const double cb = coulomb_barrier_mev(the_a, the_z);
-    return (kind == kPionPlusField) ? cb : -cb;
+    return (kind == kPionPlusField || kind == kHeavyPlusField) ? cb : -cb;
   }
 
   /// G4PionPlusField::GetField and its two siblings.
@@ -214,6 +215,10 @@ struct PionField {
                                     u::neutron_mass_c2<double>() +
                                 binding_energy;
     const double reduced_mass = pion_mass * nucleus_mass / (pion_mass + nucleus_mass);
+    if (kind >= kHeavyPlusField) {  // G4KaonPlusField.cc:83-85 and its siblings
+      return -2.0 * u::pi<double>() * u::hbarc<double>() * u::hbarc<double>() / reduced_mass * 2.0 * the_coeff *
+                 density.density(position) + get_barrier();
+    }
     const double dens =
         static_cast<double>(the_a) * density.density(position);
     const double nucleon_mass =
@@ -257,6 +262,26 @@ __host__ __device__ inline PionField make_pion_field(int kind, int a, int z,
   return f;
 }
 
+/// The field of a species that is neither a nucleon nor a pion, by its PDG code. False: Geant4 has none for it (a Lambda, a
+/// resonance), and it flies straight. The masses are those of G4KaonPlus.cc, G4KaonZero.cc, G4SigmaPlus.cc and so on.
+__host__ __device__ inline bool make_heavy_field(int pdg, int a, int z, double outer_radius, PionField& f) {
+  switch (pdg) {
+    case 321: f.kind = kHeavyPlusField; f.pion_mass = 493.677; f.the_coeff = field_coeff_kaon(); break;
+    case -321: f.kind = kHeavyMinusField; f.pion_mass = 493.677; f.the_coeff = field_coeff_kaon(); break;
+    case 311: f.kind = kHeavyZeroField; f.pion_mass = 497.614; f.the_coeff = field_coeff_kaon(); break;
+    case 3222: f.kind = kHeavyPlusField; f.pion_mass = 1189.37; f.the_coeff = field_coeff_sigma(); break;
+    case 3112: f.kind = kHeavyMinusField; f.pion_mass = 1197.449; f.the_coeff = field_coeff_sigma(); break;
+    case 3212: f.kind = kHeavyZeroField; f.pion_mass = 1192.642; f.the_coeff = field_coeff_sigma(); break;
+    case -2212: f.kind = kHeavyMinusField; f.pion_mass = u::proton_mass_c2<double>(); f.the_coeff = field_coeff_antiproton(); break;
+    default: return false;
+  }
+  f.the_a = a;
+  f.the_z = z;
+  f.radius = outer_radius + 4.0 * deex::fermi();
+  return true;
+}
+
 }  // namespace g4gpu::bic
 
 #endif
+

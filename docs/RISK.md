@@ -24512,3 +24512,41 @@ QBBC as it ships on both sides, the port with the binary of the gate that is run
 comparison will be 0.065 to 0.07%. Expected: 0 in each; what the stored rows had beyond it is V1050 (0.04 to 0.05% at 1 GeV) and
 chance. A row is closed below 2.5 sigma; the four together by their chi-square and their mean, which is allowed here because they
 share nothing. No piece is left out; one that crashes is named and run again with its seed.
+
+### V957: a kaon born in the nucleus stood still; 8,000 whole Binary cascades of p, n and pions are Geant4's now (P62)
+
+`ref/settings/bic_calls.cc` calls G4BinaryCascade::ApplyYourself of a running 11.1.1 with given random numbers: p, n, pi+ and pi- of 15 to
+1,500 MeV on 14 nuclides from H to Pb. `test_bic_calls` replays each call: as many numbers drawn, the same nuclides in the same order, the same momenta.
+
+**8,000 calls, none different**, momenta to 3e-13 of the event's largest. 31 of them are Geant4's only after the beam's energy is moved by its last digits, at
+most 2.3e-14 of it: decisions that are ties. The bound is the engine itself: one last digit makes another event of 232 of the 8,000.
+
+**The fault.** G4RKPropagation::Init has a field for twelve species. The engine had those of the nucleons and pions and took the other seven, K+, K-, K0, the
+Sigmas and the antiproton, for species that cannot occur. They can: a pi+ above 800 MeV makes a nucleon resonance and that decays to Lambda K+. The
+transport then set a flag "refused" and returned without moving the track, and **nobody read the flag**: the kaon stood in the nucleus until the cascade's
+end and left with another energy. All seven fields are in `nuclear_field.cuh` now. They are not the pions': no factor A in the potential (Geant4's), so little more than the Coulomb barrier.
+
+Size: 2 of the 8,000 reactions; on 11.5.0, whose cascade is the same, 6 of 40,000, all of pi+ at 801 to 1,291 MeV. By its rarity no dose can show it; none was run.
+
+**Broken:** without the fields 2 of the 8,000 calls differ: 1498, pi+ of 874 MeV on He4, and 5293, pi+ of 830 MeV on Ca40.
+
+**Not in it:** the antiproton's and the Sigmas' fields were in no event; they are transcribed and unproven.
+
+### V960: the heaviest nucleon resonances beside a Delta were never made in the Binary cascade; 20,000 single collisions are Geant4's now (P62)
+
+`ref/settings/nn_collisions.cc` calls G4Scatterer::Scatter of a running 11.1.1 with given random numbers: nucleons and pions of 0.02 to 12 GeV on
+nucleons. `test_nn_collisions` replays each: cross section, numbers drawn, the particles made, their energies. **20,000 collisions, none different**, energies
+to 8.5e-14, cross sections to 9e-15; 284 of the 306 channels of G4CollisionNN were chosen.
+
+**The fault.** G4CollisionNNToDeltaNstar holds 90 channels: 15 N* times six pairs of charges. The engine's list for the choice had 64 places and gave one to
+each channel, in charge of the pair of nucleons or not, so it ended inside N(1990): N(2090), N(2190), N(2220) and N(2250) beside a Delta were never made, and
+the lighter ones took their share. Now only the channels in charge have a place, 30 at most, and a 31st would be reported. The arrays are half as large.
+
+**Where it matters.** These channels open at an invariant mass of 2.75 GeV: 1 in 1,700 collisions of nucleons at 2.75 to 3.0 GeV, 1 in 200 at 3 to 3.5, 1 in 12 above
+3.5. The Binary cascade has nucleons to 1.5 GeV (2.77 GeV at rest, a little more by the Fermi motion): 8,000 whole calls showed none. **Light ions have it to
+6 GeV/n**: of the whole reactions of 11.5.0 above 4 GeV/n one in nine was another one, and that is how it was found. The total cross section was right, so it is
+another resonance of nearly the same mass and not another number of reactions; no dose run was made for it.
+
+transport_run_int_binary, front end: 590,704 lines, 13 fewer.
+
+**Broken:** with the 64 places 287 of the 20,000 collisions differ, all of two nucleons, and 270 channels are chosen.
