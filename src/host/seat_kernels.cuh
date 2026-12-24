@@ -148,6 +148,30 @@ __global__ void seat_layout(TrackBuffer<real_t> t, int from, int top, const geom
   if (sp >= 0 && at < l->end[b]) { list[at] = i; }
 }
 
+/// Test only (G4GPU_SEATS_SHUFFLE): the tracks of seats [from, from + n) moved to [to, to + n) in a scattered order,
+/// and a launch list that names the same tracks in the same order: what the place of a track in memory costs.
+__device__ inline int shuffled(int i, int n) {
+  return static_cast<int>((static_cast<unsigned long long>(i) * 2654435761ull) % static_cast<unsigned long long>(n));
+}
+template <typename real_t>
+__global__ void seat_shuffle(TrackBuffer<real_t> t, int from, int n, int to) {
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= n) { return; }
+  const int a = from + i, b = to + shuffled(i, n), word = t.species[a];
+  if (word != kFreeSeat) {
+    TrackState<real_t> s;
+    t.load(a, s);
+    t.put(b, s);
+    t.species[a] = kFreeSeat;
+  }
+  t.species[b] = word;
+}
+template <typename index_t>
+__global__ void seat_shuffle_list(index_t* list, int n_list, int from, int n, int to) {
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < n_list) { list[i] = to + shuffled(list[i] - from, n); }
+}
+
 /// Frees the seats a flowing launch has read.
 template <typename real_t>
 __global__ void seat_vacate(TrackBuffer<real_t> t, const int* list, int n) {

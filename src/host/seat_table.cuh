@@ -425,6 +425,7 @@ class SeatTable final : public seats::Table {
     int launching = 0;
     for (int n : n_of_) { launching += (n > 0) ? 1 : 0; }
     const bool forked = launching > 1;
+    if (shuffle_) { shuffle(p.n); }
     const bool flow = open_flow(p.n);
     if (!flow) {
       ll seats = 0;
@@ -458,7 +459,10 @@ class SeatTable final : public seats::Table {
     prof_.steps = p.n;
     books.steps += static_cast<std::uint64_t>(p.n);
   }
-  void report_profile() const { prof_.report(); }
+  void report_profile() const {
+    prof_.report();
+    if (prof_.on) { std::printf("  launches that wrote at the head: %lld, shuffled before: %lld\n", flows_, shuffles_); }
+  }
 
   void finish_steps() override {
     close_flow();
@@ -1034,6 +1038,18 @@ class SeatTable final : public seats::Table {
     bool all = false;  ///< it steps every track there is, so what lay before it is empty afterwards
   };
   Flow flow_;
+  /// Between the layout and the launch, so that nothing but the tracks' places differs from a run without it.
+  void shuffle(ll n) {
+    const ll range = top_ - low_;
+    if (placed_ > 0 || n != range - h_.n_free || range <= 0 || top_ + range > n_seats_) { return; }
+    const int from = static_cast<int>(low_), r = static_cast<int>(range), to = static_cast<int>(top_);
+    seat_shuffle<real_t><<<blocks(range), kBlock>>>(table_.view, from, r, to);
+    seat_shuffle_list<<<blocks(n), kBlock>>>(d_list_, static_cast<int>(n), from, r, to);
+    G4GPU_CUDA_CHECK(cudaGetLastError());
+    low_ = to;
+    top_ = to + range;
+    ++shuffles_;
+  }
   bool open_flow(ll n) {
     flow_ = Flow{};
     if (!flowing_ || n <= 0 || d_live_ != nullptr || d_spread_ != nullptr) { return false; }
@@ -1049,6 +1065,7 @@ class SeatTable final : public seats::Table {
       return false;
     }
     flow_.on = true;
+    ++flows_;
     flow_.all = placed_ == 0 && n == top_ - low_ - h_.n_free;
     const int head = static_cast<int>(flow_.start);
     G4GPU_CUDA_CHECK(cudaMemcpy(&d_block_->head, &head, sizeof(int), cudaMemcpyHostToDevice));
@@ -1569,7 +1586,8 @@ class SeatTable final : public seats::Table {
   DeviceTracks<real_t> table_, staging_, captain_staging_;
   ll n_seats_ = 0, n_reserve_ = 0, top_ = 0, placed_ = 0, staged_ = 0;
   ll low_ = 0;               ///< no seat below it is taken, and the scan does not see those
-  bool flowing_ = seat_env("G4GPU_SEATS_FLOW", 1) != 0;
+  bool flowing_ = seat_env("G4GPU_SEATS_FLOW", 1) != 0, shuffle_ = seat_env("G4GPU_SEATS_SHUFFLE", 0) != 0;
+  ll flows_ = 0, shuffles_ = 0;
   ll seated_ = 0, new_ = 0;  ///< for the ledger: tracks that should be in the ordinary seats, and born ones
   SeatBlock* d_block_ = nullptr;
   CaptainBlock* d_captain_ = nullptr;

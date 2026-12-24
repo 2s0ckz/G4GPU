@@ -1502,6 +1502,24 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
 // `G4GPU_LOOP_PROFILE_CSV=<path>` also writes one row per iteration (the live count, the steps
 // taken, the wall and GPU milliseconds), which is the "live tracks against the iteration
 // number" curve.
+/// Where a run's time goes outside the loop as well: `at(part)` books what has passed since the last call.
+struct RunClock {
+  enum Part : int { kSetUp = 0, kPrimaries, kWindow, kLoop, kScores, kParts };
+  const bool on = std::getenv("G4GPU_LOOP_PROFILE") != nullptr;
+  double ms[kParts] = {};
+  std::chrono::steady_clock::time_point t = std::chrono::steady_clock::now();
+  void at(Part p) {
+    const auto now = std::chrono::steady_clock::now();
+    ms[p] += std::chrono::duration<double, std::milli>(now - t).count();
+    t = now;
+  }
+  void report() const {
+    if (!on) { return; }
+    std::printf("  the run's clock: set-up %.1f ms, primaries %.1f, window to the card %.1f, loop %.1f, scores back and "
+                "summed %.1f\n", ms[kSetUp], ms[kPrimaries], ms[kWindow], ms[kLoop], ms[kScores]);
+  }
+};
+
 struct LoopProfile {
   // The launch classes: the counting sort, one per stepping species, the interaction queue's
   // read-back and binning, one per interaction bucket, the two photo-/lepto-nuclear drains.
@@ -1863,6 +1881,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       G4GPU_CUDA_CHECK(cudaMemset(d_voxel_score_, 0, sizeof(double) * n_voxel_cells_));
     }
     RunStats st;
+    RunClock run_clock;
     if (d_status_warn_ != nullptr) {
       G4GPU_CUDA_CHECK(cudaMemset(d_status_warn_, 0, sizeof(int)));
     }
@@ -2434,6 +2453,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       }
       seat_run = std::make_unique<SeatRun<real_t, StepHook>>(e);
     }
+    run_clock.at(RunClock::kSetUp);
     int base = 0;
     int try_batch = batch_;
     while (true) {
@@ -2455,6 +2475,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
           }
         }
       }
+      run_clock.at(RunClock::kPrimaries);
       const int n_first = std::min(try_batch, n_batch);
       G4GPU_CUDA_CHECK(cudaMemset(d_win_score, 0, sizeof(double) * n_scorers_ * stride));
       // Zeroed with the scores and for the same reason: it is indexed by the BATCH-local event
@@ -2463,15 +2484,17 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
         G4GPU_CUDA_CHECK(cudaMemset(d_win_carried, 0, sizeof(double) * stride));
       }
       // This attempt's drops, not a previous attempt's.
-      for (int i = 0; i < 2; ++i) { tracks_[i].reset_overflow(); }
+      // Not under the seat table: these two and their counters lie in its memory.
+      for (int i = 0; i < 2 && !seat_run; ++i) { tracks_[i].reset_overflow(); }
       const long long steps_before = st.track_steps;
       const long long abandoned_before = st.abandoned;
 
       int cur = 0, nxt = 1;
       pending_n = 0;  // a retried window starts with nothing pending (P34)
-      tracks_[cur].reset();
+      if (!seat_run) { tracks_[cur].reset(); }
       G4GPU_CUDA_CHECK(cudaMemcpy(d_win_prim, primaries,
                                   sizeof(Primary<real_t>) * n_batch, cudaMemcpyHostToDevice));
+      run_clock.at(RunClock::kWindow);
       if (seat_run) {
         const auto began = seat_run->ledger().steps;
         if (!seat_run->window(d_win_prim, n_batch, key_base_for(stream_pos, base))) {
@@ -3174,6 +3197,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
         st.overflow += dropped;
       }
       }  // the two-copy loop's window
+      run_clock.at(RunClock::kLoop);
 
       G4GPU_CUDA_CHECK(cudaMemcpy(h_score.data(), d_win_score,
                                   sizeof(double) * n_scorers_ * stride,
@@ -3211,7 +3235,9 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
         if (sink != nullptr) { sink->Event(base + e, ev_scores.data(), n_scorers_); }
       }
       base += n_batch;
+      run_clock.at(RunClock::kScores);
     }
+    run_clock.report();
     if (seat_run) {
       hadron_iterations_ = iterations_run_ = seat_run->beats();
       emx_drain_launches_ = 1;  // the report's switch; the counts are the drains' own
