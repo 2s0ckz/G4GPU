@@ -880,14 +880,7 @@ static void RebuildScene(App& a) {
     hg.n_tri = static_cast<int>(scene.pool.tri.size());
     hg.bvh = scene.pool.bvh.data();
     hg.n_bvh = static_cast<int>(scene.pool.bvh.size());
-    const auto& gd = a.engine->geometry();
-    geom::VoxelStore<float> vf{};
-    vf.material = gd.voxels.material;
-    vf.count = gd.voxels.count;
-    vf.cls = gd.voxels.cls;
-    vf.class_layer = gd.voxels.class_layer;
-    vf.class_absent = gd.voxels.class_absent;
-    a.render_geom.Build(hg, vf);
+    a.render_geom.Build(hg, a.engine->geometry().voxels);
   }
 
   // Frame the camera on the world the first time.

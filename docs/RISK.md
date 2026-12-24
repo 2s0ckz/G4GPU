@@ -25671,3 +25671,7 @@ more, cuts, macros, exceptions. Without the comparison before a run, without lea
 Gamma beam of 6 MeV, 20,000 events each: the energies agree to the last bit, or to 2.2e-16, which is what the same program twice
 shows as well, for the card adds the deposits of an event in the order they come. **Open:** each change of the scene leaves 10 to 20 MB on the card (tables that `Free` does not give back, before this
 package too); for a program with hundreds of changes, in the next build of all units.
+
+**The viewer drew what is not there.** It copied the voxel arrays for the picture field by field and left out which classes stand on the null layer, so that such a class was drawn as the grid's
+and a volume in its cells not at all; the builder had it. The dose was never concerned. Both take one function now (`vis::ConvertToFloat`), which does not compile when `VoxelStore` gets a field
+that it does not name, and `test_render_layers` goes through it: without that line two of its checks fail. A picture of the viewer itself is still to be taken.

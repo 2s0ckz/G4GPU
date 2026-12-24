@@ -167,6 +167,20 @@ inline void ConvertToFloat(const HostGeometry& h, FloatPools& out) {
   }
 }
 
+/// The voxel arrays for the picture: the same ones, since cells are shorts, layers ints and flags bytes. Written with all the names at once, so that a new array in
+/// VoxelStore does not compile here before somebody has thought of it. The viewer and the builder each copied field by field, and the viewer had forgotten
+/// `class_absent`: it drew a class on the null layer as the grid's, and what stood in its cells not at all.
+inline geom::VoxelStore<float> ConvertToFloat(const geom::VoxelStore<double>& v) {
+  const auto& [material, count, class_absent, cls, class_layer] = v;
+  geom::VoxelStore<float> o{};
+  o.material = material;
+  o.count = count;
+  o.class_absent = class_absent;
+  o.cls = cls;
+  o.class_layer = class_layer;
+  return o;
+}
+
 /// A float `geom::Geometry` on the device, rebuilt whenever the scene is.
 class FloatGeometry {
  public:
@@ -179,9 +193,8 @@ class FloatGeometry {
   bool ready() const { return ready_; }
   const geom::Geometry<float>& geometry() const { return g_; }
 
-  /// @param voxels the voxel arrays as already uploaded for the transport. Shorts and ints,
-  ///        so the two precisions share them; passing the double geometry's own is correct.
-  void Build(const HostGeometry& h, const geom::VoxelStore<float>& voxels) {
+  /// @param voxels the voxel arrays as already uploaded for the transport, which are shared
+  void Build(const HostGeometry& h, const geom::VoxelStore<double>& voxels) {
     Free();
     if (h.n_volumes <= 0) { return; }
     FloatPools p;
@@ -211,7 +224,7 @@ class FloatGeometry {
     // class and a deleted one paint nothing alike, so it looked equivalent; but a hidden cell
     // is still the grid's and a deleted cell is nobody's, and the renderer reading a nulled
     // cell as the grid's left anything inside it invisible. See test_render_layers.
-    g_.voxels = voxels;
+    g_.voxels = ConvertToFloat(voxels);
     ready_ = true;
   }
 
