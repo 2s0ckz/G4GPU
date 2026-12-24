@@ -24960,3 +24960,18 @@ its idle value in every run, the one with 0 MB included, so nothing was seen to 
 **A real small card is not this**: its stack goes with its own processors. CALCULATED, not run: an RTX 3070 (70,656 threads) needs 0.81 GB for the
 raise and keeps the batch of its share. All runs here: engine of Nov 24 (74e5850) with this block in its host source; the joined source
 has gone through nvcc to PTX.
+
+### V943: after a fault on the card the program never ended: it stood in the driver's clean-up, with the reason still in its buffer (P61)
+
+**Found with a wrong kernel** (V942): the illegal memory access came back as an error, `G4GPU_CUDA_CHECK` printed it and called `std::exit(1)`. The runtime's
+clean-up then unloads the program's modules from a context that is dead, and the driver spun in `cuLibraryUnload` on one core, the card at 0%, until the
+program was stopped after 185 s. With the output in a file nothing was to be seen: the line was still in stdout's buffer, so the hang was first
+taken for slow kernels and then for a compile in the driver. Host stacks 20 s apart (cdb) showed the place. A program with one small kernel does not
+spin, so it takes many or large modules; which, is not known.
+
+**Now** (`exit_after_cuda_error`, core/stop.cuh, called by the macro and by the stop with a reason): the text is flushed, the card is asked once more, and if
+it still answers with an error the program ends by `_Exit`, without a clean-up. An error the card survives, no memory left for instance, ends by
+`std::exit` as before. The same faulty program now ends by itself with exit code 1 and the message in the file, 17 s after its start.
+
+`tests/test_stop.cu` has both: an illegal address must end without the program's own clean-up, a refused allocation with it. With `std::exit` put back the
+six cases that end in a fault fail. **Not covered**: files a user's program holds open are not closed by `_Exit`; stdout and every C stream are flushed.

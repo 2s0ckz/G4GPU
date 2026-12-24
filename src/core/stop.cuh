@@ -73,6 +73,18 @@ inline cudaError_t arm_stop_word() {
   return e;
 }
 
+/// Ends the program after a CUDA error. A fault on the card (an illegal address, a trap) leaves a context that is good for
+/// nothing: every later call returns the same error. `std::exit` then runs the runtime's own clean-up, which unloads the
+/// program's modules from that context, and with the engine's units the driver was seen to spin there for ever, on one
+/// core, with the message still in stdout's buffer (docs/RISK.md V943). So: the text first, and no clean-up after a fault.
+/// The card is asked again rather than the error compared with a list; an error the card survives (no memory left, a refused
+/// setting) ends with `std::exit` as before.
+[[noreturn]] inline void exit_after_cuda_error(int code) {
+  std::fflush(nullptr);
+  if (cudaDeviceSynchronize() != cudaSuccess) { std::_Exit(code); }
+  std::exit(code);
+}
+
 /// After a CUDA error: if a kernel left its reason, says it and ends the run with that reason's
 /// exit code. Without one it returns, and the caller ends the run with its own.
 inline void exit_if_stopped(cudaError_t e) {
@@ -84,7 +96,7 @@ inline void exit_if_stopped(cudaError_t e) {
   }
   const StopReason r = static_cast<StopReason>(w >> 60);
   print_stop(r, static_cast<uint32_t>(w >> 28), static_cast<uint32_t>(w >> 24) & 15u, static_cast<uint32_t>(w) & 0xffffffu);
-  std::exit(stop_exit_code(r));
+  exit_after_cuda_error(stop_exit_code(r));
 }
 #endif
 

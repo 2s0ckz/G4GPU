@@ -3,6 +3,9 @@
 // Each case is this program again, as a child, because a trap ends all use of the card in its process. The
 // word is written by one thread of 100,000 and by all of them at once: written in several steps instead of
 // one store it came back torn from the second.
+//
+// After a fault the program ends without the runtime's clean-up, in which the driver was seen to spin (V943): the
+// child's own static object says whether a clean-up ran. After an error the card survives there is one.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -14,6 +17,8 @@
 using namespace g4gpu;
 
 namespace {
+bool g_child = false;
+struct CleanUp { ~CleanUp() { if (g_child) { std::printf("CLEANED UP\n"); } } } g_clean_up;
 constexpr uint32_t kEvent = 4000000123u, kKey = 0x12abcdefu;
 
 __global__ void draw(int n, bool all, double* out) {
@@ -28,11 +33,14 @@ __global__ void ask(int what, double* out) {
   if (what == 1) { em::element_selector_missing(); }
   if (what == 2) { em::wentzel_table_missing(); }
   if (what == 3) { __trap(); }
+  if (what == 4) { *reinterpret_cast<double*>(0x1000) = 1; }
   if (threadIdx.x == 0 && blockIdx.x == 0) { *out = 1; }
 }
 
 int run_child(const char* which) {
+  g_child = true;
   double* d = nullptr;
+  if (std::strcmp(which, "memory") == 0) { G4GPU_CUDA_CHECK(cudaMalloc(&d, size_t(1) << 46)); }
   G4GPU_CUDA_CHECK(arm_stop_word());
   G4GPU_CUDA_CHECK(cudaMalloc(&d, sizeof *d));
   if (std::strcmp(which, "last") == 0) { draw<<<782, 128>>>(4, true, d); }
@@ -41,6 +49,7 @@ int run_child(const char* which) {
   if (std::strcmp(which, "selector") == 0) { ask<<<782, 128>>>(1, d); }
   if (std::strcmp(which, "table") == 0) { ask<<<782, 128>>>(2, d); }
   if (std::strcmp(which, "nameless") == 0) { ask<<<782, 128>>>(3, d); }
+  if (std::strcmp(which, "address") == 0) { ask<<<782, 128>>>(4, d); }
   G4GPU_CUDA_CHECK(cudaDeviceSynchronize());
   std::printf("WENT ON\n");
   return 0;
@@ -55,7 +64,9 @@ int main(int argc, char** argv) {
       {"all", 5, "Event 4000000123 of the run's stream, purpose 3, track key ending in 0xabcdef"},
       {"selector", 3, "no element selector"},
       {"table", 3, "no mean free path table"},
-      {"nameless", 1, "the card stopped without a reason (719)"}};
+      {"nameless", 1, "the card stopped without a reason (719)"},
+      {"address", 1, "CUDA error an illegal memory access"},
+      {"memory", 1, "CUDA error out of memory"}};
   int bad = 0;
   for (const auto& c : cases) {
     std::string text;
@@ -65,8 +76,10 @@ int main(int argc, char** argv) {
     while (std::fgets(line, sizeof line, p) != nullptr) { text += line; }
     const int rc = _pclose(p);
     const bool went = text.find("WENT ON") != std::string::npos;
-    const bool ok = rc == c.code && text.find(c.text) != std::string::npos && went == (c.code == 0);
-    std::printf("  %s  %-9s exit %d%s\n", ok ? "ok  " : "FAIL", c.name, rc, went ? ", went on" : "");
+    const bool cleaned = text.find("CLEANED UP") != std::string::npos;
+    const bool alive = c.code == 0 || std::strcmp(c.name, "memory") == 0;
+    const bool ok = rc == c.code && text.find(c.text) != std::string::npos && went == (c.code == 0) && cleaned == alive;
+    std::printf("  %s  %-9s exit %d%s%s\n", ok ? "ok  " : "FAIL", c.name, rc, went ? ", went on" : "", cleaned ? ", cleaned up" : "");
     if (!ok) { std::printf("%s\n", text.c_str()); ++bad; }
   }
   std::printf("test_stop: %s\n", bad == 0 ? "OK" : "FAILED");
