@@ -25680,3 +25680,15 @@ package too); for a program with hundreds of changes, in the next build of all u
 **The viewer drew what is not there.** It copied the voxel arrays for the picture field by field and left out which classes stand on the null layer, so that such a class was drawn as the grid's
 and a volume in its cells not at all; the builder had it. The dose was never concerned. Both take one function now (`vis::ConvertToFloat`), which does not compile when `VoxelStore` gets a field
 that it does not name, and `test_render_layers` goes through it: without that line two of its checks fail. A picture of the viewer itself is still to be taken.
+
+### V1140: the gun started along +z with 1 MeV, Geant4's along +x with 1 GeV, and it had no time and no momentum (P64)
+
+A program that sets neither the direction nor the energy of its `G4ParticleGun` got another beam here, without a word. The two numbers are set in Geant4 by the constructor of the gun's messenger, which
+is why reading `G4ParticleGun::SetInitialValues` (zeros) does not show them. No program of this repository relied on them: every example, scene, tool and test sets both, except `test_rerun`, which compares
+geometries. Geant4's third start value is the geantino, which nothing here transports; a gun without a particle is refused.
+
+New, as in 11.1.1: `G4ParticleGun(particle, n)`, `SetParticleTime` with `/gun/time`, `SetParticleMomentum` with `/gun/momentum` and `/gun/momentumAmp` (another particle afterwards keeps the momentum, not
+the energy). A polarisation that is not zero is refused, as no process here reads one. `/gun/direction 0 0 0` was a beam along +z and `/gun/number 0` a run of empty events; both are out of range as in
+Geant4 (code 399). A unit of something else counted by its size: `/gun/energy 6 cm` was 60 MeV. It is refused; Geant4 refuses it too.
+
+`test_gun_position`, host only: each rule taken away once, and it fails.

@@ -173,7 +173,9 @@ void commands() {
       {"/gun/energy 6 MeV", true},       {"/gun/energy", false},           {"/gun/energy 6MeV", false},     {"/gun/energy 6 parsec", false},
       {"/gun/position 0 0", false},      {"/gun/position 0 0 1,5 mm", false}, {"/gun/position 0 0 1 mm", true}, {"/gun/direction 0 0", false},
       {"/gun/direction 0 0 1", true},    {"/gun/number 2.5", false},       {"/gun/number 2", true},         {"/gun/beamRectangular 8 cm", false},
-      {"/gun/isotropicShell", false},    {"/gun/volumeBox 1 2 mm", false}, {"/gun/time 5 ns", false},       {"/run/beamOn 1e6", false},
+      {"/gun/isotropicShell", false},    {"/gun/volumeBox 1 2 mm", false}, {"/gun/time 5 ns", true},
+      {"/gun/time 5 cm", false},         {"/gun/energy 6 cm", false},      {"/gun/momentum 0 0 5 GeV", true}, {"/gun/momentum 0 0 0", false},
+      {"/gun/polarization 1 0 0", false}, {"/run/beamOn 1e6", false},
       {"/run/beamOn ten", false},        {"/run/beamOn 3000000000", false}, {"/run/beamOn 10 each.mac", false}, {"/run/setCut thin", false},
       {"/run/setCut 0.1 mm", true},      {"/random/setSeeds 1 x", false},  {"/random/setSeeds 1 2", true},  {"/random/resetEngineFrom a.rndm", false},
       {"/random/setSavingFlag 1", true}, {"/run/verbose 1", true},         {"/process/inactivate msc", false}};

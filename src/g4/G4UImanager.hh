@@ -220,20 +220,9 @@ class G4UImanager {
   /// Converts a Geant4 unit name to its internal factor. An unrecognised unit is an error
   /// rather than a silent factor of one - "/gun/energy 6 Mev" would otherwise run at 6 keV.
   static G4bool UnitFactor(const std::string& u, G4double& out) {
-    struct Entry { const char* name; G4double value; };
-    static const Entry kUnits[] = {
-        {"mm", mm}, {"cm", cm}, {"m", m}, {"km", km}, {"um", um}, {"nm", nm},
-        {"eV", eV}, {"keV", keV}, {"MeV", MeV}, {"GeV", GeV}, {"TeV", TeV},
-        {"rad", rad}, {"mrad", mrad}, {"deg", deg}, {"degree", degree},
-        {"ns", ns}, {"us", us}, {"ms", ms}, {"s", s},
-        {"g/cm3", g / cm3}, {"mg/cm3", mg / cm3}, {"kg/m3", kg / m3},
-        {"Bq", becquerel}, {"kBq", kilobecquerel}, {"MBq", megabecquerel},
-        {"GBq", gigabecquerel}, {"Ci", curie}, {"mCi", millicurie}, {"uCi", microcurie},
-    };
-    for (const Entry& e : kUnits) {
-      if (u == e.name) { out = e.value; return true; }
-    }
-    return false;
+    if (!G4UnitDefinition::IsUnitDefined(u)) { return false; }
+    out = G4UnitDefinition::GetValueOf(u);
+    return true;
   }
 
   /// Whether 11.1.1 has the command itself, so that a program's own of the same path is not the one that runs.
@@ -247,7 +236,8 @@ class G4UImanager {
         "/run/reinitializeGeometry", "/run/geometryModified", "/run/physicsModified", "/random/setSeeds",
         "/random/resetEngineFrom", "/random/saveThisRun", "/random/saveThisEvent", "/random/setSavingFlag", "/random/setDirectoryName", "/run/setCut",
         "/run/numberOfThreads", "/run/verbose", "/run/printProgress", "/run/particle/verbose", "/event/verbose", "/tracking/verbose", "/process/verbose",
-        "/material/verbose", "/gun/particle", "/gun/ion", "/gun/ionL", "/gun/energy", "/gun/position", "/gun/direction", "/gun/number"};
+        "/material/verbose", "/gun/particle", "/gun/ion", "/gun/ionL", "/gun/energy", "/gun/position", "/gun/direction", "/gun/number",
+        "/gun/momentum", "/gun/momentumAmp", "/gun/time", "/gun/polarization"};
     for (const char* k : kGeant4s) { if (head == k) { return true; } }
     return false;
   }
@@ -570,11 +560,18 @@ inline G4int G4UImanager::ApplyGunCommand(G4ParticleGun* gun, const G4String& cm
     }
     // How many numbers a command needs. Geant4 puts the gun's present value where one is missing; here a missing or unreadable
     // number was zero until V1133, so that `/gun/position 0 0` moved the gun to z = 0.
-    static const struct { const char* name; std::size_t n; } kNumbers[] = {
-        {"/gun/energy", 1}, {"/gun/position", 3}, {"/gun/direction", 3}, {"/gun/beamRectangular", 2}, {"/gun/beamElliptical", 2},
-        {"/gun/angularSpread", 1}, {"/gun/isotropicShell", 1}, {"/gun/volumeBox", 3}};
+    static const struct { const char* name; std::size_t n; const char* unit; } kNumbers[] = {
+        {"/gun/energy", 1, "Energy"}, {"/gun/momentumAmp", 1, "Energy"}, {"/gun/momentum", 3, "Energy"}, {"/gun/time", 1, "Time"}, {"/gun/position", 3, "Length"},
+        {"/gun/direction", 3, ""}, {"/gun/polarization", 3, ""}, {"/gun/beamRectangular", 2, "Length"}, {"/gun/beamElliptical", 2, "Length"},
+        {"/gun/angularSpread", 1, "Angle"}, {"/gun/isotropicShell", 1, "Length"}, {"/gun/volumeBox", 3, "Length"}};
     for (const auto& k : kNumbers) {
-      if (head == k.name && !Numbers(tok, 1, k.n)) { Echo(head + " needs " + std::to_string(k.n) + " number(s): " + cmd); return 1; }
+      if (head != k.name) { continue; }
+      if (!Numbers(tok, 1, k.n)) { Echo(head + " needs " + std::to_string(k.n) + " number(s): " + cmd); return 1; }
+      // A unit of something else is a mistake in the macro: "/gun/energy 6 cm" was 60 MeV.
+      if (k.unit[0] != 0 && tok.size() > k.n + 1 && !(G4UnitDefinition::IsUnitDefined(tok[k.n + 1]) && G4UnitDefinition::GetCategory(tok[k.n + 1]) == k.unit)) {
+        Echo(head + ": " + tok[k.n + 1] + " is no unit of " + k.unit);
+        return 1;
+      }
     }
     // Without a unit a number means what it means in Geant4: G4ParticleGunMessenger takes GeV and cm. (Until V1133 it was MeV and mm.)
     if (head == "/gun/energy") {
@@ -582,6 +579,27 @@ inline G4int G4UImanager::ApplyGunCommand(G4ParticleGun* gun, const G4String& cm
       if (tok.size() > 2 && !UnitFactor(tok[2], f)) { Echo("unknown unit in " + cmd); return 1; }
       if (tok.size() == 2) { Echo("/gun/energy without a unit is in GeV, as in Geant4"); }
       gun->SetParticleEnergy(num(1) * f);
+      return 0;
+    }
+    if (head == "/gun/momentumAmp" || head == "/gun/momentum") {
+      const std::size_t n = head == "/gun/momentum" ? 3 : 1;
+      G4double f = GeV;
+      if (tok.size() > n + 1 && !UnitFactor(tok[n + 1], f)) { Echo("unknown unit in " + cmd); return 1; }
+      if (n == 1) { gun->SetParticleMomentum(num(1) * f); return 0; }
+      const G4ThreeVector p(num(1) * f, num(2) * f, num(3) * f);
+      if (p.mag2() == 0) { Echo("/gun/momentum of zero has no direction"); return fParameterOutOfRange + 99; }
+      gun->SetParticleMomentum(p);
+      return 0;
+    }
+    if (head == "/gun/polarization") {
+      if (num(1) == 0 && num(2) == 0 && num(3) == 0) { return 0; }
+      Echo("/gun/polarization refused: no process here reads it, and the tracks do not carry it");
+      return 1;
+    }
+    if (head == "/gun/time") {
+      G4double f = ns;
+      if (tok.size() > 2 && !UnitFactor(tok[2], f)) { Echo("unknown unit in " + cmd); return 1; }
+      gun->SetParticleTime(num(1) * f);
       return 0;
     }
     if (head == "/gun/position") {
@@ -592,11 +610,13 @@ inline G4int G4UImanager::ApplyGunCommand(G4ParticleGun* gun, const G4String& cm
       return 0;
     }
     if (head == "/gun/direction") {
+      if (num(1) == 0 && num(2) == 0 && num(3) == 0) { Echo("/gun/direction 0 0 0 is no direction"); return fParameterOutOfRange + 99; }
       gun->SetParticleMomentumDirection(G4ThreeVector(num(1), num(2), num(3)));
       return 0;
     }
     if (head == "/gun/number") {
       if (!Numbers(tok, 1, 1, true)) { Echo("/gun/number needs an integer: " + cmd); return 1; }
+      if (num(1) < 1) { Echo("/gun/number has to be positive"); return fParameterOutOfRange + 99; }
       gun->SetNumberOfParticles(static_cast<G4int>(num(1)));
       return 0;
     }
@@ -717,6 +737,8 @@ inline G4String G4UImanager::GetCurrentValues(const G4String& path) {
   G4ParticleGun* const gun = rm != nullptr ? rm->GetGun() : nullptr;
   if (gun != nullptr) {
     if (path == "/gun/direction") { return G4UIcommand::ConvertToString(gun->GetParticleMomentumDirection()); }
+    if (path == "/gun/time") { return G4UIcommand::ConvertToString(gun->GetParticleTime(), "ns"); }
+    if (path == "/gun/momentumAmp" && gun->GetParticleMomentum() != 0) { return G4UIcommand::ConvertToString(gun->GetParticleMomentum(), "GeV"); }
     if (path == "/gun/energy") { return G4UIcommand::ConvertToString(gun->GetParticleEnergy(), "GeV"); }
     if (path == "/gun/position") { return G4UIcommand::ConvertToString(gun->GetParticlePosition(), "cm"); }
     if (path == "/gun/number") { return G4UIcommand::ConvertToString(gun->GetNumberOfParticles()); }

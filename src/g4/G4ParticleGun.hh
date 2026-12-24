@@ -5,6 +5,7 @@
 // PrimaryGeneratorAction cannot randomise per event on the CPU at GPU rates. See
 // src/physics/source.cuh for why, and for what each distribution means.
 #pragma once
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -15,6 +16,7 @@
 #include "core/particle.cuh"
 #include "core/track_buffer.cuh"      // ion_za_of: the nuclide's encoding on a track
 #include "data/nuclei_mass_ame12.hh"  // G4NucleiProperties::GetNuclearMass, an ion's mass
+#include "g4/G4Refusal.hh"
 #include "g4/G4SystemOfUnits.hh"
 #include "g4/G4ThreeVector.hh"
 #include "g4/G4Types.hh"
@@ -207,7 +209,13 @@ class G4Event;
 
 class G4ParticleGun {
  public:
-  explicit G4ParticleGun(G4int n_particle = 1) : n_particle_(n_particle) {}
+  /// Geant4's gun starts along +x with 1 GeV (its messenger's constructor sets both), and with a geantino, which nothing here transports:
+  /// a gun without a particle is refused in the run.
+  explicit G4ParticleGun(G4int n_particle = 1) : n_particle_(n_particle) {
+    src_.dir = g4gpu::Vec3<G4double>{1, 0, 0};
+    src_.energy = 1 * GeV / MeV;
+  }
+  explicit G4ParticleGun(G4ParticleDefinition* d, G4int n_particle = 1) : G4ParticleGun(n_particle) { SetParticleDefinition(d); }
 
   // ------------------------------------------------------------ Geant4's setters
   void SetParticleDefinition(G4ParticleDefinition* d) {
@@ -217,6 +225,7 @@ class G4ParticleGun {
     // G4ParticleGun::SetParticleDefinition: `particle_charge = GetPDGCharge()`, so a gun moved
     // off an ion forgets the ion's charge state as Geant4's does.
     charge_ = d->GetPDGCharge();
+    if (momentum_ > 0) { SetEnergyOfMomentum(); }
   }
   /// G4ParticleGun::SetParticleCharge - the primary's DYNAMIC charge, e+ units. `/gun/ion Z A Q`
   /// sets it after the definition (G4ParticleGunMessenger::IonCommand).
@@ -242,7 +251,27 @@ class G4ParticleGun {
   void SetParticleEnergy(G4double e) {
     src_.energy_shape = g4gpu::EnergyShape::kMonoenergetic;
     src_.energy = e / MeV;
+    momentum_ = 0;
   }
+  /// The gun keeps the momentum, not the energy: another particle afterwards has the same momentum.
+  void SetParticleMomentum(G4double p) {
+    momentum_ = p;
+    SetEnergyOfMomentum();
+  }
+  void SetParticleMomentum(const G4ThreeVector& p) {
+    SetParticleMomentumDirection(p);
+    SetParticleMomentum(p.mag());
+  }
+  /// 0 while the gun is set by an energy, as in Geant4.
+  G4double GetParticleMomentum() const { return momentum_; }
+  /// The primary's polarisation. No process here reads it and no track carries it, so one that is not zero ends the program.
+  void SetParticlePolarization(const G4ThreeVector& p) {
+    if (p.mag2() != 0) { g4gpu::g4::Refuse("G4ParticleGun::SetParticlePolarization", "No process here reads a polarisation, and the tracks do not carry it."); }
+  }
+  G4ThreeVector GetParticlePolarization() const { return G4ThreeVector(); }
+  /// The vertex's time, from which the tracks' global time goes on.
+  void SetParticleTime(G4double t) { time_ = t; }
+  G4double GetParticleTime() const { return time_; }
   /// Where the primary starts. Exactly there.
   ///
   /// In Geant4 this *is* the position: G4ParticleGun has no spatial distribution, so setting it
@@ -276,8 +305,7 @@ class G4ParticleGun {
   /// position and an energy and goes nowhere, so it is transported, deposits nothing, and
   /// makes a run quietly report less dose than it should.
   ///
-  /// +z is Geant4's own default direction, so falling back to it is the least surprising
-  /// thing available. The guard is here rather than in the builder's form because a direction
+  /// The guard is here rather than in the builder's form because a direction
   /// also arrives from a loaded project file and from user code calling this directly, and
   /// only one of those three paths has a dialog to complain in.
   void SetParticleMomentumDirection(const G4ThreeVector& d) {
@@ -386,7 +414,13 @@ class G4ParticleGun {
   G4int n_particle_ = 1;
   G4String particle_name_ = "gamma";
   G4ParticleDefinition* definition_ = nullptr;
-  G4double charge_ = 0;
+  void SetEnergyOfMomentum() {
+    const G4double m = definition_ != nullptr ? definition_->GetPDGMass() : 0;
+    src_.energy_shape = g4gpu::EnergyShape::kMonoenergetic;
+    src_.energy = (std::sqrt(momentum_ * momentum_ + m * m) - m) / MeV;
+  }
+
+  G4double charge_ = 0, time_ = 0, momentum_ = 0;
   G4bool shoot_ion_ = false;
   std::shared_ptr<const Spectrum> spectrum_;  ///< shared by the guns copied from this one, and never changed
 };

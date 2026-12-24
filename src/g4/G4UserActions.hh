@@ -376,7 +376,7 @@ inline void G4ParticleGun::GeneratePrimaryVertex(G4Event* event) {
 
   // Built in place in the event rather than on the stack and copied: see
   // G4Event::NewPrimaryVertex for what that is worth and why it is measured in the README.
-  G4PrimaryVertex& vertex = event->NewPrimaryVertex(G4ThreeVector(pos.x, pos.y, pos.z), 0.);
+  G4PrimaryVertex& vertex = event->NewPrimaryVertex(G4ThreeVector(pos.x, pos.y, pos.z), time_);
   if (n_particle_ < 1) { return; }  // Geant4's loop makes none either
   vertex.SetPrimary(G4PrimaryParticle(definition_, G4ThreeVector(dir.x, dir.y, dir.z), ekin));
 
