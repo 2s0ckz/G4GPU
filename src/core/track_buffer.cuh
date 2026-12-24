@@ -1145,8 +1145,8 @@ struct EmitterBooks {
 };
 /// It is an argument of every stepping and interaction kernel: units of different age may only be linked while it keeps
 /// its size and the places of what they read.
-static_assert(sizeof(EmitterBooks) == 48 && offsetof(EmitterBooks, refuse_strange) == 40
-              && offsetof(EmitterBooks, non_ionizing_rows) == 44);
+static_assert(sizeof(EmitterBooks) == 40 && offsetof(EmitterBooks, refuse_strange) == 32
+              && offsetof(EmitterBooks, non_ionizing_rows) == 36);
 
 /// Adapter giving the physics models the push() signature they already expect.
 ///
