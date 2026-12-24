@@ -221,9 +221,18 @@ class SeatTable final : public seats::Table {
       }
       t = now;
     };
+    // Where 150 ms of every run's start go: whatever was asked of the card before, its first word of the arena, or
+    // the clearing itself. The waits are only there when somebody reads the marks.
+    if (prof_.on) {
+      G4GPU_CUDA_CHECK(cudaStreamSynchronize(0));
+      mark("what the card still had to do");
+      G4GPU_CUDA_CHECK(cudaMemset(e_.arena, 0, 256));
+      G4GPU_CUDA_CHECK(cudaStreamSynchronize(0));
+      mark("the arena's first bytes");
+    }
     carve(fraction, live_events);
     mark("the arena carved and emptied");
-    G4GPU_CUDA_CHECK(cudaStreamSynchronize(0));
+    if (prof_.on) { G4GPU_CUDA_CHECK(cudaStreamSynchronize(0)); }
     mark("the card has caught up");
     streams();
     mark("an event");
