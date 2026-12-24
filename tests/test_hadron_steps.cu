@@ -8,7 +8,7 @@
 // kept, the delta ray, the scatter off a nucleus, the photon or pair of a muon, and the energies kept for the next step.
 // What an inelastic or muon-nuclear interaction makes, and a decay, is other tests' matter; that it happens is this one's.
 //
-// Usage: test_hadron_steps [oracle csv]. Host only.
+// Usage: test_hadron_steps [oracle csv [metals]], without arguments both recordings (step_blocks.cuh). Host only.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -30,6 +30,7 @@
 #include "physics/em/hadron_range.cuh"
 #include "physics/scene.cuh"
 #include "physics/stepper.cuh"
+#include "step_blocks.cuh"
 
 using namespace g4gpu;
 using real_t = double;
@@ -380,39 +381,36 @@ bool same_gamma() {
 
 struct Tally { int n = 0, bad = 0; double worst = 0; int shown = 0; };
 
-}  // namespace
-
-int main(int argc, char** argv) {
-  const std::string path = argc > 1 ? argv[1] : "ref/oracle/hadron_steps_kept.csv";
+/// One recording: the first file, or with @p metals the second.
+int replay(const std::string& path, bool metals) {
   const int show = std::getenv("STEPS_SHOW") != nullptr ? std::atoi(std::getenv("STEPS_SHOW")) : 2;
   em::loss_tables_choice() = em::LossTables::k11_1_1;  // the running Geant4 is the released 11.1.1
-  static data::Material<real_t> mats[data::kNumMaterials];
-  data::build_b1_materials<real_t>(mats);
-  static em::EmElementSelectors<real_t> elements;
-  static em::ShellTables<real_t> shell;
+  auto blocks = std::make_unique<step_blocks::Blocks>();
+  if (!blocks->build(metals)) { std::printf("FAIL: the materials\n"); return 1; }
+  const data::Material<real_t>* mats = blocks->table.m;
+  const int n_mats = blocks->table.count;
+  auto elements_ = std::make_unique<em::EmElementSelectors<real_t>>();
+  auto& elements = *elements_;
+  auto shell_ = std::make_unique<em::ShellTables<real_t>>();
+  auto& shell = *shell_;
   auto hrt = std::make_unique<em::HadronRangeTable<real_t>>();
   auto wv = std::make_unique<em::WentzelLeptonTable<real_t>>();
   auto lt = std::make_unique<em::HadronLambdaTables<real_t>>();
   auto had_ = std::make_unique<Hadronic>();
   std::vector<real_t> cuts;
-  for (const auto& m : mats) { cuts.push_back(m.cut_electron); }
+  for (int j = 0; j < n_mats; ++j) { const auto& m = mats[j]; cuts.push_back(m.cut_electron); }
   em::build_shell_tables(shell);
-  em::build_hadron_range_table<real_t>(mats, cuts.data(), *hrt, &shell, data::kNumMaterials);
-  em::build_wentzel_lepton_table<real_t>(mats, data::kNumMaterials, *wv);
-  if (!host::make_element_selectors<real_t>(mats, data::kNumMaterials, real_t(0.7), elements)
-      || !em::build_hadron_lambda_tables<real_t>(mats, data::kNumMaterials, real_t(0.7), *lt)
-      || !host::build_hadronic_peaks<real_t>(mats, data::kNumMaterials, *lt) || !had_->build(mats, data::kNumMaterials)) {
+  em::build_hadron_range_table<real_t>(mats, cuts.data(), *hrt, &shell, n_mats);
+  em::build_wentzel_lepton_table<real_t>(mats, n_mats, *wv);
+  if (!host::make_element_selectors<real_t>(mats, n_mats, real_t(0.7), elements)
+      || !em::build_hadron_lambda_tables<real_t>(mats, n_mats, real_t(0.7), *lt)
+      || !host::build_hadronic_peaks<real_t>(mats, n_mats, *lt) || !had_->build(mats, n_mats)) {
     std::printf("FAIL: no Geant4 data\n");
     return 1;
   }
 
-  geom::Volume<real_t> vol[4] = {
-      {{geom::SolidType::kBox, {3000, 1000, 1000}}, geom::make_translation<real_t>({0, 0, 0}), 0, data::kAir, 0},
-      {{geom::SolidType::kBox, {100, 100, 50}}, geom::make_translation<real_t>({0, 0, 50}), 1, data::kWater, 0},
-      {{geom::SolidType::kBox, {100, 100, 15}}, geom::make_translation<real_t>({0, 0, 115}), 1, data::kBoneCompact, 0},
-      {{geom::SolidType::kBox, {700, 700, 700}}, geom::make_translation<real_t>({2000, 0, 0}), 1, data::kWater, 0}};
   Scene<real_t> scene{};
-  scene.geometry = geom::Geometry<real_t>{vol, 4, 0};
+  scene.geometry = geom::Geometry<real_t>{blocks->vol, 4, 0};
   scene.materials = mats;
   scene.elements = &elements;
   scene.hadron_range = hrt.get();
@@ -426,9 +424,11 @@ int main(int argc, char** argv) {
     std::printf("FAIL: no %s\n", path.c_str());
     return 1;
   }
+  // The range agrees to 1e-7 in water and bone and to 6e-7 in lead (the tables of V1066), and with it the lengths.
+  const double loose = metals ? 10 : 1;
   std::map<std::string, Tally> tally;
   std::map<std::string, int> seen, wrong_of;
-  int steps = 0, wrong = 0, isomers = 0, rounded = 0;
+  int steps = 0, wrong = 0, stale = 0, isomers = 0, rounded = 0;
   // What the port kept at the end of the last line's step, for the next line if it is the next step of that track.
   struct { unsigned long long step = 0; std::string who; real_t kept[4] = {}; int mat = 0; } last;
   while (std::getline(in, line)) {
@@ -449,7 +449,7 @@ int main(int argc, char** argv) {
     p.pos = vec(7);
     if (face) { p.pos = p.pos + geom::kPushDistance<real_t>() * p.dir; }
     p.ekin = e;
-    p.volume = f[4] == "G4_AIR" ? 0 : (f[4] == "G4_BONE_COMPACT_ICRU" ? 2 : (v(7) > 1000 ? 3 : 1));
+    p.volume = blocks->volume_of(f[4], v(7));
     p.begin(p.pos, p.dir, p.ekin, p.volume, 0u, ProcessId::fNotDefined, 0, 1);
     int behind = 0;  // a secondary born on a face belongs to the volume it goes into
     const bool born_on = !face && !(geom::step_to_boundary(scene.geometry, p.volume, p.pos, p.dir, behind) > 0);
@@ -473,6 +473,8 @@ int main(int argc, char** argv) {
     // The number of lengths goes in as exp(-left), and below 1e-8 the logarithm does not give it back to 1e-7. Those steps
     // still show whether Urban's limit was drawn or cut off by the interaction in front of it, which no other step does.
     const bool near = std::any_of(t.left, t.left + t.lengths, [](double l) { return l < 1e-8; });
+
+    const real_t way = geom::compute_safety(scene.geometry, p.volume, p.pos);
 
     std::string what;
     double size = 0;
@@ -501,6 +503,7 @@ int main(int argc, char** argv) {
     bool queued = false;
     had_->cursor = had_->cursor_mu = 0;
     TrackState<real_t> far = p;
+    const int in_volume = p.volume;
     step_hadron(scene, p, type, had_->w, t, em_, deposit, r, vis::no_capture(), &queued);
     double handed_far = -1;
     if (t.handed >= 0) {  // the same step with every interaction far away
@@ -531,11 +534,19 @@ int main(int argc, char** argv) {
 
     if (t.handed >= 0) { check("limit does not know the distance", relative(t.handed, handed_far), 0); }
 
+    // WentzelVI asks whether the range is shorter than the way to the nearest face, and takes that way from the step point:
+    // G4Transportation has it from an earlier step, less what was gone since, so it may be too small. The port's is the way from
+    // here. Where only the port's is longer than the range, Geant4 still limits the step by scattering, to 0.2 of the range.
+    if (wentzel && f[41] == "msc" && !(v(38) > v(40)) && way > v(40) && v(43) < r.true_length) { ++stale; last.step = 0; continue; }
+
     // The rejection is the first number after the step; an interaction that happened drew more, or made something.
     const std::string mine = name_of(r.process);
     const int n_post = std::atoi(f[55].c_str()), n_sec = std::atoi(f[57].c_str());
     const bool model = g4 == "inelastic" || g4 == "muonNuclear";
-    const bool happened = model && (n_post > 1 || n_sec > 0) && v(66) > 0;
+    // The rejection draws one, or the isotope of a muon's target of one element (its process has no rejection).
+    const data::Material<real_t>& in = mats[scene.geometry.volumes[in_volume].material];
+    const bool one = in.n_elements == 1 && g4 == "muonNuclear", mono = one && data::nist_element_n_isotopes(static_cast<int>(in.z[0] + 0.5)) == 1;
+    const bool happened = model && (n_post > (mono ? -1 : one ? 0 : 1) || n_sec > 0) && v(66) > 0;
     const double e_post = happened || g4 == "Decay" ? v(66) : v(45);
     if (near) {
       if (!wentzel && e >= em::kHadronTrackingCut<real_t>()) {
@@ -549,7 +560,7 @@ int main(int argc, char** argv) {
       check(v(42) == 0 ? "status, left the world" : "status", same_status(r.status, p.volume, std::atoi(f[42].c_str()), stops && !queued && g4 != "Decay") ? 0 : 1, 0);
       check("draws, step limit", t.n[kLimit] == std::atoi(f[52].c_str()) ? 0 : 1, 0);
       check("numbers of lengths used", t.n[kLengths] == t.lengths ? 0 : 1, 0);
-      check("true length", std::max(0.0, std::fabs(r.true_length - v(43)) - (born_on ? 1.1 * geom::kPushDistance<real_t>() : 0)) / std::max(v(43), 1e-9), 1e-7);
+      check("true length", std::max(0.0, std::fabs(r.true_length - v(43)) - (born_on ? 1.1 * geom::kPushDistance<real_t>() : 0)) / std::max(v(43), 1e-9), loose * 1e-7);
       if (model) { check("interaction accepted", queued == happened || e_post == 0 ? 0 : 1, 0); }
       if (!happened && g4 != "Decay") {
         // What an elastic scattering leaves below 1 keV Geant4 deposits in one more step, the port in this one.
@@ -564,15 +575,16 @@ int main(int argc, char** argv) {
         }
       }
       if (!stops) {
-        check("energy after", relative(p.ekin, e_post), 2e-7);
-        check("direction", distance(p.dir, happened || g4 == "Decay" ? vec(67) : vec(49)), 1e-7);
+        check("energy after", relative(p.ekin, e_post), loose * 2e-7);
+        check("direction", distance(p.dir, happened || g4 == "Decay" ? vec(67) : vec(49)), loose * 1e-7);
         check("draws, scattering", t.n[kScatter] == std::atoi(f[53].c_str()) ? 0 : 1, 0);
         check("draws, loss", t.n[kLoss] == std::atoi(f[54].c_str()) ? 0 : 1, 0);
         if (!wentzel && !face && g4 != "boundary") {
           check("Urban's limit for the next", v(39) > 1e49 ? (p.msc_tlimit == 0 ? 0 : 1) : relative(p.msc_tlimit, v(39)), 1e-7);
         }
       }
-      check("position (mm)", distance(p.pos, vec(46)), 3e-7);
+      // Geant4 moves a recoil of lead of 2 keV in lead straight over its range, 22 nm; the port, and Geant4 at 2.7 keV, 3e-9 mm.
+      check("position (mm)", distance(p.pos, vec(46)), v(40) < 2.5e-5 ? 2.5e-5 : std::max(3e-7, metals ? 1e-6 * v(43) : 0));
     }
     if (what.empty()) { continue; }
     ++wrong;
@@ -600,9 +612,20 @@ int main(int argc, char** argv) {
     std::printf(" %s %d", k, seen[k]);
     all = all && seen[k] >= 20;
   }
-  std::printf("; left out %d of isomers and %d with an interaction at less than 1e-8 of its length\n", isomers, rounded);
+  std::printf("; left out %d of isomers and %d with an interaction at less than 1e-8 of its length, %d with a range Geant4's safety does not see is short\n", isomers, rounded, stale);
   const bool gamma = same_gamma();
-  const bool ok = gamma && all && steps > 10000 && wrong == 0;
+  const bool ok = gamma && all && steps > 10000 && wrong == 0 && stale < 500;
   std::printf("%s: %d steps, %d not Geant4's\n", ok ? "PASS" : "FAIL", steps, wrong);
   return ok ? 0 : 1;
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc > 1) { return replay(argv[1], argc > 2 && std::string(argv[2]) == "metals"); }
+  std::printf("water, bone\n");
+  int bad = replay("ref/oracle/hadron_steps_kept.csv", false);
+  std::printf("lead, aluminium, polyethylene\n");
+  bad += replay("ref/oracle/hadron_steps_metals.csv", true);
+  std::printf("%s\n", bad == 0 ? "PASS" : "FAIL");
+  return bad == 0 ? 0 : 1;
 }

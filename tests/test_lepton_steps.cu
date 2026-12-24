@@ -9,9 +9,8 @@
 // port's part is told by the functions that draw, specialised below for the Tape of this test; the first numbers are the
 // numbers of interaction lengths Geant4 had.
 //
-// Usage: test_lepton_steps [oracle csv [metals]]. "metals" is the recording in lead, aluminium and polyethylene
-// (lepton_steps.exe ... metals); it needs the production cuts of a material that is built from its name to be Geant4's to
-// more digits than 1e-5. Host only.
+// Usage: test_lepton_steps [oracle csv [metals]], without arguments both recordings: water and bone, and with "metals" lead,
+// aluminium and polyethylene (lepton_steps.exe <file> metals). Host only.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -348,7 +347,10 @@ int replay(const std::string& path, bool metals) {
 int main(int argc, char** argv) {
   if (argc > 1) { return replay(argv[1], argc > 2 && std::string(argv[2]) == "metals"); }
   int bad = 0;
-  bad += replay("ref/oracle/lepton_steps.csv", false);
+  for (const bool metals : {false, true}) {
+    std::printf("%s\n", metals ? "lead, aluminium, polyethylene" : "water, bone");
+    bad += replay(metals ? "ref/oracle/lepton_steps_metals.csv" : "ref/oracle/lepton_steps.csv", metals);
+  }
   std::printf("%s\n", bad == 0 ? "PASS" : "FAIL");
   return bad == 0 ? 0 : 1;
 }

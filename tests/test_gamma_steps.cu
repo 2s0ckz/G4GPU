@@ -6,7 +6,7 @@
 // lengths Geant4 had left, the others are the ones its interaction drew. Every step has to come out the same: the process, the
 // length, the deposit, the photon after it and the secondaries.
 //
-// Usage: test_gamma_steps [oracle csv]. Host only.
+// Usage: test_gamma_steps [oracle csv [metals]], without arguments both recordings (step_blocks.cuh). Host only.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -26,6 +26,7 @@
 #include "host/hadronic_upload.cuh"
 #include "physics/scene.cuh"
 #include "physics/stepper.cuh"
+#include "step_blocks.cuh"
 
 using namespace g4gpu;
 using real_t = double;
@@ -36,7 +37,12 @@ struct Tape {
   std::uint64_t x = 0;
   double left = 0;
   int n = -1;
+  int spare = -1;  ///< a number that only the port draws: the element, of a material of one
   __host__ __device__ real_t uniform() {
+    if (n >= 0 && n == spare) {
+      spare = -1;
+      return 0.5;
+    }
     if (n++ < 0) { return std::exp(-left); }
     x += 0x9E3779B97F4A7C15ull;
     std::uint64_t z = x;
@@ -92,28 +98,30 @@ const char* name_of(ProcessId p) {
 
 struct Tally { int n = 0, bad = 0; double worst = 0; int shown = 0; };
 
-}  // namespace
-
-int main(int argc, char** argv) {
-  const std::string path = argc > 1 ? argv[1] : "ref/oracle/gamma_steps.csv";
+/// One recording: the first file, or with @p metals the second.
+int replay(const std::string& path, bool metals) {
   const int show = std::getenv("STEPS_SHOW") != nullptr ? std::atoi(std::getenv("STEPS_SHOW")) : 2;
-  static data::Material<real_t> mats[data::kNumMaterials];
-  data::build_b1_materials<real_t>(mats);
-  static em::EmElementSelectors<real_t> elements;
-  int zs[data::kNumMaterials * data::kMaxElements], nz = 0;
-  for (const auto& m : mats) {
+  auto blocks = std::make_unique<step_blocks::Blocks>();
+  if (!blocks->build(metals)) { std::printf("FAIL: the materials\n"); return 1; }
+  const data::Material<real_t>* mats = blocks->table.m;
+  const int n_mats = blocks->table.count;
+  auto elements_ = std::make_unique<em::EmElementSelectors<real_t>>();
+  auto& elements = *elements_;
+  int zs[data::kMaxMaterials * data::kMaxElements], nz = 0;
+  for (int j = 0; j < n_mats; ++j) {
+    const auto& m = mats[j];
     for (int i = 0; i < m.n_elements; ++i) {
       const int z = static_cast<int>(m.z[i] + 0.5);
       if (std::find(zs, zs + nz, z) == zs + nz) { zs[nz++] = z; }
     }
   }
-  static data::PhotoElectricTable<real_t> pe{};
-  static std::vector<real_t> pte, ptv;
-  static data::RayleighTable<real_t> rt{};
-  static std::vector<real_t> rte, rtv;
+  data::PhotoElectricTable<real_t> pe{};
+  std::vector<real_t> pte, ptv;
+  data::RayleighTable<real_t> rt{};
+  std::vector<real_t> rte, rtv;
   if (!data::load_photoelectric<real_t>(host::g4emlow_subdir("epics2017/phot", "pe-cs-1.dat"), zs, nz, pe, pte, ptv)
       || !data::load_rayleigh<real_t>(host::g4emlow_subdir("epics2017/rayl", "re-cs-1.dat"), zs, nz, rt, rte, rtv)
-      || !host::make_element_selectors<real_t>(mats, data::kNumMaterials, real_t(0.7), elements)) {
+      || !host::make_element_selectors<real_t>(mats, n_mats, real_t(0.7), elements)) {
     std::printf("FAIL: no Geant4 data\n");
     return 1;
   }
@@ -121,8 +129,9 @@ int main(int argc, char** argv) {
   pe.table_v = ptv.data();
   rt.table_e = rte.data();
   rt.table_v = rtv.data();
-  static host::EmExtraHostTables<real_t> ht;
-  host::build_emextra_host_tables<real_t>(ht, mats, data::kNumMaterials, true, &pe, &rt, true);
+  auto ht_ = std::make_unique<host::EmExtraHostTables<real_t>>();
+  auto& ht = *ht_;
+  host::build_emextra_host_tables<real_t>(ht, mats, n_mats, true, &pe, &rt, true);
   if (!ht.gamma_ok || !ht.gg_ok) {
     std::printf("FAIL: no tables of the general process\n");
     return 1;
@@ -132,14 +141,8 @@ int main(int argc, char** argv) {
   had.gamma_general = had::GammaGeneralProcess::kOn;
   had.photon_nuclear = true;
 
-  // lepton_steps.cc's world
-  geom::Volume<real_t> vol[4] = {
-      {{geom::SolidType::kBox, {3000, 1000, 1000}}, geom::make_translation<real_t>({0, 0, 0}), 0, data::kAir, 0},
-      {{geom::SolidType::kBox, {100, 100, 50}}, geom::make_translation<real_t>({0, 0, 50}), 1, data::kWater, 0},
-      {{geom::SolidType::kBox, {100, 100, 15}}, geom::make_translation<real_t>({0, 0, 115}), 1, data::kBoneCompact, 0},
-      {{geom::SolidType::kBox, {700, 700, 700}}, geom::make_translation<real_t>({2000, 0, 0}), 1, data::kWater, 0}};
   Scene<real_t> scene{};
-  scene.geometry = geom::Geometry<real_t>{vol, 4, 0};
+  scene.geometry = geom::Geometry<real_t>{blocks->vol, 4, 0};
   scene.materials = mats;
   scene.elements = &elements;
   scene.photoelectric = &pe;
@@ -168,11 +171,15 @@ int main(int argc, char** argv) {
     p.pos = Vec3<real_t>{v(4), v(5), v(6)};
     if (face) { p.pos = p.pos + geom::kPushDistance<real_t>() * p.dir; }
     p.ekin = v(2);
-    p.volume = f[1] == "G4_AIR" ? 0 : (f[1] == "G4_BONE_COMPACT_ICRU" ? 2 : (v(4) > 1000 ? 3 : 1));
+    p.volume = blocks->volume_of(f[1], v(4));
     p.begin(p.pos, p.dir, p.ekin, 0, 0u, ProcessId::fNotDefined, p.volume, 1);
+    int behind = 0;  // born on a face, by a positron that came to rest there: it belongs to the volume it goes into
+    if (!face && !(geom::step_to_boundary(scene.geometry, p.volume, p.pos, p.dir, behind) > 0)) { p.pos = p.pos + geom::kPushDistance<real_t>() * p.dir; }
     Tape t;
     t.x = (std::strtoull(f[0].c_str(), nullptr, 10) * 8 + 4) * 0x9E3779B97F4A7C15ull ^ 0x5252525252525252ull;
     t.left = v(10);
+    // The first number after the lengths' chooses the process. Geant4 then draws none for the element where there is one only.
+    if (mats[scene.geometry.volumes[p.volume].material].n_elements == 1 && f[12] != "compt" && f[12] != "Transportation") { t.spare = 1; }
     Emitter em_;
     StepReport<real_t> r;
     real_t deposit = 0;
@@ -232,4 +239,15 @@ int main(int argc, char** argv) {
   const bool ok = steps > 50000 && wrong == 0 && count["compt"] > 0 && count["conv"] > 0 && count["phot"] > 0 && count["Rayl"] > 0;
   std::printf("%s: %d steps, %d not Geant4's\n", ok ? "PASS" : "FAIL", steps, wrong);
   return ok ? 0 : 1;
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc > 1) { return replay(argv[1], argc > 2 && std::string(argv[2]) == "metals"); }
+  std::printf("water, bone\n");
+  int bad = replay("ref/oracle/gamma_steps.csv", false);
+  std::printf("lead, aluminium, polyethylene\n");
+  bad += replay("ref/oracle/gamma_steps_metals.csv", true);
+  std::printf("%s\n", bad == 0 ? "PASS" : "FAIL");
+  return bad == 0 ? 0 : 1;
 }

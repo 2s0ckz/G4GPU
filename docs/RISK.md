@@ -24343,3 +24343,33 @@ loss's limit, the range and each other: all fixed before the draw, and the short
 has no random limit, so its step is the shorter of the two (`ComputeTruePathLengthLimit`); its choice of single scattering goes
 by the step as it became. The energies the integral approach keeps (V1066, V1068) follow the energy and the interactions that
 happened, not a distance. V1065 is of that kind too. So the two calls of Urban's limit are the only place.
+
+### V1071: whole steps in lead, aluminium and polyethylene; the production cuts were converted on a grid from 1 keV, Geant4's begins at 0.99 keV (P52)
+
+The recordings of V1063, V1064 and V1066 were air, water and bone. The same world with lead (100 mm), aluminium (30 mm) and
+polyethylene (a tank) in it, built by name as a user's are (`<recorder>.exe <file> metals`), gives three more files; each test reads
+both. e- and e+ of 0.1 to 1000 MeV, photons of 0.03 to 1000 MeV, thirteen species of hadrons, muons and ions. Steps that are not
+Geant4's, after the correction below: 0 of 109,740 of e- and e+, 0 of 198,563 of photons, 0 of 33,411 of the others.
+
+**The cuts.** `G4VUserPhysicsList`'s constructor sets the converters' range to (0.99 keV, 100 TeV), and the grid of 350 energies
+begins at its lower end. The port's began at 1 keV, the class's own default. For a material built by name the photon, e- and e+
+cuts were off by 3.8e-4, 1e-6 and 2e-6 in lead, 2.3e-5, 1.5e-5 and 4e-7 in aluminium, 2.9e-4, 2.9e-5 and 3.1e-5 in polyethylene,
+1.6e-4, 2.8e-5 and 2.9e-5 in water and 1.8e-4, 3.3e-5 and 6e-6 in bone; now all seven are Geant4's to every digit there is. The loss
+per step moves by 1e-5 at most in lead. The four materials of `b1_gpu_sched` and most tests have their cuts written in and do not
+move. **Every program that builds its materials through src/g4 does, in the last digits: exampleB1, g4dose, the builder's projects, and
+so the gates that print a dose of theirs.** `test_cuts` printed the ratios and returned 0 whatever they were; it has limits now.
+
+**Of a material of one element** Geant4 does not draw the element and the port draws a number in vain (eBrem, conversion,
+photoelectric effect, Rayleigh scattering). It changes no distribution; the tests leave that number out.
+
+**What is left, by name.**
+- 86 steps of protons, pions, kaons and muons in the 33,497: `G4WentzelVIModel` compares the range with the step point's safety,
+  which G4Transportation carries over from an earlier step less the way gone since. The port takes the true way to the nearest face.
+  Where the range lies between the two, near the end of a track deep in a block, Geant4 limits the step to 0.2 of the range and the
+  port by the loss, 2 to 8% longer.
+- 9 steps of e- and e+ in air: Urban's model asks for the safety only as far as the step can go (`G4VoxelSafety`, maxLength), and a
+  volume behind that may be left out of the answer. It can decide whether an electron of 0.2 MeV is displaced.
+- A recoil of lead below 2 keV in lead is moved straight on by its range, 22 nm; the port moves it 3e-9 mm, as Geant4 does at 2.7 keV.
+- The range in lead agrees to 6e-7, in water and bone to 1e-7.
+
+**Broken:** the grid from 1 keV, 64,271 steps of e- and e+ and 1,588 of hadrons fail, and `test_cuts` in six materials.
