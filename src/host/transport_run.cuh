@@ -51,7 +51,7 @@ namespace g4gpu::host {
                     cudaGetErrorString(err__), __FILE__, __LINE__);                        \
       std::printf("%s\n", why__);                                                         \
       ::g4gpu::exit_if_stopped(err__);                                                     \
-      ::g4gpu::seats::fatal(why__, 1);                                                     \
+      ::g4gpu::exit_after_cuda_error(1, why__);                                             \
     }                                                                                      \
   } while (0)
 

@@ -25226,3 +25226,76 @@ its idle value in every run, the one with 0 MB included, so nothing was seen to 
 **A real small card is not this**: its stack goes with its own processors. CALCULATED, not run: an RTX 3070 (70,656 threads) needs 0.81 GB for the
 raise and keeps the batch of its share. All runs here: engine of Nov 24 (74e5850) with this block in its host source; the joined source
 has gone through nvcc to PTX.
+**These figures are the engine of Nov 24's, and will be measured again.** With the hadronic units in their new form (V942) `run_interaction<kLightIon>` has 31,176 B
+of stack where it had 20,784, so the reserve goes from 28,672 to 36,864 B a thread. CALCULATED: 5.6 GB in place of 4.4 on the Titan V, 0.5 GB more on an RTX 3070.
+
+### V942: the units that carry the hadronic models are compiled function by function, and that alone gave wrong jump tables without a word (P61, P64)
+
+**The need.** With the changes of integ/p65 plain nvcc no longer finished them: `transport_run_int_atrest` had 8,780 CPU seconds of `ptxas` and 21 GB and
+was not at its end, `int_bertini` 1,161 s and 17.9 GB (without the new check of the draw it was past 831 s and 17 GB, so that is not the cause). No single
+function is slow. `ptxas` sees the unit as one closed program and works across all of its functions; told to take them one by one, it needs 153 s
+and 1.2 GB for the same PTX. Two ways do that: `ptxas -c` with `nvlink`, and `ptxas --Ofast-compile=mid`, which needs no second program.
+
+**The fault.** Either way, with nothing else said, int_atrest stopped with an illegal memory access on beams that reach it. A core dump showed a jump
+to the START of a function, out of a jump table: a `switch` becomes a table of places, and compiled one by one each function carries its own tables,
+in its section `.nv.constant2.<function>`. The kernel reads all of them through one bank of 64 KB. int_atrest's functions have 73,768 B, and ptxas and
+nvlink 12.9.86 lay them on top of one another until they fit, which leaves some jumps reading at a wrong place. **No message, exit code 0.** Counted
+against the targets the compiler itself lists for each jump (`EIATTR_INDIRECT_BRANCH_TARGETS`):
+
+| unit | plain nvcc | `-c` + nvlink | `--Ofast-compile=mid` | functions' own constants |
+|---|---|---|---|---|
+| int_atrest | 0 wrong of 2,355 | 15 | 11 | 73,768 B |
+| int_bertini | 0 of 2,253 | 16 | - | 73,312 B |
+| int_photonuclear | - | 20 | 18 | 73,984 B |
+| int_binary, int_ftfp, int_lightion | 0 of 494, 375, 389 | 0 | - | 31,824 to 35,592 B |
+
+A jump that lands on another valid place would not stop anything: it would be wrong physics in silence. Plain nvcc lays the constants together as well
+(int_leptonuclear ends at 65,528 of 65,536 B) and does it right in all units read so far.
+
+**The cure** is `--disable-optimizer-constants`: the tables stand in the code, reached by a relative jump, no function has constants of its own, and
+there is nothing to lay together. All nine `transport_run_int_*` units and the hook projects' `hook_int_*` are made with
+`-Xptxas --Ofast-compile=mid -Xptxas --disable-optimizer-constants` (tools/unit_form.bat, a fixed list by unit; the form is part of the recipe, so
+an object made another way is not fresh). 94 to 166 s and 0.9 to 1.5 GB (all nine units, sm_70); they are compiled among the others now. The stepping units stay with plain nvcc.
+
+**Three guards.** `tools/unit_check.ps1` reads every unit made so: finished code for each card in G4GPU_ARCH, and no section of functions' own
+constants, or the unit fails and its object is deleted. `tools/jump_tables.pl` compares every table of the engine with the compiler's
+list, as a stage of build_all.bat; it needs `nvdisasm` and says NOT RUN without it, or with one too old to read the card's code. There is no way
+from one form to another by itself. Over the 30 objects of the build of Nov 24 (plain nvcc, sm_70) it finds no wrong table.
+
+**The scripts let old objects through** (P64, found by reading them against this change, then shown on a small tree, old scripts against new):
+- A build that ended after its last unit and before `lib` left the old library, and the next build said "up to date". Older than this change. The library is deleted now
+  as soon as one unit is stale.
+- A powershell that could not start gave no answer about a unit, and no answer counted as fresh. Older too; build_hook_engine.bat had the same.
+- A unit whose build was stopped between nvcc and unit_check was fresh at the next build, by the recipe of the build before, and nobody looked at it. The recipe goes first now.
+- G4GPU_ARCH without any sm_NN (PTX alone) is allowed as before; setupenv.bat says that the driver compiles at the first start and that nothing checks its result.
+
+**The numbers are the same.** int_atrest alone in the new form beside the same program with plain nvcc's (8fa5d53, Titan V, A D D A, one seed): no
+digit differs on any beam.
+
+| beam, events | plain, events/s | new, events/s | the run | the capture kernel's own time |
+|---|---|---|---|---|
+| pi- 30 MeV water, 150,000 (146,209 captures) | 12,583 | 12,267 | -2.5% | +6.2% |
+| pbar 150 MeV water, 40,000 | 2,444 | 2,441 | -0.1% | +3.6% |
+| K- 300 MeV water, 50,000 | 11,951 | 11,740 | -1.8% | +4.9% |
+| pi- 300 MeV water, 300,000 | 41,178 | 40,214 | -2.3% | +4.3% |
+
+The rates of one pair differ by up to 5% on the shortest runs. The kernel's stack is 23,304 B a thread instead of 21,472.
+
+**A second trap.** A program started on a card for which it holds no finished code hands the unit's PTX to the driver, which compiles the plain way: for
+hours, with nothing on the screen. The check of each architecture is there for that; for a card nobody asked for, build on that machine.
+
+### V943: after a fault on the card the program never ended: it stood in the driver's clean-up, with the reason still in its buffer (P61)
+
+**Found with a wrong kernel** (V942): the illegal memory access came back as an error, `G4GPU_CUDA_CHECK` printed it and called `std::exit(1)`. The runtime's
+clean-up then unloads the program's modules from a context that is dead, and the driver spun in `cuLibraryUnload` on one core, the card at 0%, until the
+program was stopped after 185 s. With the output in a file nothing was to be seen: the line was still in stdout's buffer, so the hang was first
+taken for slow kernels and then for a compile in the driver. Host stacks 20 s apart (cdb) showed the place. A program with one small kernel does not
+spin, so it takes many or large modules; which, is not known.
+
+**Now** (`exit_after_cuda_error`, core/stop.cuh, called by the macro and by the stop with a reason): the text is flushed, the card is asked once more, and if
+it still answers with an error the program ends by `_Exit`, without a clean-up. An error the card survives, no memory left for instance, ends by
+`std::exit` as before. The same faulty program now ends by itself with exit code 1 and the message in the file, 17 s after its start.
+
+`tests/test_stop.cu` has both: an illegal address must end without the program's own clean-up, a refused allocation with it. With `std::exit` put back the
+six cases that end in a fault fail. **Open**: src/host/g4builder.cu and src/render/vis_manager.cu have a CUDA check of their own, which still calls
+`std::exit`, so the viewer and the builder can still hang after a fault. **Not covered**: files a user's program holds open are not closed by `_Exit`; stdout and every C stream are flushed.
