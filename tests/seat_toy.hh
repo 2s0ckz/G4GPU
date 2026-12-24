@@ -288,7 +288,7 @@ struct Sizes {
   ll seats = 256, reserve = 4096, queue = 64, staging = 256, hits = 1 << 20;
 };
 
-class ToyTable final : public Table {
+class ToyTable : public Table {
  public:
   ToyTable(const Physics& ph, const Sizes& s, const Tuning& t, int events, u64 seed)
       : ph_(ph), size_(s), tune_(t), seed_(seed) {

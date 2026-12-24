@@ -294,7 +294,8 @@ enum class Answer : int {
 };
 
 /// What `wait` may return. Hits first, then work, then room, then the event: the order in which a
-/// caller should act on them, because each is what the later ones may be waiting for.
+/// caller should act on them, because each is what the later ones may be waiting for. When the run has stopped it is
+/// kFinished whatever else is there: nothing is handed out or taken in after a stop.
 enum class Ready : int { kHits = 0, kWork, kRoom, kEvent, kFinished, kTimeout };
 
 /// The stops that remain, each with the track that caused it (`StopReport`). A run ends with one of

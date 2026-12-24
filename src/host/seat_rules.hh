@@ -51,6 +51,8 @@ struct Rules {
   bool branch_holds_event = true;  ///< an event's count holds for a branch until its last part
   bool wait_tells_the_owner = true;  ///< of its events' host tracks, whatever it waits for
   bool host_bounded = true;        ///< answers waiting for the table have a limit, and a stop past it
+  bool captain_wanted_moves = true;  ///< a beat that asks for a captain is followed by the one that elects it
+  bool stop_comes_first = true;    ///< `wait` reports a stop before work nobody may take any more
 };
 
 struct Tuning {

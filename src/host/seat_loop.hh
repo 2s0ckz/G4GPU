@@ -279,6 +279,9 @@ class SeatLoop {
     if (captain_on_ && !captain_round()) { return false; }
     t_.finish_steps();
     want_captain_ = wants_captain(plan, ready, n_wide < c.n_wide, tune_);
+    // It is elected in the NEXT beat, so there must be one: a full table in which nothing fits has moved nothing now, and
+    // the loop's thread would sleep until somebody submits or answers, which nobody may ever do.
+    if (want_captain_ && !captain_on_ && rules_.captain && rules_.captain_wanted_moves) { moved_ = true; }
 
     if (t_.broken() == nullptr) { reactions(c, plan); }
     if (t_.broken() != nullptr) { return end(Stop::kInternal, Track{}, t_.broken()); }

@@ -779,6 +779,209 @@ void Threads() {
               static_cast<unsigned long long>(l.queue[2].by_device), spins.load());
 }
 
+/// The loop's own thread beats again only while a beat has moved something, or when somebody calls. So with everything
+/// submitted and nothing at the host, beats must follow one another until the event is done. How many runs stood still.
+int StoodStill(const Rules& rules) {
+  int still = 0;
+  for (std::uint64_t seed = 1; seed <= 300; ++seed) {
+    Case c;
+    c.seed = seed;
+    c.energy = 2000;
+    c.sizes.seats = 60;
+    c.sizes.queue = 256;
+    c.tuning.max_device_products = c.physics.react_max + 1;
+    Config config;
+    config.open_events = 1;
+    toy::ToyTable table(c.physics, c.sizes, c.tuning, 1, c.seed);
+    SeatService s(table, config, c.tuning, SeatService::Limits{}, false, rules);
+    EventSlot e = kNoEvent;
+    s.open_event(seed, &e);
+    for (int p = 0; p < 4; ++p) {
+      Track t;
+      t.pdg = 2112;
+      t.ekin = static_cast<double>(c.energy);
+      t.serial = static_cast<std::uint64_t>(p);
+      int got = 0;
+      const char* why = "";
+      s.submit(e, &t, 1, &got, &why);
+    }
+    s.no_more_tracks(e);
+    while (s.pump()) {}
+    EventDone d;
+    still += s.event_done(e, &d) == Answer::kOk ? 0 : 1;
+    s.close_event(e);
+  }
+  return still;
+}
+
+/// A table that breaks: after `at` beats, or at the first one that finds a captain at work when `at` is negative.
+struct BreakingTable : toy::ToyTable {
+  using toy::ToyTable::ToyTable;
+  int at = 0;
+  mutable int beats = 0;
+  bool captain = false, throws = false;
+  mutable std::atomic<bool> broke{false};
+  CaptainStep captain_step(int seat, const int* grants, int n) override {
+    captain = true;
+    return toy::ToyTable::captain_step(seat, grants, n);
+  }
+  void census(Census* c) override {
+    ++beats;
+    if (throws && at >= 0 && beats > at) {
+      broke = true;
+      throw std::runtime_error("the table threw as asked");
+    }
+    toy::ToyTable::census(c);
+  }
+  const char* broken() const override {
+    if (throws || (at >= 0 ? beats <= at : !captain)) { return nullptr; }
+    broke = true;
+    return "the table broke as asked";
+  }
+};
+
+/// The engine fails in beat `at` while callers wait as the hybrid's threads do: each stays in its loop until its event
+/// is done or the service says that the run is over, and asks nothing else. All must be out within seconds.
+/// Returns how many were not, or -1 when nothing broke. `beats` tells a caller how long the run is.
+int LeftWaiting(const Rules& rules, int at, bool throws, int primaries, bool consumer, int* beats) {
+  Case c;
+  c.physics.host_one_in = 4;  // so that some always lie at the host
+  c.energy = 2000;
+  c.sizes.seats = primaries > 1 ? 2000 : 60;
+  c.sizes.queue = 256;
+  c.tuning.max_device_products = c.physics.react_max + 1;
+  Config config;
+  config.open_events = 4;
+  for (Side& s : config.side) { s = consumer ? Side::kShared : Side::kDeviceOnly; }
+  BreakingTable table(c.physics, c.sizes, c.tuning, config.open_events, c.seed);
+  table.at = at;
+  table.throws = throws;
+  SeatService::Limits limits;
+  limits.primaries = 8;
+  SeatService s(table, config, c.tuning, limits, true, rules);
+  std::atomic<int> out{0}, told{0};
+  std::atomic<bool> give_up{false};
+  const auto event = [&](int ev) {
+    const Consumer me = s.attach((consumer ? kAllReactions : 0u) | bit(Work::kHostTrack), Order{});
+    std::vector<Track> in(32), one, back, products;
+    const auto serve = [&] {
+      if (primaries > 1) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); }  // work piles up
+      Branch b;
+      if (s.take_branch(me, ev, false, in.data(), 32, &b) == Answer::kOk) {
+        back.clear();
+        for (int i = 0; i < b.n; ++i) {
+          Hit h;
+          HostSteps(in[static_cast<std::size_t>(i)], &one, &h);
+          back.insert(back.end(), one.begin(), one.end());
+        }
+        BranchResult r;
+        r.id = b.id;
+        r.back = back.data();
+        r.n_back = static_cast<int>(back.size());
+        s.give_branch(me, r);
+        return;
+      }
+      Request r;
+      int got = 0;
+      if (s.take(me, &r, 1, &got) == Answer::kOk && got > 0) {
+        Products p;
+        HostReacts(c, r, &products, &p);
+        s.give(me, p);
+      }
+    };
+    WaitFor w;
+    w.event = ev;
+    w.work = (consumer ? kAllReactions : 0u) | bit(Work::kHostTrack);
+    bool over = false;
+    for (int p = 0; p < primaries && !over && !give_up;) {
+      Track t;
+      t.pdg = (p % 2 == 0) ? 2112 : 22;
+      t.ekin = static_cast<double>(c.energy);
+      t.serial = static_cast<std::uint64_t>(ev * primaries + p);
+      int got = 0;
+      const char* why = "";
+      over = s.submit(ev, &t, 1, &got, &why) == Answer::kFinished;
+      p += got;
+      if (over || got > 0) { continue; }
+      w.room = true;
+      const Ready r = s.wait(me, w);
+      over = r == Ready::kFinished;
+      if (r == Ready::kWork) { serve(); }
+    }
+    s.no_more_tracks(ev);
+    w.room = false;
+    while (!over && !give_up) {
+      const Ready r = s.wait(me, w);
+      if (r == Ready::kWork) { serve(); }
+      over = r == Ready::kFinished;
+      EventDone d;
+      if (r == Ready::kEvent && s.event_done(ev, &d) == Answer::kOk) {
+        s.close_event(ev);
+        break;
+      }
+    }
+    told += over ? 1 : 0;
+    ++out;
+    s.detach(me);
+  };
+  std::vector<std::thread> t;
+  for (int i = 0; i < config.open_events; ++i) {
+    EventSlot e = kNoEvent;
+    s.open_event(static_cast<std::uint64_t>(i), &e);
+    t.emplace_back(event, e);
+  }
+  const auto t0 = std::chrono::steady_clock::now();
+  const auto seconds = [&] {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  };
+  while (out < config.open_events && seconds() < (rules.stop_comes_first ? 20 : 2)) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  if (g_talk) { std::printf("  %d primaries, broken at %d of %d beats: %.2f s, %d out\n", primaries, at, table.beats, seconds(), out.load()); if (out < 4) { std::printf("  %s\n", s.loop().state().c_str()); } }
+  const int left = config.open_events - out;
+  give_up = true;
+  Ledger l;
+  const Answer a = s.finish(&l);
+  for (std::thread& x : t) { x.join(); }
+  if (beats != nullptr) { *beats = table.beats; }
+  if (left > 0 || !table.broke) { return left > 0 ? left : -1; }
+  const char* text = throws ? "the table threw as asked" : "the table broke as asked";
+  Check(a != Answer::kOk && std::string(s.stop_reason().text) == text, "the run ends with the table's own words");
+  return 0;
+}
+
+/// The first beat, a quarter and half of the run, near its end, and the first beat with a captain; one primary an event
+/// and 60; a table that says it is broken and one that throws; with and without threads that serve.
+void StopsWakeEverybody() {
+  int runs = 0, broke = 0, stuck = 0;
+  Rules old;
+  old.stop_comes_first = false;
+  for (int primaries : {1, 60}) {
+    for (int serve = 0; serve < 2; ++serve) {
+      int beats = 0;
+      Check(LeftWaiting(Rules{}, 1 << 30, false, primaries, serve != 0, &beats) == -1, "the unbroken run completes");
+      for (int at : {0, 1, beats / 4, beats / 2, beats * 9 / 10, -1}) {
+        for (int throws = 0; throws < (at < 0 ? 1 : 2); ++throws) {
+          const int left = LeftWaiting(Rules{}, at, throws != 0, primaries, serve != 0, nullptr);
+          ++runs;
+          broke += left == 0 ? 1 : 0;
+          if (left > 0) {
+            std::printf("  %d threads left waiting: beat %d of %d, %d primaries\n", left, at, beats, primaries);
+            ++g_fails;
+          }
+        }
+      }
+      for (int at : {beats / 4, beats / 2, beats * 3 / 4}) {
+        if (primaries > 1) { stuck += LeftWaiting(old, at, false, primaries, serve != 0, nullptr) > 0 ? 1 : 0; }
+      }
+    }
+  }
+  std::printf("  the table broke in %d of %d runs and every caller was out; as it was, threads stayed in %d of 6\n",
+              broke, runs, stuck);
+  Check(broke >= runs - 4, "nearly every run was broken before its end");
+  Check(stuck > 0, "with work reported before the stop, threads go round for ever");
+}
+
 /// The one endless thing left: a track that stands still. It is named, and the run ends.
 void Stuck() {
   Case c;
@@ -1014,7 +1217,16 @@ void Waiting() {
   Rules f;
   f.recall_on_detach = false;
   Check(!FinishesWithoutItsConsumer(f), "without the recall the event never ends");
+  {
+    Rules sleepy;
+    sleepy.captain_wanted_moves = false;
+    const int with = StoodStill(Rules{}), without = StoodStill(sleepy);
+    std::printf("  stood still with nobody calling: %d of 300 runs, %d where a wanted captain is no reason to go on\n", with, without);
+    Check(with == 0, "beats follow one another until the event is done");
+    Check(without > 0, "without the rule the loop sleeps on a full table");
+  }
   Threads();
+  StopsWakeEverybody();
   Stuck();
   const std::string on = WaitsForRoomAlone(Rules{});
   Check(on.empty(), ("a caller that waits for room alone finishes: " + on).c_str());
@@ -1090,6 +1302,11 @@ int main(int argc, char** argv) {
   }
   if (argc > 3) {  // a recorded shower of one's own: <file> <events> <seats>
     Recorded(argv[1], std::atoi(argv[2]), std::atoll(argv[3]));
+    return g_fails;
+  }
+  if (argc > 1 && std::string(argv[1]) == "stop") {
+    g_talk = argc > 2;
+    StopsWakeEverybody();
     return g_fails;
   }
   if (argc > 1 && std::string(argv[1]) == "runaway") {  // the cap itself, shown to work

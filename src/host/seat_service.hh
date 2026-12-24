@@ -14,6 +14,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <exception>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -63,7 +64,7 @@ class SeatService final : public Service, private Outside {
     bool moved = false;
     try {
       moved = loop_.beat();
-    } catch (const Fatal& f) {  // only where a host program has set a handler
+    } catch (const std::exception& f) {  // Fatal where a host program has set a handler, or memory that ran out
       StopReport s;
       s.stop = Stop::kInternal;
       std::snprintf(s.text, sizeof s.text, "%s", f.what());
@@ -585,6 +586,12 @@ class SeatService final : public Service, private Outside {
 
   /// What `wait` answers, in `Ready`'s order.
   bool ready(const WaitFor& w, Ready* r) {
+    // First of all: after a stop `take` and `take_branch` hand out nothing, so a caller told of the work still lying
+    // here asked for it, got kFinished, waited, and was told of it again, at full CPU and without a word.
+    if (over_ && rules_.stop_comes_first) {
+      *r = Ready::kFinished;
+      return true;
+    }
     const Event* e = event_at(w.event);
     const bool all_events = w.event == kNoEvent && w.any_event;
     if (e != nullptr ? !e->hits.empty() : (all_events && n_hits_ > 0)) {
