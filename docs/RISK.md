@@ -23275,8 +23275,9 @@ the deposit in 4 mm of water, the same key from two starts; 1 is the same shower
 
 So tracks of one kind and roughly one energy are nearly the same track. If every pair were that alike, the
 variance would be larger than the printed one by T / 2^32. That is calculated, not measured on a whole
-run: it counts every track alike and takes the tracks of one event as independent. It is on the high side,
-because photons, leptons and hadrons draw under different purposes and do not pair with each other. (An
+run: it counts every track alike and takes the tracks of one event as independent. It is probably on the high
+side, because photons, leptons and hadrons draw under different purposes and do not pair with each other;
+it is not a strict bound (V1124). (An
 earlier form of this entry guessed "far less"; the table says that was wrong.) With the tracks an event
 counted in B1:
 
@@ -23348,6 +23349,35 @@ track's key.
 form has not been run, and neither test has been run against the sources with the fix taken out. That the
 stop arrives on the card as `cudaErrorIllegalInstruction`, by which `G4GPU_CUDA_CHECK` names it, is read
 from CUDA's documentation and not seen.
+
+### V1124: the shared keys and the sweep's error bars: 117 of 700 could be more than 5% too small, one verdict sits on its line, omega- in bone and kaon+ in water stand (P64)
+
+V1122's estimate, the variance larger by T / 2^32, for each of the 700 rows of `docs/sweep/p27/rerun` with a
+verdict (all run on the engine before V1123). A row's log gives its track-steps, not its tracks. Every track
+that lives makes at least one step, so T <= steps; B1 has 3.1 steps a track (electrons of 100 MeV) to 3.8
+(photons of 6 MeV). Geant4's own error is not touched, and it is the larger one in most rows.
+
+| variance added | rows whose engine error is > 5% too small | verdicts that change side of 3 sigma |
+|---|--:|---|
+| T = steps / 3.8 | 31 | none |
+| T = steps / 3.1 | 49 | none |
+| T = steps | 117 | mu- 300 MeV in lead, 3.02 -> 3.00 |
+| ten times T = steps | 616 | also mu- 100 MeV in bone 3.12 -> 2.90, deuteron 100 MeV in water (z) 3.02 -> 2.97 |
+
+The last line is there because T / 2^32 is not a strict bound: two tracks with one key also have the same
+descendants, and a chain of generations counts them more than once. It counts, on the other side, every
+track as if it carried as much dose as any other. Nothing here was measured on a whole run.
+
+| row | engine error x (T = steps) | sigma |
+|---|--:|---|
+| omega- 1 GeV, bone | 1.027 | 3.13 -> 3.12 |
+| kaon+ 100 MeV, water (tier 1 / z) | 1.012 / 1.005 | -2.02 -> -2.01 / 3.72 -> 3.71 |
+| C12 300 MeV/n, water | 1.021 | 0.16 -> 0.16 |
+| anti_neutron 10 GeV, lead | 1.27 | 2.20 -> 2.18 |
+| Fe56 10 GeV/n, lead | 1.37 | -1.21 -> -1.16 |
+| the other 17 rows of 10 GeV in lead with a verdict | 1.02 to 1.20 | none moves by more than 0.04 |
+
+The largest factor is 1.51, electrons of 1 GeV in polyethylene, 32,000,000 events (2.41 -> 2.38 sigma).
 
 ### V1080: P58 - why hadrons leave too much dose in lead: two faults in how an interaction ends, found by comparing one interaction at a time; no cross section is a cause
 
