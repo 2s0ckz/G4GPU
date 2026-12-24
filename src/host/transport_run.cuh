@@ -46,7 +46,7 @@ namespace g4gpu::host {
       std::printf("CUDA error %s at %s:%d\n", cudaGetErrorString(err__), __FILE__,         \
                   __LINE__);                                                               \
       ::g4gpu::exit_if_stopped(err__);                                                   \
-      std::exit(1);                                                                        \
+      ::g4gpu::exit_after_cuda_error(1);                                                   \
     }                                                                                      \
   } while (0)
 
