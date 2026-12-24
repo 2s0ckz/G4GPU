@@ -23427,3 +23427,52 @@ of zero, on new seeds.
 and a 3.5 sigma difference in the neutron's went away on new seeds with 60,000 events a side), omega- in
 bone and kaon+ in water.
 `G4GPU_TEST_P58=kaon|levels|both` switches the faults back on in the port, for attribution only.
+
+### V1089: the reruns on the shared binary (tree 8fa5d53) against V1087's predictions
+
+`out/p58` held the runs: the binary of 8fa5d53 (P58, P52, P61, P64, P49's stack window) on the Titan V, new seeds in multiples of 16777216.
+
+**kaon+ 100 MeV at water's face agrees, and V1087 had missed the cause.** +0.01 +- 0.04% (9.6M events) against +0.30 +- 0.07 before.
+V1087 predicted no change. Three guesses were wrong in turn: the stored Geant4 row (3,000,000 new events agree with it), the hadronic
+integral approach (-0.01 +- 0.07% in Geant4), and the sweep's seeds: P59's own binary on the six new seeds is again +0.29 +- 0.04% high. The cause is the ELECTROMAGNETIC half of
+P52's change (V1040): `/B1/had/integral` switches only the hadronic processes, so the prediction had never tested it.
+
+| kaon+ 100 MeV, water, face | dose per event, 1e-12 Gy | against the full port |
+|---|--:|--:|
+| port, both halves | 3.3650 +- 0.026% | |
+| port, `G4GPU_HADRON_INTEGRAL=em` | 3.3620 +- 0.037% | -0.09 +- 0.04% |
+| port, `=had` | 3.3712 +- 0.037% | +0.18 +- 0.04% |
+| port, `=0` | 3.3712 +- 0.037% | +0.19 +- 0.04% |
+| P59's binary | 3.3745 +- 0.026% | +0.28 +- 0.04% |
+| Geant4 | 3.3648 +- 0.035% | |
+| Geant4, `/process/em/integral false` | 3.3717 +- 0.046% | (+0.21 +- 0.06% on Geant4) |
+
+The last line was run as a test with its answer written down first: +0.28 +- 0.07%. Why this row: a 100 MeV kaon+ makes delta rays up to 0.46 MeV, just
+above the 0.35 MeV of water's production cut, so its delta-ray rate falls to zero within the trapezoid. The old port kept
+the rate it had at the start of a step for the whole step, and made too many. (The mechanism is read off the kinematics and not measured.)
+
+The omega- at 1 GeV in bone (V1040's first row, +0.41 +- 0.11% before) is at 0.00 +- 0.07% on three new seeds, predicted +0.02 +- 0.20; with
+`G4GPU_HADRON_INTEGRAL=0` it stands +0.32 +- 0.07% above Geant4 on three others. The 10 MeV neutron in bone (+1.07 +- 0.17% before)
+is at +0.17 +- 0.13%, predicted +0.09 +- 0.17.
+
+`predict.pl` has a column for the electromagnetic half since then (`em_pairs.txt`, or runs with flag `e`). For the kaon+ in water it is
+filled in AFTER the port's run; for the lead rows before the first lead dose. The pairs share their seeds, which gains nothing:
+the first delta ray that differs sets the two histories apart.
+
+### V1090: the 30 kernel units of tree 8fa5d53, (2026-12-23): seconds of the whole unit and peak memory
+
+All at -O3 with CUDA 12.9, every exit code 0. These replace the older figures of single units elsewhere in this file. My interaction
+units ran one after the other, the stepping units up to four at once, both at times beside another package's compile: a time is an upper bound,
+a peak is of that unit's own ptxas.
+
+| unit | s | GB | unit | s | GB |
+|---|--:|--:|---|--:|--:|
+| int_atrest | 1982 | 20 | int_lightion_flat | 1284 | 17.1 |
+| int_lightion | 1026 | 25.6 | int_ftfp | 953 | 16.0 |
+| int_binary | 949 | 30.3 | int_photonuclear | 867 | 15.6 |
+| int_bertini | 766 | 17.6 | int_leptonuclear | 681 | 13.4 |
+| int_binary_flat | 541 | 5.6 | | | |
+
+The stepping units, seconds: lepton 610, strange_charged 356, gamma 326, neutral 326, muon_plus 325, muon_minus 311, alpha 291, generic_ion 288,
+triton 275, pion_minus 271, pion_plus 267, proton 261, he3 255, kaon_minus 254, deuteron 252, kaon_plus 240, strange_neutral 233,
+antiproton 222; transport_run 39, npool_factory 19, pool 12.
