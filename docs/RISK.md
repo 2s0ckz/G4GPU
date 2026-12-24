@@ -24307,3 +24307,22 @@ What an elastic scattering leaves below 1 keV Geant4 deposits in one more step a
 away; the test adds the two.
 
 **Broken:** the charge at 1.25 times the kept energy, 8 steps fail; Urban's limit asked with the loss's limit alone, 265.
+
+### V957: a kaon born in the nucleus stood still; 8,000 whole Binary cascades of p, n and pions are Geant4's now (P62)
+
+`ref/settings/bic_calls.cc` calls G4BinaryCascade::ApplyYourself of a running 11.1.1 with given random numbers: p, n, pi+ and pi- of 15 to
+1,500 MeV on 14 nuclides from H to Pb. `test_bic_calls` replays each call: as many numbers drawn, the same nuclides in the same order, the same momenta.
+
+**8,000 calls, none different**, momenta to 3e-13 of the event's largest. 31 of them are Geant4's only after the beam's energy is moved by its last digits, at
+most 2.3e-14 of it: decisions that are ties. The bound is the engine itself: one last digit makes another event of 232 of the 8,000.
+
+**The fault.** G4RKPropagation::Init has a field for twelve species. The engine had those of the nucleons and pions and took the other seven, K+, K-, K0, the
+Sigmas and the antiproton, for species that cannot occur. They can: a pi+ above 800 MeV makes a nucleon resonance and that decays to Lambda K+. The
+transport then set a flag "refused" and returned without moving the track, and **nobody read the flag**: the kaon stood in the nucleus until the cascade's
+end and left with another energy. All seven fields are in `nuclear_field.cuh` now. They are not the pions': no factor A in the potential (Geant4's), so little more than the Coulomb barrier.
+
+Size: 2 of the 8,000 reactions; on 11.5.0, whose cascade is the same, 6 of 40,000, all of pi+ at 801 to 1,291 MeV. By its rarity no dose can show it; none was run.
+
+**Broken:** without the fields 2 of the 8,000 calls differ: 1498, pi+ of 874 MeV on He4, and 5293, pi+ of 830 MeV on Ca40.
+
+**Not in it:** the antiproton's and the Sigmas' fields were in no event; they are transcribed and unproven.

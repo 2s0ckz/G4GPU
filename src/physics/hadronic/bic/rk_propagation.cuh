@@ -422,10 +422,6 @@ struct RkAdvanceReport {
   int n_quick_advance = 0;
   /// `h == 0.0` inside that arm, which is a FatalException in Geant4.
   bool step_became_zero = false;
-  /// The track's species has a field in Geant4's map and not in this one - see
-  /// `RkPropagation::is_refused_field_species`. Free-streaming it would be an approximation.
-  bool refused_field_species = false;
-  int refused_pdg = 0;
   int n_steps = 0;
 };
 
@@ -536,28 +532,7 @@ struct RkPropagation {
 
   SpeciesField proton, neutron, pion_plus, pion_minus, pion_zero;
 
-  /// The `theFieldMap->find(encoding)` lookup, restricted to the species this package reaches.
-  ///
-  /// A species Geant4 has NO field for is free-streamed, and returning null here reproduces
-  /// that. But Geant4's map holds twelve species and this holds five, so the nine it does not
-  /// hold split into two kinds, and they must not be confused:
-  ///
-  ///   * a resonance, a hyperon Geant4 also has no field for, a deuteron - free-streamed by
-  ///     both, and `refused_field` stays false.
-  ///   * an anti-proton, a kaon or a sigma - fielded by Geant4 and refused here. Free-streaming
-  ///     one would be a silent approximation, so `is_refused_field_species` says so and the
-  ///     caller sets its refusal. `nuclear_field.cuh`'s header says why they are out of scope.
-  __host__ __device__ static bool is_refused_field_species(int pdg) {
-    switch (pdg) {
-      case -2212:  // anti-proton
-      case 321: case -321: case 311:  // K+, K-, K0
-      case 3222: case 3112: case 3212:  // Sigma+, Sigma-, Sigma0
-        return true;
-      default:
-        return false;
-    }
-  }
-
+  /// The nucleons and pions of `theFieldMap`; a kaon, a sigma or an antiproton is made by `heavy_field` when one flies.
   __host__ __device__ const SpeciesField* find_field(int pdg) const {
     switch (pdg) {
       case 2212: return &proton;
@@ -580,28 +555,29 @@ struct RkPropagation {
   /// `G4BinaryCascade::CorrectShortlivedPrimaryForFermi` substitutes the NEUTRON's field for one
   /// instead of asking for its own.
   ///
-  /// `refused` is set, if the caller passes one, for the nine species `nuclear_field.cuh` refuses
-  /// by name - the antiproton, the three kaons and the three sigmas, whose fields Geant4 DOES
-  /// build - so that one of those cannot be quietly taken for a resonance and given zero.
-  __host__ __device__ double field(int pdg, const Vec3d& pos, bool* refused = nullptr) const {
+  /// The seven heavier species of the map (docs/RISK.md V957) are asked last: they are rare.
+  __host__ __device__ double field(int pdg, const Vec3d& pos) const {
     const SpeciesField* sf = find_field(pdg);
     if (sf != nullptr) { return sf->field(pos, density); }
-    if (refused != nullptr) {
-      switch (pdg) {
-        case -2212: case 321: case -321: case 311: case 3222: case 3112: case 3212:
-          *refused = true;
-          break;
-        default:
-          break;
-      }
-    }
-    return 0.0;
+    PionField f;
+    return make_heavy_field(pdg, pion_plus.pion.the_a, pion_plus.pion.the_z, outer_radius, f) ? f.field(pos, density) : 0.0;
+  }
+
+  /// Field and equation of a kaon, a sigma or an antiproton, as `Init` puts them into its two maps.
+  __host__ __device__ bool heavy_field(int pdg, SpeciesField& sf) const {
+    const int a = pion_plus.pion.the_a, z = pion_plus.pion.the_z;
+    if (!make_heavy_field(pdg, a, z, outer_radius, sf.pion)) { return false; }
+    sf.has_field = true;
+    sf.eq = make_optical_eq(a, z, sf.pion.pion_mass, sf.pion.the_coeff);
+    return true;
   }
 
   /// `G4RKPropagation::GetBarrier(encoding)`, the same map lookup with the same default of zero.
   __host__ __device__ double barrier(int pdg) const {
     const SpeciesField* sf = find_field(pdg);
-    return (sf != nullptr) ? sf->barrier() : 0.0;
+    if (sf != nullptr) { return sf->barrier(); }
+    PionField f;
+    return make_heavy_field(pdg, pion_plus.pion.the_a, pion_plus.pion.the_z, outer_radius, f) ? f.get_barrier() : 0.0;
   }
 
   /// `G4RKPropagation::GetSphereIntersectionTimes(const G4KineticTrack*, t1, t2)`.
@@ -756,12 +732,8 @@ struct RkPropagation {
   __host__ __device__ void transport_one(KineticTrack& kt, double time_step, Rep& rep) {
     double curr = time_step;
     const SpeciesField* sf = find_field(kt.pdg);
-
-    if (is_refused_field_species(kt.pdg)) {
-      rep.refused_field_species = true;
-      rep.refused_pdg = kt.pdg;
-      return;
-    }
+    SpeciesField heavy;
+    if (sf == nullptr && heavy_field(kt.pdg, heavy)) { sf = &heavy; }
 
     double t_enter = 0.0, t_leave = 0.0;
     if (!sphere_intersection_times(kt, t_enter, t_leave)) {
