@@ -23611,6 +23611,7 @@ Al, Ca, Fe and Pb208) and 0 of 480,000 captures at rest.
 `IsoCrossSection`, which answers element x A / aeff above it. `InelasticXsFn::abundance_only` had an
 energy test of its own. The weights differ by A within one element, except at exactly 20 MeV, where a
 neutron on hydrogen reacts with deuterium in Geant4 and reacted with protium in the port. Small.
+The same finding as V1052, made twice; V1052 is the entry to cite and has the shares isotope by isotope.
 
 ### V1087: the two faults put into Geant4 predict each lead row's excess; written before the fixed engine was built
 
@@ -25256,7 +25257,7 @@ Every class and setter of `src/g4` was looked at for calls that are taken and ch
 
 | call | what it did | now |
 |---|---|---|
-| `G4Random::setTheEngine(e)`, then `setTheSeed(s)` or `/random/setSeeds` | seeded an engine that nobody asked: the same primaries in every job | seeds the one in use |
+| `G4Random::setTheEngine(e)`, then `setTheSeed(s)` or `/random/setSeeds` | seeded an engine that nobody asked: the same primaries in every job, with other histories, so the error of the jobs' sum is too small. Not B1 (there the line is a comment) and no project of the builder | seeds the one in use |
 | elements by atoms and by mass in one material | the first one decided for all | refused, as in Geant4 |
 | `SetUseICRU90Data` after `Initialize()` | nothing | refused |
 | a modular physics list with electromagnetic physics alone | all of QBBC's hadronic physics ran | refused |
