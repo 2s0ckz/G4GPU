@@ -1,7 +1,7 @@
 // The Binary cascade of nucleons and pions, whole calls replayed against a running Geant4 (P62, docs/RISK.md V957).
 //
-// The oracle is ref/settings/bic_calls.cc: 8,000 calls (times its second argument) of G4BinaryCascade::ApplyYourself on given random numbers, p, n, pi+ and
-// pi- of 15 to 1,500 MeV on 14 nuclides from H to Pb. Built for 1150 this test wants 11.5.0's file, built for 1110 11.1.1's:
+// The oracle is ref/settings/bic_calls.cc: 14,000 calls (times its second argument) of G4BinaryCascade::ApplyYourself on given random numbers, p, n, pi+ and
+// pi- of 15 to 1,500 MeV on 14 nuclides from H to Pb, and below 15 MeV on eight more. Built for 1150 this test wants 11.5.0's file, built for 1110 11.1.1's:
 //   test_bic_calls.exe [directory of bic_calls_*.csv]
 //
 // Each call must take as many random numbers as Geant4's and make the same nuclides in the same order, momenta to 1e-9 of the event's
