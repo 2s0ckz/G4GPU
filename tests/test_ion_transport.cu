@@ -362,12 +362,12 @@ int main() {
         fail("%s: charge %.17g is_ion %d is_alpha %d", n.name, double(pd.charge),
              int(pd.is_ion), int(pd.is_alpha));
       }
-      // The mass ratio is G4GenericIon's own literal over the nuclide's - NOT
-      // units::proton_mass_c2 over it. The two differ by 3e-7 and core/particle.cuh keeps them
-      // apart on purpose.
+      // While an ion is tracked the ratio is CLHEP::proton_mass_c2 over its mass, as
+      // G4VEnergyLossProcess::StartTracking writes it: GenericIon's process has no base particle.
+      // G4GenericIon's own mass there, which G4EmCalculator uses, is 3e-7 more (docs/RISK.md V1066).
       const real_t mr = em::hadron_mass_ratio<real_t>(em::stepped_ion<real_t>(n.z, n.a));
-      if (mr != particle_def<real_t>(ParticleType::kGenericIon).mass / want) {
-        fail("%s massRatio is not m(G4GenericIon)/m(ion)", n.name);
+      if (mr != units::proton_mass_c2<real_t>() / want) {
+        fail("%s massRatio is not proton_mass_c2/m(ion)", n.name);
       }
     }
     // The five nuclides that are NOT GenericIon, so that a recoil of one of them is stepped as

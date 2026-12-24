@@ -7,6 +7,7 @@
 // the flat cascade's set-up its first caller in the transport: the two request-list widths.
 #include <algorithm>
 
+#include "core/layout_tag.cuh"
 #include "physics/hadronic/npool/nucleus_factory.cuh"
 #include "physics/hadronic/npool/nucleus_factory_launch.cuh"
 

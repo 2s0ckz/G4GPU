@@ -702,6 +702,9 @@ int main() {
     const auto sh = static_cast<em::XsShape>(static_cast<int>(had::hadronic_shape_of(b.type)));
     const bool has_el = !is_muon(b.type) && had::elastic_channel_has_xs(had::elastic_channel(b.type));
     const bool has_in = !is_muon(b.type) && sh != em::XsShape::kNone;
+    // A muon has no hadronic process; muBrems and muPairProd keep their energies in those two fields
+    // (V1066), both fEmIncreasing: `el` stands for the brems there and `in` for the pairs.
+    const bool mu = is_muon(b.type);
     long in_own = 0;
     const em::LepTwoPeaks<double> no{};
     long steps = 0, bad = 0, held = 0, own = 0;
@@ -724,6 +727,10 @@ int main() {
                                      lt->inelastic[pk].peaks[m0], e, in)
                          : g4_update(sh, 0, no, e, in);
         }
+        if (mu) {
+          el = g4_update(em::XsShape::kIncreasing, 0, no, e, el);
+          in = g4_update(em::XsShape::kIncreasing, 0, no, e, in);
+        }
         if (io == io0) { ++held; }
         StepReport<real_t> r;
         CountingEmitter em_;
@@ -737,6 +744,8 @@ int main() {
         if (r.status == StepStatus::fPostStepDoItProc) {
           if (r.process == ProcessId::fIonisation) { io = DBL_MAX; ++own; }
           if (r.process == ProcessId::fCoulombScattering) { co = DBL_MAX; ++own; }
+          if (mu && r.process == ProcessId::fBremsstrahlung) { el = DBL_MAX; ++own; }
+          if (mu && r.process == ProcessId::fPairProdByCharged) { in = DBL_MAX; ++own; }
           if (r.process == ProcessId::fHadronElastic) { el = DBL_MAX; ++own; }
           if (r.process == ProcessId::fHadronInelastic) { in = DBL_MAX; ++own; ++in_own; }
         }
@@ -751,8 +760,9 @@ int main() {
         auto eq = [](real_t have, double want) {
           return (want == DBL_MAX) ? !(have > real_t(0)) : (double(have) == want);
         };
-        if (!eq(p.mfp_ioni(), io) || (coul && !eq(p.mfp_coulomb(), co)) || !eq(p.mfp_elastic(), el)
-            || !eq(p.mfp_inelastic(), in)) {
+        if (!eq(p.mfp_ioni(), io) || (coul && !eq(p.mfp_coulomb(), co))
+            || !eq(mu ? p.mfp_mubrem() : p.mfp_elastic(), el)
+            || !eq(mu ? p.mfp_mupair() : p.mfp_inelastic(), in)) {
           if (bad < 2) {
             std::printf("  %s step %d: ioni %.6g (%.6g) coul %.6g (%.6g) elastic %.6g (%.6g) "
                         "inelastic %.6g (%.6g)\n",

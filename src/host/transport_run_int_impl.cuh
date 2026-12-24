@@ -370,7 +370,7 @@ __device__ __forceinline__ void run_interaction_entry(
   if (status_warn != nullptr && is_unsupported_track_status(p.status)) {
     atomicAdd(status_warn, 1);
   }
-  if (requeue) { out.append(p); }
+  if (requeue) { out.append(p); } else { out.end(p); }
 }
 
 /// The kernel: this bucket's `n` entries from `base`, each thread walking them with a stride of
@@ -613,7 +613,7 @@ __global__ void run_emextra_drain(Scene<real_t> scene, const had::PendingInterac
     if (status_warn != nullptr && is_unsupported_track_status(p.status)) {
       atomicAdd(status_warn, 1);
     }
-    if (requeue) { out.append(p); }
+    if (requeue) { out.append(p); } else { out.end(p); }
   }
 }
 

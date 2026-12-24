@@ -359,7 +359,7 @@ __host__ __device__ inline DeltaRay<real_t> sample_hadron_delta(ParticleType typ
 // apart the way G4VEnergyLossProcess does:
 //
 //   * the RATE is GenericIon's. `PostStepGetPhysicalInteractionLength` reads GenericIon's lambda
-//     table at `preStepScaledEnergy = E*massRatio` (massRatio = 938.2723 MeV / the ion's mass) and
+//     table at `preStepScaledEnergy = E*massRatio` (massRatio = proton_mass_c2 / the ion's mass) and
 //     multiplies it by `fFactor`, which for an `isIon` particle tracks
 //     `currentModel->ChargeSquareRatio(track)` - G4EmCorrections::EffectiveChargeSquareRatio at
 //     the ion's own energy. The table's nodes are G4BraggIonModel's (below 2 MeV scaled) or
