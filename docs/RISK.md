@@ -24963,6 +24963,62 @@ has gone through nvcc to PTX.
 **These figures are the engine of Nov 24's, and will be measured again.** With the hadronic units in their new form (V942) `run_interaction<kLightIon>` has 31,176 B
 of stack where it had 20,784, so the reserve goes from 28,672 to 36,864 B a thread. CALCULATED: 5.6 GB in place of 4.4 on the Titan V, 0.5 GB more on an RTX 3070.
 
+### V1128: a thousand reactions of each hadronic unit, as it is linked, against the host; what becomes another reaction there is rounding, and the host does as much to itself (P64)
+
+**The need.** V942 changed how the nine interaction units are compiled, and ptxas had made wrong jump tables without a word. The unit tests hold the
+SOURCE against Geant4, each with a kernel compiled for itself, and a beam's dose hides a rare wrong branch. tests/test_unit_replay.cu links the
+engine's own objects: 1,024 queue entries a unit (8 beams and targets of 128), each run by the unit's kernel with the stream its key gives, and by the
+same functions on the host. build_all.bat links it after the units and runs it with the card tests.
+
+**The first run failed, and nothing in it points to the card or to the units.** Units of 8bab8ae in the new form, Titan V:
+
+| unit | other events at 1e-9, of 1,024 | what it was |
+|---|--:|---|
+| bertini | 2 | rounding |
+| binary | 8, 6 of them of the 128 of p 1 GeV on Pb | rounding |
+| lightion | 11 | rounding |
+| at rest | 188: pbar on Cu 125 of 128, K- 63 of 256 | rounding |
+| ftfp | 877 | rounding; by particles 110 |
+| binary_flat | ended with exit code 139 | the test's own link lacked a unit, and /FORCE:UNRESOLVED hid it |
+| binary_flat, linked | 598 | the flat path's nuclei come from the factory, whose streams are its own (V319); with `G4GPU_FLAT_FACTORY=0` 0 |
+
+**That it is rounding** is proved for the Binary unit: int_binary built once with `-fmad=false`, all else the same, has 0 other events against the host, and 256 of the
+1,024 are then the host's to the last bit. For the others it is what the host does to itself: compiled to fuse products and sums (cl /arch:AVX2 /fp:fast; that
+allows a little more than the card does) against the ordinary host it has 3, 4, 877, 17 and 204 other events in the order bertini, binary, ftfp,
+lightion, at rest. Five lightion events of the card come out of the fused host with the card's first parted value, digit for digit. Moving
+the last digit of the beam's energy, or of every exp, log, pow and sin of the maths library (ten seeds), shows the same for K- and pbar and next to nothing for binary and lightion.
+
+**Which comparison, in the Binary cascade**: `distance <= sigma/pi`, whether two nucleons meet (`scatterer_time_to_interaction`; G4Scatterer.cc:131-140 and 220).
+The squared distance is taken in the centre of mass from two positions of some 1e-12 mm that were given a time of 100 before the boost. The boost
+adds the same some 100 to both, their difference has 2 to 3 digits left, and two builds whose positions agree to 1e-15 differ by 2e-3 in the
+distance (rms, largest 0.03). Traced in seven events: five part at this comparison, with sigma/pi between the two values, one parted earlier at a place not looked for, one
+does not part between the two hosts. **Geant4 11.1.1 has the same line and the same loss**, so it is copied and stays; it has no side it prefers.
+
+**K- at rest** (one look, by reading): Bertini's change of frame takes the part of a velocity across an axis as the root of `v2 - valong*valong`, and trusts it down to 1e-10,
+G4LorentzConvertor's `small`. With both partners almost at rest 5 or 6 digits of a direction are left, which is what is seen: the same particles, the same energies, directions off by up to 1e-4.
+
+**The rule of the test**, set before the run it judges: (1) every entry the host fills is filled; (2) each event has the host's charge and baryon number, and an
+energy balance inside the range of the host's 128 events of that case (without the masses of conversion electrons, which come from the shell);
+(3) the other events, by digits and by particles, are at most the host's own number, fused against ordinary, plus three standard deviations. A fault rarer than (3) and
+conserving everything would pass; for a unit in doubt the build with `-fmad=false` decides.
+
+**The units of ba82** (cd9cb1b, linked without /FORCE, Titan V, one run of a minute) pass all of it. Other events, card (the host itself), limit; no event with
+another charge, baryon number or balance:
+
+| unit | by digits | by particles | frame |
+|---|--:|--:|--:|
+| bertini | 2 (3), 10 | 0 (0), 4 | 6,888 B |
+| binary | 8 (4), 12 | 7 (4), 12 | 10,496 B |
+| ftfp | 877 (877), 925 | 110 (116), 159 | 7,064 B |
+| lightion | 11 (17), 34 | 11 (17), 34 | 9,816 B |
+| at rest | 188 (204), 258 | 0 (1), 5 | 9,496 B |
+| photonuclear | 143 (210), 265 | 0 (0), 4 | 5,144 B |
+| leptonuclear | 82 (160), 209 | 0 (0), 4 | 5,288 B |
+| binary_flat against binary | 0 of 1,024, 19 in last digits | | |
+| lightion_flat against lightion | 0 of 1,024, 17 in last digits | | |
+
+**That it can fail**: a kept result with one particle removed fails (2), with 60 MeV more in one event of 1,024 fails (2), with the results of 32 events exchanged for a neighbour's fails (2) and (3).
+
 ### V945: Fermi break-up kept its lists on the device stack, 6 KB in every function that de-excites, twice in one chain, and they are in the slot now (P61)
 
 **Found** by the price of V942's form: `transport_run_int_lightion` came to 25,064 B of stack a thread, the reserve went from 28,672 to 32,768 B, and
@@ -25000,7 +25056,8 @@ the rule in the plan of the slots. The Titan V's driver takes a limit as it is g
 ### V942: the units that carry the hadronic models are compiled function by function, and that alone gave wrong jump tables without a word (P61, P64)
 
 **The need.** With the changes of integ/p65 plain nvcc no longer finished them: `transport_run_int_atrest` had 8,780 CPU seconds of `ptxas` and 21 GB and
-was not at its end, `int_bertini` 1,161 s and 17.9 GB (without the new check of the draw it was past 831 s and 17 GB, so that is not the cause). No single
+was not at its end, `int_bertini` 1,161 s and 17.9 GB (without the new check of the draw it was past 831 s and 17 GB, so that is not the cause). They were never quick:
+in 8fa5d53 the nine units took 541 to 1,982 s each, wall time with the front end (int_bertini 766, int_atrest 1,982), and why they take longer since is open. No single
 function is slow. `ptxas` sees the unit as one closed program and works across all of its functions; told to take them one by one, it needs 153 s
 and 1.2 GB for the same PTX. Two ways do that: `ptxas -c` with `nvlink`, and `ptxas --Ofast-compile=mid`, which needs no second program.
 

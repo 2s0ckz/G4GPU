@@ -1,4 +1,5 @@
-// P15's interaction kernel for G4HadronStoppingProcess - Bertini AND FTFP, 19,770 MB and 660 s.
+// P15's interaction kernel for G4HadronStoppingProcess - Bertini AND FTFP. In its first form, September 2026, ptxas took 660 s and
+// 19,770 MB; as it was in 8fa5d53 the unit took 1,982 s with the front end's two minutes. How it is compiled now: docs/RISK.md V942.
 //
 // One of the transport engine's translation units. Each holds the explicit instantiation of one
 // kernel and nothing else; the block under the kernels in transport_run_impl.cuh is what keeps

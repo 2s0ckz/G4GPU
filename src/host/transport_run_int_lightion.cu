@@ -1,4 +1,5 @@
-// P15's interaction kernel for the Binary light-ion reaction's fusion arm, 6,126 MB and 40 s.
+// P15's interaction kernel for the Binary light-ion reaction's fusion arm. In its first form, September 2026, ptxas took 40 s and
+// 6,126 MB; as it was in 8fa5d53 the unit took 1,026 s with the front end's two minutes. How it is compiled now: docs/RISK.md V942.
 //
 // One of the transport engine's translation units. Each holds the explicit instantiation of one
 // kernel and nothing else; the block under the kernels in transport_run_impl.cuh is what keeps
