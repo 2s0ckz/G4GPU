@@ -21,6 +21,7 @@
 #include "g4/G4SystemOfUnits.hh"
 #include "g4/G4UImanager.hh"
 #include "g4/G4UserActions.hh"
+#include "no_engine.cuh"
 
 namespace {
 

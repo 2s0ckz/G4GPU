@@ -25626,6 +25626,12 @@ Geant4 program compile and its macros run. Until now an unknown class stopped th
 these taken away: the current value as default (304 lines), the default unit (18), the first of two equal commands (134), the state (343), ranges over two parameters (191), `G4BestUnit`'s column (21),
 Geant4's own command before the program's.
 
+**The /control/ commands.** `{name}`, loops, conditions, arithmetic, `getVal`, the search path (`G4UIcontrolMessenger.hh`) are commands by the same rules. Until now `/control/alias` and
+`/control/loop` stopped a macro as unknown. 269 lines more in the same file, with ten macros that it writes itself: none differs from 11.1.1. With the outermost alias taken first 222 lines
+differ, with the quotes of an alias kept 235, a failure under `/control/if` handed on 199, a loop that hides its failure 2, sums with all digits 2, no search path 15, always a batch run 2.
+Kept: a macro that fails under `/control/if` and its like does not stop its caller. Different: a loop with a step of 0 and `/control/remainder` by 0 are out of range; 11.1.1 fills the memory with
+the one and dies of the other (read in its source, not run). `/control/createHTML` is refused.
+
 **Kept from 11.1.1:** a `G4GenericMessenger` command with a unit reads a word that is no number as 0 (`/det/size x cm`); only a range stops it. **Different:** a unit that does not exist is
 refused as a candidate, or ends the program in `G4UnitDefinition::GetValueOf` (Geant4 aborts there too, one message later). `G4BestUnit` took only some units before.
 
@@ -25654,7 +25660,7 @@ What is not seen without `GeometryHasBeenModified()`: a cell of a `G4VoxelGrid` 
 free three arrays twice (the cure is one line in it, for the next build of all units).
 
 **A macro** ends at the first command that fails, with Geant4's code (100, 200, 399, 400, 501 ... , also through a macro in a macro), and is read by the rules of `G4UIbatch`: a line goes on after `\` or `_`,
-`#` ends it only at the beginning of a word, `exit` ends the macro. A file that cannot be opened is an error here; Geant4 goes on.
+`#` ends it only at the beginning of a word, `exit` ends the macro. A file that cannot be opened is code 400 and stops the macro that asked for it, as in Geant4.
 
 **G4Exception** ends the program with `abort()` for the two fatal severities (on Windows code -1073740791, as 11.1.1), asks a `G4VExceptionHandler`, and obeys `/control/suppressAbortion`.
 `RunMustBeAborted` and `EventMustBeAborted` do nothing outside a run, as in Geant4, and end the program within one, where Geant4 drops the rest: the events of a run are on the card together.

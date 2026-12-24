@@ -13,6 +13,7 @@
 #include <functional>
 #include <iomanip>
 #include <sstream>
+#include <type_traits>
 #include <vector>
 #include "g4/G4ApplicationState.hh"
 #include "g4/G4Exception.hh"
@@ -36,6 +37,8 @@ class G4UIcommandTree {
     return *t;
   }
   void AddNewCommand(G4UIcommand* c);
+  /// For a command that Geant4 has itself: it stands in the place of one that the program declared before the G4UImanager was made.
+  void Claim(G4UIcommand* c);
   /// By the path, as in 11.1.1: of two messengers with the same commands the first has them, and they are gone when either is destroyed.
   void RemoveCommand(G4UIcommand* c);
   G4UIcommand* FindPath(const G4String& path) const;
@@ -94,7 +97,8 @@ class G4UIcommand {
   static G4String ConvertToString(G4bool b) { return b ? "1" : "0"; }
   static G4String ConvertToString(G4int v) { return Text(v); }
   static G4String ConvertToString(G4long v) { return Text(v); }
-  /// Six digits, as Geant4 writes a number unless /control/useDoublePrecisionStr asked for all of them.
+  /// Six digits, as Geant4 writes a number unless /control/useDoublePrecision asked for all of them.
+  static G4bool& DoublePrecisionStr() { static G4bool all = false; return all; }
   static G4String ConvertToString(G4double v) { return Text(v); }
   static G4String ConvertToString(G4double v, const G4String& unit) { return Text(v / ValueOf(unit)) + " " + unit; }
   static G4String ConvertToString(const G4ThreeVector& v) { return Text(v.x()) + " " + Text(v.y()) + " " + Text(v.z()); }
@@ -207,6 +211,7 @@ class G4UIcommand {
   template <typename T>
   static G4String Text(T v) {
     std::ostringstream os;
+    if (std::is_same<T, G4double>::value && DoublePrecisionStr()) { os.precision(17); }
     os << v;
     return os.str();
   }
@@ -262,7 +267,12 @@ class G4UImessenger {
 
  protected:
   G4String ItoS(G4int i) { return G4UIcommand::ConvertToString(i); }
-  G4String DtoS(G4double d) { return G4UIcommand::ConvertToString(d); }
+  /// Six digits always.
+  G4String DtoS(G4double d) {
+    std::ostringstream os;
+    os << d;
+    return os.str();
+  }
   G4String BtoS(G4bool b) { return b ? "true" : "0"; }
   G4int StoI(const G4String& s) { return G4UIcommand::ConvertToInt(s); }
   G4long StoL(const G4String& s) { return G4UIcommand::ConvertToLongInt(s); }
@@ -351,6 +361,10 @@ inline void G4UIcommandTree::AddNewCommand(G4UIcommand* c) {
   std::vector<G4UIcommand*>& list = c->GetCommandPath().back() == '/' ? directories_ : commands_;
   for (const G4UIcommand* o : list) { if (o->GetCommandPath() == c->GetCommandPath()) { return; } }
   list.push_back(c);
+}
+inline void G4UIcommandTree::Claim(G4UIcommand* c) {
+  RemoveCommand(c);
+  AddNewCommand(c);
 }
 inline void G4UIcommandTree::RemoveCommand(G4UIcommand* c) {
   std::vector<G4UIcommand*>& list = c->GetCommandPath().back() == '/' ? directories_ : commands_;

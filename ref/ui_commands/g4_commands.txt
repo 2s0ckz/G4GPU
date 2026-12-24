@@ -362,3 +362,272 @@ Time 999 = 999 ns |0.999 -1.998 0 us |
 Time 1.23457e+06 = 1.23457 ms |1.23457 -2.46913 0 ms |
 Time 1e+30 = 3.17098e+13 y  |3.17098e+13 -6.34196e+13 0 y  |
 Time -5 = -5 ns |-5 10 0 ns |
+0 /control/alias x 3
+  <3>
+0 /det/name {x}
+  <3> 3
+0 /det/layers {x}
+0 /control/alias x "two words"
+  <two words>
+0 /det/name {x}
+0 /control/alias x two words
+  <two words>
+0 /det/name {x}
+401 /control/alias x
+400 /control/alias
+0 /control/alias "x y" 1
+600 /det/name {nobody}
+600 /det/name {x
+  <x}>
+0 /det/name x}
+600 /det/name }{x}
+600 /det/name {}
+  <a>
+0 /det/name a # {nobody}
+0 /control/alias n x
+0 /control/alias x7 seven
+0 /control/alias k 7
+  <seven>
+0 /det/name {x{k}}
+  <two words>
+0 /det/name {{n}}
+100 /det/{n}
+0 /control/alias c /det/layers
+  <4> 4
+0 {c} 4
+0 /control/alias e ""
+400 /det/name {e}
+  <<>>
+0 /det/name <{e}>
+0 /control/unalias x
+600 /det/name {x}
+0 /control/unalias x
+0 /control/unalias  k 
+600 /det/name {k}
+0 /control/listAlias
+0 /control/alias x 1
+  <1>
+  <5> 5
+0 /control/execute ui_a.mac
+399 /control/execute ui_bad.mac
+399 /control/execute ui_nest.mac
+  <after>
+  <after>
+0 /control/execute ui_if_bad.mac
+400 /control/execute ui_not_there.mac
+400 /control/execute ui_no_file.mac
+600 /control/execute ui_no_alias.mac
+  <before>
+0 /control/execute ui_exit.mac
+  <1 2 1>
+  <tab>
+  <"a # b">
+0 /control/execute ui_long.mac
+400 /control/execute
+  <1>
+  <5> 5
+  <2>
+  <5> 5
+  <3>
+  <5> 5
+0 /control/loop ui_a.mac x 1 3
+  <0>
+  <5> 5
+  <0.25>
+  <5> 5
+  <0.5>
+  <5> 5
+  <0.75>
+  <5> 5
+  <1>
+  <5> 5
+0 /control/loop ui_a.mac x 0 1 .25
+  <3>
+  <5> 5
+  <2>
+  <5> 5
+  <1>
+  <5> 5
+0 /control/loop ui_a.mac x 3 1 -1
+0 /control/loop ui_a.mac x 3 1
+  <1>
+  <5> 5
+  <1.1>
+  <5> 5
+  <1.2>
+  <5> 5
+0 /control/loop ui_a.mac x 1 1.3 0.1
+  <1e+07>
+  <5> 5
+  <1e+07>
+  <5> 5
+  <1e+07>
+  <5> 5
+  <1e+07>
+  <5> 5
+0 /control/loop ui_a.mac x 1e7 1.0000003e7
+403 /control/loop ui_a.mac x 1
+402 /control/loop ui_a.mac x a 2
+399 /control/loop ui_bad.mac x 1 3
+400 /control/loop ui_not_there.mac x 1 3
+  <1>
+0 /det/name {x}
+  <7>
+  <5> 5
+  <8>
+  <5> 5
+  <nine>
+  <5> 5
+0 /control/foreach ui_a.mac x 7 8 nine
+  <7>
+  <5> 5
+  <8>
+  <5> 5
+0 /control/foreach ui_a.mac x "7 8"
+  <7>
+  <5> 5
+  <8>
+  <5> 5
+0 /control/foreach ui_a.mac x "7 8" 9
+402 /control/foreach ui_a.mac x "7 8
+402 /control/foreach ui_a.mac x
+  <1-p>
+  <2-p>
+  <1-q>
+  <2-q>
+0 /control/foreach ui_loops.mac x p q
+  <q>
+  <5> 5
+0 /control/if 1 < 2 ui_a.mac
+0 /control/if 2 < 1 ui_a.mac
+  <q>
+  <5> 5
+0 /control/if 2 >= 2.0 ui_a.mac
+501 /control/if 1 => 2 ui_a.mac
+0 /control/if 1 != 1 ui_a.mac
+400 /control/if a == b ui_a.mac
+403 /control/if 1 == 1
+400 /control/if {x} != 1 ui_a.mac
+0 /control/if 1 == 1 ui_bad.mac
+  <q>
+  <5> 5
+0 /control/strif a == a ui_a.mac
+0 /control/strif a == b ui_a.mac
+  <q>
+  <5> 5
+0 /control/strif a != b ui_a.mac
+501 /control/strif a < b ui_a.mac
+  <yes it is>
+0 /control/doif 1 < 2 /det/name yes it is
+0 /control/doif 1 > 2 /det/name no
+  <yes>
+0 /control/doif 1 < 2 "/det/name yes"
+0 /control/doif 1 <= 1 /det/layers 0
+403 /control/doif 1 < 2
+  <same>
+0 /control/strdoif a == a /det/name same
+0 /control/strdoif a != a /det/name other
+  <same same>
+0 /control/strdoif a == a "/det/name same same"
+  <"a b">
+0 /control/doif 1 < 2 /det/name "a b"
+  <q>
+  <5> 5
+0 /control/ifBatch ui_a.mac
+0 /control/ifInteractive ui_a.mac
+  <batch run>
+0 /control/doifBatch /det/name batch run
+0 /control/doifInteractive /det/name window
+400 /control/doifBatch
+0 /control/add s 1 2.5
+  <3.5>
+0 /det/name {s}
+0 /control/subtract s {s} 10
+  <-6.5>
+0 /det/name {s}
+0 /control/multiply s {s} 1e6
+  <-6.5e+06>
+0 /det/name {s}
+0 /control/divide s 1 3
+  <0.333333>
+0 /det/name {s}
+302 /control/divide s 1 0
+  <0.333333>
+0 /det/name {s}
+0 /control/remainder s 17 5
+  <2>
+0 /det/name {s}
+401 /control/remainder s 17.5 5
+402 /control/add s 1
+401 /control/add s a 1
+0 /control/add s 0.1234567 0
+  <0.123457>
+0 /det/name {s}
+  <0.123457 cm> 1.2345699999999999
+0 /det/thick 1.23456789 mm
+0 /control/getVal t /det/thick
+  <0.123457>
+0 /det/name {t}
+0 /control/getVal t /det/thick 1
+  <cm>
+0 /det/name {t}
+0 /control/getVal t /det/axis 2
+  <1>
+0 /det/name {t}
+0 /control/getVal t /det/axis
+  <0>
+0 /det/name {t}
+0 /control/getVal t /det/axis 1
+  <0>
+0 /det/name {t}
+0 /control/getVal none /det/name
+600 /det/name {none}
+0 /control/getVal none /no/such
+401 /control/getVal none
+  <0.2 cm> 2
+0 /det/thick 2 mm
+0 /control/useDoublePrecision
+  <0.20000000000000001 cm> 2
+0 /det/thick
+0 /control/getVal t /det/thick
+  <0.20000000000000001>
+0 /det/name {t}
+0 /control/divide s 1 3
+  <0.333333>
+0 /det/name {s}
+0 /control/useDoublePrecision false
+  <0.2 cm> 2
+0 /det/thick
+0 /control/getVal v /control/verbose
+  <0>
+0 /det/name {v}
+0 /control/verbose 1
+0 /control/getVal v /control/verbose
+  <1>
+0 /det/name {v}
+399 /control/verbose 3
+399 /control/verbose -1
+0 /control/verbose 0
+399 /control/suppressAbortion 3
+0 /control/suppressAbortion
+0 /control/echo a {s} b
+600 /control/echo {nobody}
+400 /control/echo
+1 /control/getEnv UI_CASES_NOBODY_HAS_IT
+400 /control/execute ui_there.mac
+0 /control/macroPath ui_nowhere::ui_folder
+  <there>
+0 /control/execute ui_there.mac
+  <there>
+0 /control/loop ui_there.mac x 1 1
+400 /control/macroPath
+0 /control/getVal p /control/macroPath
+  <ui_nowhere::ui_folder>
+0 /det/name {p}
+100 /control/nothing
+5 0
+1 cm
+0.333333 is s|ui_folder/ui_there.mac
+0 /control/doifBatch /det/name batch run
+  <window>
+0 /control/doifInteractive /det/name window

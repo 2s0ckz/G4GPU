@@ -1,6 +1,7 @@
 // A program's own commands, as a user writes them, and lines for them, good and bad. Compiled twice: by Geant4 11.1.1 (g4_commands.cc, whose output is g4_commands.txt) and
 // by the port (tests/test_ui_commands.cu), and the two have to give the same text (docs/RISK.md V1137).
 #include <cstdio>
+#include <cstdlib>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -190,6 +191,68 @@ inline void apply(Lines& out, const char* line) {
   put(out, "%d %s", static_cast<int>(rc), line);
 }
 
+/// The /control/ commands, with macros that this writes into the folder it runs in.
+inline void control(Lines& out) {
+  const auto file = [](const char* name, const char* text) {
+    std::FILE* f = std::fopen(name, "w");
+    std::fputs(text, f);
+    std::fclose(f);
+  };
+  file("ui_a.mac", "/det/name {x}\n/det/layers 5\n");
+  file("ui_two.mac", "# {no}\n/det/name {i}-{x} # {no}\n");
+  file("ui_bad.mac", "/det/layers 0\n/det/name after\n");
+  file("ui_nest.mac", "/control/execute ui_bad.mac\n/det/name after\n");
+  file("ui_if_bad.mac", "/control/if 1 < 2 ui_bad.mac\n/det/name after\n/control/doif 1 < 2 /det/layers 0\n/det/name after\n");
+  file("ui_loops.mac", "/control/loop ui_two.mac i 1 2\n");
+  file("ui_no_file.mac", "/control/execute ui_not_there.mac\n/det/name after\n");
+  file("ui_no_alias.mac", "/det/name {nobody}\n/det/name after\n");
+  file("ui_exit.mac", "/det/name before\nexit\n/det/name after\n");
+  file("ui_long.mac", "/det/window 1 \\\n 2 _\n 1\n\t/det/name\ttab\n/det/name \"a # b\" # c\n");
+  std::system("mkdir ui_folder");
+  file("ui_folder/ui_there.mac", "/det/name there\n");
+  Messenger m(out);
+  G4UImanager* const ui = G4UImanager::GetUIpointer();
+  for (const char* line : {
+           "/control/alias x 3", "/det/name {x}", "/det/layers {x}", "/control/alias x \"two words\"", "/det/name {x}", "/control/alias x two words", "/det/name {x}", "/control/alias x",
+           "/control/alias", "/control/alias \"x y\" 1", "/det/name {nobody}", "/det/name {x", "/det/name x}", "/det/name }{x}", "/det/name {}", "/det/name a # {nobody}",
+           "/control/alias n x", "/control/alias x7 seven", "/control/alias k 7", "/det/name {x{k}}", "/det/name {{n}}", "/det/{n}", "/control/alias c /det/layers", "{c} 4", "/control/alias e \"\"",
+           "/det/name {e}", "/det/name <{e}>", "/control/unalias x", "/det/name {x}", "/control/unalias x", "/control/unalias  k ", "/det/name {k}", "/control/listAlias",
+           "/control/alias x 1", "/control/execute ui_a.mac", "/control/execute ui_bad.mac", "/control/execute ui_nest.mac", "/control/execute ui_if_bad.mac", "/control/execute ui_not_there.mac",
+           "/control/execute ui_no_file.mac", "/control/execute ui_no_alias.mac", "/control/execute ui_exit.mac", "/control/execute ui_long.mac", "/control/execute",
+           "/control/loop ui_a.mac x 1 3", "/control/loop ui_a.mac x 0 1 .25", "/control/loop ui_a.mac x 3 1 -1", "/control/loop ui_a.mac x 3 1", "/control/loop ui_a.mac x 1 1.3 0.1",
+           "/control/loop ui_a.mac x 1e7 1.0000003e7", "/control/loop ui_a.mac x 1", "/control/loop ui_a.mac x a 2", "/control/loop ui_bad.mac x 1 3", "/control/loop ui_not_there.mac x 1 3", "/det/name {x}",
+           "/control/foreach ui_a.mac x 7 8 nine", "/control/foreach ui_a.mac x \"7 8\"", "/control/foreach ui_a.mac x \"7 8\" 9", "/control/foreach ui_a.mac x \"7 8", "/control/foreach ui_a.mac x", "/control/foreach ui_loops.mac x p q",
+           "/control/if 1 < 2 ui_a.mac", "/control/if 2 < 1 ui_a.mac", "/control/if 2 >= 2.0 ui_a.mac", "/control/if 1 => 2 ui_a.mac", "/control/if 1 != 1 ui_a.mac", "/control/if a == b ui_a.mac", "/control/if 1 == 1",
+           "/control/if {x} != 1 ui_a.mac", "/control/if 1 == 1 ui_bad.mac",
+           "/control/strif a == a ui_a.mac", "/control/strif a == b ui_a.mac", "/control/strif a != b ui_a.mac", "/control/strif a < b ui_a.mac",
+           "/control/doif 1 < 2 /det/name yes it is", "/control/doif 1 > 2 /det/name no", "/control/doif 1 < 2 \"/det/name yes\"", "/control/doif 1 <= 1 /det/layers 0", "/control/doif 1 < 2", "/control/strdoif a == a /det/name same",
+           "/control/strdoif a != a /det/name other", "/control/strdoif a == a \"/det/name same same\"", "/control/doif 1 < 2 /det/name \"a b\"",
+           "/control/ifBatch ui_a.mac", "/control/ifInteractive ui_a.mac", "/control/doifBatch /det/name batch run", "/control/doifInteractive /det/name window", "/control/doifBatch",
+           "/control/add s 1 2.5", "/det/name {s}", "/control/subtract s {s} 10", "/det/name {s}", "/control/multiply s {s} 1e6", "/det/name {s}", "/control/divide s 1 3", "/det/name {s}", "/control/divide s 1 0", "/det/name {s}",
+           "/control/remainder s 17 5", "/det/name {s}", "/control/remainder s 17.5 5", "/control/add s 1", "/control/add s a 1", "/control/add s 0.1234567 0", "/det/name {s}",
+           "/det/thick 1.23456789 mm", "/control/getVal t /det/thick", "/det/name {t}", "/control/getVal t /det/thick 1", "/det/name {t}", "/control/getVal t /det/axis 2", "/det/name {t}", "/control/getVal t /det/axis", "/det/name {t}",
+           "/control/getVal t /det/axis 1", "/det/name {t}", "/control/getVal none /det/name", "/det/name {none}", "/control/getVal none /no/such", "/control/getVal none",
+           "/det/thick 2 mm", "/control/useDoublePrecision", "/det/thick", "/control/getVal t /det/thick", "/det/name {t}", "/control/divide s 1 3", "/det/name {s}", "/control/useDoublePrecision false", "/det/thick",
+           "/control/getVal v /control/verbose", "/det/name {v}", "/control/verbose 1", "/control/getVal v /control/verbose", "/det/name {v}", "/control/verbose 3", "/control/verbose -1", "/control/verbose 0",
+           "/control/suppressAbortion 3", "/control/suppressAbortion", "/control/echo a {s} b", "/control/echo {nobody}", "/control/echo", "/control/getEnv UI_CASES_NOBODY_HAS_IT",
+           "/control/execute ui_there.mac", "/control/macroPath ui_nowhere::ui_folder", "/control/execute ui_there.mac", "/control/loop ui_there.mac x 1 1", "/control/macroPath", "/control/getVal p /control/macroPath", "/det/name {p}",
+           "/control/nothing"}) {
+    apply(out, line);
+  }
+  put(out, "%d %d", static_cast<int>(ui->GetCurrentIntValue("/det/layers")), static_cast<int>(ui->GetLastReturnCode()));
+  put(out, "%g %s", ui->GetCurrentDoubleValue("/det/axis", 3), ui->GetCurrentStringValue("/det/thick", 2).c_str());
+  put(out, "%s|%s", ui->SolveAlias("{s} is s").c_str(), ui->FindMacroPath("ui_there.mac").c_str());
+  G4UIsession* const window = new G4UIsession;
+  apply(out, "/control/doifBatch /det/name batch run");
+  apply(out, "/control/doifInteractive /det/name window");
+  delete window;
+  for (const char* f : {"ui_a.mac", "ui_two.mac", "ui_bad.mac", "ui_nest.mac", "ui_if_bad.mac", "ui_loops.mac", "ui_no_file.mac", "ui_no_alias.mac", "ui_exit.mac", "ui_long.mac",
+                        "ui_folder/ui_there.mac"}) {
+    std::remove(f);
+  }
+  std::system("rmdir ui_folder");
+}
+
 inline Lines run() {
   Lines out;
   auto* state = G4StateManager::GetStateManager();
@@ -271,6 +334,7 @@ inline Lines run() {
       out.push_back(o.str());
     }
   }
+  control(out);
   return out;
 }
 }  // namespace ui_cases

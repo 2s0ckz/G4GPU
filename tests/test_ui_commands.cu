@@ -12,21 +12,8 @@
 #include "g4/G4UImanager.hh"
 #include "g4/G4UnitsTable.hh"
 #include "../ref/ui_commands/cases.inc"
+#include "no_engine.cuh"
 
-// G4UImanager.hh reads the run manager and with it the engine. No command here starts a run, so these three stand in for the library.
-namespace g4gpu::host {
-template <typename R, typename H>
-void TransportEngine<R, H>::Upload(const g4::FlatScene&, int, int) { std::abort(); }
-template <typename R, typename H>
-RunStats TransportEngine<R, H>::BeamOn(int, const Primary<R>*, unsigned long long, std::vector<double>&, std::vector<double>&, vis::TrajectoryBuffer, EventSink*,
-                                       long long) { std::abort(); }
-template <typename R, typename H>
-void TransportEngine<R, H>::Free() { std::abort(); }
-template void TransportEngine<double, G4StepHook>::Free();
-template void TransportEngine<double, G4StepHook>::Upload(const g4::FlatScene&, int, int);
-template RunStats TransportEngine<double, G4StepHook>::BeamOn(int, const Primary<double>*, unsigned long long, std::vector<double>&, std::vector<double>&,
-                                                              vis::TrajectoryBuffer, EventSink*, long long);
-}  // namespace g4gpu::host
 
 namespace {
 int g_fails = 0;

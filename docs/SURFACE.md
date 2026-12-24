@@ -112,10 +112,13 @@ Commands that are neither in the last table nor the program's own are refused by
 | command | what it does |
 |---|---|
 | `/run/initialize`, `/run/beamOn`, `/control/execute`, `/control/echo`, `/random/setSeeds`, `/gun/particle`, `/gun/energy`, `/gun/position`, `/gun/direction`, `/gun/number`, `/gun/ion` | as in Geant4; a number that is missing or cannot be read is refused, a missing unit is Geant4's (GeV, cm) and is printed |
+| `/control/`: `alias`, `unalias`, `{name}`, `loop`, `foreach`, `if`, `strif`, `doif`, `strdoif`, `ifBatch`, `ifInteractive`, `doifBatch`, `doifInteractive`, `add`, `subtract`, `multiply`, `divide`, `remainder`, `getVal`, `getEnv`, `macroPath`, `useDoublePrecision`, `verbose` | as in Geant4: 269 lines compared with 11.1.1 (V1137). `getVal` of a command of Geant4's own: `/gun/energy`, `position`, `direction`, `number`, `particle` | test_ui_commands |
+| `/control/saveHistory`, `stopSavingHistory`, `shell`, `listAlias`, `manual` | work | - |
+| `/control/createHTML` | refused | - |
 | a program's own: `G4UImessenger`, `G4UIcommand`, `G4UIparameter`, every `G4UIcmdWith...`, `G4GenericMessenger` | as in Geant4: 364 lines compared with 11.1.1 (V1137, test_ui_commands). A command that Geant4 has stays Geant4's |
 | `/run/setCut`, `/run/reinitializeGeometry`, `/run/geometryModified`, `/run/physicsModified`, `/control/suppressAbortion` | as in Geant4 (V1138, test_rerun) |
 | `/random/resetEngineFrom` | refused |
-| `/random/setSavingFlag`, `saveThisRun`, `saveThisEvent`, `setDirectoryName`, `/control/saveHistory` | no effect; they say that no file is written |
+| `/random/setSavingFlag`, `saveThisRun`, `saveThisEvent`, `setDirectoryName` | no effect; they say that no file is written |
 | every `verbose`, `/run/printProgress`, `/run/numberOfThreads` | no effect |
 | `/vis/...` | to the viewer; one that fails does not stop a macro |
 | `/run/setBatchSize`, `/gun/spectrum`, `/gun/beamRectangular` and the gun's other beams | this program's own |

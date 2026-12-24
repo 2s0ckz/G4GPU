@@ -14,6 +14,7 @@
 #include "G4UIdirectory.hh"
 #include "G4UImanager.hh"
 #include "G4UImessenger.hh"
+#include "G4UIsession.hh"
 #include "G4UIparameter.hh"
 #include "G4UnitsTable.hh"
 #include "globals.hh"
