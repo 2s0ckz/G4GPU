@@ -115,9 +115,13 @@ int main(int argc, char** argv) {
     G4GPU_CUDA_CHECK(cudaMemcpy(rec.data(), d_rec, sizeof(StepRecord<double>) * rec.size(), cudaMemcpyDeviceToHost));
     std::vector<double> out(static_cast<std::size_t>(n), 0.0);
     double left = 0;
+    int other_word = 0;
     for (const StepRecord<double>& r : rec) {
       double e = r.edep;
-      if (r.status == static_cast<int>(StepStatus::fWorldBoundary)) {
+      // By the volume and not by fWorldBoundary: step_lepton ends an e- or e+ that has left with fStopAndKill. Its e+ also
+      // makes its two photons there; those start outside, and what left is counted once, with the e+.
+      if (r.volume_post == geom::kOutsideWorld && r.volume_pre != geom::kOutsideWorld) {
+        other_word += r.status != static_cast<int>(StepStatus::fWorldBoundary) ? 1 : 0;
         const double away = r.ekin_post + (r.species == static_cast<int>(ParticleType::kPositron) ? two_m : 0.0);
         e += away;
         left += away;
@@ -138,12 +142,20 @@ int main(int argc, char** argv) {
         if (first < 0) { first = i; }
       }
     }
-    std::printf("%s: %d steps, %.6g MeV in, %.6g left the world; worst event %.3g MeV", way.name, count[0], in_all, left, worst);
+    std::printf("%s: %d steps, %.6g MeV in, %.6g left the world (%d tracks without the word for it); worst event %.3g MeV",
+                way.name, count[0], in_all, left, other_word, worst);
     if (off > 0) {
       std::printf("; energy is missing: %.6g MeV in %d events, the first %d", missing, off, first);
       ++bad;
     }
     std::printf("\n");
+    int shown = 0;
+    for (const StepRecord<double>& r : rec) {  // the first event that does not balance
+      if (first < 0 || &way != &ways[0] || r.event != first || ++shown > 60) { continue; }
+      std::printf("  species %d track %u step %u volume %d to %d: %.6g to %.6g MeV, deposit %.6g, %d children, status %d, process %d\n",
+                  r.species, r.track_key, r.step_index, r.volume_pre, r.volume_post, r.ekin_pre, r.ekin_post, r.edep,
+                  r.n_secondaries, r.status, r.process);
+    }
     // An empty comparison proves nothing.
     if (left <= 0 || left > 0.99 * in_all) { ++bad; }
   }
