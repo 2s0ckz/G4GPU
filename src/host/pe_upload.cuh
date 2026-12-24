@@ -234,8 +234,8 @@ inline em::WentzelLeptonTable<real_t>* upload_wv_lepton(const data::Material<rea
   }
   cudaMemcpy(d, h, sizeof(em::WentzelLeptonTable<real_t>), cudaMemcpyHostToDevice);
   std::printf("msc: WentzelVI transport mfp for e+- above %g MeV, %d materials, %d bins, "
-              "%.1f KiB\n",
-              em::kWvLeptonEMin, n_materials, em::kWvLeptonBins,
+              "and for hadrons and muons, %d bins, %.1f KiB\n",
+              em::kWvLeptonEMin, n_materials, em::kWvLeptonBins, em::kWvHadronBins,
               sizeof(em::WentzelLeptonTable<real_t>) / 1024.0);
   delete h;
   return d;

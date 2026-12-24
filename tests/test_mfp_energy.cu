@@ -541,6 +541,8 @@ int main() {
   static em::ShellTables<real_t> shell;
   em::build_shell_tables(shell);
   em::build_hadron_range_table<real_t>(mats, cuts.data(), *hrt, &shell, data::kNumMaterials);
+  auto wv = std::make_unique<em::WentzelLeptonTable<real_t>>();
+  em::build_wentzel_lepton_table<real_t>(mats, data::kNumMaterials, *wv);
 
   // The water world, a water box at z = -100 +- 20 and a bone box at z = -20 +- 40.
   geom::Volume<real_t> vols[3] = {
@@ -556,6 +558,7 @@ int main() {
   scene.materials = mats;
   scene.elements = &g_elements;
   scene.hadron_range = hrt.get();
+  scene.wv_lepton = wv.get();
   scene.range_cut = real_t(0.7);
 
   auto lt = std::make_unique<em::HadronLambdaTables<real_t>>();

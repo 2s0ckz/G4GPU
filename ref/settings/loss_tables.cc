@@ -1,0 +1,84 @@
+// dE/dx, range, inverse range and the muon's two radiative rates as the running QBBC reads them (P52, docs/RISK.md
+// V1057): through GetDEDX, GetRange, GetKineticEnergy and GetLambda of the process, between the nodes and on them.
+// With "repair" as second argument the tables are those of 11.1.2 (repair2531.hh).
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "G4Box.hh"
+#include "G4LogicalVolume.hh"
+#include "G4LossTableManager.hh"
+#include "G4NistManager.hh"
+#include "G4PVPlacement.hh"
+#include "G4ParticleGun.hh"
+#include "G4ProductionCutsTable.hh"
+#include "G4RunManager.hh"
+#include "G4VUserDetectorConstruction.hh"
+#include "G4VUserPrimaryGeneratorAction.hh"
+#include "repair2531.hh"
+
+namespace {
+const char* const kNames[] = {"G4_WATER", "G4_BONE_COMPACT_ICRU", "G4_AIR"};
+class Block : public G4VUserDetectorConstruction {
+  G4VPhysicalVolume* Construct() override {
+    auto* nist = G4NistManager::Instance();
+    auto* w = new G4LogicalVolume(new G4Box("w", 1000, 1000, 1000), nist->FindOrBuildMaterial("G4_AIR"), "w");
+    auto* top = new G4PVPlacement(nullptr, G4ThreeVector(), w, "w", nullptr, false, 0);
+    for (int i = 0; i < 2; ++i) {
+      auto* l = new G4LogicalVolume(new G4Box(kNames[i], 50, 50, 50), nist->FindOrBuildMaterial(kNames[i]), kNames[i]);
+      new G4PVPlacement(nullptr, G4ThreeVector(0, 0, -300 + 150 * i), l, kNames[i], w, false, i);
+    }
+    return top;
+  }
+};
+class Gun : public G4VUserPrimaryGeneratorAction {
+  void GeneratePrimaries(G4Event* e) override {
+    G4ParticleGun g(G4ParticleTable::GetParticleTable()->FindParticle("e-"), 1);
+    g.SetParticleEnergy(1);
+    g.SetParticlePosition(G4ThreeVector(0, 0, -900));
+    g.GeneratePrimaryVertex(e);
+  }
+};
+}  // namespace
+
+int main(int argc, char** argv) {
+  G4RunManager run;
+  run.SetUserInitialization(new Block);
+  run.SetUserInitialization(make_qbbc(argc > 2 && std::string(argv[2]) == "repair"));
+  run.SetUserAction(new Gun);
+  run.Initialize();
+  run.BeamOn(1);
+  std::FILE* f = argc > 1 ? std::fopen(argv[1], "w") : nullptr;
+  if (f == nullptr) { return 1; }
+  std::fprintf(f, "particle,material,energy,dedx,range,energy_at_0.9_range,energy_at_0.5_range,brems,pair\n");
+  const auto* pct = G4ProductionCutsTable::GetProductionCutsTable();
+  for (const char* pn : {"mu-", "mu+", "pi-", "pi+", "kaon-", "kaon+", "anti_proton", "proton", "sigma-", "sigma+", "xi-",
+                         "omega-", "anti_deuteron", "anti_alpha", "deuteron", "alpha"}) {
+    auto* p = G4ParticleTable::GetParticleTable()->FindParticle(pn);
+    auto* loss = G4LossTableManager::Instance()->GetEnergyLossProcess(p);
+    G4VEnergyLossProcess *brems = nullptr, *pair = nullptr;
+    const G4ProcessVector* pv = p->GetProcessManager()->GetProcessList();
+    for (std::size_t i = 0; i < pv->size(); ++i) {
+      auto* l = dynamic_cast<G4VEnergyLossProcess*>((*pv)[static_cast<G4int>(i)]);
+      if (l != nullptr && l->GetProcessName() == "muBrems") { brems = l; }
+      if (l != nullptr && l->GetProcessName() == "muPairProd") { pair = l; }
+    }
+    for (const char* mn : kNames) {
+      const G4MaterialCutsCouple* c = nullptr;
+      for (std::size_t i = 0; i < pct->GetTableSize(); ++i) {
+        const auto* k = pct->GetMaterialCutsCouple(static_cast<G4int>(i));
+        if (k->GetMaterial()->GetName() == mn) { c = k; }
+      }
+      for (int k = 0; k <= 176; ++k) {  // 16 a decade: on no node but the first
+        const double e = 1e-3 * std::pow(10.0, k / 16.0);
+        const double r = loss->GetRange(e, c);
+        std::fprintf(f, "%s,%s,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g\n", pn, mn, e, loss->GetDEDX(e, c), r,
+                     loss->GetKineticEnergy(0.9 * r, c), loss->GetKineticEnergy(0.5 * r, c),
+                     brems != nullptr ? brems->GetLambda(e, c) : 0, pair != nullptr ? pair->GetLambda(e, c) : 0);
+      }
+    }
+  }
+  std::fclose(f);
+  return 0;
+}

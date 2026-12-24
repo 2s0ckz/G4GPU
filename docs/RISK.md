@@ -5080,6 +5080,8 @@ error inside `src/core/track_buffer.cuh`, naming neither the architecture nor th
 
 ### V46: the negative of every charge pair is the second particle registered, and loses its spline
 
+**The port follows Geant4 11.1.2 here by default since V1057; `G4GPU_LOSS_TABLES=11.1.1` is what this entry describes.**
+
 V44 left a located question with numbers on it: Geant4's transported B1 dose is 4.36% (mu),
 5.43% (pi) and 9.62% (K) higher for the positive of each charge pair, while
 `G4EmCalculator::GetDEDX` - the process's own restricted dE/dx table - has each pair 0.023%
@@ -7324,14 +7326,9 @@ A-150 tissue, e- at 51.8 TeV) and lengthens every step limit.
 
 The e+- path added by P14c reads the table for `lambda_eff` and the production cut for `xtsec`,
 which is Geant4's arrangement, and `tests/test_electron_hi.cu` compares both columns against
-`ref/oracle/electron_hi_msc.csv`. (That path is written, tested and NOT dispatched: V83.) **The HADRON path in `step_hadron` still calls
-`wentzel_lambda` directly with the production cut, which is neither**, and it is left exactly as
-it is: the proton and alpha B1 rows agree with Geant4 to 0.25% today, so changing the
-quantity that sets a proton's step length is a package with its own before-and-after, not a
-side effect of the electron one. A proton is 1836 times heavier than an electron and its
-`cosTetMaxElec` sits far closer to 1, so the term this leaves out is much smaller there than
-the 8.75% above - but "much smaller" is an argument, not a measurement, and the measurement is
-what is owed.
+`ref/oracle/electron_hi_msc.csv`. (That path is written, tested and NOT dispatched: V83.) **The HADRON path in `step_hadron` called
+`wentzel_lambda` with the production cut, which is neither**, until V1056: it was 5.7% of the mean free path of
+protons above 100 MeV in water.
 
 ---
 
@@ -23806,7 +23803,6 @@ chi2 from 305, 204 and 66 of 60 to within 60 +- 33, if this is the whole cause. 
 spread of 1.637 +- 0.006 and 1.652 +- 0.006 mm in steps of 1 mm, 1.659 and 1.650 in free steps, and ranges that differ by
 0.02 mm. Bohr's variance is the same in both. (4) V922's leads (14 MeV through 1.1 mm of lead) may close.
 
-
 ### V930: an electron that gave a bremsstrahlung photon went on in its old direction
 
 Both of Geant4's models propose the direction of p - k (`G4SeltzerBergerModel.cc:302`,
@@ -23826,3 +23822,102 @@ changes by more than 0.1%.
 function compiled for the processor passes, and without the line it fails in all four rows (differences of 9e-4 to 0.07).
 Prediction (4) of V929, with both corrections: 14 MeV through 1.1 mm of lead, e+: through +0.8 sigma (V922: +2.3),
 mean cosine -1.5 (-1.4), energy -1.3; e-: +0.3, +1.0, -0.3; all chi2 within 0.3.
+
+The four rows were called chance on a criterion set before the repeat: new tracks alone, inside 2 sigma. C12 (80,000)
+gave -0.04 +- 0.07%, mu- (2,000,000) -0.16 +- 0.09%.
+
+### V1055: every setting of the running QBBC is printed and compared with the port's; 8 of 1,971 differ, all of them the hadrons' and muons' WentzelVI mean free path (P52)
+
+The port sampled energy loss with G4UniversalFluctuation because its author had read the class's default and not
+what QBBC's constructor sets. So the question "what is set" goes to the running program now. `ref/settings` holds a
+program that initialises QBBC and prints the data members of its processes, models, cross sections and parameter
+objects, private ones too: 23,305 lines for 11.1.1. It builds against 11.5.0 as well, and `compare.pl` lists what
+two versions do not have in common. `test_settings` asks the port the same questions: models and energy ranges,
+fXSType, tables, cuts, base particles, hadronic data sets and windows, the process list of all 47 species, 1,971 in
+all, and writes `out/settings_table.md` with file and line.
+
+**How the port's side is known.** 721 answers come from a call of the port's code and 429 are its constants. 821
+are written in the test and only tied to a line that must exist, 312 of them names of classes. That is the weak kind:
+a name says what the author believes. For the sampling of the EM models it is all there is here.
+
+**Different**, with P61's fluctuation (V929) and Urban table (V80) in: the table of the transport mean free path of
+mu+-, pi+-, K+-, p and pbar. Geant4 integrates it with a cut of zero; the port calls `wentzel_lambda` with the
+production cut. -5.7% in water and -4.3% in bone above 100 MeV. On a tree without P61's two commits the test fails on
+those too. It is in build_all and stays red until the table is in.
+
+**Not transported.** hBrems and hPairProd of pi, K, p and pbar, and nothing says so: 0.1% of dE/dx at 5, 25 and 45
+GeV (water), 5.3% for a pion at 100 GeV. 46 particles have no species: charm, bottom, tau, anti-hypernuclei. All are
+refused as guns; made in a run the first two are booked by name, the 8 others only among "no species".
+
+Broken once: `finalRange` 1 for 0.1, Bertini's upper limit for pions 6 for 12 GeV, He3 without its base particle: 31
+more lines differ. A process taken out of Geant4's list: three.
+
+**11.5.0** changes, among others: GenericIon and He3 use G4BraggModel; mu+- below 0.2 MeV fluctuate by G4UrbanFluctuation; the neutron's general
+process is off; pions and kaons have a charge exchange process; the pre-compound inverse cross section is type 1.
+
+### V1056: hadrons and muons take their multiple scattering's mean free path from Geant4's table; and a proton on water was scattered with hydrogen's largest angle (P52)
+
+Measured against 11.1.1's own model objects: `ref/settings/msc_steps.cc` calls the step limit, the true-to-geometric
+conversion and the way back on them, 7,992 steps of mu+-, pi+-, K+-, p, pbar in water, bone and lead, 1 keV to 100 TeV,
+with the next face at three places. `test_wentzel_steps` takes the same steps with the functions of `step_hadron`.
+Three things were different:
+
+1. **The table** (V1055). Now 85 nodes of E^2 sigma at a cut of zero, splined, one row per species, in
+   `em::WentzelHadronTable`. It sits in the block the leptons' table has, so one pointer of the scene carries both, and
+   a scene without it stops the run.
+2. **The largest angle of a step.** Geant4 takes the material's, from `SetupKinematic`. The port took the first
+   element's, from `SetupTarget`, and for a proton on hydrogen that ends at 90 degrees. Hydrogen is first in water, tissue
+   and bone: below about 7 MeV, 1 - cos was up to a factor of two too small there.
+3. **The mean energy of a step that a face cuts**, where the step is longer than a tenth of the mean free path: a muon
+   or a pion below 10 MeV in lead, any species at its very end. The port took the energy after the whole step, Geant4 the
+   one after the part. True length up to 20% off, dividing angle more.
+
+Small, with them: a step that uses up the range or is under 5e-8 mm is no longer scattered, and the true length is
+not above what the other processes allow, both `G4VMultipleScattering::AlongStepDoIt`.
+
+After: mean free path to 1e-15, step limit to 7e-16, lengths to 2e-9 (the inverse range table), single scattering to
+8e-9, no step in the other mode. Broken: production cut (9 of 10 columns), hydrogen's angle (4), energy after the
+whole step (6), no second derivatives (9). e+- above 100 MeV keep the old form of 3: they never reach a tenth.
+
+**Prediction, written before any run.** The step limit of this model binds only in dense matter at low energy: for
+150 MeV protons in water it is 5.5 m against 159 mm of range, at 7 MeV a metre against 0.6 mm. So the steps stay where
+they are, and what changes is the angle that divides multiple from single scattering, 5.4% smaller at 150 MeV, with 6%
+more single scatters above it. The mean of 1 - cos over both is the same integral. 150 MeV protons in water: lateral width
+at every depth and the depth dose unchanged, below 0.1% and 0.01%. No gate should move by more than its noise, though
+every hadron track changes. Speed: one of two evaluations of the cross section per step is gone, and two closed forms
+are table reads; the hadron and muon kernels should gain some percent.
+
+**Afterwards.** 150 MeV protons in water on the host, `step_hadron` without nuclear reactions, 1.5 million tracks each,
+different seeds: stopping depth 158.6273 and 158.6279 +- 0.0014 mm; lateral width at 120, 140 and 160 mm +0.08 +- 0.16%,
++0.06 +- 0.13%, +0.19 +- 0.16%. Steps per track 25.99 and 26.02: the 0.03 are all below 0.1 MeV, at the end of the
+range, where a proton's largest angle was wrong. 16% more tracks a second on the host.
+
+### V1057: the loss tables of mu-, pi-, K- and the antiproton are those of Geant4 11.1.2 by default; `G4GPU_LOSS_TABLES=11.1.1` brings the released ones back (P52)
+
+Geant4's problem 2531 (V46; docs/G4_FINDINGS.md, entry 6) is a fault of 11.0 to 11.1.1: an antiproton of 50 MeV scored
+in thin layers of water goes twice too far. The user decided that the port follows the repair. That is two lines in
+Geant4, `SetSpline(false)` gone from G4MuBremsstrahlung and G4MuPairProduction, and the whole of what follows from them:
+
+- the summed dE/dx of the four negative particles, splined on the same nodes (up to 6%);
+- their range, splined and integrated from that dE/dx (up to 1.6%), and the inverse range of the same nodes (energies up to
+  3.5%); with them every particle that reads the K-'s or the antiproton's: sigma-, xi-, omega-, anti_sigma+, the
+  anti-nuclei;
+- the rates of muBrems and muPairProd of mu+ AND mu-: up to 13% and 11% between the first two nodes, 100 and 850 MeV.
+
+pi+, K+, protons and ions read what they read before.
+
+The choice is made on the host where the tables are built and lies in their second derivatives, so no kernel knows it
+and nothing is compiled twice. Any other value of the variable stops the run.
+
+**Reference:** 11.1.1 with the two calls undone before its tables are built (`ref/settings/repair2531.cc`, the same as P62's
+`repair2531`). `loss_tables.cc` reads dE/dx, range, two inverse ranges and the two rates through the running processes,
+16 particles, 3 materials, 1 keV to 100 TeV. `test_loss_tables`: the port agrees with either version to 8e-9 when set to
+it, 4,758 energies each, and differs from the other by the numbers above. Particles that are not muons are compared up to 300 MeV:
+the loss by hBrems and hPairProd is not in the port (P53). `test_settings` and `test_wentzel_steps` run at both
+values. Broken: K- left linear (4 of 6 columns), the rates left linear (2). The tests whose reference is plain 11.1.1
+(chargeodd, hadron_lambda, hadron_range, strange_tracks) set the old tables.
+
+**Comparisons with plain 11.1.1 need the variable:** every beam of mu-, pi-, K-, pbar, sigma-, xi-, omega-, anti_sigma+
+and the anti-nuclei, and mu+ above 100 MeV. build_all's dose gates have no such beam. In the sweep: 108 rows of
+mu-, pi-, K- and pbar, 16 of the strange and anti-nuclear ones, and mu+ (22 rows) above 100 MeV. Showers of other beams
+contain negative pions; their range tables count there too, by how much is not measured.
