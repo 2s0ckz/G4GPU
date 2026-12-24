@@ -194,9 +194,11 @@ inline bool primary_wants_flat_pools_(ParticleType p, double ekin) {
     // captured, which is Bertini's.
     case ParticleType::kNeutron:
     case ParticleType::kProton:
+      return ekin > 30.0;
+    // At 10 MeV a pi+ beam is 3% slower with them, at 20 it is 1.8 times as fast (V1008).
     case ParticleType::kPionPlus:
     case ParticleType::kPionMinus:
-      return ekin > 30.0;
+      return ekin > 10.0;
     default:
       return true;
   }
@@ -885,7 +887,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     flat_stack_reserved_() = false;
 
     n_volumes_ = static_cast<int>(scene.volumes.size());
-    h_mats_.assign(scene.materials.m, scene.materials.m + scene.materials.count);
+    h_mats_.assign(&scene.materials[0], &scene.materials[0] + scene.materials.count);
     for (std::size_t m = 0; m < h_mats_.size(); ++m) {
       if (!(h_mats_[m].range_cut_electron >= real_t(0) && h_mats_[m].range_cut_proton >= real_t(0))) {
         std::printf("FATAL: row %zu of the materials has no production cuts\n", m);
@@ -926,12 +928,6 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     G4GPU_CUDA_CHECK(cudaMemcpy(d_mats_, h_mats_.data(),
                                 sizeof(data::Material<real_t>) * n_materials_,
                                 cudaMemcpyHostToDevice));
-
-    // The allocation only, here: the e+- dE/dx table is the sum over G4eIonisation AND
-    // G4eBremsstrahlung, so it cannot be built until the Seltzer-Berger data is loaded, which
-    // happens below in `upload_brems_for`. This used to build it with a crude radiative-yield
-    // scaling and then throw that away - a table nothing could read, built twice.
-    G4GPU_CUDA_CHECK(cudaMalloc(&d_rt_, sizeof(h_rt_)));
 
     geom::Geometry<real_t> g{};
     g.volumes = d_vols_;
@@ -1014,9 +1010,8 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     // detector made of anything is covered without a hand-maintained list.
     std::vector<int> zs = DistinctZ(scene);
     auto* d_pe = upload_photoelectric_for<real_t>(default_phot_dir(), zs);
-    auto brem = upload_brems_for<real_t>(default_sb_dir(), h_mats_.data(), n_materials_, h_rt_,
-                                         zs);
-    G4GPU_CUDA_CHECK(cudaMemcpy(d_rt_, &h_rt_, sizeof(h_rt_), cudaMemcpyHostToDevice));
+    auto brem = upload_brems_for<real_t>(default_sb_dir(), h_mats_.data(), n_materials_, zs);
+    d_rt_ = brem.range;
     auto* d_ray = upload_rayleigh<real_t>(default_rayl_dir(), zs.data(),
                                           static_cast<int>(zs.size()));
     auto* d_msc = upload_msc<real_t>(h_mats_.data(), n_materials_);
@@ -1110,16 +1105,14 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     // precision - ten species against the electron table's two - which is not worth a
     // conditional beside the geometry and the photon data.
     {
-      auto* h = new em::HadronRangeTable<real_t>();
+      data::HostTable<em::HadronRangeTable<real_t>> h(n_materials_);
       std::vector<real_t> cuts(n_materials_);
       for (int i = 0; i < n_materials_; ++i) { cuts[i] = h_mats_[i].cut_electron; }
       static em::ShellTables<real_t> shell;
       em::build_shell_tables(shell);
-      em::build_hadron_range_table<real_t>(h_mats_.data(), cuts.data(), *h, &shell,
+      em::build_hadron_range_table<real_t>(h_mats_.data(), cuts.data(), h, &shell,
                                            n_materials_);
-      G4GPU_CUDA_CHECK(cudaMalloc(&d_hrt_, sizeof(*h)));
-      G4GPU_CUDA_CHECK(cudaMemcpy(d_hrt_, h, sizeof(*h), cudaMemcpyHostToDevice));
-      delete h;
+      d_hrt_ = upload_rows(h, "hadron range");
     }
 
     scene_ = Scene<real_t>{geom_,      d_mats_,  d_rt_,  d_pe,
@@ -4350,6 +4343,19 @@ void TransportEngine<real_t, StepHook>::Free() {
     cudaFree(d_mats_);
     cudaFree(d_rt_);
     cudaFree(d_wv_);
+    cudaFree(d_hrt_);
+    d_vols_ = nullptr;
+    d_mats_ = nullptr;
+    d_rt_ = nullptr;
+    d_wv_ = nullptr;
+    d_hrt_ = nullptr;
+    // Of these the scene has the only pointers. A program that changes its geometry uploads again and again, and lost 10 to 20 MB each time.
+    free_points_table(scene_.photoelectric);
+    free_points_table(scene_.rayleigh);
+    cudaFree(const_cast<data::BremsTable<real_t>*>(scene_.brems));
+    cudaFree(const_cast<data::SBTableSet<real_t>*>(scene_.sb));
+    cudaFree(const_cast<em::UrbanTable<real_t>*>(scene_.msc));
+    scene_ = Scene<real_t>{};
     cudaFree(d_lepton_lambda_);  // P44
     d_lepton_lambda_ = nullptr;
     cudaFree(d_hadron_lambda_);  // P52
@@ -4386,6 +4392,17 @@ void TransportEngine<real_t, StepHook>::Free() {
     cudaFree(d_class_absent_);
     cudaFree(d_tri_);
     cudaFree(d_bvh_);
+    d_pool_solids_ = nullptr;
+    d_pool_xforms_ = nullptr;
+    d_pool_aux_ = nullptr;
+    d_voxels_ = nullptr;
+    // Not only for order: `Upload` makes these three for a grid with layers alone, and the next scene must not find the last one's.
+    d_voxel_class_ = nullptr;
+    d_class_layer_ = nullptr;
+    d_class_absent_ = nullptr;
+    d_tri_ = nullptr;
+    d_bvh_ = nullptr;
+    geom_ = geom::Geometry<real_t>{};
   }
 
 }  // namespace g4gpu::host

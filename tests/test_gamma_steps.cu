@@ -105,9 +105,9 @@ int replay(const std::string& path, bool metals) {
   if (!blocks->build(metals)) { std::printf("FAIL: the materials\n"); return 1; }
   const data::Material<real_t>* mats = blocks->table.m;
   const int n_mats = blocks->table.count;
-  auto elements_ = std::make_unique<em::EmElementSelectors<real_t>>();
+  data::HostTable<em::EmElementSelectors<real_t>> elements_(n_mats);
   auto& elements = *elements_;
-  int zs[data::kMaxMaterials * data::kMaxElements], nz = 0;
+  int zs[16 * data::kMaxElements], nz = 0;
   for (int j = 0; j < n_mats; ++j) {
     const auto& m = mats[j];
     for (int i = 0; i < m.n_elements; ++i) {

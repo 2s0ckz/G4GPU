@@ -247,6 +247,8 @@ struct Recorded {
     step_blocks::Blocks b[2];
     if (!b[0].build(false) || !b[1].build(true)) { return false; }
     scene.materials = b[1].table;  // the first three are the first recording's
+    // Past 32, which was the limit until V1139: the solids and the cells below stand in all of them.
+    for (int i = 0; scene.materials.count < 41; i += 7) { step_blocks::add_nist(scene.materials, g4::nist::kNistMaterials[i].name); }
     for (int m = 0; m < 2; ++m) {
       for (int i = m; i < 4; ++i) {
         geom::Volume<R> v = b[m].vol[i];
@@ -309,7 +311,7 @@ struct Recorded {
       v.solid = scene.pool.solids[s->Build(scene.pool)];
       v.xform = geom::make_placement<R>({-200. + 100 * (cell % 5) + (lid ? 20 : 0), -500, 50. + 100 * (cell / 5)}, core ? 0 : 0.3 * i, voxels ? 0 : 0.2 * i, 0.1 * i);
       v.layer = core ? 2 : lid ? 3 : 1;
-      v.material = i % scene.materials.count;
+      v.material = i * 17 % scene.materials.count;
       v.score_index = 0;
       if (voxels) {
         v.layer_lo = 1;
@@ -631,11 +633,11 @@ int main(int argc, char** argv) {
 // ------------------------------------------------------------------------------------------------------------------ the host's side
 /// Other steps of the host against itself when it rounds otherwise (this file's host side built with /arch:AVX2 /fp:fast, `-to` there and
 /// `-from` here): by digits (a number differs by more than 1e-9 of itself) and by what happened (another process, volume or particle).
-/// `recount`: the kernel's physics has changed since it was counted. The rule stays, but a failure on the counts alone is named for what it is.
+/// `recount`, set by hand when a kernel's physics changes: the rule stays, but a failure on the counts alone is named for what it is. tools/recount_step_replay.sh counts.
 struct Reference { int digits, branch; bool recount = false; };
 constexpr Reference kReference[kNumKernels] = {  // in the order of kKernels
     {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {1, 0}, {1, 0},
-    {0, 0}, {0, 0}, {0, 0}, {0, 0}, {6, 0}, {3, 0}, {11, 0, true}, {572, 0}, {0, 0}, {0, 0}};
+    {0, 0}, {0, 0}, {0, 0}, {0, 0}, {6, 0}, {3, 0}, {1, 0}, {572, 0}, {0, 0}, {0, 0}};
 int limit(int n) { return n == 0 ? 0 : n + int(3 * std::sqrt(2 * n * (1 - double(n) / kTracks))); }
 
 /// The card's memory at the card's addresses. Whole pages of 64 KB, which is what Windows gives out; blocks share them.

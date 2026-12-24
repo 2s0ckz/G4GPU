@@ -8,9 +8,9 @@ V1134). Three kinds are allowed:
 - **no effect**: taken, and no result depends on it.
 
 What is not in the headers does not compile, which nobody can miss. That is the case for `G4UserLimits` and the step limiter, `G4Region` and `G4ProductionCuts`, `G4FieldManager` and every field,
-`G4SDParticleFilter` and `SetFilter`, `G4VUserTrackInformation` and its kin, `G4PSPassageCellCurrent` and every other scorer that is not named here, `G4GeneralParticleSource`,
-a gun's `SetParticleTime` and `SetParticlePolarization`, a `ConstructProcess` or `ConstructParticle` of the user's own (both are final), and replicas and parameterised volumes.
-Commands that are not in the last table are refused by name, and a macro stops there.
+`G4SDParticleFilter` and `SetFilter`, `G4VUserTrackInformation` and its kin, `G4PSPassageCellCurrent` and every other scorer that is not named here,
+a `ConstructProcess` or `ConstructParticle` of the user's own (both are final), and replicas and parameterised volumes.
+Commands that are neither in the last table nor the program's own are refused by name, and a macro stops there.
 
 **Rule for a new class:** it gets its line here, and a line without a test in the last column says why none is needed.
 
@@ -28,6 +28,11 @@ Commands that are not in the last table are refused by name, and a macro stops t
 |---|---|---|
 | `G4RunManager::Initialize`, `BeamOn(n)`, `SetUserInitialization`, `SetUserAction` (generator, run, event, stepping) | work. No physics list means QBBC (Geant4 refuses) | test_surface, test_gun_run |
 | `SetUserInitialization` and `SetProcesses` after `Initialize` | refuse | test_surface |
+| a second `Initialize`, `ReinitializeGeometry`, `GeometryHasBeenModified`, `PhysicsHasBeenModified` | as in Geant4; a volume, scorer, detector or cut that differs is seen without them (V1138). Refuses after a `G4VoxelGrid` whose classes have layers | test_rerun, test_surface |
+| `G4GeometryManager`, `G4SolidStore`, `G4LogicalVolumeStore::Clean`, `G4PhysicalVolumeStore::Clean` | work; the volumes are not deleted, and `OpenGeometry` has nothing to open | test_rerun |
+| `G4Exception`, `G4VExceptionHandler` | as in Geant4; `RunMustBeAborted` and `EventMustBeAborted` during a run end the program | test_rerun |
+| `G4UnitDefinition`, `G4BestUnit` | Geant4's table of units; one that does not exist ends the program | test_ui_commands |
+| `G4StateManager` | the states of Geant4; `EventProc` while the actions of an event are called, which is after its transport | test_ui_commands |
 | `BeamOn(n, macro, n_select)` | refuses a macro | test_surface |
 | `G4UserTrackingAction`, `G4UserStackingAction` | refuse | test_surface |
 | `G4UserSteppingAction` | one aggregated step an event for each scored volume, not single steps (`G4Step.hh`); refuses without a scored volume. Single steps: `G4VUserDeviceSteppingAction` | test_surface, test_step_hook |
@@ -42,12 +47,17 @@ Commands that are not in the last table are refused by name, and a macro stops t
 | call | what it does | test |
 |---|---|---|
 | `G4ParticleGun(n)`, `SetNumberOfParticles` | works | test_gun_run |
-| position, direction, energy, definition | work | test_gun_run, test_ion_gun |
+| position, direction, energy, momentum, time, definition | work; a new gun shoots 1 GeV along +x, as in Geant4 (V1200) | test_gun_run, test_ion_gun, test_gun_position |
+| `SetParticlePolarization` | zero works, anything else ends the program: no process here reads it | test_gun_position |
 | `SetParticleCharge`, the Q of `/gun/ion` | no effect, in Geant4 neither: only a field reads it (V274) | - |
 | `G4PrimaryVertex(position, t0)`, several vertices an event | work | test_gun_run |
 | `G4PrimaryParticle` | works, without polarisation and preassigned decay (not there) | test_gun_run |
 | the gun's own beams (rectangular, elliptical, isotropic, angular spread, spectrum file) | this program's, not Geant4's | test_gun_position, test_gun_run |
 | `G4Random::setTheEngine`, `setTheSeed`, `setTheSeeds` | work; every engine is one Mersenne twister, whatever its name | test_surface |
+| `G4RandGauss`, `G4RandFlat`, `G4RandExponential`, `CLHEP::RandGauss` with the second number it keeps, `G4RandomDirection` | the same numbers from the same engine (V1201) | test_gps |
+| `G4GeneralParticleSource`, `G4SingleParticleSource`, the `G4SPS...Distribution`, every `/gps/` command | the same primaries from the same engine as 11.1.1, several sources too (V1201) | test_gps |
+| of these: the biases of `/gps/hist`, `/gps/ene/biasAlpha`, `applyEneWeight`, type `LW`, `/gps/source/flatsampling` | refused: their primaries have weights | test_gps |
+| of these: a polarisation, the geantino, an excited ion, type `Epn` (it ends 11.1.1 too) | refused | test_gps |
 
 ## Materials, solids, volumes
 
@@ -64,6 +74,7 @@ Commands that are not in the last table are refused by name, and a macro stops t
 | an own material under a NIST name | refused: Geant4 would mix the two | test_surface |
 | the units and constants of `G4SystemOfUnits.hh`, `G4PhysicalConstants.hh` | the same numbers | test_own_materials |
 | `ncomponents` of a material | no effect: the list is as long as what was added | - |
+| more than 32 materials in a scene | work, up to 32,767 (V1139). 256 take 6 s before the run, and 52 MB of the card | test_own_materials, test_cut_rows |
 | the solids of `G4Solids.hh`, the booleans, `G4TessellatedSolid` | work | the solids' tests |
 | `G4PVPlacement(..., pMany, copy, pSurfChk)` | `pMany` is not used in Geant4 either; `pSurfChk` only looks for overlaps there, here the builder does it | - |
 | `G4LogicalVolume::GetMass(forced, propagate)` | works, with the daughters | test_own_materials |
@@ -77,7 +88,7 @@ Commands that are not in the last table are refused by name, and a macro stops t
 |---|---|---|
 | `QBBC` | works | the physics tests |
 | any other `G4VUserPhysicsList` or `G4VModularPhysicsList`, `RegisterPhysics` of a constructor that is not there, `G4EmStandardPhysics_option4` | refused | test_surface |
-| `SetDefaultCutValue`, `SetCutValue`, `/run/setCut` | one cut for gamma, e-, e+ and proton; refuse four that differ, and a cut after `Initialize` | test_surface |
+| `SetDefaultCutValue`, `SetCutValue`, `/run/setCut` | one cut for gamma, e-, e+ and proton; refuse four that differ. After `Initialize` the next run has the cut | test_surface, test_rerun |
 | `SetCutsWithDefault`, `DumpCutValuesTable` | no effect: the first repeats the default, the second prints | - |
 | `G4EmParameters::SetUseICRU90Data` | works; refused at the run if it was changed after `Initialize` | test_icru90, test_surface |
 
@@ -106,10 +117,15 @@ Commands that are not in the last table are refused by name, and a macro stops t
 
 | command | what it does |
 |---|---|
-| `/run/initialize`, `/run/beamOn`, `/control/execute`, `/control/echo`, `/random/setSeeds`, `/gun/particle`, `/gun/energy`, `/gun/position`, `/gun/direction`, `/gun/number`, `/gun/ion` | as in Geant4; a number that is missing or cannot be read is refused, a missing unit is Geant4's (GeV, cm) and is printed |
-| `/run/setCut` | works before `/run/initialize`, refused after it |
+| `/run/initialize`, `/run/beamOn`, `/control/execute`, `/control/echo`, `/random/setSeeds`, `/gun/particle`, `/gun/energy`, `/gun/position`, `/gun/direction`, `/gun/momentum`, `/gun/momentumAmp`, `/gun/time`, `/gun/number`, `/gun/ion` | as in Geant4; a number that is missing or cannot be read is refused, a missing unit is Geant4's (GeV, cm, ns) and is printed; a unit of something else ("/gun/energy 6 cm") is refused; `/gun/polarization` other than zero is refused |
+| `/control/`: `alias`, `unalias`, `{name}`, `loop`, `foreach`, `if`, `strif`, `doif`, `strdoif`, `ifBatch`, `ifInteractive`, `doifBatch`, `doifInteractive`, `add`, `subtract`, `multiply`, `divide`, `remainder`, `getVal`, `getEnv`, `macroPath`, `useDoublePrecision`, `verbose` | as in Geant4: 269 lines compared with 11.1.1 (V1137). `getVal` of a command of Geant4's own: `/gun/energy`, `position`, `direction`, `number`, `particle` | test_ui_commands |
+| `/control/saveHistory`, `stopSavingHistory`, `shell`, `listAlias`, `manual` | work | - |
+| `/control/createHTML` | refused | - |
+| a program's own: `G4UImessenger`, `G4UIcommand`, `G4UIparameter`, every `G4UIcmdWith...`, `G4GenericMessenger` | as in Geant4: 364 lines compared with 11.1.1 (V1137, test_ui_commands). A command that Geant4 has stays Geant4's |
+| `/gps/...` | as in Geant4, codes included, but for what is refused under "The primaries" (V1201, test_gps) |
+| `/run/setCut`, `/run/reinitializeGeometry`, `/run/geometryModified`, `/run/physicsModified`, `/control/suppressAbortion` | as in Geant4 (V1138, test_rerun) |
 | `/random/resetEngineFrom` | refused |
-| `/random/setSavingFlag`, `saveThisRun`, `saveThisEvent`, `setDirectoryName`, `/control/saveHistory` | no effect; they say that no file is written |
+| `/random/setSavingFlag`, `saveThisRun`, `saveThisEvent`, `setDirectoryName` | no effect; they say that no file is written |
 | every `verbose`, `/run/printProgress`, `/run/numberOfThreads` | no effect |
 | `/vis/...` | to the viewer; one that fails does not stop a macro |
 | `/run/setBatchSize`, `/gun/spectrum`, `/gun/beamRectangular` and the gun's other beams | this program's own |

@@ -99,7 +99,7 @@ int main(int argc, char** argv) {
   data::build_b1_materials<real_t>(mt.m);
   mt.count = data::kNumMaterials;
   const int lead = add_lead(mt);
-  auto sel = std::make_unique<em::EmElementSelectors<real_t>>();
+  data::HostTable<em::EmElementSelectors<real_t>> sel(mt.count);
   if (lead < 0 || !host::make_element_selectors<real_t>(mt.m, mt.count, *sel)) {
     std::printf("FAIL: lead or the element selectors\n");
     return 1;
@@ -169,7 +169,7 @@ int main(int argc, char** argv) {
       s.primary = {r.gamma_survives ? r.gamma_energy : 0, r.gamma_dir};
       s.deposit = r.local_deposit;
     } else if (process == "conv") {
-      s.z = charge(sel->conv[mat].select(e, std::log(e), element()));
+      s.z = charge(sel->row(mat).conv.select(e, std::log(e), element()));
       const auto p = em::sample_pair_production<real_t>(e, dir, s.z, t, m.radiation_length);
       s.primary.e = 0;
       s.sec[0] = {p.electron_ekin, p.electron_dir};
@@ -192,7 +192,7 @@ int main(int argc, char** argv) {
       s.deposit = r.local_deposit;
       if (r.electron_produced) { s.sec[s.n++] = {r.electron_ekin, r.electron_dir}; }
     } else if (process == "Rayl") {
-      s.z = charge(sel->rayl[mat].select(e, std::log(e), element()));
+      s.z = charge(sel->row(mat).rayl.select(e, std::log(e), element()));
       s.primary.d = data::sample_rayleigh_direction(s.z, e, dir, t);
     } else if (particle == "C12") {
       delta(em::sample_ion_delta<real_t>(em::stepped_ion<real_t>(6, 12), e, cut, dir, t));
@@ -200,7 +200,7 @@ int main(int argc, char** argv) {
       const bool pair = process == "muPairProd" || process == "hPairProd";
       const int row = em::radiative_row(types.at(particle));
       const auto pd = particle_def<real_t>(types.at(particle));
-      const auto& el = pair ? sel->rad_pair[row][mat] : sel->rad_brem[row][mat];
+      const auto& el = pair ? sel->row(mat).rad_pair[row] : sel->row(mat).rad_brem[row];
       const auto r = em::mu_radiative_sample<real_t>(pairs[row], m, pair, e, pd.mass, cut, cut, dir, t, el, row > 0, pd.spin);
       s.primary = {r.primary_ekin, r.primary_dir};
       s.n = r.n;

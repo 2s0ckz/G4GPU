@@ -105,13 +105,11 @@ struct Set {
   data::Material<real_t>* mats = nullptr;
   std::unique_ptr<data::MaterialTable<real_t>> table = std::make_unique<data::MaterialTable<real_t>>();
   std::unique_ptr<data::SBTableSet<real_t>> sb = std::make_unique<data::SBTableSet<real_t>>();
-  std::unique_ptr<data::BremsTable<real_t>> bt = std::make_unique<data::BremsTable<real_t>>();
-  std::unique_ptr<em::RangeTable<real_t>> rt = std::make_unique<em::RangeTable<real_t>>();
-  std::unique_ptr<em::UrbanTable<real_t>> urban = std::make_unique<em::UrbanTable<real_t>>();
-  std::unique_ptr<em::WentzelLeptonTable<real_t>> wv =
-      std::make_unique<em::WentzelLeptonTable<real_t>>();
-  std::unique_ptr<em::LeptonLambdaTables<real_t>> lambda =
-      std::make_unique<em::LeptonLambdaTables<real_t>>();
+  data::HostTable<data::BremsTable<real_t>> bt{2};
+  data::HostTable<em::RangeTable<real_t>> rt{2};
+  data::HostTable<em::UrbanTable<real_t>> urban{2};
+  data::HostTable<em::WentzelLeptonTable<real_t>> wv{2};
+  data::HostTable<em::LeptonLambdaTables<real_t>> lambda{2};
   geom::Volume<real_t> vols[2] = {
       {{geom::SolidType::kBox, {1000, 1000, 1000}}, geom::make_translation<real_t>({0, 0, 0}), 0, 0, -1},
       {{geom::SolidType::kBox, {500, 500, real_t(0.5 * kThickness)}},

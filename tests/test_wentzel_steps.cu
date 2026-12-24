@@ -75,9 +75,9 @@ int compare(em::LossTables choice, const char* path) {
   em::build_shell_tables<R>(*shell);
   std::vector<R> cuts;
   for (int i = 0; i < t.count; ++i) { cuts.push_back(t.m[i].cut_electron); }
-  auto ranges = std::make_unique<em::HadronRangeTable<R>>();
+  data::HostTable<em::HadronRangeTable<R>> ranges(t.count);
   em::build_hadron_range_table<R>(t.m, cuts.data(), *ranges, shell.get(), t.count);
-  auto wv = std::make_unique<em::WentzelLeptonTable<R>>();
+  data::HostTable<em::WentzelLeptonTable<R>> wv(t.count);
   em::build_wentzel_lepton_table<R>(t.m, t.count, *wv);
   Scene<R> s{};
   s.materials = t.m;
@@ -118,7 +118,7 @@ int compare(em::LossTables choice, const char* path) {
     const auto h = em::stepped_hadron<R>(type);
     const double e = g[0], r = g[1], cut = mm.cut_electron;
     range.compare(ranges->range_for(mm, h, mat, e), r, pn, mn, e);
-    lambda.compare(wv->hadron.lambda_at(type, mat, e), g[2], pn, mn, e);
+    lambda.compare(wv->hadron_lambda_at(type, mat, e), g[2], pn, mn, e);
 
     em::WentzelMscState<R> st{};
     em::WentzelElementXs<R> els{};
@@ -126,7 +126,7 @@ int compare(em::LossTables choice, const char* path) {
     st.pre_kin_energy = st.eff_kin_energy = e;
     st.cos_tet_max_nuc = em::wentzel_cos_tet_max_nuc(pd, R(e), mm.inv_a23, R(-1));
     em::wv_transport_xs(mm, pd, type, e, cut, R(-1), R(1), st.cos_tet_max_nuc, els, st.xtsec);
-    st.lambda_eff = wv->hadron.lambda_at(type, mat, e);
+    st.lambda_eff = wv->hadron_lambda_at(type, mat, e);
     const double allowed = std::min(g[3], r);
     const double t_msc = em::wv_step_limit(mm, pd, type, e, r, st.lambda_eff, st.cos_tet_max_nuc, R(-1), R(0), R(0.7), allowed,
                                            em::kHadronFacRange<R>());

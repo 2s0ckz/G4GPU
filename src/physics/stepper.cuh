@@ -87,8 +87,8 @@ __host__ __device__ __noinline__ void coulomb_apply(const Scene<real_t>& s, Trac
   const em::EmElementSelectors<real_t>& els = element_selectors(s);
   const bool lep = (type == ParticleType::kElectron || type == ParticleType::kPositron);
   const auto r = em::coulomb_fire(mm, type, p.ekin, p.dir, cut, rng,
-                                  lep ? els.coul_lepton[type == ParticleType::kPositron ? 1 : 0][mat]
-                                      : els.coul_hadron[em::hadron_coul_row(type)][mat]);
+                                  lep ? els.row(mat).coul_lepton[type == ParticleType::kPositron ? 1 : 0]
+                                      : els.row(mat).coul_hadron[em::hadron_coul_row(type)]);
   if (!r.fired) { return; }
 
   p.dir = r.dir;
@@ -120,7 +120,7 @@ template <typename real_t>
 __host__ __device__ __noinline__ int gamma_element(const Scene<real_t>& s, int mat, real_t e, bool pair,
                                                    real_t u) {
   const em::EmElementSelectors<real_t>& els = element_selectors(s);
-  const int ie = (pair ? els.conv[mat] : els.rayl[mat]).select(e, log(e), u);
+  const int ie = (pair ? els.row(mat).conv : els.row(mat).rayl).select(e, log(e), u);
   return static_cast<int>(s.materials[mat].z[ie] + real_t(0.5));
 }
 
@@ -299,7 +299,7 @@ __host__ __device__ __noinline__ void wentzel_hadron_mean(
   st.eff_kin_energy = real_t(0.5) * (e1 + st.pre_kin_energy);
   st.cos_tet_max_nuc =
       em::wentzel_cos_tet_max_nuc(particle_def<real_t>(type), st.eff_kin_energy, mm.inv_a23, real_t(-1));
-  st.lambda_eff = s.wv_lepton->hadron.lambda_at(type, mat, st.eff_kin_energy);
+  st.lambda_eff = s.wv_lepton->hadron_lambda_at(type, mat, st.eff_kin_energy);
 }
 
 /// The displacement of multiple scattering, only as far as the post-step safety allows, exactly as
@@ -880,7 +880,7 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     //
     // Urban's coefficients are read either way, because `uc.doverra` is also the lateral
     // displacement test below.
-    const em::UrbanCoeffs<real_t>& uc = s.msc->coeffs[mat];
+    const em::UrbanCoeffs<real_t>& uc = s.msc->row(mat).coeffs;
     const real_t safety = geom::compute_safety(s.geometry, p.volume, p.pos);
     rep.safety = safety;
     // `em::kWentzelLeptonMscWired` is TRUE since P14d, and its own comment says what held it
@@ -1795,7 +1795,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     const bool is_muon = (kt == ParticleType::kMuonMinus || kt == ParticleType::kMuonPlus);
     const real_t e_elastic =
         (had_int && had.hadron_elastic && !is_muon)
-            ? em::hadronic_integral_energy<real_t>(hlt->elastic, had_shape, peak_row, mat, p.ekin,
+            ? em::hadronic_integral_energy<real_t>(hlt->elastic_shape, hlt->row(mat).elastic, had_shape, peak_row, p.ekin,
                                                    p.mfp_elastic())
             : p.ekin;
     const real_t el_xs =
@@ -1847,7 +1847,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
         had.hadron_inelastic && (had.ion_inelastic || !had::is_ion_inelastic_species(kt));
     const real_t e_inelastic =
         (had_int && inelastic_on && !is_muon)
-            ? em::hadronic_integral_energy<real_t>(hlt->inelastic, had_shape, peak_row, mat, p.ekin,
+            ? em::hadronic_integral_energy<real_t>(hlt->inelastic_shape, hlt->row(mat).inelastic, had_shape, peak_row, p.ekin,
                                                    p.mfp_inelastic())
             : p.ekin;
     const real_t d_inelastic =
@@ -1901,8 +1901,8 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
       const auto kept = [&](real_t& e_kept) {
         return em::integral_energy(em::XsShape::kIncreasing, real_t(0), em::LepTwoPeaks<real_t>{}, p.ekin, real_t(0), e_kept);
       };
-      mubrem_xs = hlt->lam(hlt->rad_brem[rad_at][mat], kept(p.mfp_brem()));
-      mupair_xs = hlt->lam(hlt->rad_pair[rad_at][mat], kept(p.mfp_pair()));
+      mubrem_xs = hlt->lam(hlt->row(mat).rad_brem[rad_at], kept(p.mfp_brem()));
+      mupair_xs = hlt->lam(hlt->row(mat).rad_pair[rad_at], kept(p.mfp_pair()));
     } else if (radiates) {
       em::mu_radiative_xs<real_t>(mm, type, p.ekin, mm.cut_gamma, mm.cut_positron, mubrem_xs,
                                   mupair_xs);
@@ -1999,7 +1999,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
                           st.cos_tet_max_nuc, els, st.xtsec);
       if (s.processes.multiple_scattering) {
         if (s.wv_lepton == nullptr) { em::wentzel_table_missing(); }
-        st.lambda_eff = s.wv_lepton->hadron.lambda_at(type, mat, p.ekin);
+        st.lambda_eff = s.wv_lepton->hadron_lambda_at(type, mat, p.ekin);
         t_msc = em::wv_step_limit(mm, pd, type, p.ekin, range, st.lambda_eff,
                                   st.cos_tet_max_nuc, kCosThetaLim, safety, mm.range_cut_electron,
                                   t_other, em::kHadronFacRange<real_t>());
@@ -2338,13 +2338,13 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     if (mu_radiates && p.ekin > real_t(0)
         && (!em_int
             || em::integral_accept(emits_mu_pair ? mupair_xs : mubrem_xs,
-                                   hlt->lam(emits_mu_pair ? hlt->rad_pair[rad_at][mat] : hlt->rad_brem[rad_at][mat],
+                                   hlt->lam(emits_mu_pair ? hlt->row(mat).rad_pair[rad_at] : hlt->row(mat).rad_brem[rad_at],
                                             p.ekin),
                                    rng))) {
       const em::MuRadFinalState<real_t> fs = em::mu_radiative_sample<real_t>(
           s.hadron_range->pair_sampling[rad_at], mm, emits_mu_pair, p.ekin, pd.mass, mm.cut_gamma,
           mm.cut_positron, p.dir, rng,
-          emits_mu_pair ? element_selectors(s).rad_pair[rad_at][mat] : element_selectors(s).rad_brem[rad_at][mat],
+          emits_mu_pair ? element_selectors(s).row(mat).rad_pair[rad_at] : element_selectors(s).row(mat).rad_brem[rad_at],
           rad_row > 0, pd.spin);
       if (fs.n > 0) {
         em.pos = p.pos;

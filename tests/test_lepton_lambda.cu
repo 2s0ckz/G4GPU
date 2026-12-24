@@ -70,7 +70,8 @@ int main(int argc, char** argv) {
     std::printf("FAIL: no Seltzer-Berger tables\n");
     return 1;
   }
-  static em::LeptonLambdaTables<real_t> t;
+  static data::HostTable<em::LeptonLambdaTables<real_t>> t_rows(data::kNumMaterials);
+  em::LeptonLambdaTables<real_t>& t = *t_rows;
   if (!em::build_lepton_lambda_tables<real_t>(mats, data::kNumMaterials, sb, t)) {
     std::printf("FAIL: build\n");
     return 1;
@@ -88,9 +89,9 @@ int main(int argc, char** argv) {
         return 1;
       }
       for (int m = 0; m < data::kNumMaterials && m < static_cast<int>(g4.size()); ++m) {
-        const em::LepLamVec<real_t>& v = (proc == 0)   ? t.ioni[p][m]
-                                         : (proc == 1) ? t.brem[p][m]
-                                                       : t.coul[p][m];
+        const em::LepLamVec<real_t>& v = (proc == 0)   ? t.row(m).ioni[p]
+                                         : (proc == 1) ? t.row(m).brem[p]
+                                                       : t.row(m).coul[p];
         double worst_e = 0, worst_v = 0, worst_v_e = 0, worst_low = 0;
         if (v.n != static_cast<int>(g4[m].e.size())) {
           std::printf("FAIL %s %s %s: %d nodes, Geant4 %zu\n", procs[proc],
@@ -129,9 +130,9 @@ int main(int argc, char** argv) {
     std::printf("%s: eIoni type %d, eBrem type %d\n", p == 0 ? "e-" : "e+",
                 static_cast<int>(t.ioni_type[p]), static_cast<int>(t.brem_type[p]));
     for (int m = 0; m < data::kNumMaterials; ++m) {
-      const auto& pk = t.brem_peaks[p][m];
+      const auto& pk = t.row(m).brem_peaks[p];
       std::printf("  %-6s eIoni peak %.6g MeV; eBrem peaks %.6g / deep %.6g / %.6g / deep %.6g / %.6g\n",
-                  names[m], t.ioni_epeak[p][m], pk.e1peak, pk.e1deep, pk.e2peak, pk.e2deep,
+                  names[m], t.row(m).ioni_epeak[p], pk.e1peak, pk.e1deep, pk.e2peak, pk.e2deep,
                   pk.e3peak);
     }
   }
@@ -166,9 +167,11 @@ int main(int argc, char** argv) {
   }
   std::printf("majorant below the table inside [0.8E, E]: %d points, worst %.3e (E = %.4g MeV)\n",
               bad_major, worst_major, worst_major_e);
-  static em::RangeTable<real_t> rt;
+  static data::HostTable<em::RangeTable<real_t>> rt_rows(data::kNumMaterials);
+  em::RangeTable<real_t>& rt = *rt_rows;
   em::build_range_table<real_t>(mats, rt, &sb, data::kNumMaterials);
-  static em::WentzelLeptonTable<real_t> wentzel;
+  static data::HostTable<em::WentzelLeptonTable<real_t>> wentzel_rows(data::kNumMaterials);
+  em::WentzelLeptonTable<real_t>& wentzel = *wentzel_rows;
   em::build_wentzel_lepton_table<real_t>(mats, data::kNumMaterials, wentzel);
   fails += check_lambda_between(
       (argc >= 3) ? argv[2] : "ref/oracle/lambda_between.csv", 2 * 7 * 3,

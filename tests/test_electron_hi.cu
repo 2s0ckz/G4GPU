@@ -285,13 +285,15 @@ int main() {
       return 1;
     }
   }
-  static data::BremsTable<real_t> bt;
+  static data::HostTable<data::BremsTable<real_t>> bt_rows(kNMat);
+  data::BremsTable<real_t>& bt = *bt_rows;
   data::build_brems_tables<real_t>(mats, sb, bt, kNMat);
-  static em::RangeTable<real_t> rt;
+  static data::HostTable<em::RangeTable<real_t>> rt_rows(kNMat);
+  em::RangeTable<real_t>& rt = *rt_rows;
   em::build_range_table<real_t>(mats, rt, &sb, kNMat);
   std::printf("e+- tables: %d bins, %g to %g MeV, %.1f KiB\n\n", em::kRangeBins,
               static_cast<double>(rt.e_min), static_cast<double>(rt.e_max),
-              sizeof(em::RangeTable<real_t>) / 1024.0);
+              static_cast<double>(rt_rows.bytes()) / 1024.0);
 
   const auto rows = read_csv(dir + "/electron_tables.csv");
   if (rows.empty()) {
@@ -816,11 +818,12 @@ int main() {
   //      this package could have made by passing the cut the sampler uses.
   {
     std::printf("== e+- WentzelVI transport mean free path table ==\n");
-    static em::WentzelLeptonTable<real_t> wv;
+    static data::HostTable<em::WentzelLeptonTable<real_t>> wv_rows(kNMat);
+    em::WentzelLeptonTable<real_t>& wv = *wv_rows;
     em::build_wentzel_lepton_table<real_t>(mats, kNMat, wv);
     std::printf("  %d bins, %g to %g MeV, %.1f KiB\n", em::kWvLeptonBins,
                 static_cast<double>(wv.e_min), static_cast<double>(wv.e_max),
-                sizeof(em::WentzelLeptonTable<real_t>) / 1024.0);
+                static_cast<double>(wv_rows.bytes()) / 1024.0);
 
     const auto mrows = read_csv(dir + "/electron_hi_msc.csv");
     if (mrows.empty()) {
@@ -877,7 +880,8 @@ int main() {
       // the WentzelVI cross section instead. Compared against the port's Urban table, which
       // is what `step_lepton` reads there.
       {
-        static em::UrbanTable<real_t> ut;
+        static data::HostTable<em::UrbanTable<real_t>> ut_rows(kNMat);
+        em::UrbanTable<real_t>& ut = *ut_rows;
         em::build_urban_table<real_t>(mats, kNMat, ut);
         double uworst = 0;
         int un = 0;

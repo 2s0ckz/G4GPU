@@ -29,6 +29,7 @@
 #include "core/vec3.cuh"
 #include "data/brems_data.cuh"
 #include "data/g4spline.hh"
+#include "data/material_rows.cuh"
 #include "data/materials.cuh"
 #include "physics/em/brems_rel.cuh"
 #include "physics/em/em_lambda_table.cuh"
@@ -406,26 +407,29 @@ __host__ inline real_t brems_restricted_dedx(const data::Material<real_t>& mat,
 
 /// The restricted dE/dx, range and inverse-range tables for e- and e+, on Geant4's grid.
 ///
-/// Indexed `[is_positron][material][bin]`. One row per (species, material) because that is one
+/// Indexed `row(material).dedx[is_positron][bin]`. One vector per (species, material) because that is one
 /// `G4PhysicsVector` per material cuts couple per particle, which is what Geant4 holds.
 template <typename real_t>
-struct RangeTable {
-  real_t e_min, e_max;  ///< MeV, G4EmParameters' MinKinEnergy and MaxKinEnergy
-  int n_materials = data::kNumMaterials;
-
-  /// The shared log grid. Held rather than recomputed because the spline needs the abscissae
-  /// as an array, and because the inverse lookup uses it as the *ordinate*.
-  real_t energy[kRangeBins];
-
-  real_t dedx[2][data::kMaxMaterials][kRangeBins];     ///< MeV/mm, restricted
-  real_t dedx_d2[2][data::kMaxMaterials][kRangeBins];
-  real_t range[2][data::kMaxMaterials][kRangeBins];    ///< mm
-  real_t range_d2[2][data::kMaxMaterials][kRangeBins];
+struct RangeRow {
+  real_t dedx[2][kRangeBins];     ///< MeV/mm, restricted
+  real_t dedx_d2[2][kRangeBins];
+  real_t range[2][kRangeBins];    ///< mm
+  real_t range_d2[2][kRangeBins];
   /// Second derivatives of the *inverse* range table. `G4LossTableBuilder::
   /// BuildInverseRangeTable` stores the same points with range as the abscissa and energy as
   /// the ordinate and splines that; the abscissae are the range row itself, so only the
   /// derivatives need their own array.
-  real_t inv_d2[2][data::kMaxMaterials][kRangeBins];
+  real_t inv_d2[2][kRangeBins];
+};
+
+template <typename real_t>
+struct RangeTable : data::MaterialRows<RangeTable<real_t>, RangeRow<real_t>> {
+  real_t e_min, e_max;  ///< MeV, G4EmParameters' MinKinEnergy and MaxKinEnergy
+  int n_materials = 0;
+
+  /// The shared log grid. Held rather than recomputed because the spline needs the abscissae
+  /// as an array, and because the inverse lookup uses it as the *ordinate*.
+  real_t energy[kRangeBins];
 
   /// True for a kinetic energy Geant4 has no table for. `step_lepton` refuses such a track by
   /// name; see the block at the top of this section.
@@ -437,8 +441,8 @@ struct RangeTable {
   /// MinKinEnergy. The taper is Geant4's and is why nothing clamps to the first bin.
   __host__ __device__ real_t dedx_at(int material, bool pos, real_t kinetic) const {
     const int p = pos ? 1 : 0;
-    real_t x = data::spline_value<real_t>(energy, dedx[p][material], dedx_d2[p][material],
-                                          kRangeBins, kinetic);
+    const RangeRow<real_t>& t = this->row(material);
+    real_t x = data::spline_value<real_t>(energy, t.dedx[p], t.dedx_d2[p], kRangeBins, kinetic);
     if (kinetic < e_min) { x *= sqrt(kinetic / e_min); }
     return fmax(x, real_t(0));
   }
@@ -446,8 +450,8 @@ struct RangeTable {
   /// Range, mm. `G4VEnergyLossProcess::GetScaledRangeForScaledEnergy`, same taper.
   __host__ __device__ real_t lookup(int material, bool pos, real_t kinetic) const {
     const int p = pos ? 1 : 0;
-    real_t r = data::spline_value<real_t>(energy, range[p][material], range_d2[p][material],
-                                          kRangeBins, kinetic);
+    const RangeRow<real_t>& t = this->row(material);
+    real_t r = data::spline_value<real_t>(energy, t.range[p], t.range_d2[p], kRangeBins, kinetic);
     if (kinetic < e_min) { r *= sqrt(kinetic / e_min); }
     return fmax(r, real_t(0));
   }
@@ -459,14 +463,15 @@ struct RangeTable {
   /// taper the two lookups above apply, which is why they have to be the same taper.
   __host__ __device__ real_t energy_from_range(int material, bool pos, real_t r) const {
     const int p = pos ? 1 : 0;
-    const real_t* row = range[p][material];
-    const real_t rmin = row[0];
+    const RangeRow<real_t>& t = this->row(material);
+    const real_t* range = t.range[p];
+    const real_t rmin = range[0];
     if (r < rmin) {
       if (r <= real_t(0)) { return real_t(0); }
       const real_t x = r / rmin;
       return e_min * x * x;
     }
-    return data::spline_value<real_t>(row, energy, inv_d2[p][material], kRangeBins, r);
+    return data::spline_value<real_t>(range, energy, t.inv_d2[p], kRangeBins, r);
   }
 };
 
@@ -502,6 +507,7 @@ __host__ inline void build_range_table(const data::Material<real_t>* mats, Range
   }
   t.e_min = real_t(kRangeEMin);
   t.e_max = real_t(kRangeEMax);
+  t.need(n_materials, "the e+- range tables");
   t.n_materials = n_materials;
 
   // G4PhysicsLogVector's own arithmetic: which side of a model's limit a node falls on is its last bit.
@@ -522,13 +528,14 @@ __host__ inline void build_range_table(const data::Material<real_t>* mats, Range
     g4gpu::seats::leave(2);
   }
 
-  std::vector<double> x(kRangeBins), y(kRangeBins), d2(kRangeBins), r(kRangeBins);
-  std::vector<double> rd2(kRangeBins), id2(kRangeBins);
+  std::vector<double> x(kRangeBins);
   for (int b = 0; b < kRangeBins; ++b) { x[b] = static_cast<double>(t.energy[b]); }
 
-  for (int p = 0; p < 2; ++p) {
-    const bool pos = (p == 1);
-    for (int m = 0; m < n_materials; ++m) {
+  const bool ok = data::for_each_material(n_materials, [&](int m) {
+    RangeRow<real_t>& row = t.row(m);
+    std::vector<double> y(kRangeBins), d2(kRangeBins), r(kRangeBins), rd2(kRangeBins), id2(kRangeBins);
+    for (int p = 0; p < 2; ++p) {
+      const bool pos = (p == 1);
       // `G4EmModelManager`'s continuity factor across G4eBremsstrahlung's 1 GeV model
       // boundary, fixed once per (material, species) exactly as it is there.
       const data::BremsBoundary<real_t> bnd = data::brems_boundary(mats[m], *sb, pos);
@@ -547,7 +554,7 @@ __host__ inline void build_range_table(const data::Material<real_t>* mats, Range
                     "  the range on a shorter grid; this table has a fixed grid and would\n"
                     "  silently be a different table. See build_range_table.\n",
                     kRangeEMin, pos ? "e+" : "e-", m);
-        g4gpu::seats::leave(2);
+        return false;
       }
       // SPLINED, for both species. `G4LossTableBuilder::BuildDEDXTable` copies
       // `t_list[0]`'s vector and inherits its `useSpline`; `t_list[0]` is `G4eIonisation` for
@@ -559,8 +566,8 @@ __host__ inline void build_range_table(const data::Material<real_t>* mats, Range
       // and e- are separate process objects, not two members of one shared-process pair.
       data::fill_second_derivatives(x.data(), y.data(), kRangeBins, d2.data());
       for (int b = 0; b < kRangeBins; ++b) {
-        t.dedx[p][m][b] = static_cast<real_t>(y[b]);
-        t.dedx_d2[p][m][b] = static_cast<real_t>(d2[b]);
+        row.dedx[p][b] = static_cast<real_t>(y[b]);
+        row.dedx_d2[p][b] = static_cast<real_t>(d2[b]);
       }
 
       // ---- range, by integrating that table as it will be read.
@@ -592,12 +599,14 @@ __host__ inline void build_range_table(const data::Material<real_t>* mats, Range
       data::fill_second_derivatives(r.data(), x.data(), kRangeBins, id2.data());
 
       for (int b = 0; b < kRangeBins; ++b) {
-        t.range[p][m][b] = static_cast<real_t>(r[b]);
-        t.range_d2[p][m][b] = static_cast<real_t>(rd2[b]);
-        t.inv_d2[p][m][b] = static_cast<real_t>(id2[b]);
+        row.range[p][b] = static_cast<real_t>(r[b]);
+        row.range_d2[p][b] = static_cast<real_t>(rd2[b]);
+        row.inv_d2[p][b] = static_cast<real_t>(id2[b]);
       }
     }
-  }
+    return true;
+  });
+  if (!ok) { g4gpu::seats::leave(2); }
 }
 
 // ---------------------------------------------------------------- MSC (Highland)

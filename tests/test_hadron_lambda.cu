@@ -59,8 +59,8 @@ static int fails = 0;
 /// One stored table against the port's vectors; @p before(m, e) is what the port drew with until
 /// P52: the model at the energy asked for. The table's values between nodes are the port's own
 /// interpolation of Geant4's nodes, so the second column is what a step sees change.
-template <typename Before>
-static void compare(const std::string& dir, const char* name, const em::LepLamVec<real_t>* port,
+template <typename Port, typename Before>
+static void compare(const std::string& dir, const char* name, Port port,
                     bool spline, double tol, Before before) {
   std::vector<G4Vec> g;
   if (!read_table(dir + "/Lambda." + name + ".asc", g)
@@ -70,7 +70,7 @@ static void compare(const std::string& dir, const char* name, const em::LepLamVe
     return;
   }
   for (int m = 0; m < data::kNumMaterials; ++m) {
-    const em::LepLamVec<real_t>& v = port[m];
+    const em::LepLamVec<real_t>& v = port(m);
     const G4Vec& w = g[static_cast<std::size_t>(m)];
     double we = 0, wv = 0, wv_e = 0;
     const bool count = (v.n == static_cast<int>(w.e.size()));
@@ -218,10 +218,10 @@ static void test_peaks(const data::Material<real_t>* mats, em::HadronLambdaTable
     }
     const int row = em::hadron_peak_row(p);
     if (row >= 0) {
-      const em::HadXsPeaks<real_t>& h = (sub == 111) ? t.elastic[row] : t.inelastic[row];
-      sh = h.shape;
-      const auto& k = h.peaks[m];
-      const double got[6] = {k.e1peak, k.e1deep, k.e2peak, k.e2deep, k.e3peak, h.epeak[m]};
+      const em::HadXsPeaks<real_t>& h = (sub == 111) ? t.row(m).elastic[row] : t.row(m).inelastic[row];
+      sh = (sub == 111) ? t.elastic_shape[row] : t.inelastic_shape[row];
+      const auto& k = h.peaks;
+      const double got[6] = {k.e1peak, k.e1deep, k.e2peak, k.e2deep, k.e3peak, h.epeak};
       for (int j = 0; j < 6; ++j) {
         const bool used = (sh == em::XsShape::kTwoPeaks) ? (j < 5) : (j == 5);
         if (!used) { continue; }
@@ -252,7 +252,7 @@ static void test_peaks(const data::Material<real_t>* mats, em::HadronLambdaTable
 /// Geant4 stored beside its lambda tables. Until P52 the port did not join the two ionisation models
 /// (`FillDEDXVector`'s `1 + del/e`) and the first node above a hand-over was up to 1.6% off.
 static void test_ranges(const std::string& dir, const data::Material<real_t>* mats) {
-  auto t = std::make_unique<em::HadronRangeTable<real_t>>();
+  data::HostTable<em::HadronRangeTable<real_t>> t(data::kNumMaterials);
   std::vector<real_t> cuts;
   for (int m = 0; m < data::kNumMaterials; ++m) { cuts.push_back(mats[m].cut_electron); }
   static em::ShellTables<real_t> shell;
@@ -275,7 +275,7 @@ static void test_ranges(const std::string& dir, const data::Material<real_t>* ma
       const bool count = gd.e.size() == static_cast<std::size_t>(em::kHadronRangeBins)
                          && gr.e.size() == gd.e.size();
       for (std::size_t j = 0; count && j < gd.e.size(); ++j) {
-        const double a = t->dedx[s][m][j] / gd.v[j] - 1.0, b = t->range[s][m][j] / gr.v[j] - 1.0;
+        const double a = t->row(m).dedx[s][j] / gd.v[j] - 1.0, b = t->row(m).range[s][j] / gr.v[j] - 1.0;
         if (std::fabs(a) > std::fabs(wd)) { wd = a; ed = gd.e[j]; }
         if (std::fabs(b) > std::fabs(wr)) { wr = b; er = gd.e[j]; }
       }
@@ -293,7 +293,8 @@ int main(int argc, char** argv) {
   const std::string dir = (argc >= 2) ? argv[1] : "ref/oracle/g4tables";
   data::Material<real_t> mats[data::kNumMaterials];
   data::build_b1_materials<real_t>(mats);
-  static em::HadronLambdaTables<real_t> t;
+  static data::HostTable<em::HadronLambdaTables<real_t>> t_rows(data::kNumMaterials);
+  em::HadronLambdaTables<real_t>& t = *t_rows;
   const real_t range_cut = 0.7;
   if (!em::build_hadron_lambda_tables<real_t>(mats, data::kNumMaterials, t)) {
     std::printf("FAIL: build\n");
@@ -304,7 +305,7 @@ int main(int argc, char** argv) {
                                            "muIoni.mu-", "ionIoni.alpha", "ionIoni.GenericIon"};
   for (int r = 0; r < em::kNumHadIoniRows; ++r) {
     const ParticleType p = em::hadron_ioni_row_species(r);
-    compare(dir, ioni[r], t.ioni[r], true,
+    compare(dir, ioni[r], [&](int m) -> const auto& { return t.row(m).ioni[r]; }, true,
             // 3e-9 is the bone cut's last printed digit; the alpha's HeEffChargeSquare in air, at the
             // nodes below 8 MeV, is 6e-7 off (not traced: a millionth of that rate).
             (p == ParticleType::kAlpha) ? 1e-6 : 3e-9, [&](int m, double e) {
@@ -317,22 +318,22 @@ int main(int argc, char** argv) {
                                            "CoulombScat.pi+", "CoulombScat.kaon+", "CoulombScat.mu+"};
   for (int r = 0; r < em::kNumHadCoulRows; ++r) {
     const ParticleType p = em::hadron_coul_row_species(r);
-    compare(dir, coul[r], t.coul[r], false, 2e-9, [&](int m, double e) {
+    compare(dir, coul[r], [&](int m) -> const auto& { return t.row(m).coul[r]; }, false, 2e-9, [&](int m, double e) {
       return em::coulomb_xs_per_volume<real_t>(mats[m], p, e, em::coulomb_secondary_cut(range_cut),
                                                -1.0, -1.0);
     });
   }
-  compare(dir, "muBrems.mu+", t.rad_brem[0], false, 2e-9, [&](int m, double e) {
+  compare(dir, "muBrems.mu+", [&](int m) -> const auto& { return t.row(m).rad_brem[0]; }, false, 2e-9, [&](int m, double e) {
     return em::mu_brem_xs<real_t>(mats[m], ParticleType::kMuonPlus, e, mats[m].cut_gamma);
   });
-  compare(dir, "muPairProd.mu+", t.rad_pair[0], false, 2e-9, [&](int m, double e) {
+  compare(dir, "muPairProd.mu+", [&](int m) -> const auto& { return t.row(m).rad_pair[0]; }, false, 2e-9, [&](int m, double e) {
     return em::mu_pair_xs<real_t>(mats[m], ParticleType::kMuonPlus, e, mats[m].cut_positron);
   });
   for (int r = 0; r < em::kNumHadIoniRows; ++r) {
     std::printf("%-20s shape %d, peak MeV:", ioni[r], static_cast<int>(t.ioni_shape[r]));
     for (int m = 0; m < data::kNumMaterials; ++m) {
-      if (t.ioni_epeak[r][m] >= DBL_MAX) { std::printf(" none"); }
-      else { std::printf(" %.6g", t.ioni_epeak[r][m]); }
+      if (t.row(m).ioni_epeak[r] >= DBL_MAX) { std::printf(" none"); }
+      else { std::printf(" %.6g", t.row(m).ioni_epeak[r]); }
     }
     std::printf("\n");
   }
@@ -346,10 +347,10 @@ int main(int argc, char** argv) {
             {"proton", ParticleType::kProton},   {"anti_proton", ParticleType::kAntiProton}};
         const auto p = types.find(particle);
         if (p == types.end()) { return -1.0; }
-        const auto& v = proc == "CoulombScat"  ? t.coul[em::hadron_coul_row(p->second)][m]
-                        : proc == "muBrems" || proc == "hBrems"       ? t.rad_brem[em::radiative_row(p->second)][m]
-                        : proc == "muPairProd" || proc == "hPairProd" ? t.rad_pair[em::radiative_row(p->second)][m]
-                                               : t.ioni[em::hadron_ioni_row(p->second)][m];
+        const auto& v = proc == "CoulombScat"  ? t.row(m).coul[em::hadron_coul_row(p->second)]
+                        : proc == "muBrems" || proc == "hBrems"       ? t.row(m).rad_brem[em::radiative_row(p->second)]
+                        : proc == "muPairProd" || proc == "hPairProd" ? t.row(m).rad_pair[em::radiative_row(p->second)]
+                                               : t.row(m).ioni[em::hadron_ioni_row(p->second)];
         return v.value(e, std::log(e));
       });
   test_cache();

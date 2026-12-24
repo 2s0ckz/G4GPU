@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "geometry/bvh_build.hh"
+#include "render/float_geometry.cuh"
 #include "render/renderer.cuh"
 
 using namespace g4gpu;
@@ -45,11 +46,13 @@ struct Scene {
     g.volumes = volumes.data();
     g.n_volumes = static_cast<int>(volumes.size());
     g.world = 0;
-    g.voxels.material = cells.empty() ? nullptr : cells.data();
-    g.voxels.count = static_cast<int>(cells.size());
-    g.voxels.cls = cls.empty() ? nullptr : cls.data();
-    g.voxels.class_layer = class_layer.empty() ? nullptr : class_layer.data();
-    g.voxels.class_absent = any_absent ? absent.data() : nullptr;
+    geom::VoxelStore<double> v{};  // as the engine has it, and the picture gets it the way the viewer does
+    v.material = cells.empty() ? nullptr : cells.data();
+    v.count = static_cast<int>(cells.size());
+    v.cls = cls.empty() ? nullptr : cls.data();
+    v.class_layer = class_layer.empty() ? nullptr : class_layer.data();
+    v.class_absent = any_absent ? absent.data() : nullptr;
+    g.voxels = vis::ConvertToFloat(v);
     return g;
   }
 };

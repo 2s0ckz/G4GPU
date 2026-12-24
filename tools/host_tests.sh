@@ -10,8 +10,9 @@
 # TESTS that launch a kernel, test_decay and test_rng_layout: build_one_test.bat builds those, under the compile lock.
 #
 # -nvcc runs nothing. A test of the TESTS lines is compiled by tools\build_tests.ps1 itself, with the build's own flags (PTX, no ptxas): with
-# this script's own sm_70 it passed two that the build's compute_52 refused (gate ba88, V946). A card test goes to PTX here and no further,
-# for sm_70, which is not the build's command: that one takes ptxas. nvcc instantiates what cl leaves alone:
+# this script's own sm_70 it passed two that the build's compute_52 refused (gate ba88, V946). One of TESTS_GPU goes there too, with the build's
+# flags for the same cards and PTX in the place of ptxas's code (-Mode front). The tests of build_extras.bat that have recipes of their own go to PTX for
+# sm_70 alone, which is not the build's command. nvcc instantiates what cl leaves alone:
 # two tests that passed here did not compile in build_all
 # (docs/RISK.md V1125). Card tests can be named as well. Under 12 GB of free memory it waits too; two at a time are enough.
 #
@@ -37,15 +38,16 @@ cat > "$HT_OUT/shim.h" <<'H'
 template <typename T, typename V> inline T atomicAdd(T* p, V v) { const T o = *p; *p = T(*p + v); return o; }
 // core/stop.cuh has it for nvcc alone; host/pe_upload.cuh names it, and a test that reads the engine's header reads that.
 #include <cstdlib>
-namespace g4gpu { [[noreturn]] inline void exit_after_cuda_error(int code, const char* = "") { std::exit(code); } }
+namespace g4gpu { template <typename... Why> [[noreturn]] inline void exit_after_cuda_error(int code, Why...) { std::exit(code); } }
 H
 one() {
   local t=$1 w o rc; w=$(cygpath -w "$HT_TREE"); o=$(cygpath -w "$HT_OUT")
   while grep -qs TIMING "$HT_ROOT"/out/gpu.lock "$HT_ROOT"/out/ptxas.lock; do sleep 10; done
   while [ "$(powershell -NoProfile -c '[int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1MB)' | tr -d '\r')" -lt 12 ]; do sleep 10; done
-  if [ -n "$HT_NVCC" ] && [[ " $HT_PLAIN " == *" $t "* ]]; then
+  local k=; [[ " $HT_PLAIN " == *" $t "* ]] && k=Plain; [[ " $HT_CARD " == *" $t "* ]] && k=Gpu
+  if [ -n "$HT_NVCC" ] && [ -n "$k" ]; then
     { echo "@echo off"; echo "set VSCMD_SKIP_SENDTELEMETRY=1"; echo "call \"$w\\setupenv.bat\" >nul"; echo "cd /d \"$w\""
-      echo "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build_tests.ps1 -Root \"$w\" -Plain $t -Mode build -Jobs 1"; } | sed 's/$/\r/' > "$HT_OUT/$t.nvcc.bat"
+      echo "powershell -NoProfile -ExecutionPolicy Bypass -File tools\\build_tests.ps1 -Root \"$w\" -$k $t -Arch \"%G4GPU_ARCH%\" -Mode front -Jobs 1"; } | sed 's/$/\r/' > "$HT_OUT/$t.nvcc.bat"
     cmd //c "$o\\$t.nvcc.bat" > "$HT_OUT/$t.nvcc.log" 2>&1; rc=$?
     echo "$t $rc" >> "$HT_RES"
     [ $rc = 0 ] || echo "$t does not compile in tools/build_tests.ps1: $(grep -m1 -a error "$HT_OUT/$t.nvcc.log" | cut -c1-200)"; return
@@ -67,6 +69,7 @@ one() {
   [ $rc = 0 ] || echo "$t exit $rc: $(grep -m1 -a FAIL "$HT_OUT/$t.log" | cut -c1-200)"
 }
 export -f one
+export HT_CARD=$(tr -d '\r' < build_all.bat | sed -n 's/^set TESTS_GPU=//p')
 export HT_PLAIN=$(tr -d '\r' < build_all.bat | sed -n 's/^set TESTS=\(test_.*\)/\1/p' | tr '\n' ' ')$(tr -d '\r' < build_extras.bat | sed -n 's/^set TESTS=\(test_.*\)/\1/p' | tr '\n' ' ')
 L=$*; [ -n "$L" ] || L=$(tr -d '\r' < build_all.bat | sed -n 's/^set TESTS=\(test_.*\)/\1/p' | tr ' ' '\n' | grep '^test_' | grep -vx "$([ -n "$HT_NVCC" ] || echo 'test_decay\|test_rng_layout')")
 printf '%s\n' $L | xargs -P "$J" -I{} bash -c 'one {}'

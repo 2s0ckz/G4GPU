@@ -79,6 +79,15 @@ int main() {
     }
     if (!bad.empty()) { ++wrong; std::printf("  FAIL: %s:%s\n", name.c_str(), bad.c_str()); }
   }
+  // A scene of more materials than the 32 it could have until V1139: every volume names its own.
+  {
+    const G4Material* some[4] = {make()[0], make()[1], make()[2], make()[3]};
+    data::MaterialTable<double> t;
+    int off = 0;
+    for (int i = 0; i < 300; ++i) { off += some[i % 4]->Build(t, 0.7) != i; }
+    for (int i = 0; i < t.count; ++i) { off += std::fabs(t[i].density * (g / cm3) / some[i % 4]->GetDensity() - 1) > 1e-14; }
+    if (t.count != 300 || off != 0) { ++wrong; std::printf("  FAIL: 300 materials: %d in the table, %d not where they belong\n", t.count, off); }
+  }
   // 25 materials, the masses and 114 units: a file that was not found or was cut short is no pass.
   if (lines != 140) { ++wrong; std::printf("  FAIL: %d lines of Geant4's instead of 140\n", lines); }
   std::printf("test_own_materials: %d lines, %d wrong, the others within %.1e: %s\n", lines, wrong, worst, wrong == 0 ? "OK" : "FAILED");

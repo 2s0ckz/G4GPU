@@ -35,8 +35,10 @@
 // keyed only on the run's seed, two runs of the same size were *identical*, and accumulating
 // them multiplied one run's result instead of reducing its variance.
 #pragma once
+#include <cmath>
 #include <cstdio>
 #include <random>
+#include "core/rand_gauss_q.cuh"
 #include "g4/G4Types.hh"
 
 namespace CLHEP {
@@ -120,8 +122,55 @@ class HepRandom {
   }
 };
 
+/// CLHEP's distributions, number for number: each takes from the engine as many numbers as there and makes the same of them.
+class RandFlat {
+ public:
+  static double shoot() { return HepRandom::flat(); }
+  static double shoot(double width) { return width * shoot(); }
+  static double shoot(double a, double b) { return (b - a) * shoot() + a; }
+  static long shootInt(long n) { return static_cast<long>(shoot() * static_cast<double>(n)); }
+  static long shootInt(long a, long n) { return static_cast<long>(shoot() * static_cast<double>(n - a)) + a; }
+};
+class RandExponential {
+ public:
+  static double shoot() { return -std::log(HepRandom::flat()); }
+  static double shoot(double mean) { return -std::log(HepRandom::flat()) * mean; }
+};
+/// G4RandGauss: one number each, and the answer has the precision of a float.
+class RandGaussQ {
+ public:
+  static double shoot() { return g4gpu::rand_gauss_q_transform(HepRandom::flat()); }
+  static double shoot(double mean, double std_dev) { return shoot() * std_dev + mean; }
+};
+/// The polar method. It keeps every second value for the next call, also over a new seed.
+class RandGauss {
+ public:
+  static double shoot() {
+    static double kept = 0;
+    static bool have = false;
+    if (have) {
+      have = false;
+      return kept;
+    }
+    double v1, v2, r;
+    do {
+      v1 = 2.0 * HepRandom::flat() - 1.0;
+      v2 = 2.0 * HepRandom::flat() - 1.0;
+      r = v1 * v1 + v2 * v2;
+    } while (r > 1.0);
+    const double fac = std::sqrt(-2.0 * std::log(r) / r);
+    kept = v1 * fac;
+    have = true;
+    return v2 * fac;
+  }
+  static double shoot(double mean, double std_dev) { return shoot() * std_dev + mean; }
+};
+
 }  // namespace CLHEP
 
+using G4RandFlat = CLHEP::RandFlat;
+using G4RandExponential = CLHEP::RandExponential;
+using G4RandGauss = CLHEP::RandGaussQ;
 using G4Random = CLHEP::HepRandom;
 
 inline G4double G4UniformRand() { return CLHEP::HepRandom::flat(); }

@@ -16,6 +16,7 @@
 #include "core/stop.cuh"
 #include "data/brems_data.cuh"
 #include "data/materials.cuh"
+#include "host/pe_upload.cuh"  // upload_rows
 #include "physics/em/lepton_lambda.cuh"
 
 namespace g4gpu::host {
@@ -43,21 +44,16 @@ inline em::LeptonLambdaTables<real_t>* upload_lepton_lambda(const std::string& s
     std::printf("FATAL: e+- lambda tables: no Seltzer-Berger tables in %s\n", sb_dir.c_str());
     ::g4gpu::seats::leave(1);
   }
-  static em::LeptonLambdaTables<real_t> h{};
+  data::HostTable<em::LeptonLambdaTables<real_t>> h(n_materials);
   if (!em::build_lepton_lambda_tables<real_t>(h_mats, n_materials, h_sb, h)) {
     std::printf("FATAL: e+- lambda tables could not be built\n");
     ::g4gpu::seats::leave(1);
   }
-  em::LeptonLambdaTables<real_t>* d = nullptr;
-  if (cudaMalloc(&d, sizeof(h)) != cudaSuccess
-      || cudaMemcpy(d, &h, sizeof(h), cudaMemcpyHostToDevice) != cudaSuccess) {
-    std::printf("FATAL: e+- lambda tables: device upload of %zu bytes failed\n", sizeof(h));
-    ::g4gpu::exit_after_cuda_error(1);
-  }
+  em::LeptonLambdaTables<real_t>* d = upload_rows(h, "e+- lambda");
   std::printf("e+- integral approach: eIoni, eBrem and CoulombScat lambda tables for %d materials (%zu kB), "
               "e- eIoni type %d, eBrem type %d\n",
-              n_materials, sizeof(h) / 1024, static_cast<int>(h.ioni_type[0]),
-              static_cast<int>(h.brem_type[0]));
+              n_materials, h.bytes() / 1024, static_cast<int>(h->ioni_type[0]),
+              static_cast<int>(h->brem_type[0]));
   return d;
 }
 #endif

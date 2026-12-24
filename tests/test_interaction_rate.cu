@@ -196,15 +196,15 @@ int main() {
 
   const int zs[3] = {1, 8, 82};
   auto sb = std::make_unique<data::SBTableSet<real_t>>();
-  auto bt = std::make_unique<data::BremsTable<real_t>>();
-  auto rt = std::make_unique<em::RangeTable<real_t>>();
-  auto urban = std::make_unique<em::UrbanTable<real_t>>();
-  auto wv = std::make_unique<em::WentzelLeptonTable<real_t>>();
-  auto llt = std::make_unique<em::LeptonLambdaTables<real_t>>();
-  auto elements = std::make_unique<em::EmElementSelectors<real_t>>();
+  data::HostTable<data::BremsTable<real_t>> bt(kMats);
+  data::HostTable<em::RangeTable<real_t>> rt(kMats);
+  data::HostTable<em::UrbanTable<real_t>> urban(kMats);
+  data::HostTable<em::WentzelLeptonTable<real_t>> wv(kMats);
+  data::HostTable<em::LeptonLambdaTables<real_t>> llt(kMats);
+  data::HostTable<em::EmElementSelectors<real_t>> elements(kMats);
   auto shell = std::make_unique<em::ShellTables<real_t>>();
-  auto hrt = std::make_unique<em::HadronRangeTable<real_t>>();
-  auto hlt = std::make_unique<em::HadronLambdaTables<real_t>>();
+  data::HostTable<em::HadronRangeTable<real_t>> hrt(kMats);
+  data::HostTable<em::HadronLambdaTables<real_t>> hlt(kMats);
   auto had_ = std::make_unique<Hadronic>();
   real_t cuts[kMats];
   for (int i = 0; i < kMats; ++i) { cuts[i] = mats[i].cut_electron; }

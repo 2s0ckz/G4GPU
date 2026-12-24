@@ -39,6 +39,7 @@
 #include "core/units.cuh"
 #include "core/vec3.cuh"
 #include "data/g4spline.hh"
+#include "data/material_rows.cuh"
 #include "data/materials.cuh"
 #include "physics/em/urban_msc.cuh"   // kFacRange, kFacSafety
 #include "data/mott.hh"
@@ -91,7 +92,7 @@ namespace g4gpu::em {
 // Passing the production cut here instead adds the electron term to lambda_eff and lengthens
 // every step limit; `tests/test_electron_hi.cu` measures what that is worth.
 //
-// Hadrons and muons have the same table on their own window, 0.1 keV to 100 TeV (`WentzelHadronTable` below). Until
+// Hadrons and muons have the same table on their own window, 0.1 keV to 100 TeV (`hadron_e2xs` below). Until
 // V1056 the port called `wentzel_lambda` with the production cut for them, which is neither of the two.
 
 /// A hadron or a muon asks for its transport mean free path and the scene has no table. The run stops; the old
@@ -124,47 +125,7 @@ __host__ __device__ constexpr int wv_hadron_row(ParticleType t) {
 /// `G4VMscModel::xSectionTable` of the WentzelVI models of mu+-, pi+-, K+-, p and pbar: E^2 times the transport cross
 /// section per volume at a cut of ZERO, splined. A table is built for the first particle of a process only - pi+ for
 /// both pions - and this cross section does not know the sign, so a row of its own is the same numbers.
-template <typename real_t>
-struct WentzelHadronTable {
-  real_t energy[kWvHadronBins];
-  real_t e2xs[kWvHadronRows][data::kMaxMaterials][kWvHadronBins];
-  real_t e2xs_d2[kWvHadronRows][data::kMaxMaterials][kWvHadronBins];
-
-  /// `G4VMscModel::GetTransportMeanFreePath`, mm.
-  __host__ __device__ real_t lambda_at(ParticleType type, int material, real_t kinetic) const {
-    const int p = wv_hadron_row(type);
-    if (p < 0) { wentzel_table_missing(); }
-    const real_t v = data::spline_value<real_t>(energy, e2xs[p][material], e2xs_d2[p][material], kWvHadronBins, kinetic);
-    const real_t x = v / (kinetic * kinetic);
-    return (x > real_t(0)) ? real_t(1) / x : real_t(1e30);
-  }
-};
-
-template <typename real_t>
-__host__ inline void build_wentzel_hadron_table(const data::Material<real_t>* mats, int n_materials,
-                                                WentzelHadronTable<real_t>& t) {
-  std::vector<double> x(kWvHadronBins), y(kWvHadronBins), d2(kWvHadronBins);
-  const double inv_dbin = (kWvHadronBins - 1) / std::log(kWvHadronEMax / kWvHadronEMin);
-  for (int b = 0; b < kWvHadronBins; ++b) { x[b] = kWvHadronEMin * std::exp(b / inv_dbin); }
-  x[kWvHadronBins - 1] = kWvHadronEMax;
-  for (int b = 0; b < kWvHadronBins; ++b) { t.energy[b] = static_cast<real_t>(x[b]); }
-  for (int p = 0; p < kWvHadronRows; ++p) {
-    const ParticleType type = kWvHadronType[p];
-    const ParticleDef<real_t> pd = particle_def<real_t>(type);
-    for (int m = 0; m < n_materials; ++m) {
-      for (int b = 0; b < kWvHadronBins; ++b) {
-        y[b] = x[b] * x[b]
-               * static_cast<double>(
-                   wentzel_transport_xs(mats[m], type, pd, t.energy[b], real_t(0), real_t(-1)));
-      }
-      data::fill_second_derivatives(x.data(), y.data(), kWvHadronBins, d2.data());
-      for (int b = 0; b < kWvHadronBins; ++b) {
-        t.e2xs[p][m][b] = static_cast<real_t>(y[b]);
-        t.e2xs_d2[p][m][b] = static_cast<real_t>(d2[b]);
-      }
-    }
-  }
-}
+/// They stand in the table of e- and e+ below, so that one pointer of the scene carries both.
 
 /// Forty-three nodes from `G4EmParameters::MscEnergyLimit()` to `MaxKinEnergy`.
 constexpr int kWvLeptonBins = 43;
@@ -172,24 +133,39 @@ constexpr double kWvLeptonEMin = 1e2;   ///< MeV - MscEnergyLimit(), the Urban/W
 constexpr double kWvLeptonEMax = 1e8;   ///< MeV - G4EmParameters::MaxKinEnergy
 constexpr int kWvLeptonBinsPerDecade = 7;
 
-/// `G4VMscModel::xSectionTable` for the e+- WentzelVI model, one row per species and material.
+/// `G4VMscModel::xSectionTable` of the WentzelVI models in one material.
 template <typename real_t>
-struct WentzelLeptonTable {
+struct WentzelRow {
+  /// E^2 * transport cross section per volume, MeV^2/mm, of e- and e+. See the header block.
+  real_t e2xs[2][kWvLeptonBins];
+  real_t e2xs_d2[2][kWvLeptonBins];
+  real_t hadron_e2xs[kWvHadronRows][kWvHadronBins];  ///< of the species of `kWvHadronType`
+  real_t hadron_e2xs_d2[kWvHadronRows][kWvHadronBins];
+};
+
+template <typename real_t>
+struct WentzelLeptonTable : data::MaterialRows<WentzelLeptonTable<real_t>, WentzelRow<real_t>> {
   real_t e_min, e_max;  ///< MeV
-  int n_materials = data::kNumMaterials;
+  int n_materials = 0;
   real_t energy[kWvLeptonBins];
-  /// E^2 * transport cross section per volume, MeV^2/mm. See the header block.
-  real_t e2xs[2][data::kMaxMaterials][kWvLeptonBins];
-  real_t e2xs_d2[2][data::kMaxMaterials][kWvLeptonBins];
-  /// The other WentzelVI models' tables. Here and not beside it, so that one pointer of the scene carries both.
-  WentzelHadronTable<real_t> hadron;
+  real_t hadron_energy[kWvHadronBins];
+
+  /// `G4VMscModel::GetTransportMeanFreePath` of a hadron or a muon, mm.
+  __host__ __device__ real_t hadron_lambda_at(ParticleType type, int material, real_t kinetic) const {
+    const int p = wv_hadron_row(type);
+    if (p < 0) { wentzel_table_missing(); }
+    const WentzelRow<real_t>& w = this->row(material);
+    const real_t v = data::spline_value<real_t>(hadron_energy, w.hadron_e2xs[p], w.hadron_e2xs_d2[p], kWvHadronBins, kinetic);
+    const real_t x = v / (kinetic * kinetic);
+    return (x > real_t(0)) ? real_t(1) / x : real_t(1e30);
+  }
 
   /// `G4VMscModel::GetTransportMeanFreePath`, mm. Returns a huge length where the cross
   /// section is zero, which is Geant4's `DBL_MAX`.
   __host__ __device__ real_t lambda_at(int material, bool pos, real_t kinetic) const {
     const int p = pos ? 1 : 0;
-    const real_t v = data::spline_value<real_t>(energy, e2xs[p][material],
-                                                e2xs_d2[p][material], kWvLeptonBins, kinetic);
+    const WentzelRow<real_t>& w = this->row(material);
+    const real_t v = data::spline_value<real_t>(energy, w.e2xs[p], w.e2xs_d2[p], kWvLeptonBins, kinetic);
     const real_t x = v / (kinetic * kinetic);
     return (x > real_t(0)) ? real_t(1) / x : real_t(1e30);
   }
@@ -202,23 +178,44 @@ __host__ inline void build_wentzel_lepton_table(const data::Material<real_t>* ma
                                                 WentzelLeptonTable<real_t>& t) {
   t.e_min = real_t(kWvLeptonEMin);
   t.e_max = real_t(kWvLeptonEMax);
+  t.need(n_materials, "the WentzelVI tables");
   t.n_materials = n_materials;
-  build_wentzel_hadron_table(mats, n_materials, t.hadron);
+  std::vector<double> hx(kWvHadronBins);
+  const double inv_dbin = (kWvHadronBins - 1) / std::log(kWvHadronEMax / kWvHadronEMin);
+  for (int b = 0; b < kWvHadronBins; ++b) { hx[b] = kWvHadronEMin * std::exp(b / inv_dbin); }
+  hx[kWvHadronBins - 1] = kWvHadronEMax;
+  for (int b = 0; b < kWvHadronBins; ++b) { t.hadron_energy[b] = static_cast<real_t>(hx[b]); }
   for (int b = 0; b < kWvLeptonBins; ++b) {
     t.energy[b] =
         static_cast<real_t>(kWvLeptonEMin * std::pow(10.0, double(b) / kWvLeptonBinsPerDecade));
   }
 
-  std::vector<double> x(kWvLeptonBins), y(kWvLeptonBins), d2(kWvLeptonBins);
+  std::vector<double> x(kWvLeptonBins);
   for (int b = 0; b < kWvLeptonBins; ++b) { x[b] = static_cast<double>(t.energy[b]); }
 
   // MscThetaLimit() is pi in option0, so cosThetaLimit is -1 - the same constant
   // `step_lepton` and `step_hadron` pass. The cut is zero; see the header block.
   constexpr real_t kCosThetaLim = real_t(-1);
-  for (int p = 0; p < 2; ++p) {
-    const ParticleType type = (p == 1) ? ParticleType::kPositron : ParticleType::kElectron;
-    const ParticleDef<real_t> pd = particle_def<real_t>(type);
-    for (int m = 0; m < n_materials; ++m) {
+  data::for_each_material(n_materials, [&](int m) {
+    WentzelRow<real_t>& w = t.row(m);
+    std::vector<double> y(kWvHadronBins), d2(kWvHadronBins);
+    for (int p = 0; p < kWvHadronRows; ++p) {
+      const ParticleType type = kWvHadronType[p];
+      const ParticleDef<real_t> pd = particle_def<real_t>(type);
+      for (int b = 0; b < kWvHadronBins; ++b) {
+        y[b] = hx[b] * hx[b]
+               * static_cast<double>(
+                   wentzel_transport_xs(mats[m], type, pd, t.hadron_energy[b], real_t(0), real_t(-1)));
+      }
+      data::fill_second_derivatives(hx.data(), y.data(), kWvHadronBins, d2.data());
+      for (int b = 0; b < kWvHadronBins; ++b) {
+        w.hadron_e2xs[p][b] = static_cast<real_t>(y[b]);
+        w.hadron_e2xs_d2[p][b] = static_cast<real_t>(d2[b]);
+      }
+    }
+    for (int p = 0; p < 2; ++p) {
+      const ParticleType type = (p == 1) ? ParticleType::kPositron : ParticleType::kElectron;
+      const ParticleDef<real_t> pd = particle_def<real_t>(type);
       for (int b = 0; b < kWvLeptonBins; ++b) {
         const real_t e = t.energy[b];
         const real_t xs =
@@ -227,11 +224,12 @@ __host__ inline void build_wentzel_lepton_table(const data::Material<real_t>* ma
       }
       data::fill_second_derivatives(x.data(), y.data(), kWvLeptonBins, d2.data());
       for (int b = 0; b < kWvLeptonBins; ++b) {
-        t.e2xs[p][m][b] = static_cast<real_t>(y[b]);
-        t.e2xs_d2[p][m][b] = static_cast<real_t>(d2[b]);
+        w.e2xs[p][b] = static_cast<real_t>(y[b]);
+        w.e2xs_d2[p][b] = static_cast<real_t>(d2[b]);
       }
     }
-  }
+    return true;
+  });
 }
 
 // ---------------------------------------------------------------- model constants

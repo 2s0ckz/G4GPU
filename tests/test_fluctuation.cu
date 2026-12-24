@@ -42,7 +42,8 @@ int main() {
   data::build_b1_materials<real_t>(mats);
   static em::ShellTables<real_t> shell;
   em::build_shell_tables(shell);
-  static em::HadronRangeTable<real_t> table;
+  static data::HostTable<em::HadronRangeTable<real_t>> table_rows(data::kNumMaterials);
+  em::HadronRangeTable<real_t>& table = *table_rows;
   real_t cuts[data::kNumMaterials];
   for (int i = 0; i < data::kNumMaterials; ++i) { cuts[i] = mats[i].cut_electron; }
   em::build_hadron_range_table<real_t>(mats, cuts, table, &shell);
