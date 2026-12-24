@@ -465,6 +465,16 @@ std::size_t TransportEngine<real_t, StepHook>::InteractionStackBytes(std::size_t
 }
 
 template <typename real_t, typename StepHook>
+std::size_t TransportEngine<real_t, StepHook>::StackRaiseBytes() {
+  std::size_t have = 0;
+  cudaDeviceGetLimit(&have, cudaLimitStackSize);
+  const std::size_t want = InteractionStackBytes(nullptr);
+  const cudaDeviceProp& p = host::select_device().prop;
+  return (want > have ? want - have : 0) * static_cast<std::size_t>(p.multiProcessorCount)
+         * static_cast<std::size_t>(p.maxThreadsPerMultiProcessor);
+}
+
+template <typename real_t, typename StepHook>
 void TransportEngine<real_t, StepHook>::RaiseStackForInteractions() {
   if (stack_raised_) { return; }
   stack_raised_ = true;
@@ -920,13 +930,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
       // the run ended there. A run that never meets a hadron leaves that memory unused, which costs it nothing:
       // it keeps to its working set (seat_rules.hh).
       if (seats_selected()) {
-        std::size_t have = 0;
-        cudaDeviceGetLimit(&have, cudaLimitStackSize);
-        const std::size_t want = InteractionStackBytes(nullptr);
-        const host::SelectedDevice& dev = host::select_device();
-        const std::size_t stack =
-            (want > have ? want - have : 0) * static_cast<std::size_t>(dev.prop.multiProcessorCount)
-            * static_cast<std::size_t>(dev.prop.maxThreadsPerMultiProcessor);
+        const std::size_t stack = StackRaiseBytes();
         if (mem_err != cudaSuccess || free_b <= stack) {
           std::printf("\nFATAL: %.2f GB of the card is free, and the interaction kernels' stack alone takes %.2f GB.\n",
                       double(free_b) / 1073741824.0, double(stack) / 1073741824.0);
@@ -2039,7 +2043,16 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
                                     + sizeof(Primary<real_t>);
       size_t wf = 0, wt = 0;
       cudaMemGetInfo(&wf, &wt);
-      const std::size_t budget = std::min<std::size_t>(std::size_t(256) << 20, wf / 8);
+      std::size_t budget = std::min<std::size_t>(std::size_t(256) << 20, wf / 8);
+      // AND NOT WHAT THE INTERACTION KERNELS' STACK WILL NEED (P49). The first hadron of the run raises it, after
+      // this allocation, and a raise that does not fit ends the run: in sixteen of P59's rows it was 2 to 30 MB
+      // short of 1.875 GB beside a window of 256 MB. The pending queue below comes out of the same memory. A
+      // narrower window only refills more often; where the stack would not fit without a window either, nothing
+      // changes.
+      const std::size_t later = StackRaiseBytes()
+                                + sizeof(had::PendingInteraction<real_t>) * static_cast<std::size_t>(kPendingCap)
+                                + (std::size_t(16) << 20);
+      if (wf > later) { budget = std::min(budget, wf - later); }
       const long long fit = static_cast<long long>(budget / per_event);
       const long long want = std::min<long long>(n_events, std::max<long long>(fit, batch_));
       if (want > batch_) {

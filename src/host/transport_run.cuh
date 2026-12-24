@@ -802,6 +802,8 @@ class TransportEngine {
   void RaiseStackForInteractions();
   /// The stack a thread the interaction kernels need, read off them; `frame` takes the largest frame.
   std::size_t InteractionStackBytes(std::size_t* frame);
+  /// Device bytes the raise will take, 0 once it is done.
+  std::size_t StackRaiseBytes();
   void WireLaunch(had::HadronicWiring<real_t>& had_wiring, EmitterBooks& books, double* carried);
   void LendSeats(SeatEngine<real_t, StepHook>* e, double* score, double* carried, int stride,
                  unsigned int seed);

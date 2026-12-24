@@ -10,6 +10,7 @@
 // unique within a buffer and the iteration disambiguates reuse across ping-pongs. That
 // gives every track a fresh independent stream each step for the cost of one int.
 #pragma once
+#include <cstddef>
 #include <cuda_runtime.h>
 
 #include "core/particle.cuh"
@@ -1142,6 +1143,10 @@ struct EmitterBooks {
     }
   }
 };
+/// It is an argument of every stepping and interaction kernel: units of different age may only be linked while it keeps
+/// its size and the places of what they read.
+static_assert(sizeof(EmitterBooks) == 48 && offsetof(EmitterBooks, refuse_strange) == 40
+              && offsetof(EmitterBooks, non_ionizing_rows) == 44);
 
 /// Adapter giving the physics models the push() signature they already expect.
 ///
