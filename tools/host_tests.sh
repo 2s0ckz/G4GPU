@@ -1,19 +1,24 @@
 #!/bin/bash
-# host_tests.sh [-j jobs] [test_name...]: builds and runs the host tests of build_all.bat's TESTS line, or the ones named, with
+# host_tests.sh [-j jobs] [-nvcc] [test_name...]: builds and runs the host tests of build_all.bat's TESTS line, or the ones named, with
 # MSVC alone - no cicc, no ptxas, no card, no compile lock. Run it after every change of physics, before the change is handed on
 # (docs/RISK.md V1066: three tests still held the port to a number that had been corrected, and nobody had run them).
 #
 # The tests run in this tree: oracles that are missing here or newer in the main checkout are copied from it first (400 MB), so a
 # recorder's new table has to be there as well before others can use it (cp ref/oracle/x.csv <main>/ref/oracle/).
 #
-# What it cannot see: errors in the device half of a function (`#ifdef __CUDA_ARCH__`), anything of TESTS_GPU, and the two of
+# What it cannot see: errors in the device half of a function (`#ifdef __CUDA_ARCH__`) - see -nvcc -, anything of TESTS_GPU, and the two of
 # TESTS that launch a kernel, test_decay and test_rng_layout: build_one_test.bat builds those, under the compile lock.
+#
+# -nvcc builds nothing and runs nothing: it takes each test through nvcc to PTX, which is all it does for the card before
+# ptxas. nvcc instantiates what cl leaves alone: two tests that passed here did not compile in build_all
+# (docs/RISK.md V1125). Card tests can be named as well. Under 12 GB of free memory it waits too; two at a time are enough.
 #
 # Output: one line per test that does not pass, then the count; every log in out/host_tests. Exit 0 if all pass.
 # Under a TIMING lock it waits before each test. Under 12 GB of free memory it waits before each compile.
 cd "$(dirname "$0")/.." || exit 2
 export HT_TREE=$PWD HT_OUT=$PWD/out/host_tests HT_ROOT=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
-J=4; [ "$1" = -j ] && { J=$2; shift 2; }
+J=4; export HT_NVCC=
+while :; do case "$1" in -j) J=$2; shift 2;; -nvcc) HT_NVCC=1; shift;; *) break;; esac; done
 mkdir -p "$HT_OUT"
 [ "$HT_ROOT" -ef "$HT_TREE" ] || (cd "$HT_ROOT/ref/oracle" && for f in *; do [ "$f" = run.bat ] || cp -ru "$f" "$HT_TREE/ref/oracle/"; done)
 : > "$HT_OUT/result.txt"
@@ -32,6 +37,13 @@ one() {
   local t=$1 w o rc; w=$(cygpath -w "$HT_TREE"); o=$(cygpath -w "$HT_OUT")
   while grep -qs TIMING "$HT_ROOT"/out/gpu.lock "$HT_ROOT"/out/ptxas.lock; do sleep 10; done
   while [ "$(powershell -NoProfile -c '[int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1MB)' | tr -d '\r')" -lt 12 ]; do sleep 10; done
+  if [ -n "$HT_NVCC" ]; then
+    { echo "@echo off"; echo "set VSCMD_SKIP_SENDTELEMETRY=1"; echo "call \"$w\\setupenv.bat\" >nul"; echo "cd /d \"$o\""
+      echo "nvcc -std=c++17 -O2 -arch=sm_70 -ptx -I \"$w\\src\" -I \"$w\\src\\g4\" -o $t.ptx \"$w\\tests\\$t.cu\""; } | sed 's/$/\r/' > "$HT_OUT/$t.nvcc.bat"
+    cmd //c "$o\\$t.nvcc.bat" > "$HT_OUT/$t.nvcc.log" 2>&1; rc=$?; rm -f "$HT_OUT/$t.ptx"
+    echo "$t $rc" >> "$HT_OUT/result.txt"
+    [ $rc = 0 ] || echo "$t does not compile with nvcc: $(grep -m1 -a error "$HT_OUT/$t.nvcc.log" | cut -c1-200)"; return
+  fi
   { echo "@echo off"; echo "set VSCMD_SKIP_SENDTELEMETRY=1"; echo "call \"$w\\setupenv.bat\" >nul"
     echo "cl /nologo /std:c++17 /O2 /EHsc /bigobj /TP /FI\"$o\\shim.h\" /I\"$w\\src\" /I\"$w\\src\\g4\" /I\"%CUDA_PATH%\\include\" /Fo\"$o\\$t.obj\" /Fe\"$o\\$t.exe\" \"$w\\tests\\$t.cu\" /link /LIBPATH:\"%CUDA_PATH%\\lib\\x64\" cudart_static.lib"; } | sed 's/$/\r/' > "$HT_OUT/$t.bat"
   rm -f "$HT_OUT/$t.exe"; cmd //c "$o\\$t.bat" > "$HT_OUT/$t.build.log" 2>&1
@@ -42,8 +54,8 @@ one() {
   [ $rc = 0 ] || echo "$t exit $rc: $(grep -m1 -a FAIL "$HT_OUT/$t.log" | cut -c1-200)"
 }
 export -f one
-L=$*; [ -n "$L" ] || L=$(tr -d '\r' < build_all.bat | sed -n 's/^set TESTS=\(test_.*\)/\1/p' | tr ' ' '\n' | grep '^test_' | grep -vx 'test_decay\|test_rng_layout')
+L=$*; [ -n "$L" ] || L=$(tr -d '\r' < build_all.bat | sed -n 's/^set TESTS=\(test_.*\)/\1/p' | tr ' ' '\n' | grep '^test_' | grep -vx "$([ -n "$HT_NVCC" ] || echo 'test_decay\|test_rng_layout')")
 printf '%s\n' $L | xargs -P "$J" -I{} bash -c 'one {}'
 n=$(printf '%s\n' $L | wc -l); p=$(grep -c ' 0$' "$HT_OUT/result.txt")
-echo "$p of $n host tests pass ($(git log -1 --format=%h)$(git diff --quiet HEAD -- src tests || echo ' with changes'))"
+echo "$p of $n tests $([ -n "$HT_NVCC" ] && echo compile with nvcc || echo pass) ($(git log -1 --format=%h)$(git diff --quiet HEAD -- src tests || echo ' with changes'))"
 [ "$p" = "$n" ]

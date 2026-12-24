@@ -8128,6 +8128,8 @@ could make a second track.
 
 ### V97: a positron that leaves the world is annihilated on the way out
 
+*(Fixed by V1064, point 4. The slab test now asks that nothing is emitted there; it still asked for the 1.022 MeV until V1125.)*
+
 Found by V96's new vacuum block in `tests/test_lepton_transport.cu`, and pinned there rather
 than fixed.
 
@@ -23062,6 +23064,8 @@ The Bertini, FTF and strange-particle tests compare to 1e-9 or in standard error
 
 ### V922: the e+- Urban transport length is now read from Geant4's own table form; the old 240-bin table was up to 2.5% (water) and 25% (e+ in lead) off just above 10 MeV
 
+*(The mean energy at the exit was printed and not judged, and so a fault of 5 to 7 standard deviations passed: V1125. It is judged now.)*
+
 Closes V80. `em::UrbanTable` held lambda on 240 log-spaced points, interpolated log-log; Geant4 stores
 E^2 times the cross section on 43 nodes from 100 eV to 100 MeV, splined, and scatters with the
 spline. The parameterisation changes form at 10 MeV and the spline overshoots there. Against
@@ -23416,7 +23420,9 @@ these seconds by at least that.
 | word and trap | 519.6 s, 6.56 GB | 219.9 s, 5.46 GB | 255 | 1100-1104 / 2836 B | **0.9916, 0.9877 to 0.9956** |
 
 So the stop costs 0.8% of the photon rate, and by this measurement not more than 1.2%. The limit set before it was 1%: the
-value is inside, the interval reaches past it. Measured with 21 blocks; in each the four programs were loaded afresh in turning
+value is inside, the interval reaches past it. **On a quiet PC it may be 1.2%**: in the ten faster
+blocks, presumably those with less load from other jobs, the rate is 0.9880 +- 0.0025, in the eleven slower ones 0.9950 +- 0.0032. That split was made
+after the measurement and is 1.7 sigma, so it is a hint; the repeat on a quiet machine is still to come. Measured with 21 blocks; in each the four programs were loaded afresh in turning
 order and took turns on the card for eight runs of 2,000,000 events, all with the same steps and the same deposit. The aim for
 the control, +-0.3%, was not reached in the time: +-0.45%. **A first measurement in one set of processes was biased**: the program
 and its copy stayed 0.9% apart (1.0056 to 1.0150) through 64 rounds, because a loaded process keeps a level of its own. The programs had
@@ -23454,6 +23460,49 @@ track as if it carried as much dose as any other. Nothing here was measured on a
 | the other 17 rows of 10 GeV in lead with a verdict | 1.02 to 1.20 | none moves by more than 0.04 |
 
 The largest factor is 1.51, electrons of 1 GeV in polyethylene, 32,000,000 events (2.41 -> 2.38 sigma).
+
+### V1125: electrons and positrons radiated 1 to 4% too often wherever multiple scattering limits their step; no pushed version had it (P64)
+
+**Who would have seen it.** Electrons and positrons in water that start, or arrive, below about 1.7 MeV: there Urban's limit is
+shorter than the loss's, and photons, delta rays and annihilations came 2.4 to 3.4% too often at 1.5 MeV. In lead at every
+energy tried, 1.0 to 3.8%. Not: electrons of some MeV in water while they are above that energy (at 14 MeV the loss allows
+17.7 mm, Urban 2295), protons, antiprotons, pions, kaons, muons and leptons above 100 MeV (WentzelVI's limit is not
+random), photons themselves. Deuterons to heavy ions had the same line, but behind a face their Urban limit is 0.2 of the larger of
+range and mean free path, longer than the range in every case looked at (100 to 400 MeV per nucleon); with a limit set by
+hand the reactions came 0.6 to 1.2% too often. Lower energies were not searched. **In the tree from 850bfa0 (V1064, e- and e+) and
+89a5dfb (V1066, ions) to fcdb939, all on Dec 23 and 24. Main as pushed (f7a4888) and the frozen 8fa5d53 do not have it.**
+
+**How it was found.** The slab of V922 (14 MeV through 1.1 mm of lead) printed the mean energy at the exit and judged three other
+numbers. Read once more before a gate, the energy stood 5 to 7 standard deviations low. 400,000 tracks each on the processor,
+against 11.1.1, by commit:
+
+| | e+ | e- |
+|---|--:|--:|
+| 26d4f37, 0b60f23 (before the new layout of the streams) | -1.2 | +0.3 |
+| ee50034 | -1.8 | -0.8 |
+| 7fe7b9f, d814e58, the commit before 850bfa0 | -1.5 | -0.3 |
+| 850bfa0, 1152d71 | **-7.4** (37 keV of 3.5 MeV lost) | **-5.4** (27 keV) |
+| fcdb939 | -1.5 | -0.3 |
+| fcdb939, other seeds | -1.1 | +0.4 |
+
+Neither the seeds' new layout (V1123) nor the loss tables (V1057) change it, nor V1064's early return or its ionisation limit: each taken
+back alone leaves it. Photons above 10 MeV made per metre of lead: e+ 983.8 +- 2.1 against 967.7, e- 987.9 +- 2.1 against 971.7.
+
+**Why.** V1070 has the mechanism. An exponential distance may be drawn anew at every step only while nothing else that
+ends the step depends on it. Urban's limit is random and Geant4 draws it only where it is shorter than the interaction in front;
+Geant4 can, because it carries the rest of the length along. **Each step was Geant4's exactly, 49,236 of them, and the
+rate over many steps was not.** A replay of single steps cannot see that.
+
+**The fix**: `urban_step_limit` gets the loss's step limit, `urban_hadron_limit` the shorter of that and the range, and
+neither the interactions. What stays different from Geant4 is V1070's "one step there, two here".
+
+**Tests.** `test_interaction_rate` (host, 45 s): one interaction's distance is set after the other on a grid of its own exponential and the
+test asks how often the step ends in it; made over due must be 1. e- and e+ of 1.5 and 14 MeV in water and lead, alpha and
+C12 there with a limit set by hand. All 31 rates agree, to 0.001 to 0.08%; with the sources of 0b7a92e 26 fail. A limit that looks at the
+distances is the test's own control and has to fail. `test_lepton_transport` now judges the exit energy, 3.5 standard
+deviations as its other three numbers: it fails with the old lines (7.4, 5.4). V1070's assertion in the two step tests is the third.
+
+**Open, for a later version**: the distances carried on the track, as Geant4 does, would make each step Geant4's as well; V1065 waits for the same.
 
 ### V1080: P58 - why hadrons leave too much dose in lead: two faults in how an interaction ends, found by comparing one interaction at a time; no cross section is a cause
 
@@ -24163,7 +24212,7 @@ proton's magnetic moment in the form factor (5 to 9 of 1,000).
 
 ### V1064: 30,926 whole steps of e- and e+ and 98,170 of photons, each Geant4's; an electron that could not reach a face was limited by Urban's model all the same (P52)
 
-*(Corrected by V1070: handing Urban's limit every distance made the single step Geant4's and the rate over many steps wrong.)*
+*(Corrected by V1070: handing Urban's limit every distance made the single step Geant4's and the rate over many steps wrong; measured in V1125.)*
 
 `ref/settings/lepton_steps.cc` and `gamma_steps.cc` let the running QBBC (11.1.1, G4SteppingManager) track showers and
 write every step: the state before it, the random numbers it drew, and how it ended. `test_lepton_steps` and
