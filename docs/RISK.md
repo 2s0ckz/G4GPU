@@ -24665,14 +24665,14 @@ their mean says little (V1091). What was left as a pointer: photons +0.178 +- 0.
 
 | | Geant4 11.1.1, 16 pieces of a million, `setSeeds` | port, two runs of 8 million, seeds |
 |---|---|---|
-| 1 GeV, water | 9100000 + 1013 i | 1001, 1002 |
-| 1 GeV, bone | 9200000 + 1013 i | 1003, 1004 |
-| 10 GeV, water | 9300000 + 1013 i | 1005, 1006 |
-| 10 GeV, bone | 9400000 + 1013 i | 1007, 1008 |
+| 1 GeV, water | 9100000 + 1013 i | 110, 111 x 16777216 |
+| 1 GeV, bone | 9200000 + 1013 i | 112, 113 x 16777216 |
+| 10 GeV, water | 9300000 + 1013 i | 114, 115 x 16777216 |
+| 10 GeV, bone | 9400000 + 1013 i | 116, 117 x 16777216 |
 
 QBBC as it ships on both sides, the port with the binary of the next gate that passes and
 `G4GPU_LOSS_TABLES=11.1.1`. (Changed at 06:45, before any run of the port: the gate meant first was at 00ed49b, which has V1050 but also the
-fault of Urban's limit that V1125 repairs; it was stopped. The binary must have both, V1050 and V1125.) The error of a
+fault of Urban's limit that V1125 repairs; it was stopped. The binary must have both, V1050 and V1125.) (Seeds changed on 24 December, before any run of the port: the plan had 1001 to 1008, but the random keys of runs of 8 million need seeds 16777216 apart.) The error of a
 comparison will be 0.065 to 0.07%. Expected: 0 in each; what the stored rows had beyond it is V1050 (0.04 to 0.05% at 1 GeV) and
 chance. A row is closed below 2.5 sigma; the four together by their chi-square and their mean, which is allowed here because they
 share nothing. No piece is left out; one that crashes is named and run again with its seed.
@@ -25475,5 +25475,5 @@ the mu-, at 1 to 120 MeV, 0.4 to 1.1% of those steps, a gain of at most 0.12% of
 repaired tables, the default, none.** So it touches the sweep's and the gate's rows of pi-, K-, mu- and antiprotons against plain 11.1.1, by my estimate (1% of steps times half
 the largest gain, some tens of steps) by 1e-4 of the energy or less; not measured. `step_lepton` still holds the loss at 0 first: its tables do not have the fault.
 
-**It can fail.** The loss held at 0 again: that step. The anti-triton's cross section for the anti-deuteron: 258 steps. The hyperons' factor 0.88 as 0.99: 171 at least.
-The omega's mass 1 MeV off: 640 at least. The 107,546 steps of V1066 stay at 0 different. Not compiled for the card.
+**It can fail.** The loss held at 0 again: that step. The anti-triton's cross section for the anti-deuteron: 258 steps. The hyperons' factor 0.88 as 0.99: 180.
+The omega's mass 1 MeV off: 646. The 107,546 steps of V1066 stay at 0 different. Not compiled for the card.
