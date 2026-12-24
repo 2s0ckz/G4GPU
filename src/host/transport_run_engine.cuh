@@ -1513,6 +1513,14 @@ struct RunClock {
     ms[p] += std::chrono::duration<double, std::milli>(now - t).count();
     t = now;
   }
+  /// Waits for the card and says how long that took: which of the calls before left it work.
+  void caught_up(const char* after) const {
+    if (!on) { return; }
+    const auto t0 = std::chrono::steady_clock::now();
+    G4GPU_CUDA_CHECK(cudaStreamSynchronize(0));
+    std::printf("  the card had %.1f ms of work left after %s\n",
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), after);
+  }
   void report() const {
     if (!on) { return; }
     std::printf("  the run's clock: set-up %.1f ms, primaries %.1f, window to the card %.1f, loop %.1f, scores back and "
@@ -1882,6 +1890,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
     }
     RunStats st;
     RunClock run_clock;
+    run_clock.caught_up("the upload");
     if (d_status_warn_ != nullptr) {
       G4GPU_CUDA_CHECK(cudaMemset(d_status_warn_, 0, sizeof(int)));
     }
@@ -2009,6 +2018,8 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
     if (d_primaries_ == nullptr) {
       G4GPU_CUDA_CHECK(cudaMalloc(&d_primaries_, sizeof(Primary<real_t>) * batch_));
     }
+
+    run_clock.caught_up("the counters' zeros and the primaries' place");
 
     std::vector<double> ev_scores(static_cast<size_t>(n_scorers_), 0.0);
 
@@ -2438,6 +2449,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
     // it. The two-copy loop below stays the default until the new one has passed everything.
     std::unique_ptr<SeatWindows> seat_run;
     bool seats_take_all = false;
+    run_clock.caught_up("the window and the sort's tables");
     if (seats_selected()) {
       // Hadrons have not been compared on it yet: a run that would need them says so and ends.
       const bool hadrons = seat_env("G4GPU_SEATS_HADRONS", 0) != 0;
