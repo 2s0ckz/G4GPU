@@ -25039,7 +25039,7 @@ the optimizer's constant bank off. A limit of that bank, jump tables in it, or w
 constants, or the unit fails and its object is deleted. With `-Tables` it reads the jump tables of any sm_70 object, without nvdisasm: 53 objects and programs, 48,140 tables, all
 right (8fa5d53 plain and in both forms, two libraries of the hybrid, P59's program), and it refuses int_atrest and int_photonuclear made without the second switch. `tools/jump_tables.pl` compares every table of the engine with the compiler's
 list, as a stage of build_all.bat; it needs `nvdisasm` and says NOT RUN without it, or with one too old to read the card's code. There is no way
-from one form to another by itself. Over the 30 objects of the build of Nov 24 (plain nvcc, sm_70) it finds no wrong table.
+from one form to another by itself. Over the 30 objects of the build of Nov 24 (plain nvcc, sm_70) it finds no wrong table, 0 of 17,198.
 
 **The scripts let old objects through** (P64, found by reading them against this change, then shown on a small tree, old scripts against new):
 - A build that ended after its last unit and before `lib` left the old library, and the next build said "up to date". Older than this change. The library is deleted now
@@ -25057,6 +25057,9 @@ digit differs on any beam.
 | pbar 150 MeV water, 40,000 | 2,444 | 2,441 | -0.1% | +3.6% |
 | K- 300 MeV water, 50,000 | 11,951 | 11,740 | -1.8% | +4.9% |
 | pi- 300 MeV water, 300,000 | 41,178 | 40,214 | -2.3% | +4.3% |
+
+**The antiproton row is no rate to quote**: 58% of its card time are 151 kaons in Bertini (9,422 ms with plain, 9,375 with new), which repeat a slow, quasi-elastic
+cascade up to 2,000 times, as Geant4 does. As a comparison of the two forms it stands.
 
 The rates of one pair differ by up to 5% on the shortest runs. The kernel's stack is 23,304 B a thread instead of 21,472.
 
