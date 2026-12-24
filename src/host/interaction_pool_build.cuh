@@ -16,7 +16,7 @@
 #include <cstdlib>
 #include <vector>
 
-#include "core/fatal.hh"
+#include "core/stop.cuh"
 #include "core/layout_tag.cuh"
 #include "data/level_data.cuh"
 #include "host/device_select.cuh"
@@ -70,7 +70,7 @@ inline FermiPoolOwner upload_fermi_pool(const data::LevelTable& host_levels,
     if (cudaMalloc(&p, n) != cudaSuccess
         || cudaMemcpy(p, src, n, cudaMemcpyHostToDevice) != cudaSuccess) {
       std::printf("\nFATAL: could not upload %zu bytes of the Fermi break-up pool\n", n);
-      ::g4gpu::seats::leave(1);
+      ::g4gpu::exit_after_cuda_error(1);
     }
     own.allocs.push_back(p);
     own.bytes += n;
@@ -120,7 +120,7 @@ namespace g4gpu::had {
 inline void interaction_pool_fatal(const char* what, std::size_t bytes, cudaError_t e) {
   std::printf("\nFATAL: the interaction pool could not %s (%zu bytes): %s\n", what, bytes,
               cudaGetErrorString(e));
-  ::g4gpu::seats::leave(1);
+  ::g4gpu::exit_after_cuda_error(1);
 }
 
 template <typename real_t>

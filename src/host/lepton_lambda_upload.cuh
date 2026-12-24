@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-#include "core/fatal.hh"
+#include "core/stop.cuh"
 #include "data/brems_data.cuh"
 #include "data/materials.cuh"
 #include "physics/em/lepton_lambda.cuh"
@@ -53,7 +53,7 @@ inline em::LeptonLambdaTables<real_t>* upload_lepton_lambda(const std::string& s
   if (cudaMalloc(&d, sizeof(h)) != cudaSuccess
       || cudaMemcpy(d, &h, sizeof(h), cudaMemcpyHostToDevice) != cudaSuccess) {
     std::printf("FATAL: e+- lambda tables: device upload of %zu bytes failed\n", sizeof(h));
-    ::g4gpu::seats::leave(1);
+    ::g4gpu::exit_after_cuda_error(1);
   }
   std::printf("e+- integral approach: eIoni, eBrem and CoulombScat lambda tables for %d materials (%zu kB), "
               "e- eIoni type %d, eBrem type %d\n",

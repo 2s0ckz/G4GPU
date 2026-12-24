@@ -34,7 +34,7 @@
 #include <cstdlib>
 #include <string>
 
-#include "core/fatal.hh"
+#include "core/stop.cuh"
 #include "data/level_data.cuh"
 #include "host/g4data.cuh"
 #include "physics/hadronic/deexcitation/corrections.cuh"
@@ -85,11 +85,11 @@ inline LevelTableOwner upload_level_data(data::LevelTableStorage& storage, int z
     if (n == 0) { return; }
     if (cudaMalloc(out, n) != cudaSuccess) {
       std::printf("\nFATAL: could not allocate %zu bytes for the nuclear level table\n", n);
-      ::g4gpu::seats::leave(1);
+      ::g4gpu::exit_after_cuda_error(1);
     }
     if (cudaMemcpy(*out, src, n, cudaMemcpyHostToDevice) != cudaSuccess) {
       std::printf("\nFATAL: could not upload %zu bytes of the nuclear level table\n", n);
-      ::g4gpu::seats::leave(1);
+      ::g4gpu::exit_after_cuda_error(1);
     }
     own.bytes += n;
   };
@@ -110,7 +110,7 @@ inline LevelTableOwner upload_level_data(data::LevelTableStorage& storage, int z
     const std::string v = env;
     if (v != "kaon" && v != "levels" && v != "both") {
       std::printf("\nFATAL: G4GPU_TEST_P58=%s; it takes kaon, levels or both\n", env);
-      std::exit(1);
+      ::g4gpu::seats::leave(1);
     }
     own.view.test_p58 = (v == "kaon")     ? data::kTestKaonPreco
                         : (v == "levels") ? data::kTestLevelsPaid

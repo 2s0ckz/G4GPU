@@ -344,7 +344,7 @@ __host__ inline LossTables& loss_tables_choice() {
     if (v == nullptr || *v == 0 || std::strcmp(v, "repaired") == 0) { return LossTables::kRepaired; }
     if (std::strcmp(v, "11.1.1") == 0) { return LossTables::k11_1_1; }
     std::printf("FATAL: G4GPU_LOSS_TABLES=%s: it is 11.1.1 or repaired (docs/RISK.md V1057)\n", v);
-    std::exit(2);
+    seats::leave(2);
   }();
   return choice;
 }

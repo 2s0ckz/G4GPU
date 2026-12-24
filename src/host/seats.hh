@@ -335,6 +335,7 @@ struct StopReport {
   Track track;                 ///< the track to blame, when there is one
   std::uint64_t event_user = 0;
   char text[256] = {0};
+  bool card_dead = false;      ///< nothing may be launched or freed any more, and the process must end by `std::_Exit` (seats::Fatal)
 };
 
 // ---------------------------------------------------------------- the run's books

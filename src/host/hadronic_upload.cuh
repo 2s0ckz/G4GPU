@@ -40,7 +40,7 @@
 #include <string>
 #include <vector>
 
-#include "core/fatal.hh"
+#include "core/stop.cuh"
 #include "data/atomic_masses.cuh"
 #include "data/nuclei_mass_ame12.hh"
 #include "host/g4data.cuh"
@@ -90,11 +90,11 @@ inline ElasticTableOwner<real_t> upload_elastic_tables(const std::vector<int>& z
   auto up = [&](const void* src, std::size_t n, void** out) {
     if (cudaMalloc(out, n) != cudaSuccess) {
       std::printf("\nFATAL: could not allocate %zu bytes for an elastic table\n", n);
-      ::g4gpu::seats::leave(1);
+      ::g4gpu::exit_after_cuda_error(1);
     }
     if (cudaMemcpy(*out, src, n, cudaMemcpyHostToDevice) != cudaSuccess) {
       std::printf("\nFATAL: could not upload %zu bytes of an elastic table\n", n);
-      ::g4gpu::seats::leave(1);
+      ::g4gpu::exit_after_cuda_error(1);
     }
     own.bytes += n;
   };
@@ -301,7 +301,7 @@ inline InelasticTableOwner<real_t> upload_inelastic_tables(bool verbose = true) 
     if (cudaMalloc(&p, sizeof(*h)) != cudaSuccess
         || cudaMemcpy(p, h, sizeof(*h), cudaMemcpyHostToDevice) != cudaSuccess) {
       std::printf("\nFATAL: could not upload %zu bytes of G4BGGPionInelasticXS\n", sizeof(*h));
-      ::g4gpu::seats::leave(1);
+      ::g4gpu::exit_after_cuda_error(1);
     }
     own.allocs.push_back(p);
     own.bytes += sizeof(*h);
@@ -837,7 +837,7 @@ inline EmExtraTableOwner<real_t> upload_emextra_tables(
     if (cudaMalloc(&p, n) != cudaSuccess || cudaMemcpy(p, src, n, cudaMemcpyHostToDevice)
                                                  != cudaSuccess) {
       std::printf("\nFATAL: could not upload %zu bytes of a G4EmExtraPhysics table\n", n);
-      ::g4gpu::seats::leave(1);
+      ::g4gpu::exit_after_cuda_error(1);
     }
     own.allocs.push_back(p);
     own.bytes += n;

@@ -19,7 +19,7 @@
 #include <cstdlib>
 #include <cstring>
 
-#include "core/fatal.hh"
+#include "core/stop.cuh"
 
 namespace g4gpu::host {
 
@@ -89,7 +89,7 @@ inline const SelectedDevice& select_device() {
     if (cudaSetDevice(pick) != cudaSuccess) {
       std::fprintf(stderr, "FATAL: cudaSetDevice(%d) failed: %s\n", pick,
                    cudaGetErrorString(cudaGetLastError()));
-      ::g4gpu::seats::leave(2);
+      ::g4gpu::exit_after_cuda_error(2);
     }
     d.index = pick;
     d.ok = (cudaGetDeviceProperties(&d.prop, pick) == cudaSuccess);

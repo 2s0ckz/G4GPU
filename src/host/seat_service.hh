@@ -76,6 +76,8 @@ class SeatService final : public Service, private Outside {
       moved = loop_.beat();
     } catch (const std::exception& f) {  // Fatal where a host program has set a handler, or memory that ran out
       StopReport s;
+      const Fatal* const fatal = dynamic_cast<const Fatal*>(&f);
+      s.card_dead = fatal != nullptr && fatal->card_dead;
       s.stop = Stop::kInternal;
       std::snprintf(s.text, sizeof s.text, "%s", f.what());
       loop_.stop_now(s);

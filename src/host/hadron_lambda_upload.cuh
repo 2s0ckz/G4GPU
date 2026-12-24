@@ -11,6 +11,7 @@
 #include <memory>
 #include <string>
 
+#include "core/stop.cuh"
 #include "data/materials.cuh"
 #include "host/g4data.cuh"
 #include "host/lepton_lambda_upload.cuh"
@@ -82,14 +83,14 @@ inline em::HadronLambdaTables<real_t>* upload_hadron_lambda(const data::Material
   }
   if (!mode.empty() && mode != "1" && mode != "em" && mode != "had") {
     std::printf("FATAL: G4GPU_HADRON_INTEGRAL=%s; it takes 0, 1, em or had\n", mode.c_str());
-    std::exit(1);
+    ::g4gpu::seats::leave(1);
   }
   auto h = std::make_unique<em::HadronLambdaTables<real_t>>();
   h->em_on = (mode != "had");
   h->hadronic_on = (mode != "em");
   if (!em::build_hadron_lambda_tables<real_t>(h_mats, n_materials, range_cut, *h)) {
     std::printf("FATAL: mu/hadron/ion lambda tables could not be built\n");
-    std::exit(1);
+    ::g4gpu::seats::leave(1);
   }
   build_hadronic_peaks<real_t>(h_mats, n_materials, *h);
   em::HadronLambdaTables<real_t>* d = nullptr;
@@ -97,7 +98,7 @@ inline em::HadronLambdaTables<real_t>* upload_hadron_lambda(const data::Material
       || cudaMemcpy(d, h.get(), sizeof(*h), cudaMemcpyHostToDevice) != cudaSuccess) {
     std::printf("FATAL: mu/hadron/ion lambda tables: device upload of %zu bytes failed\n",
                 sizeof(*h));
-    std::exit(1);
+    ::g4gpu::exit_after_cuda_error(1);
   }
   std::printf("mu/hadron/ion integral approach: %d ionisation, %d CoulombScat and 2 muon radiative "
               "tables for %d materials (%zu kB)%s\n",
