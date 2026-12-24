@@ -25189,4 +25189,17 @@ string's formation time, which G4GeneratorPrecompoundInterface does not hand on 
 `test_stopping_calls` fails; with the clock not put back `test_strange_tracks` (first product at 5000 ns, not 5080.5) and `test_capture` (282 products) fail.
 
 **Size.** Photons after a 200 MeV proton's reaction come 0.002 ns (O) to 0.02 ns (Fe) late on the mean, a mu-'s products 80 ns (Pb) to 1.8 us (O, C). No dose moves;
-a result in a time window does. A float has 0.25 ns left at 3 ms, a slow neutron's age: a delay of 0.1 ns is lost there. Not compiled for the card.
+a result in a time window does. A float has 0.25 ns left at 3 ms, a slow neutron's age: a delay of 0.1 ns is lost there. ptxas has not seen it.
+
+### V975: the electron's nuclear reaction scattered it at 180 degrees to Geant4's azimuth; 10,000 whole calls of the photon's and the leptons' models are Geant4's now (P62)
+
+`ref/settings/dump_emextra.cc` calls the models of a running Geant4 on given random numbers: G4LowEGammaNuclearModel (2 to 200 MeV), the photon on hydrogen and deuterium (to 6 GeV),
+G4ElectroVDNuclearModel and G4MuonVDNuclearModel (to 9.9 GeV), H to Pb. `test_emextra_calls` replays 10,000 of 11.1.1: no call differs, by decision, product, or the lepton's
+energy and direction. In 391 calls momenta are 1e-9 to 3e-7 off (a few-body decay on H, D and He turns the last digit of the photon's energy into 1e-8); moving the beam by such a
+digit does that to 898.
+
+`orthogonal()` of +z is -x in CLHEP, and `electro_vd_apply` had +x. The azimuth is uniform, so no result moves: two signs.
+
+The headers also carry what 11.5.0 changed, under `G4GPU_G4_PHYSICS`; the 1110 engine does not see it. The comparison is on the hybrid's branch (V972 there).
+
+**Broken:** with the old signs 2,790 of the 2,908 electrons' calls differ. **Not here:** a virtual photon above 10 GeV, refused by name (V169); the photon's string model above 3 GeV.
