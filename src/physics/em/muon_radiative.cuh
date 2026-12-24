@@ -556,6 +556,40 @@ __host__ __device__ inline real_t h_brem_xs(const data::Material<real_t>& m, Par
 // G4hPairProductionModel derives from G4MuPairProductionModel and overrides nothing, so
 // mu_pair_dedx / mu_pair_xs already cover hadrons: they take the mass from the ParticleDef.
 
+// ---------------------------------------------------------------- who has the two processes
+//
+// P53: `G4EmBuilder::ConstructLightHadrons` gives hBrems and hPairProd to pi+-, K+- and p, pbar, one object to both
+// charges of a pair, and `ConstructCharged` muBrems and muPairProd to mu+-. Nothing else has them: not the light ions, not
+// GenericIon, not a hyperon. One object is one model, one lambda table, one sampling table and one selector, so a row is a
+// MASS: neither model reads the charge.
+constexpr int kNumRadiativeRows = 4;
+__host__ __device__ constexpr int radiative_row(ParticleType t) {
+  return (t == ParticleType::kMuonPlus || t == ParticleType::kMuonMinus)     ? 0
+         : (t == ParticleType::kPionPlus || t == ParticleType::kPionMinus)   ? 1
+         : (t == ParticleType::kKaonPlus || t == ParticleType::kKaonMinus)   ? 2
+         : (t == ParticleType::kProton || t == ParticleType::kAntiProton)    ? 3
+                                                                             : -1;
+}
+/// The member of the pair the process is built for: `G4EmBuilder` registers it on the positive one first.
+__host__ __device__ constexpr ParticleType radiative_row_species(int row) {
+  return row == 0   ? ParticleType::kMuonPlus
+         : row == 1 ? ParticleType::kPionPlus
+         : row == 2 ? ParticleType::kKaonPlus
+                    : ParticleType::kProton;
+}
+
+/// `CrossSectionPerVolume` and `ComputeDEDXPerVolume` of the row's bremsstrahlung model; the pair model's are the muon's.
+template <typename real_t>
+__host__ __device__ inline real_t radiative_brem_xs(const data::Material<real_t>& m, int row, real_t kinetic, real_t cut) {
+  const ParticleType t = radiative_row_species(row);
+  return (row == 0) ? mu_brem_xs<real_t>(m, t, kinetic, cut) : h_brem_xs<real_t>(m, t, kinetic, cut);
+}
+template <typename real_t>
+__host__ __device__ inline real_t radiative_brem_dedx(const data::Material<real_t>& m, int row, real_t kinetic, real_t cut) {
+  const ParticleType t = radiative_row_species(row);
+  return (row == 0) ? mu_brem_dedx<real_t>(m, t, kinetic, cut) : h_brem_dedx<real_t>(m, t, kinetic, cut);
+}
+
 
 // ===================================================================== P46: the final states
 //
@@ -607,13 +641,14 @@ struct MuRadFinalState {
   Vec3<real_t> primary_dir{};
 };
 
-/// The element selector of one of the two models: `MinPrimaryEnergy` is its `lowestKinEnergy`, 100 MeV and
-/// 850 MeV, where the cross section is zero by a `<=`, so the first node takes the second's shares.
+/// The element selector of one of the two models of a row: `MinPrimaryEnergy` is its `lowestKinEnergy`, 100 MeV and
+/// max(850 MeV, 8 m), where the cross section is zero by a `<=`, so the first node takes the second's shares.
 template <typename real_t>
-__host__ inline bool build_mu_radiative_selector(const data::Material<real_t>& m, bool pair, real_t cut,
-                                                 EmElementSelector<real_t>& out) {
-  const double lowest = pair ? 850.0 : 100.0;
-  const real_t mass = particle_def<real_t>(ParticleType::kMuonPlus).mass;
+__host__ inline bool build_radiative_selector(const data::Material<real_t>& m, int row, bool pair, real_t cut,
+                                              EmElementSelector<real_t>& out) {
+  const ParticleDef<real_t> pd = particle_def<real_t>(radiative_row_species(row));
+  const real_t mass = pd.mass;
+  const double lowest = pair ? static_cast<double>(mu_pair_lowest<real_t>(mass)) : 100.0;
   const real_t bcut = fmax(cut, kMuBremMinThreshold<real_t>());
   return build_element_selector<real_t>(
       m, kEmParamMinKinEnergy, kEmParamMaxKinEnergy, std::fmax(lowest, static_cast<double>(cut)),
@@ -622,7 +657,9 @@ __host__ inline bool build_mu_radiative_selector(const data::Material<real_t>& m
         const int z = static_cast<int>(m.z[i] + real_t(0.5));
         const real_t t = static_cast<real_t>(e);
         return static_cast<double>(pair ? mu_pair_xs_per_atom(z, t, mass, cut)
-                                        : ((bcut < t) ? mu_brem_xs_per_atom(z, t, mass, bcut) : real_t(0)));
+                                   : !(bcut < t) ? real_t(0)
+                                   : (row == 0)  ? mu_brem_xs_per_atom(z, t, mass, bcut)
+                                                 : h_brem_xs_per_atom(z, t, mass, pd.spin, bcut));
       },
       out);
 }
@@ -634,28 +671,34 @@ __host__ inline bool build_mu_radiative_selector(const data::Material<real_t>& m
 /// The do/while is Geant4's, unbounded there; here it gives up after 100000 trials with no
 /// interaction, a bound the acceptance (func1 is the integrand at its lower edge, and
 /// E*dsigma/dE falls monotonically) makes unreachable.
+///
+/// @param hadron the differential cross section is `G4hBremsstrahlungModel`'s, the one function that model overrides;
+///        `spin` is read there and nowhere else.
 template <typename real_t, typename Rng>
 __host__ __device__ inline MuRadFinalState<real_t> sample_mu_brem(int z, real_t kinetic,
                                                                   real_t mass, real_t cut,
                                                                   const Vec3<real_t>& dir,
-                                                                  Rng& rng) {
+                                                                  Rng& rng, bool hadron = false, real_t spin = real_t(0.5)) {
   MuRadFinalState<real_t> out;
   out.primary_ekin = kinetic;
   out.primary_dir = dir;
+  const auto dxs = [&](real_t e) {
+    return hadron ? h_brem_dxs<real_t>(kinetic, mass, spin, z, e) : mu_brem_dxs<real_t>(kinetic, mass, z, e);
+  };
   const real_t min_threshold = kMuBremMinThreshold<real_t>();
   const real_t tmax = kinetic;  // min(kineticEnergy, maxEnergy = DBL_MAX)
   real_t tmin = fmin(kinetic, cut);
   tmin = fmax(tmin, min_threshold);
   if (tmin >= tmax) { return out; }
 
-  const real_t func1 = tmin * mu_brem_dxs(kinetic, mass, z, tmin);
+  const real_t func1 = tmin * dxs(tmin);
   const real_t xmin = log(tmin / min_threshold);
   const real_t xmax = log(tmax / tmin);
   real_t g_energy = real_t(0);
   bool accepted = false;
   for (int it = 0; it < 100000 && !accepted; ++it) {
     g_energy = min_threshold * exp(xmin + rng.uniform() * xmax);
-    const real_t func2 = g_energy * mu_brem_dxs(kinetic, mass, z, g_energy);
+    const real_t func2 = g_energy * dxs(g_energy);
     accepted = !(func2 < func1 * rng.uniform());
   }
   if (!accepted) { return out; }
@@ -694,8 +737,8 @@ __host__ __device__ inline int mu_pair_zdat(int i) {
 }
 /// `nbiny` (the x axis: 1000 bins, 1001 nodes) and the largest `nbine` + 1 a table holds. For the
 /// muon nbine = size_t(4 * log10(1e8 / 850)) = 20 (`nYBinPerDecade` = 4, emin = 850 MeV, emax =
-/// MaxKinEnergy = 100 TeV). A heavier projectile (G4hPairProductionModel, not P46's) has a
-/// higher emin and fewer.
+/// MaxKinEnergy = 100 TeV). G4hPairProductionModel's projectiles begin at 8 m and have fewer: 19 for the
+/// pion, 17 for the kaon, 16 for the proton.
 constexpr int kMuPairNBinY = 1000;
 constexpr int kMuPairNX = kMuPairNBinY + 1;
 constexpr int kMuPairMaxNE = 24;
@@ -947,7 +990,7 @@ __host__ __device__ inline MuRadFinalState<real_t> sample_mu_pair(
   return out;
 }
 
-/// Both muon radiative cross sections per volume at the pre-step energy, for `step_hadron`.
+/// Both radiative cross sections per volume at the pre-step energy, for `step_hadron` without the lambda tables.
 /// `__noinline__` for the reason `had::inelastic_length` gives: the pair integral is 8 x 8 x 8
 /// logarithms per element, and inlined into the muon kernels' `step_hadron` it would be one more
 /// frame of locals in the function whose ptxas this project has fought hardest (V55, V195).
@@ -956,7 +999,7 @@ __host__ __device__ __noinline__ void mu_radiative_xs(const data::Material<real_
                                                       ParticleType type, real_t kinetic,
                                                       real_t gamma_cut, real_t positron_cut,
                                                       real_t& brem_xs, real_t& pair_xs) {
-  brem_xs = mu_brem_xs(m, type, kinetic, gamma_cut);
+  brem_xs = radiative_brem_xs(m, radiative_row(type), kinetic, gamma_cut);
   pair_xs = mu_pair_xs(m, type, kinetic, positron_cut);
 }
 
@@ -966,12 +1009,12 @@ template <typename real_t, typename Rng>
 __host__ __device__ __noinline__ MuRadFinalState<real_t> mu_radiative_sample(
     const MuPairSamplingTable<real_t>& table, const data::Material<real_t>& m, bool pair,
     real_t kinetic, real_t mass, real_t gamma_cut, real_t positron_cut, const Vec3<real_t>& dir,
-    Rng& rng, const EmElementSelector<real_t>& sel) {
+    Rng& rng, const EmElementSelector<real_t>& sel, bool hadron = false, real_t spin = real_t(0.5)) {
   const real_t cut = pair ? positron_cut : gamma_cut;
   const int ie = sel.select(kinetic, log(kinetic), (m.n_elements > 1) ? rng.uniform() : real_t(0));
   const int z = static_cast<int>(m.z[ie] + real_t(0.5));
   return pair ? sample_mu_pair(table, z, kinetic, mass, cut, dir, rng)
-              : sample_mu_brem(z, kinetic, mass, cut, dir, rng);
+              : sample_mu_brem<real_t>(z, kinetic, mass, cut, dir, rng, hadron, spin);
 }
 
 }  // namespace g4gpu::em

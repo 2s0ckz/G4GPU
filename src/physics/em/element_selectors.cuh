@@ -34,8 +34,8 @@ struct EmElementSelectors {
   Row rayl;                        ///< G4LivermoreRayleighModel
   Row coul_lepton[2];              ///< G4eCoulombScatteringModel of e- and e+, from 100 MeV
   Row coul_hadron[kNumHadCoulRows];  ///< the same of `hadron_coul_row`'s species
-  Row mu_brem;                     ///< G4MuBremsstrahlungModel
-  Row mu_pair;                     ///< G4MuPairProductionModel
+  Row rad_brem[kNumRadiativeRows];  ///< G4MuBremsstrahlungModel, G4hBremsstrahlungModel of `radiative_row`'s species
+  Row rad_pair[kNumRadiativeRows];  ///< G4MuPairProductionModel, G4hPairProductionModel
 
   /// `SelectTargetAtom` of the brems model that answers at @p e: the element's index in the material.
   /// Geant4 draws no uniform for a one-element material; the selector returns 0 for any.
@@ -60,11 +60,17 @@ struct EmElementSelectors {
     f("CoulombScat of pi+-", coul_hadron[2]);
     f("CoulombScat of K+-", coul_hadron[3]);
     f("CoulombScat of mu+-", coul_hadron[4]);
-    f("muBrems", mu_brem);
-    f("muPairProd", mu_pair);
+    f("muBrems", rad_brem[0]);
+    f("muPairProd", rad_pair[0]);
+    f("hBrems of pi+-", rad_brem[1]);
+    f("hPairProd of pi+-", rad_pair[1]);
+    f("hBrems of K+-", rad_brem[2]);
+    f("hPairProd of K+-", rad_pair[2]);
+    f("hBrems of p and pbar", rad_brem[3]);
+    f("hPairProd of p and pbar", rad_pair[3]);
   }
 };
-static_assert(kNumHadCoulRows == 5, "EmElementSelectors::each names the rows");
+static_assert(kNumHadCoulRows == 5 && kNumRadiativeRows == 4, "EmElementSelectors::each names the rows");
 
 /// `G4EmUtility::InitialiseElementSelectors` for all of them. False, with a reason, if one cannot be made.
 template <typename real_t>
@@ -106,8 +112,10 @@ __host__ inline bool build_element_selectors(const data::Material<real_t>* mats,
       ok = build_coulomb_selector<real_t>(mat, hadron_coul_row_species(r), kEmParamMinKinEnergy, range_cut,
                                           out.coul_hadron[r][m]);
     }
-    ok = ok && build_mu_radiative_selector<real_t>(mat, false, mat.cut_gamma, out.mu_brem[m])
-         && build_mu_radiative_selector<real_t>(mat, true, mat.cut_positron, out.mu_pair[m]);
+    for (int r = 0; ok && r < kNumRadiativeRows; ++r) {
+      ok = build_radiative_selector<real_t>(mat, r, false, mat.cut_gamma, out.rad_brem[r][m])
+           && build_radiative_selector<real_t>(mat, r, true, mat.cut_positron, out.rad_pair[r][m]);
+    }
     // eBrem: each model over its own range; MinPrimaryEnergy is the gamma cut for both, and the factor that
     // joins the two at 1 GeV is the same for every element.
     const double gcut = static_cast<double>(mat.cut_gamma);

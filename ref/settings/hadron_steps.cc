@@ -248,7 +248,10 @@ const Beam kBeams[] = {
     {"alpha", 0.02, 300, -1e-5, 1, 0.3, 0, 0, 1e-6}, {"ion", 0.03, 300, -1e-5, 1, 0.3, 6, 12, 1e-6},
     // A C12 whose ionisation keeps its majorant while its energy falls from 1.25 of the peak to it: as a rule the ionisation
     // itself ends such a step and forgets it (V1068).
-    {"ion", 12, 150, -0.01, 1, 0.3, 6, 12, 1e-4}};
+    {"ion", 12, 150, -0.01, 1, 0.3, 6, 12, 1e-4},
+    // hBrems and hPairProd (P53): from 100 MeV, and from 1.1, 3.9 and 7.5 GeV.
+    {"pi+", 20000, 60, -5, 1}, {"pi-", 5000, 60, -5, 1}, {"kaon+", 30000, 60, -5, 1}, {"kaon-", 20000, 60, -5, 1},
+    {"proton", 50000, 60, -5, 1}, {"anti_proton", 30000, 60, -5, 1}};
 /// In lead to z = 100, aluminium to 130 and polyethylene.
 const Beam kMetalBeams[] = {
     {"proton", 150, 60, -5, 1}, {"proton", 10, 60, 1, 0.5}, {"proton", 1000, 40, -5, 1}, {"proton", 60, 40, 101, 0.8}, {"proton", 5, 40, 101, 0.7},
@@ -259,7 +262,8 @@ const Beam kMetalBeams[] = {
     {"triton", 300, 50, -5, 1}, {"triton", 100, 40, 101, 1}, {"deuteron", 200, 50, -5, 1}, {"deuteron", 100, 40, -699, 1, 2000},
     {"He3", 300, 40, -5, 1}, {"He3", 200, 40, -699, 1, 2000}, {"ion", 1200, 40, -5, 1, 0.3, 6, 12}, {"ion", 3600, 40, -5, 1, 0.3, 6, 12},
     {"ion", 1200, 40, 101, 1, 0.3, 6, 12}, {"ion", 1800, 40, -699, 1, 2000, 6, 12}, {"ion", 16800, 30, -5, 1, 0.3, 26, 56},
-    {"ion", 16800, 30, -699, 1, 2000, 26, 56}, {"anti_proton", 100, 40, -5, 1}, {"anti_proton", 50, 40, -699, 1, 2000}};
+    {"ion", 16800, 30, -699, 1, 2000, 26, 56}, {"anti_proton", 100, 40, -5, 1}, {"anti_proton", 50, 40, -699, 1, 2000},
+    {"pi+", 20000, 60, -5, 1}, {"kaon-", 20000, 60, -5, 1}, {"proton", 50000, 60, -5, 1}, {"proton", 50000, 40, -699, 1, 2000}};
 const Beam* g_beam = &kBeams[0];
 
 class Gun : public G4VUserPrimaryGeneratorAction {
@@ -344,7 +348,6 @@ int main(int argc, char** argv) {
     auto* pm = G4ParticleTable::GetParticleTable()->FindParticle(pn)->GetProcessManager();
     const G4ProcessVector* pv = pm->GetProcessList();
     Processes g;
-    std::vector<G4VProcess*> off;
     for (std::size_t k = 0; k < pv->size(); ++k) {
       G4VProcess* q = (*pv)[static_cast<G4int>(k)];
       const std::string n = q->GetProcessName();
@@ -356,9 +359,8 @@ int main(int argc, char** argv) {
       else if (ends("Elastic")) { g.p[kElastic] = q; }
       else if (ends("Inelastic")) { g.p[kInelastic] = q; }
       else if (n == "muonNuclear") { g.p[kMuNuc] = q; }
-      else if (n == "muBrems") { g.p[kMuBrem] = q; }
-      else if (n == "muPairProd") { g.p[kMuPair] = q; }
-      else if (n == "hBrems" || n == "hPairProd") { off.push_back(q); }  // not in the port (V1058)
+      else if (n == "muBrems" || n == "hBrems") { g.p[kMuBrem] = q; }
+      else if (n == "muPairProd" || n == "hPairProd") { g.p[kMuPair] = q; }
     }
     if (g.msc == nullptr || g.p[kIoni] == nullptr) { return 1; }
     for (auto* e : g.msc->modelManager->models) { if (auto* u = dynamic_cast<G4UrbanMscModel*>(e)) { g.urban = u; } }
@@ -368,7 +370,6 @@ int main(int argc, char** argv) {
     pm->AddProcess(new Marker("before_loss", Marker::kBeforeLoss), -1, 1, -1);
     pm->AddProcess(new Marker("after_loss", Marker::kAfterLoss), -1, 9000, -1);
     pm->AddProcess(new Marker("first", Marker::kFirst), -1, -1, 9999);
-    for (auto* q : off) { pm->SetProcessActivation(q, false); }
     g_proc[pm] = g;
     std::printf("%s:", pn);
     for (std::size_t k = 0; k < pm->GetAlongStepProcessVector(typeDoIt)->size(); ++k) {

@@ -78,18 +78,18 @@ for %%P in (bic_calls nn_collisions dump_bert dump_ftfp) do (
 )
 endlocal
 
-rem The electromagnetic side the same way (P52, docs/RISK.md V1055 to V1071), 4 minutes. The third word is the program's switch.
+rem The electromagnetic side the same way (P52, docs/RISK.md V1055 to V1072), 5 minutes. The third word is the program's switch.
 rem   settings       settings_11.1.1.txt, _repaired.txt      V1055  tests\test_settings.cu, tests\test_run_notices.cu
 rem   msc_steps      wentzel_steps.csv, _repaired.csv        V1056  tests\test_wentzel_steps.cu
-rem   loss_tables    loss_tables.csv, _repaired.csv          V1057  tests\test_loss_tables.cu
+rem   loss_tables    loss_tables_rad.csv, _repaired_rad.csv, _cut50.csv   V1057, V1072  tests\test_loss_tables.cu
 rem                  hadron_losses.csv                       V1058  tests\test_run_notices.cu
 rem                  lambda_between.csv                      V1061  tests\test_lepton_lambda.cu, tests\test_hadron_lambda.cu
-rem   em_sampling    em_sampling.csv                         V1063  tests\test_em_sampling.cu
-rem   lepton_steps   lepton_steps.csv, _metals.csv           V1064, V1071  tests\test_lepton_steps.cu
+rem   em_sampling    em_sampling_rad.csv                     V1063, V1072  tests\test_em_sampling.cu
+rem   lepton_steps   lepton_steps.csv, _metals.csv, _kept.csv, _metals_kept.csv   V1064, V1071, V1065  tests\test_lepton_steps.cu
 rem   gamma_steps    gamma_steps.csv, _metals.csv            V1064, V1071  tests\test_gamma_steps.cu
-rem   hadron_steps   hadron_steps_kept.csv, hadron_steps_metals.csv        V1066, V1071  tests\test_hadron_steps.cu
+rem   hadron_steps   hadron_steps_rad.csv, hadron_steps_metals_rad.csv   V1066, V1071, V1072  tests\test_hadron_steps.cu
 rem   dump_em        em1110_scatter.csv and seven more       V1060  tests\test_wentzel_sampling.cu (P62's program)
-for %%P in ("settings settings_11.1.1.txt" "settings settings_11.1.1_repaired.txt repair" "msc_steps wentzel_steps.csv" "msc_steps wentzel_steps_repaired.csv repair" "loss_tables loss_tables.csv" "loss_tables loss_tables_repaired.csv repair" "loss_tables hadron_losses.csv share" "loss_tables lambda_between.csv lambda" "em_sampling em_sampling.csv" "lepton_steps lepton_steps.csv" "lepton_steps lepton_steps_metals.csv metals" "gamma_steps gamma_steps.csv" "gamma_steps gamma_steps_metals.csv metals" "hadron_steps hadron_steps_kept.csv" "hadron_steps hadron_steps_metals.csv metals" "dump_em .") do (
+for %%P in ("settings settings_11.1.1.txt" "settings settings_11.1.1_repaired.txt repair" "msc_steps wentzel_steps.csv" "msc_steps wentzel_steps_repaired.csv repair" "loss_tables loss_tables_rad.csv" "loss_tables loss_tables_repaired_rad.csv repair" "loss_tables loss_tables_cut50.csv cut50" "loss_tables hadron_losses.csv share" "loss_tables lambda_between.csv lambda" "em_sampling em_sampling_rad.csv" "lepton_steps lepton_steps.csv" "lepton_steps lepton_steps_metals.csv metals" "lepton_steps lepton_steps_kept.csv keep" "lepton_steps lepton_steps_metals_kept.csv keep_metals" "gamma_steps gamma_steps.csv" "gamma_steps gamma_steps_metals.csv metals" "hadron_steps hadron_steps_rad.csv" "hadron_steps hadron_steps_metals_rad.csv metals" "dump_em .") do (
   call :record %%~P || exit /b 1
 )
 

@@ -189,10 +189,12 @@ __host__ __device__ inline ParticleDef<real_t> particle_def(ParticleType t) {
       return {real_t(139.5701), real_t(1), real_t(0), false, false, false, real_t(-1)};
     case ParticleType::kPionMinus:
       return {real_t(139.5701), real_t(-1), real_t(0), false, false, false, real_t(-1)};
+    // G4KaonPlus.cc and G4KaonMinus.cc have `0.493677*GeV`, whose product is one bit under 493.677. The running sums of
+    // the pair table turn that bit into 1e-10 of a pair's energy (P53).
     case ParticleType::kKaonPlus:
-      return {real_t(493.677), real_t(1), real_t(0), false, false, false, real_t(-1)};
+      return {real_t(0.493677 * 1000.0), real_t(1), real_t(0), false, false, false, real_t(-1)};
     case ParticleType::kKaonMinus:
-      return {real_t(493.677), real_t(-1), real_t(0), false, false, false, real_t(-1)};
+      return {real_t(0.493677 * 1000.0), real_t(-1), real_t(0), false, false, false, real_t(-1)};
     case ParticleType::kProton:
       return {units::proton_mass_c2<real_t>(), real_t(1), real_t(0.5), false, false, false,
               real_t(2.792847351 * 2.792847351 - 1)};

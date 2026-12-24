@@ -24073,6 +24073,8 @@ K- and pbar, 16 strange and anti-nuclear ones, the 22 of mu+ where above 100 MeV
 
 ### V1058: a run says what it leaves out of a fast hadron's energy loss, which loss tables it used, and names taus and hypernuclei (P52)
 
+*(The two processes are there since V1072, and the line about them is gone; the other two stand.)*
+
 QBBC gives pions, kaons, protons and antiprotons hBrems and hPairProd. The port has their cross sections and losses,
 tested, but not the processes (P53). Until now a run said nothing about it. The share of the energy loss that is
 missing, in bone, the worst of B1's materials:
@@ -24274,16 +24276,16 @@ fourth step, a number of interaction lengths that ends it within 20 mm: 435 of t
 none different, among 18,310 more steps that are Geant4's too (49,236 now). With its cross section 2% low in the rejection one
 of them fails.
 
-Not covered: the lepto-nuclear processes, switched off here. The interaction lengths are drawn anew every step; V1065 is about that.
+Not covered: the lepto-nuclear processes, switched off here. The interaction lengths are drawn anew every step; the energies of the majorants are kept (V1065).
 
 **Broken:** the early return left out (5,400 steps differ), the ionisation's limit kept from scattering (178 draws), the
 displacement switched off again (18), the photons outside the world (76); for photons the selecting number times 0.998.
 
-### V1065: Geant4 keeps the energy of its majorant from step to step; for e- and e+ the port takes a new one, 0.4% of the annihilations in flight in water (P52, open)
+### V1065: Geant4 keeps the energy of its majorant from step to step; for e- and e+ the port took a new one, 0.4% of the annihilations in flight in water (P52, fixed)
 
 In the integral approach a process proposes with its cross section at `mfpKinEnergy` and thins at the end of the step. Drawing
 the length anew is exact (no memory), a new majorant is not where the true cross section exceeds it: the rate is then
-the majorant's. Hadrons, muons and ions carry the energy since V1041, e- and e+ do not.
+the majorant's. Hadrons, muons and ions carry the energy since V1041, e- and e+ did not.
 
 `lepton_steps.exe out.csv keep` leaves Geant4's cache alone. Over its steps, interactions lost against the cross section at
 the energy along the step (an estimate from the table values, not a count):
@@ -24298,9 +24300,38 @@ the energy along the step (an estimate from the table values, not a count):
 | eIoni of e- and e+, water and bone | 0 | 0 |
 
 The annihilation loses them where a step takes more than 20% of the energy, so near the end of the range, where flight or rest
-makes little difference to the photons. **No dose effect was measured; from these shares it is far below 1e-4.** Transcribing it takes three
-numbers on an e+ and two on an e-; `ngp_left` and `ngp_prev_step` are free for them, a third is not, and the pool does not
-move those two for a lepton today.
+makes little difference to the photons. **No dose effect was measured; from these shares it is far below 1e-4.**
+
+**Now kept.** `mfpKinEnergy` of eIoni, eBrem, annihil and CoulombScat travels with the electron or positron. As in Geant4 it is forgotten
+by the process that ended the step, whether its candidate is accepted or not, and by all four in another material (`DefineMaterial`).
+It lies in words a lepton did not use, `ngp_prev_step`, `rad_word0`, `ngp_left` and `rad_word1`, read through `mfp_lepton_ioni()`,
+`mfp_brem()`, `mfp_annihil()` and `mfp_lepton_coulomb()`. No slot grows; the pool moves up to 32 bytes more for each e- and e+ step
+(16 read, 16 written). **What that costs on the card has not been measured.**
+
+`lepton_steps.exe <out> keep` and `keep_metals` record the four energies Geant4 holds when a step begins; `test_lepton_steps`
+starts from them and compares what the port holds after the step with what Geant4 brings into the next one.
+
+| | water, bone, air | lead, aluminium, polyethylene, air |
+|---|--:|--:|
+| whole steps with Geant4's energies and lengths | 47,234, none different | 109,178, none different |
+| energies kept for the next step, each process | 26,469, none different | 51,692, none different |
+
+One step of these needs an allowance of its own for the position. Urban takes the path along z as lambda*(1 - exp(-tau)); with tau = 4e-6
+in air one last bit of the exponential is 4.3e-7 mm of displacement, and the test now computes that for every step.
+
+Each rule removed alone, energies then wrong (first file, second file):
+
+| removed | eIoni | eBrem | annihil | CoulombScat | whole steps |
+|---|--:|--:|--:|--:|--:|
+| eBrem's own reset | 0 | 3,011, 20,815 | 0 | 0 | 0 |
+| annihil's own reset | 0 | 0 | 3, 8 | 0 | 0 |
+| eIoni's and CoulombScat's own reset | 9,563, 10,042 | 0 | 0 | 655, 47 | 0 |
+| forgetting in another material | 1,184, 1,061 | 1,184, 1,061 | 378, 467 | 507, 195 | 0 |
+| eIoni's energy taken anew every step (the port before) | 4,337, 13,353 | 0, 29 | 0 | 0 | 1,228, 1,480 |
+
+The first form of the test did not see the fourth: it compared only steps that stayed in one material. The counts of the rows of eBrem, annihil and the last are
+from that form (25,285 and 50,631 comparisons). The steps are compared with V1125's two lines of P64 in the tree, which this branch
+does not have. The lepto-nuclear processes are switched off in the recorder.
 
 ### V1066: narrow beams of protons, antiprotons, pions, kaons and muons were too narrow in every version before this one: WentzelVI's displacement was thrown away; 29,246 whole steps of muons, hadrons and ions now Geant4's (P52)
 
@@ -24519,6 +24550,89 @@ photoelectric effect, Rayleigh scattering). It changes no distribution; the test
 - The range in lead agrees to 6e-7, in water and bone to 1e-7.
 
 **Broken:** the grid from 1 keV, 64,271 steps of e- and e+ and 1,588 of hadrons fail, and `test_cuts` in six materials.
+
+### V1072: hBrems and hPairProd: pions, kaons, protons and antiprotons radiate as in Geant4, 53,684 and 53,862 whole steps (P53)
+
+What V1058 announced at the end of a run is in the transport now, and the announcement is gone. For pi+-, K+-, p and pbar, and
+for no other particle here (G4EmBuilder gives the light ions, GenericIon and the hyperons neither process):
+
+- **the loss.** The restricted losses of both processes are in the dE/dx table, summed at each node as `BuildDEDXTable` does, below
+  the photon cut for the photons and the POSITRON cut for the pairs; the muon's were left out until now as well. With cuts of 0.7 mm
+  this is 1e-9 of the loss: a pair has at least 4 electron masses, so below a positron cut of 2.04 MeV every pair is a secondary.
+  With cuts of 50 mm the pairs are 0.25% of the loss at 100 TeV. A deuteron, a triton and a hyperon read the proton's or
+  antiproton's table of the IONISATION, which is therefore kept apart (`HadronRangeTable::ioni`).
+- **the rates.** One pair of tables for each mass (`radiative_row`: mu, pi, K, p), as the particle and its antiparticle share the
+  process. They begin at the process's 100 and 850 MeV although the model of the pairs begins at 8 m (3.9 GeV for a kaon, 7.5 GeV
+  for a proton): the line of `G4MuPairProduction` that raises the limit to 8 m runs only where the process makes its model itself,
+  and G4hPairProduction hands it a finished one. So those tables begin with several zeros.
+- **the final states.** The muon's, with the hadron's mass, one table for sampling the pairs per mass, 3.4 MB together, and
+  G4hBremsstrahlungModel's own differential cross section, the only function that model overrides; it reads the spin.
+- **the integral approach.** Each process keeps the energy of its majorant (V1041) from step to step: two more numbers in a track
+  beside the four, `mfp_brem` and `mfp_pair`, 16 bytes a slot. The muon had them in fields that a hadron's two nuclear processes use.
+
+**Proof.** `test_loss_tables`: loss, range, energy and the rates of both processes to 100 TeV, both settings of the loss tables, and with
+cuts of 50 mm, 25,488 energies, worst 7.6e-9 (its first version did not have the third table and passed without the radiative losses). `test_hadron_lambda` (96 tables between their nodes), `test_element_selector`. `test_em_sampling`: 58,200 events of the two models,
+0.1 MeV to 10 TeV, the same uniforms on both sides: none differs, energies to 1e-10 and directions to 1e-8. `test_hadron_steps`: beams of 5 to
+50 GeV added to both recordings of V1066 and V1071, 335 and 812 steps end with hBrems, 234 and 320 with
+hPairProd; of 53,684 steps in air, water and bone and 53,862 in lead, aluminium and polyethylene none differs. (Run with
+P64's two lines of V1070 in the source.)
+
+**Three things the comparison showed.**
+- The kaon's mass was 493.677; G4KaonPlus.cc has `0.493677*GeV`, one bit less. In a pair's energy that bit is 1e-10 to 3e-9, by
+  the running sums of the sampling table. It is Geant4's now, and every result with a kaon moves in the last digits.
+- The model of muonNuclear leaves a muon below 0.67 GeV as it is, and the port asks it as well; the test took that for a rejection (3 steps).
+- He3's energy after a step agrees to 3e-7, the others' to 2e-7 or better: its range is the alpha's table, scaled.
+
+**What moves.** The steps of these six particles above 100 MeV take other random numbers, so every row of theirs from 100 MeV up has
+new last digits. What the dose can gain is less than the share of the two processes in the primary's own loss (G4EmCalculator, no cut):
+
+| | 3 GeV water, lead | 10 GeV water, bone, lead | 100 GeV water, lead | 1 TeV water, lead |
+|---|--:|--:|--:|--:|
+| pions | 0.04%, 0.45% | 0.21%, 0.27%, 2.5% | 3.8%, 30% | 34%, 84% |
+| kaons | 0.001%, 0.01% | 0.02%, 0.03%, 0.26% | 0.6%, 6.9% | 9.4%, 53% |
+| protons, antiprotons | 0 | 0.006%, 0.007%, 0.07% | 0.25%, 3.0% | 4.6%, 34% |
+
+At 1 GeV a pion radiates once in 1.4 km of water, a proton once in 84 km. The sweep has rows to 10 GeV. Only the pions' at 10 GeV can
+move by a visible amount: in water and bone by less than their 0.15% statistics or just that, in lead by less than 2.5%, most of the dose there
+being the shower's (its rows have 0.7%).
+
+**Broken, one at a time:** the muon's differential cross section for a hadron (2,900 of 210,000 events of `test_em_sampling`); the
+muon's tables for all (599 steps more than without the break); the energy of the majorant not forgotten after a pair (128 more); no
+process for the hadrons (11,835 more); the radiative losses of the hadrons left out (`test_loss_tables`, 2.5e-3) and read by the
+sigma- as well (2.0e-3); the table of the pairs from the model's limit instead of 850 MeV (18 tables of `test_hadron_lambda`); the element's
+table from 850 MeV instead of the model's limit (1,919 comparisons of `test_element_selector`); the kaon's mass as it was (63 events).
+
+**Not done:** no kernel with this has been compiled for the card or run; the gates and rows above 1 GeV follow with the next full build.
+The recordings have names of their own, `*_rad.csv` and `loss_tables_cut50.csv`, so that the tests of the commits before this one keep theirs.
+
+
+**The first rows on the card, planned on Dec 24 before any of them (06:31).** pi+ and protons of 100 GeV and 1 TeV along the axis into 60 mm of lead
+(ten radiation lengths) in slices of 2 mm, 300 mm wide, cut 0.7 mm; `ref/proton/proton_depth.cc`, one source built for both sides. Elastic
+and inelastic reactions, photo- and electronuclear are off on both sides (`hadronic`), since their showers would hide the radiation.
+- Geant4 11.1.1: for each beam 10 pieces of 2,000 events, seeds 9500100 + 1013 i, 9510100 + , 9520100 + , 9530100 + (pi+ 100 GeV, 1 TeV, p 100 GeV,
+  1 TeV); the error is taken from the scatter of the pieces. The same with hBrems and hPairProd off (`radiation`), seeds 9540100 + to
+  9570100 +: what the port gives today.
+- Port, when b28cef9 is built: 10 pieces of 20,000 events of each beam, seeds of their own.
+- Expected: the port's deposit in six groups of 10 mm equals Geant4's (`hadronic`), chi-square over the six groups and four beams; and the row
+  without the two processes is what 920b85e gives. Seen before this was written: 300 pi+ of 1 TeV left 4.1 GeV in the last slice, 300 protons
+  without radiation 1.0 GeV, so the effect is not a matter of percent there.
+
+**Geant4's side, 07:05, before any run of the port.** All 80 pieces. MeV per primary and cm of lead, errors from the scatter of 10 pieces:
+
+| beam | hBrems, hPairProd | 0-10 mm | 10-20 | 20-30 | 30-40 | 40-50 | 50-60 |
+|---|---|--:|--:|--:|--:|--:|--:|
+| pi+ 100 GeV | on | 16.34 +- 0.05 | 18.75 +- 0.10 | 21.02 +- 0.17 | 22.87 +- 0.28 | 24.33 +- 0.44 | 25.07 +- 0.59 |
+| | off | 15.55 +- 0.04 | 16.72 +- 0.10 | 17.57 +- 0.17 | 18.40 +- 0.38 | 19.04 +- 0.47 | 19.32 +- 0.41 |
+| pi+ 1 TeV | on | 18.62 +- 0.13 | 28.69 +- 0.39 | 43.18 +- 0.98 | 59.23 +- 1.50 | 74.01 +- 2.00 | 84.66 +- 2.95 |
+| | off | 15.61 +- 0.03 | 16.68 +- 0.06 | 17.51 +- 0.14 | 18.39 +- 0.24 | 19.35 +- 0.35 | 19.77 +- 0.42 |
+| p 100 GeV | on | 15.34 +- 0.03 | 16.51 +- 0.06 | 17.24 +- 0.11 | 17.81 +- 0.14 | 18.22 +- 0.10 | 18.29 +- 0.16 |
+| | off | 15.17 +- 0.03 | 16.30 +- 0.08 | 16.99 +- 0.08 | 17.49 +- 0.12 | 17.93 +- 0.13 | 17.88 +- 0.16 |
+| p 1 TeV | on | 16.57 +- 0.06 | 19.57 +- 0.12 | 22.65 +- 0.25 | 25.36 +- 0.36 | 27.15 +- 0.40 | 27.95 +- 0.46 |
+| | off | 15.56 +- 0.04 | 16.62 +- 0.06 | 17.46 +- 0.13 | 18.15 +- 0.15 | 18.62 +- 0.12 | 18.63 +- 0.17 |
+
+Over the 60 mm the two processes are worth a factor 1.204 +- 0.020, 2.87 +- 0.07, 1.016 +- 0.006 and 1.326 +- 0.016. Groups of one beam are not
+independent: a shower begun early is in all behind it, so the chi-square needs their correlation, from the pieces. In a beam with its reactions on,
+these factors are smaller, since showers of the reactions add to both rows; that is not measured here.
 
 ### V1073: photons of 1 and 10 GeV in water and bone, the plan before the runs (P52)
 
@@ -24951,3 +25065,28 @@ stepping kernels already fill the card; only a smaller frame of the interaction 
 **A real small card is not this**: its stack goes with its own processors. CALCULATED, not run: an RTX 3070 (70,656 threads) needs 0.81 GB for the
 raise and keeps the batch of its share. All runs here: engine of Nov 24 (74e5850) with this block in its host source; the joined source
 has gone through nvcc to PTX.
+
+### V1074: where the electromagnetic side reads a table as Geant4 does and where it takes a formula, after V1040 to V1072 (P52, list)
+
+Geant4 samples a rate from a table with a spline or a line between its nodes, so a formula that is "more exact" differs from it. The
+lead asked for the places that are left.
+
+| quantity | Geant4 | port | largest difference, where measured |
+|---|---|---|---|
+| photon, all rates | G4GammaGeneralProcess' tables | the same tables | V246 |
+| eIoni, eBrem, annihil, lambda | tables | tables | V1050, V1065: whole steps, 0 different |
+| CoulombScat of e- and e+ | coarse table | table | V1061; it was 8% at 115 MeV |
+| dE/dx, range, inverse range of e- and e+ | tables | tables | V1062; it was 7e-5 |
+| ionisation, CoulombScat, radiation of muons and hadrons, lambda | tables | tables | 3e-7, 6e-7 in lead (V1041, V1072) |
+| dE/dx and range of muons, hadrons, ions | tables | tables | 7.6e-9 (V1043, V1072) |
+| WentzelVI's mean free path | table | table | V1056 |
+| Urban's mean free path of e- and e+ | table | P61 works on it | not compared here |
+| dE/dx in Urban's model | the loss table | the same | V1059; it was 0.53% |
+| element of a compound | G4EmElementSelector | the same grid | V1050, V1051, V1072 |
+| LPM functions | table, nodes 0.01 apart | the same | V1044; it was 0.11% at 100 TeV |
+| cube root in conversion | G4Pow's A13 | the same | V1048; it was 4e-6 |
+| energy of a muon's or hadron's pair | G4MuPairProduction's table | the same | V346, V1072 |
+| photonuclear and lepto-nuclear | tables | not compared by this package | - |
+
+A formula stays with a switch off only: `G4GPU_GAMMA_GENERAL_TABLES=0`, `G4GPU_PHOTON_NUCLEAR=0`, `G4GPU_EM_INTEGRAL=0`. These are
+not Geant4's runs to the last digits, and a comparison "on minus off" with them holds this difference too (V1069).

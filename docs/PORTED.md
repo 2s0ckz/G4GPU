@@ -107,9 +107,9 @@ table below is marked with whether the class is in QBBC's chain at all.
 
 | Geant4 class | QBBC | | Where |
 |---|:--:|:--:|---|
-| G4hBremsstrahlungModel | y | **V** | `em/muon_radiative.cuh` (`tests/test_hadron_radiative.cu`) |
-| G4hPairProductionModel | y | **V** | `em/muon_radiative.cuh` |
-| G4hBremsstrahlung, G4hPairProduction | y | **P** | process wrappers; not in the transport, and a run with tracks for which that passes 0.1% of the energy loss says so (RISK V1058) |
+| G4hBremsstrahlungModel | y | **T** | `em/muon_radiative.cuh` (`tests/test_hadron_radiative.cu`, `test_em_sampling.cu`) |
+| G4hPairProductionModel | y | **T** | `em/muon_radiative.cuh`, one sampling table for each of the pion, the kaon and the proton |
+| G4hBremsstrahlung, G4hPairProduction | y | **T** | in `step_hadron` for pi+-, K+-, p and pbar since P53 (RISK V1072): the losses below the cuts in the dE/dx table (pairs only where the positron cut is above 2.04 MeV), the photons and pairs above them drawn |
 | G4AnnihiToMuPair, G4GammaConversionToMuons, G4eeToHadrons + G4eeCrossSections + 6 `G4ee*Model` + G4Vee2hadrons | y | - | registered by `G4EmExtraPhysics`; 11 classes, none ported |
 | G4BetheBlochNoDeltaModel, G4BraggNoDeltaModel, G4ICRU73NoDeltaModel | opt | - | |
 | G4hhIonisation, G4mplIonisation + 2 models | n | - | monopoles |

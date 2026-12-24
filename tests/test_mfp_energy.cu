@@ -184,6 +184,7 @@ void count_leptons(const data::Material<real_t>* mats) {
       p.rng_key = 0x52E00000u + static_cast<unsigned int>(i) * 7919u;
       for (int s = 0; s < 100000 && p.ekin > real_t(0.5) * w.e; ++s) {
         const real_t e0 = p.ekin;
+        real_t kept = p.mfp_annihil();
         StepReport<real_t> r;
         CountingEmitter em_;
         em_.pos = p.pos;
@@ -192,7 +193,7 @@ void count_leptons(const data::Material<real_t>* mats) {
         const bool alive = step_lepton(scene, p, w.pos, g, em_, d, r);
         // An annihilation leaves nothing behind it but what the step lost before.
         const real_t e1 = e0 - d;
-        const double bound = w.pos ? em::annihilation_majorant(mats[w.mat], e0) : 0;
+        const double bound = w.pos ? em::annihilation_majorant(mats[w.mat], e0, kept) : 0;
         for (int k = 0; k < 4; ++k) {
           const real_t e = e0 + (e1 - e0) * (k + real_t(0.5)) / 4;
           const double dl = double(r.true_length) / 4;
@@ -407,8 +408,8 @@ void count_against_sigma(const data::Material<real_t>* mats, const em::HadronRan
           const double dl = double(r.true_length) / nk;
           want[0] += dl * lt.ioni_post(mm, h, row, w.mat, e, e0);
           if (mu) {
-            want[4] += dl * lt.lam(lt.mu_brem[w.mat], e);
-            want[5] += dl * lt.lam(lt.mu_pair[w.mat], e);
+            want[4] += dl * lt.lam(lt.rad_brem[0][w.mat], e);
+            want[5] += dl * lt.lam(lt.rad_pair[0][w.mat], e);
           } else {
             want[2] += dl * std::min(bound[0], double(had::elastic_xs_per_volume<real_t>(
                                                    had.elastic, mm, b.type, e, mxs, z, a)));
@@ -763,8 +764,7 @@ int main() {
         };
         const real_t read_at = lt->ioni_read_at(row, m0, p.mfp_ioni());  // V1068: the track carries the energy it was computed at
         if (!eq(read_at, io) || (coul && !eq(p.mfp_coulomb(), co))
-            || !eq(mu ? p.mfp_mubrem() : p.mfp_elastic(), el)
-            || !eq(mu ? p.mfp_mupair() : p.mfp_inelastic(), in)) {
+            || !eq(mu ? p.mfp_brem() : p.mfp_elastic(), el) || !eq(mu ? p.mfp_pair() : p.mfp_inelastic(), in)) {
           if (bad < 2) {
             std::printf("  %s step %d: ioni %.6g (%.6g) coul %.6g (%.6g) elastic %.6g (%.6g) "
                         "inelastic %.6g (%.6g)\n",

@@ -145,8 +145,9 @@ int main(int argc, char** argv) {
   for (int p = 0; p < 2; ++p) {
     for (int m = 0; m < data::kNumMaterials; ++m) {
       for (double e = 2e-3; e < 1e7; e *= 1.07) {
-        const double maj_i = t.ioni_majorant(m, p == 1, e, std::log(e));
-        const double maj_b = t.brem_majorant(m, p == 1, e, std::log(e));
+        double none_i = 0, none_b = 0;
+        const double maj_i = t.ioni_majorant(m, p == 1, e, none_i);
+        const double maj_b = t.brem_majorant(m, p == 1, e, none_b);
         for (int k = 0; k <= 20; ++k) {
           const double ek = e * (1.0 - 0.2 * k / 20.0);
           const double ri = (maj_i > 0) ? t.ioni_post(m, p == 1, ek) / maj_i - 1.0 : 0.0;

@@ -1327,8 +1327,6 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
                                 sizeof(int) * static_cast<int>(ParticleType::kNumTypes)));
     G4GPU_CUDA_CHECK(cudaMalloc(&d_refused_e_,
                                 sizeof(double) * static_cast<int>(ParticleType::kNumTypes)));
-    missing_radiative_ = host::make_missing_radiative<real_t>(h_mats_.data(), n_materials_);
-    G4GPU_CUDA_CHECK(cudaMalloc(&d_missing_radiative_, sizeof(MissingRadiative)));
     {
       const int nr = static_cast<int>(had::HadronicRefusal::kNumHadronicRefusals);
       G4GPU_CUDA_CHECK(cudaMalloc(&d_had_refused_n_, sizeof(int) * nr));
@@ -1924,10 +1922,6 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
       G4GPU_CUDA_CHECK(cudaMemset(d_carried_n_, 0, kTypeBytes));
     }
     if (d_refused_ != nullptr) { G4GPU_CUDA_CHECK(cudaMemset(d_refused_, 0, kTypeBytes)); }
-    if (d_missing_radiative_ != nullptr) {
-      G4GPU_CUDA_CHECK(cudaMemcpy(d_missing_radiative_, &missing_radiative_, sizeof(MissingRadiative),
-                                  cudaMemcpyHostToDevice));
-    }
     if (d_refused_e_ != nullptr) {
       G4GPU_CUDA_CHECK(cudaMemset(d_refused_e_, 0,
                                   sizeof(double) * static_cast<size_t>(ParticleType::kNumTypes)));
@@ -2983,7 +2977,6 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
         // makes a missing species a compile error in the switch rather than a track that is
         // counted and never stepped.
         EmitterBooks books{d_win_carried, d_carried_n_, d_refused_, d_refused_e_};
-        books.missing_radiative = d_missing_radiative_;
         // P23a's study knob: `G4GPU_STRANGE_TRACKS=0` refuses the sixteen strange species at
         // emission as the port did before they had kernels - see `EmitterBooks::refuse_strange`.
         if (const char* env = std::getenv("G4GPU_STRANGE_TRACKS")) {
@@ -3731,11 +3724,6 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
     }
 
     host::print_loss_tables<real_t>(st.peak_live);
-    if (d_missing_radiative_ != nullptr) {
-      MissingRadiative mr{};
-      G4GPU_CUDA_CHECK(cudaMemcpy(&mr, d_missing_radiative_, sizeof mr, cudaMemcpyDeviceToHost));
-      host::print_missing_radiative<real_t>(mr, h_mats_.data(), n_materials_);
-    }
 
     // ---- P8's per-process refusals.
     //
@@ -3979,8 +3967,6 @@ void TransportEngine<real_t, StepHook>::Free() {
     cudaFree(d_carried_n_);
     cudaFree(d_refused_);
     cudaFree(d_refused_e_);
-    cudaFree(d_missing_radiative_);
-    d_missing_radiative_ = nullptr;
     cudaFree(d_had_refused_n_);
     cudaFree(d_had_refused_e_);
     cudaFree(d_killed_energy_);

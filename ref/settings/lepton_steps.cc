@@ -9,7 +9,7 @@
 // interaction. Three processes that do nothing stand between the real ones and change the stream. A new step draws its
 // interaction lengths anew, as the port does. The exponential law has no memory, but Urban's random limit has one: it is drawn
 // only if it is shorter than the distance to the next interaction (V1070). Single steps cannot show that, so the tests ask for
-// it apart. With "keep" the lengths are left as Geant4 keeps them, with the energy its majorant was taken at;
+// it apart. With "keep" or "keep_metals" the lengths are left as Geant4 keeps them, with the energy its majorant was taken at (V1065);
 // test_lepton_steps does not read that file.
 #include <algorithm>
 #include <cfloat>
@@ -127,6 +127,14 @@ struct Seen {
   bool msc = false;
 } g_seen;
 
+/// `mfpKinEnergy` of eIoni, eBrem, annihil and CoulombScat before the lengths of this step are asked for; 0 for none, which is
+/// also what another material leaves of it.
+double g_kept[4];
+template <typename P>
+double kept(const P* p, const G4Track& t) {
+  return p != nullptr && p->currentCouple == t.GetMaterialCutsCouple() && p->mfpKinEnergy < 1e100 ? p->mfpKinEnergy : 0;
+}
+
 /// fr*rangeinit is what the port carries; 0 asks for a new one.
 double urban_base(const G4UrbanMscModel& u) { return u.firstStep ? 0 : u.fr * u.rangeinit; }
 
@@ -167,8 +175,15 @@ class Marker : public G4VProcess {
     g_tape.start(doit_);
     return pParticleChange;
   }
-  G4double PostStepGetPhysicalInteractionLength(const G4Track&, G4double, G4ForceCondition* c) override {
+  G4double PostStepGetPhysicalInteractionLength(const G4Track& t, G4double, G4ForceCondition* c) override {
     *c = NotForced;
+    if (gpil_ == kLengths) {  // the last to act is the first to be asked
+      const Processes& p = g_proc[index_of(t)];
+      g_kept[0] = kept(p.ioni, t);
+      g_kept[1] = kept(p.brem, t);
+      g_kept[2] = kept(p.annihil, t);
+      g_kept[3] = kept(p.coul, t);
+    }
     return DBL_MAX;
   }
   G4VParticleChange* PostStepDoIt(const G4Track&, const G4Step&) override { return nullptr; }
@@ -242,11 +257,12 @@ void next_step(const G4Track& t, double previous = 0) {
   if (i < 0) { return; }
   ++g_tape.step;
   g_tape.start(kLengths);
-  if (g_keep) { return; }
   const double coul = g_proc[i].coul->GetCurrentInteractionLength();
-  for (auto* p : {g_proc[i].ioni, g_proc[i].brem}) { p->*Open::left() = -1; p->mfpKinEnergy = DBL_MAX; }
-  for (auto* p : {g_proc[i].annihil, g_proc[i].coul}) {
-    if (p != nullptr) { p->*Open::left() = -1; p->mfpKinEnergy = DBL_MAX; }
+  if (!g_keep) {
+    for (auto* p : {g_proc[i].ioni, g_proc[i].brem}) { p->*Open::left() = -1; p->mfpKinEnergy = DBL_MAX; }
+    for (auto* p : {g_proc[i].annihil, g_proc[i].coul}) {
+      if (p != nullptr) { p->*Open::left() = -1; p->mfpKinEnergy = DBL_MAX; }
+    }
   }
   if (g_beam->hurry && g_tape.step % 4 == 0 && previous > 0 && coul > 0 && coul < 1e30 && t.GetKineticEnergy() > 100) {
     g_proc[i].coul->*Open::left() = (previous + 0.1 * static_cast<double>(1 + (g_tape.step * 7919) % 200)) / coul;
@@ -281,7 +297,7 @@ class Stepping : public G4UserSteppingAction {
         const G4ThreeVector w = have ? (*sec)[k]->GetMomentumDirection() : G4ThreeVector();
         std::fprintf(g_out, ",%.17g,%.17g,%.17g,%.17g", have ? (*sec)[k]->GetKineticEnergy() : 0., w.x(), w.y(), w.z());
       }
-      std::fprintf(g_out, "\n");
+      std::fprintf(g_out, ",%.17g,%.17g,%.17g,%.17g\n", g_kept[0], g_kept[1], g_kept[2], g_kept[3]);
       for (int& n : g_tape.n) { n = 0; }
     }
     next_step(t, s->GetStepLength());
@@ -300,11 +316,12 @@ T* model_of(G4VMultipleScattering* m) {
 int main(int argc, char** argv) {
   G4Random::setTheEngine(&g_tape);
   G4RunManager run;
-  const bool metals = argc > 2 && std::string(argv[2]) == "metals";
+  const std::string mode = argc > 2 ? argv[2] : "";
+  const bool metals = mode == "metals" || mode == "keep_metals";
   if (metals) { g_names = kMetals; }
   run.SetUserInitialization(new Block);
   run.SetUserInitialization(make_qbbc(argc > 2 && std::string(argv[2]) == "repair"));
-  g_keep = argc > 2 && std::string(argv[2]) == "keep";
+  g_keep = mode == "keep" || mode == "keep_metals";
   run.SetUserAction(new Gun);
   run.SetUserAction(new Tracking);
   run.SetUserAction(new Stepping);
@@ -316,7 +333,7 @@ int main(int argc, char** argv) {
   std::fprintf(g_out, "step,particle,material,energy,on_face,x,y,z,ux,uy,uz,left_ioni,mfp_ioni,left_brem,mfp_brem,left_annihil,"
                       "mfp_annihil,left_coul,mfp_coul,tlimit_pre,tlimitmin_pre,safety,tlimit_post,tlimitmin_post,range,msc_t,msc_z,"
                       "process,status,length,deposit,energy_post,qx,qy,qz,vx,vy,vz,n_limit,n_scatter,n_loss,n_post,secondaries,"
-                      "e1,x1,y1,z1,e2,x2,y2,z2\n");
+                      "e1,x1,y1,z1,e2,x2,y2,z2,kept_ioni,kept_brem,kept_annihil,kept_coul\n");
   for (int i = 0; i < 2; ++i) {
     auto* p = G4ParticleTable::GetParticleTable()->FindParticle(i == 0 ? "e-" : "e+");
     auto* pm = p->GetProcessManager();
@@ -342,6 +359,7 @@ int main(int argc, char** argv) {
     pm->SetProcessOrderingToSecond(before, idxAlongStep);
     pm->AddProcess(new Marker("before_loss", kLimit, kLoss), -1, 1, -1);
     pm->AddProcess(new Marker("after_loss", kLengths, kPost), -1, 9000, -1);
+    pm->AddProcess(new Marker("first", kLengths, kPost), -1, -1, 9999);  // sees the energies kept, before the first length
     pm->SetProcessActivation(nuclear, false);  // last: a process added finds a hole in the lists otherwise
     for (auto type : {typeGPIL, typeDoIt}) {
       const G4ProcessVector* v = pm->GetAlongStepProcessVector(type);

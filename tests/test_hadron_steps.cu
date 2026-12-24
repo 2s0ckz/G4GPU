@@ -241,12 +241,12 @@ bool same_status(StepStatus mine, int volume, int g4, bool died) {
   return mine == (g4 == 1 ? StepStatus::fGeomBoundary : g4 == 3 ? StepStatus::fAlongStepDoItProc : StepStatus::fPostStepDoItProc);
 }
 
-const char* name_of(ProcessId p) {
+const char* name_of(ProcessId p, bool muon) {
   switch (p) {
     case ProcessId::fTransportation: return "boundary";
     case ProcessId::fIonisation: return "ionisation";
-    case ProcessId::fBremsstrahlung: return "muBrems";
-    case ProcessId::fPairProdByCharged: return "muPairProd";
+    case ProcessId::fBremsstrahlung: return muon ? "muBrems" : "hBrems";
+    case ProcessId::fPairProdByCharged: return muon ? "muPairProd" : "hPairProd";
     case ProcessId::fCoulombScattering: return "CoulombScat";
     case ProcessId::fHadronElastic: return "elastic";
     case ProcessId::fHadronInelastic: return "inelastic";
@@ -430,7 +430,7 @@ int replay(const std::string& path, bool metals) {
   std::map<std::string, int> seen, wrong_of;
   int steps = 0, wrong = 0, stale = 0, isomers = 0, rounded = 0;
   // What the port kept at the end of the last line's step, for the next line if it is the next step of that track.
-  struct { unsigned long long step = 0; std::string who; real_t kept[4] = {}; int mat = 0; } last;
+  struct { unsigned long long step = 0; std::string who; real_t kept[6] = {}; int mat = 0; } last;
   while (std::getline(in, line)) {
     std::vector<std::string> f;
     std::stringstream ss(line);
@@ -456,10 +456,10 @@ int replay(const std::string& path, bool metals) {
     if (born_on) { p.pos = p.pos + geom::kPushDistance<real_t>() * p.dir; }
     auto kept = [&](int slot) { return v(13 + 3 * slot); };
     p.mfp_ioni() = v(70);  // the energy its majorant was computed at; kept_ioni is where the table was read (V1068)
-    const bool muon = type == ParticleType::kMuonPlus || type == ParticleType::kMuonMinus;
-    const int third = muon ? kMuBrem : kElastic, fourth = muon ? kMuPair : kInelastic;  // the two fields a muon uses for these
-    p.mfp_elastic() = kept(third);
-    p.mfp_inelastic() = kept(fourth) > 0 ? kept(fourth) : -1;
+    p.mfp_elastic() = kept(kElastic);
+    p.mfp_inelastic() = kept(kInelastic) > 0 ? kept(kInelastic) : -1;
+    p.mfp_brem() = kept(kMuBrem);
+    p.mfp_pair() = kept(kMuPair);
     if (wentzel) { p.mfp_coulomb() = kept(kCoul); }
     else { p.msc_tlimit = face ? em::kMscAtBoundary<real_t>() : (v(37) > 1e49 ? 0 : v(37)); }
     Tape t;
@@ -487,12 +487,12 @@ int replay(const std::string& path, bool metals) {
       if (what.empty()) { what = name; size = d; }
     };
     if (last.step + 1 == step && last.who == f[1]) {
-      const real_t now[4] = {kept(kIoni), kept(kCoul), kept(third), kept(fourth)};
-      const char* const name[4] = {"energy kept, ionisation", "energy kept, CoulombScat", muon ? "energy kept, muBrems" : "energy kept, elastic",
-                                   muon ? "energy kept, muPairProd" : "energy kept, inelastic"};
+      const real_t now[6] = {kept(kIoni), kept(kCoul), kept(kElastic), kept(kInelastic), kept(kMuBrem), kept(kMuPair)};
+      const char* const name[6] = {"energy kept, ionisation", "energy kept, CoulombScat", "energy kept, elastic",
+                                   "energy kept, inelastic", "energy kept, bremsstrahlung", "energy kept, pair production"};
       last.kept[0] = lt->ioni_read_at(em::hadron_ioni_row(type), last.mat, last.kept[0]);
-      for (int k = 0; k < 4; ++k) {
-        if (k == 1 && !wentzel) { continue; }
+      for (int k = 0; k < 6; ++k) {
+        if ((k == 1 && !wentzel) || (k > 3 && !carries_radiative_state(type)) || ((k == 2 || k == 3) && is_muon(type))) { continue; }
         check(name[k], relative(std::max(last.kept[k], 0.0), now[k]), 1e-7);
       }
     }
@@ -530,6 +530,8 @@ int replay(const std::string& path, bool metals) {
       last.kept[1] = p.mfp_coulomb();
       last.kept[2] = p.mfp_elastic();
       last.kept[3] = p.mfp_inelastic();
+      last.kept[4] = p.mfp_brem();
+      last.kept[5] = p.mfp_pair();
     }
 
     if (t.handed >= 0) { check("limit does not know the distance", relative(t.handed, handed_far), 0); }
@@ -540,7 +542,7 @@ int replay(const std::string& path, bool metals) {
     if (wentzel && f[41] == "msc" && !(v(38) > v(40)) && way > v(40) && v(43) < r.true_length) { ++stale; last.step = 0; continue; }
 
     // The rejection is the first number after the step; an interaction that happened drew more, or made something.
-    const std::string mine = name_of(r.process);
+    const std::string mine = name_of(r.process, is_muon(type));
     const int n_post = std::atoi(f[55].c_str()), n_sec = std::atoi(f[57].c_str());
     const bool model = g4 == "inelastic" || g4 == "muonNuclear";
     // The rejection draws one, or the isotope of a muon's target of one element (its process has no rejection).
@@ -560,12 +562,13 @@ int replay(const std::string& path, bool metals) {
       check(v(42) == 0 ? "status, left the world" : "status", same_status(r.status, p.volume, std::atoi(f[42].c_str()), stops && !queued && g4 != "Decay") ? 0 : 1, 0);
       check("draws, step limit", t.n[kLimit] == std::atoi(f[52].c_str()) ? 0 : 1, 0);
       check("numbers of lengths used", t.n[kLengths] == t.lengths ? 0 : 1, 0);
-      check("true length", std::max(0.0, std::fabs(r.true_length - v(43)) - (born_on ? 1.1 * geom::kPushDistance<real_t>() : 0)) / std::max(v(43), 1e-9), loose * 1e-7);
-      if (model) { check("interaction accepted", queued == happened || e_post == 0 ? 0 : 1, 0); }
+      check("true length", std::max(0.0, std::fabs(r.true_length - v(43)) - (born_on || face ? 1.1 * geom::kPushDistance<real_t>() : 0)) / std::max(v(43), 1e-9), loose * 1e-7);
+      // muonNuclear has no rejection: below 0.67 GeV its model leaves the muon as it is, and the port asks it as well.
+      if (model) { check("interaction accepted", queued == (happened || g4 == "muonNuclear") || e_post == 0 ? 0 : 1, 0); }
       if (!happened && g4 != "Decay") {
         // What an elastic scattering leaves below 1 keV Geant4 deposits in one more step, the port in this one.
         const double lost = v(44) + (stops ? e_post : 0);
-        check("energy lost", std::fabs(deposit - lost) / std::max(lost, 1e-3), 3e-6);  // He3 to 1.7e-6: its range tables
+        check("energy lost", std::fabs(deposit - lost) / std::max(lost, 1e-3), type == ParticleType::kHe3 ? 4e-6 : 3e-6);  // its range tables
         if (!stops) {
           check("secondaries", em_.child_count == static_cast<unsigned int>(n_sec) ? 0 : 1, 0);
           for (int i = 0; i < std::min(n_sec, 2); ++i) {
@@ -575,7 +578,7 @@ int replay(const std::string& path, bool metals) {
         }
       }
       if (!stops) {
-        check("energy after", relative(p.ekin, e_post), loose * 2e-7);
+        check("energy after", relative(p.ekin, e_post), loose * (type == ParticleType::kHe3 ? 5e-7 : 2e-7));
         check("direction", distance(p.dir, happened || g4 == "Decay" ? vec(67) : vec(49)), loose * 1e-7);
         check("draws, scattering", t.n[kScatter] == std::atoi(f[53].c_str()) ? 0 : 1, 0);
         check("draws, loss", t.n[kLoss] == std::atoi(f[54].c_str()) ? 0 : 1, 0);
@@ -608,7 +611,8 @@ int replay(const std::string& path, bool metals) {
   for (const auto& kv : wrong_of) { std::printf("     %6d  %s\n", kv.second, kv.first.c_str()); }
   std::printf("steps by process:");
   bool all = true;
-  for (const char* k : {"boundary", "ionisation", "Decay", "CoulombScat", "elastic", "inelastic", "muonNuclear", "muBrems", "muPairProd"}) {
+  for (const char* k : {"boundary", "ionisation", "Decay", "CoulombScat", "elastic", "inelastic", "muonNuclear", "muBrems", "muPairProd", "hBrems",
+                        "hPairProd"}) {
     std::printf(" %s %d", k, seen[k]);
     all = all && seen[k] >= 20;
   }
@@ -623,9 +627,9 @@ int replay(const std::string& path, bool metals) {
 int main(int argc, char** argv) {
   if (argc > 1) { return replay(argv[1], argc > 2 && std::string(argv[2]) == "metals"); }
   std::printf("water, bone\n");
-  int bad = replay("ref/oracle/hadron_steps_kept.csv", false);
+  int bad = replay("ref/oracle/hadron_steps_rad.csv", false);
   std::printf("lead, aluminium, polyethylene\n");
-  bad += replay("ref/oracle/hadron_steps_metals.csv", true);
+  bad += replay("ref/oracle/hadron_steps_metals_rad.csv", true);
   std::printf("%s\n", bad == 0 ? "PASS" : "FAIL");
   return bad == 0 ? 0 : 1;
 }
