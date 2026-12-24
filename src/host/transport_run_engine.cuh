@@ -16,6 +16,7 @@
 #include <chrono>
 
 #include "host/transport_run_impl.cuh"
+#include "host/bertini_rounds.cuh"
 #include "host/flat_drain.cuh"
 #include "host/run_notices.cuh"
 
@@ -44,6 +45,11 @@ inline FlatPool& flat_ion_pool_() {
   static FlatPool p;
   return p;
 }
+inline BertiniRoundsStats& bertini_rounds_stats_() {
+  static BertiniRoundsStats s;
+  return s;
+}
+
 /// Whether the flat kernels' stack is in the plan: from the moment a beam wants their pools. And whether it is in the
 /// reserve the card has been given (docs/RISK.md V1181).
 inline bool& flat_stack_planned_() {
@@ -116,7 +122,9 @@ inline bool flat_requested_() {
 
 /// The flat Binary cascade's and the light-ion reaction's pools, as wide as the variables say. P36's code, out of
 /// Upload. Builds none where the lanes alone need more than @p room bytes.
-inline void flat_pools_build_(std::size_t room) {
+inline void flat_pools_build_(std::size_t room, int queue_capacity) {
+  // Every reaction of a drain may be handed back. Beyond 16 GB of card one queue can hold more than kFlatStragCap (V1184).
+  const int hand_back = std::max(kFlatStragCap, queue_capacity);
   int lanes = kFlatDefaultLanes;
   int k = kFlatDefaultK;
   if (const char* v = std::getenv("G4GPU_CASCADE_FLAT_LANES")) { lanes = std::atoi(v); }
@@ -133,7 +141,7 @@ inline void flat_pools_build_(std::size_t room) {
     r.total_bytes = ft;
     r.card = host::select_device().prop.name;
     host::refuse_if_paging(r);
-    flat_pool_() = flat_binary_pool_build(lanes, k, kFlatStragCap);
+    flat_pool_() = flat_binary_pool_build(lanes, k, hand_back);
     {
       int il = kFlatIonDefaultLanes;
       int ik = kFlatIonDefaultK;
@@ -149,7 +157,7 @@ inline void flat_pools_build_(std::size_t room) {
         r2.total_bytes = t2;
         r2.card = host::select_device().prop.name;
         host::refuse_if_paging(r2);
-        flat_ion_pool_() = flat_ion_pool_build(il, ik, kFlatStragCap);
+        flat_ion_pool_() = flat_ion_pool_build(il, ik, hand_back);
         if (flat_ion_pool_().ok()) {
           std::printf("flat light-ion reaction: %d lanes of %zu B, %.1f MB, K = %d "
                       "(docs/RISK.md V310)\n",
@@ -691,6 +699,10 @@ std::size_t TransportEngine<real_t, StepHook>::InteractionStackBytes(std::size_t
         if (w > want) { want = w; need = flat[i]; stack_kernel_ = names[i]; }
       }
     }
+    const char* name = "";
+    const std::size_t rounds = bertini_rounds_stack_bytes(&name);
+    const std::size_t w = ((rounds + 1023u) / 1024u) * 1024u;
+    if (w > want) { want = w; need = rounds; stack_kernel_ = name; }
   }
   if (frame != nullptr) { *frame = need; }
   return std::max(want, stepping_stack_bytes());
@@ -2198,7 +2210,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
           const std::size_t free_kept = std::min(before, reserve) + deeper;
           const std::size_t spoken = free_kept + arena / 4;  // a quarter of the tracks at the least
           if (given > 0) { rebuild_slots(slots_were - given); }
-          flat_pools_build_(have > spoken ? have - spoken : 0);
+          flat_pools_build_(have > spoken ? have - spoken : 0, queue_capacity_);
           const std::size_t flat_b = flat_pool_().bytes + flat_ion_pool_().bytes;
           int slots = n_interaction_slots_;
           if (!slots_by_caller && interaction_pool_.ok) { slots = std::min(slots + slots / 10, 2048); }
@@ -2445,6 +2457,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
       int nb[kNB] = {};
       G4GPU_CUDA_CHECK(cudaMemcpy(nb, d_qcount_, sizeof(int) * kNB, cudaMemcpyDeviceToHost));
       InteractionOffsets qoff{};
+      int flat_done = 0;  // reactions a flat drain finished, by its own count
       int acc = 0;
       for (int b = 0; b < kNB; ++b) { qoff.base[b] = acc; acc += nb[b]; }
       G4GPU_CUDA_CHECK(cudaMemset(d_qcount_, 0, sizeof(int) * kNB));
@@ -2499,7 +2512,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
       const int th_ = (kIth < width_) ? kIth : width_;                                       \
       const int blocks_ = chunked ? (n_this + kIth - 1) / kIth : width_ / th_;               \
       run_interaction<real_t, BUCKET><<<blocks_, chunked ? kIth : th_>>>(                    \
-          scene_, items, d_qidx_, n_this, qoff.base[b_] + base, out, stride,                 \
+          scene_, items, d_qidx_, n_this - lose_one("thread"), qoff.base[b_] + base, out, stride, \
           d_win_score, d_voxel_score_, wiring, interaction_pool_.d_pool, traj,               \
           d_status_warn_, sec_, bk, hook_);                                                  \
       ++interaction_chunks_;                                                                 \
@@ -2555,6 +2568,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
                   flat_pool_(), scene_, items, d_qidx_, nb[bb_], qoff.base[bb_], out, stride,
                   d_win_score, d_voxel_score_, wiring, L.flat, L.n_flat, traj, d_status_warn_,
                   sec_, bk, hook_, flat_stats_());
+              flat_done += nb[bb_] - ns_;
               if (ns_ > 0) {
                 const int w_ = (ns_ < L.n_flat) ? ns_ : L.n_flat;
                 run_interaction<real_t, had::InteractionBucket::kBinary><<<w_, 1>>>(
@@ -2573,6 +2587,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
                     flat_ion_pool_(), scene_, items, d_qidx_, nb[bl_], qoff.base[bl_], out,
                     stride, d_win_score, d_voxel_score_, wiring, L.flat, L.n_flat, traj,
                     d_status_warn_, sec_, bk, hook_, flat_ion_stats_());
+                flat_done += nb[bl_] - ns_;
                 if (ns_ > 0) {
                   const int w_ = (ns_ < L.n_flat) ? ns_ : L.n_flat;
                   run_interaction<real_t, had::InteractionBucket::kLightIon><<<w_, 1>>>(
@@ -2610,6 +2625,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
               flat_pool_(), scene_, items, d_qidx_, nb[bb_], qoff.base[bb_], out, stride,
               d_win_score, d_voxel_score_, wiring, interaction_pool_.d_pool,
               n_interaction_slots_, traj, d_status_warn_, sec_, bk, hook_, flat_stats_());
+          flat_done += nb[bb_] - ns_;
           if (ns_ > 0) {
             const int w_ = (ns_ < n_interaction_slots_) ? ns_ : n_interaction_slots_;
             run_interaction<real_t, had::InteractionBucket::kBinary><<<w_, 1>>>(
@@ -2637,6 +2653,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
               flat_ion_pool_(), scene_, items, d_qidx_, nb[bl_], qoff.base[bl_], out, stride,
               d_win_score, d_voxel_score_, wiring, interaction_pool_.d_pool,
               n_interaction_slots_, traj, d_status_warn_, sec_, bk, hook_, flat_ion_stats_());
+          flat_done += nb[bl_] - ns_;
           if (ns_ > 0) {
             const int w_ = (ns_ < n_interaction_slots_) ? ns_ : n_interaction_slots_;
             run_interaction<real_t, had::InteractionBucket::kLightIon><<<w_, 1>>>(
@@ -2656,12 +2673,30 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
       G4GPU_DRAIN(had::InteractionBucket::kAtRest);
       }  // P41: !p41_conc
 #undef G4GPU_DRAIN
+      // The kaons and hyperons that need more rounds than one thread should play, when every slot is free (V1183).
+      if constexpr (std::is_same<StepHook, StepTap<double>>::value && std::is_same<real_t, double>::value) {
+        constexpr int bt_ = static_cast<int>(had::InteractionBucket::kBertini);
+        if (nb[bt_] > 0) {
+          prof.begin(LoopProfile::kIntBase + (bt_ - static_cast<int>(had::InteractionBucket::kFtfp)));
+          bertini_rounds_drain(scene_, items, out, stride, d_win_score, d_voxel_score_, wiring, interaction_pool_.d_pool,
+                               n_interaction_slots_, traj, d_status_warn_, sec_, bk, hook_, bertini_rounds_stats_());
+          prof.end(LoopProfile::kIntBase + (bt_ - static_cast<int>(had::InteractionBucket::kFtfp)), 0);
+        }
+      }
       // `kNone` is not drained and is not silent: the stepper booked `kNoInelasticModel` for
       // every entry in it before it enqueued, and an entry with no model has no kernel to run.
       // It is counted here so the report can say how many interactions never reached a launch.
       interactions_no_model_ += nb[static_cast<int>(had::InteractionBucket::kNone)];
       G4GPU_CUDA_CHECK(cudaGetLastError());
       stack_must_hold_(stack_reserved_, stack_kernel_, "a kernel of the nuclear reactions");
+      // Every reaction of the queue at its end, or its particles are gone and nothing else says so (V1184).
+      int listed = -flat_done;
+      for (int b = 0; b <= static_cast<int>(had::InteractionBucket::kAtRest); ++b) { listed += nb[b]; }
+      if (const int done = had::interactions_finished<real_t>(interaction_pool_.d_pool); done != listed) {
+        std::printf("\nFATAL: %d nuclear reactions were to be done and %d were; the particles of the others would be missing (docs/RISK.md V1184)\n",
+                    listed, done);
+        std::exit(2);
+      }
       first_drain_took_(kStepCodeBytes + (flat_pool_().ok() ? kFlatCodeBytes : 0));
     };
     // The pending ring, drained into `out`, emptied.
@@ -3952,6 +3987,11 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
                   100.0 * double(max_queued_per_launch_)
                       / double(queue_capacity_ ? queue_capacity_ : 1),
                   queue_capacity_);
+      const BertiniRoundsStats& br = bertini_rounds_stats_();
+      if (br.reactions > 0) {
+        std::printf("Bertini's rounds: %lld reactions needed more than the first ones, %lld launches on all slots, the last round %d (docs/RISK.md V1183)\n",
+                    br.reactions, br.launches, br.last_round);
+      }
       if (interactions_no_model_ > 0) {
         std::printf("             %lld of them had no model in range and never reached a "
                     "kernel (kNoInelasticModel above)\n", interactions_no_model_);

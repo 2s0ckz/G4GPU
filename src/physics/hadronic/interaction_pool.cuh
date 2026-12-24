@@ -101,6 +101,10 @@ InteractionPoolOwner<real_t> build_interaction_pool(int n_slots,
 template <typename real_t>
 void free_interaction_pool(InteractionPoolOwner<real_t>& own);
 
+/// How many entries `run_interaction` has finished since the last call; sets the count back. Waits for the launches of the main stream.
+template <typename real_t>
+int interactions_finished(const InteractionPool<real_t>* d_pool);
+
 // Instantiated for double in src/host/transport_run_pool.cu (the engine) and in the generated
 // hook_pool.cu of every hook project's archive; these keep every other translation unit that
 // calls them - every engine instantiation's `Upload` and `Free` - from instantiating the
@@ -108,5 +112,6 @@ void free_interaction_pool(InteractionPoolOwner<real_t>& own);
 extern template InteractionPoolOwner<double> build_interaction_pool<double>(
     int, const data::LevelTable&, bool);
 extern template void free_interaction_pool<double>(InteractionPoolOwner<double>&);
+extern template int interactions_finished<double>(const InteractionPool<double>*);
 
 }  // namespace g4gpu::had

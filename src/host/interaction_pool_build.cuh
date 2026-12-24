@@ -226,9 +226,20 @@ InteractionPoolOwner<real_t> build_interaction_pool(int n_slots,
     std::printf("FTFP tape: the first %d FTFP interactions, printf FIFO %.1f MB\n",
                 view.ftfp_tape_max, double(fifo) / 1048576.0);
   }
+  // Eight rounds in the reaction's own thread end nine calls of ten of fast kaons and hyperons; the rest is searched by all slots.
+  view.bertini_first = 8;
+  if (const char* v = std::getenv("G4GPU_BERTINI_FIRST_ROUNDS")) { view.bertini_first = std::max(1, std::atoi(v)); }
+  // The list of those behind the view, in one piece of memory with it: its length, `n_done`, then the pairs (docs/RISK.md V1183).
+  const std::size_t left_bytes = 2 * sizeof(int) * (1u + static_cast<std::size_t>(kBertiniLeftCap));
   InteractionPool<real_t>* d_view = nullptr;
-  if (cudaError_t e = cudaMalloc(&d_view, sizeof(view)); e != cudaSuccess) {
-    interaction_pool_fatal("allocate its view", sizeof(view), e);
+  if (cudaError_t e = cudaMalloc(&d_view, sizeof(view) + left_bytes); e != cudaSuccess) {
+    interaction_pool_fatal("allocate its view", sizeof(view) + left_bytes, e);
+  }
+  view.bertini_n_left = reinterpret_cast<int*>(d_view + 1);
+  view.n_done = view.bertini_n_left + 1;
+  view.bertini_left = view.bertini_n_left + 2;
+  if (cudaError_t e = cudaMemset(view.bertini_n_left, 0, 2 * sizeof(int)); e != cudaSuccess) {
+    interaction_pool_fatal("clear its counts", 2 * sizeof(int), e);
   }
   if (cudaError_t e = cudaMemcpy(d_view, &view, sizeof(view), cudaMemcpyHostToDevice);
       e != cudaSuccess) {
@@ -236,7 +247,7 @@ InteractionPoolOwner<real_t> build_interaction_pool(int n_slots,
   }
   own.d_pool = d_view;
   own.bytes =
-      own.slots_bytes + own.channel_bytes + own.ftf_bytes + own.fermi_bytes + sizeof(view);
+      own.slots_bytes + own.channel_bytes + own.ftf_bytes + own.fermi_bytes + sizeof(view) + left_bytes;
   own.ok = true;
   if (verbose) {
     std::printf("interaction pool: %d slots of %zu B, FTFP's %zu B, %d cascade channels %zu B, "
@@ -245,6 +256,16 @@ InteractionPoolOwner<real_t> build_interaction_pool(int n_slots,
                 own.fermi_bytes, sizeof(view), double(own.bytes) / 1048576.0);
   }
   return own;
+}
+
+template <typename real_t>
+int interactions_finished(const InteractionPool<real_t>* d_pool) {
+  int* count = const_cast<int*>(reinterpret_cast<const int*>(d_pool + 1)) + 1;  // where the builder put `n_done`
+  int n = 0;
+  cudaError_t e = cudaMemcpy(&n, count, sizeof(int), cudaMemcpyDeviceToHost);
+  if (e == cudaSuccess) { e = cudaMemset(count, 0, sizeof(int)); }
+  if (e != cudaSuccess) { interaction_pool_fatal("read how many reactions are done", sizeof(int), e); }
+  return n;
 }
 
 template <typename real_t>

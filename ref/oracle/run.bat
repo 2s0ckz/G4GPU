@@ -92,6 +92,8 @@ rem   dump_em        em1110_scatter.csv and seven more       V1060  tests\test_w
 for %%P in ("settings settings_11.1.1.txt" "settings settings_11.1.1_repaired.txt repair" "msc_steps wentzel_steps.csv" "msc_steps wentzel_steps_repaired.csv repair" "loss_tables loss_tables.csv" "loss_tables loss_tables_repaired.csv repair" "loss_tables hadron_losses.csv share" "loss_tables lambda_between.csv lambda" "em_sampling em_sampling.csv" "lepton_steps lepton_steps.csv" "lepton_steps lepton_steps_metals.csv metals" "gamma_steps gamma_steps.csv" "gamma_steps gamma_steps_metals.csv metals" "hadron_steps hadron_steps_kept.csv" "hadron_steps hadron_steps_metals.csv metals" "dump_em .") do (
   call :record %%~P || exit /b 1
 )
+rem slow_kaons.csv, V1183, tests\test_bertini_rounds.cu: 20 minutes, because one K+ of 1 MeV costs Geant4 a second.
+call :record slow_kaons slow_kaons.csv || exit /b 1
 
 rem g4tables\*.asc, the tables Geant4 writes itself, and had_xs_peaks.csv, the peaks of its hadronic cross sections (V351, V1040): example B1.
 rem tests\test_lepton_lambda.cu and tests\test_hadron_lambda.cu.

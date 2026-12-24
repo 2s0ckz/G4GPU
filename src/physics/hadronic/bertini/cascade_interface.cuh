@@ -72,6 +72,7 @@
 #include <cmath>
 
 #include "physics/hadronic/bertini/deexcite.cuh"
+#include "physics/hadronic/bertini/rounds.cuh"
 #include "physics/hadronic/bertini/intra_cascader.cuh"
 #include "physics/hadronic/precompound/precompound_model.cuh"
 #include "physics/hadronic/process.cuh"
@@ -101,6 +102,7 @@ struct ApplyResult {
   /// measurement that says whether that is a missing assertion or a fact about the code.
   int n_retry_elastic = 0;
   int n_retry_balance = 0;
+  int next_round = 0;               ///< where to go on after a `RoundWindow` that ended without a reaction
   bool no_interaction = false;      ///< twenty attempts failed: the track is left alone
   bool would_throw = false;         ///< throwNonConservationFailure would have ended the job
   bool trivialised = false;         ///< the collider gave up and returned bullet + target
@@ -295,8 +297,8 @@ __host__ __device__ inline void inucl_collider_collide(
     const NucleiModelParams& nmp, NucleiModel& model, CollisionOutput& global_out,
     CollisionOutput& out, CollisionOutput& dex_out, CollisionOutput& tmp, ColliderOutput& epo,
     BertiniWorkspace& ws, const data::LevelTable& lt, const deex::FermiPool& pool,
-    const preco::PrecoWorkspace& pws, Rng& rng, ApplyResult& res) {
-  const int itry_max = 100;
+    const preco::PrecoWorkspace& pws, Rng& rng, ApplyResult& res, RoundWindow* win, const Rng& reaction_rng) {
+  const int itry_max = kRoundsPerTry;
 
   LorentzConvertor to_trs;
   to_trs.bullet = lab.bullet;
@@ -314,8 +316,17 @@ __host__ __device__ inline void inucl_collider_collide(
   // four-vector Geant4 hands the cascader genuinely has e = 0 going in.
   zframe.bullet = inucl_store_momentum(zframe.bullet, lab.bullet_type);
 
-  int itry = 0;
+  const int first = res.n_tries * kRoundsPerTry;     // the number of this try's first round
+  int itry = win != nullptr && win->from > first ? win->from - first : 0;
   while (itry < itry_max) {
+    if (win != nullptr) {
+      if (first + itry >= win->to) {
+        win->pending = true;
+        res.next_round = first + itry;
+        return;
+      }
+      if (first + itry > 0) { round_stream(rng, reaction_rng, first + itry); }
+    }
     ++itry;
     co_reset(global_out);
     co_reset(out);
@@ -357,7 +368,10 @@ __host__ __device__ inline void inucl_collider_collide(
     co_boost_to_lab(out, to_trs, undefined);
     co_add(global_out, out);
     co_set_on_shell(global_out, lab.bullet, lab.target);
-    if (global_out.on_shell) { return; }
+    if (global_out.on_shell) {
+      if (win != nullptr) { win->at = first + itry - 1; }
+      return;
+    }
   }
 
   co_trivialise(global_out, lab.bullet_type, lab.bullet, lab.bullet_a, lab.bullet_z,
@@ -433,6 +447,14 @@ __host__ __device__ inline bool coulomb_barrier_violation(const CollisionOutput&
   return violated;
 }
 
+/// G4CascadeInterface::NoInteraction: the projectile goes on as it came. Every way of giving up ends here.
+template <typename real_t, int kCap>
+__host__ __device__ inline void no_interaction(const HadProjectile<real_t>& projectile, HadFinalState<real_t, kCap>& fs, ApplyResult& res) {
+  res.no_interaction = true;
+  fs.status = HadFinalStateStatus::kIsAlive;
+  fs.energy_change = (projectile.kin_energy > real_t(0)) ? projectile.kin_energy : real_t(0);
+}
+
 /// G4CascadeInterface::ApplyYourself, and the entry point the transport calls.
 ///
 /// Units: the projectile arrives in the port's MeV, everything inside is Bertini's GeV, and the
@@ -449,8 +471,9 @@ __host__ __device__ inline ApplyResult apply_yourself(
     const InterfaceLimits& lim, NucleiModel& model, CollisionOutput& global_out,
     CollisionOutput& out, CollisionOutput& dex_out, CollisionOutput& tmp, ColliderOutput& epo,
     BertiniWorkspace& ws, const data::LevelTable& lt, const deex::FermiPool& pool,
-    const preco::PrecoWorkspace& pws, int secondary_model_id, Rng& rng) {
+    const preco::PrecoWorkspace& pws, int secondary_model_id, Rng& rng, RoundWindow* win = nullptr) {
   ApplyResult res;
+  if (win != nullptr) { win->pending = false; win->at = -1; }
   fs.clear();
 
   if (target.l != 0) {
@@ -503,19 +526,19 @@ __host__ __device__ inline ApplyResult apply_yourself(
   balance.absolute_limit = lim.balance_absolute_GeV;
   const BalanceInitial bin = cascader_initial(lab);
 
-  res.n_tries = 0;
+  res.n_tries = win != nullptr ? win->from / kRoundsPerTry : 0;
+  const Rng reaction_rng = rng;
   if (lim.skip_closed_kaons && choice == DeexciteChoice::kCascade && kaon_cannot_react(lab)) {
     res.n_tries = lim.maximum_tries;
-    res.no_interaction = true;
-    fs.status = HadFinalStateStatus::kIsAlive;
-    fs.energy_change = (projectile.kin_energy > real_t(0)) ? projectile.kin_energy : real_t(0);
+    no_interaction(projectile, fs, res);
     return res;
   }
   do {
     co_reset(global_out);
     if (target.a > 1) {
       inucl_collider_collide(lab, choice, par, nmp, model, global_out, out, dex_out, tmp, epo,
-                             ws, lt, pool, pws, rng, res);
+                             ws, lt, pool, pws, rng, res, win, reaction_rng);
+      if (win != nullptr && win->pending) { return res; }  // `res.next_round` says where to go on
     } else {
       // A bare nucleon target is `useEPCollider`'s case: G4InuclCollider hands it straight to
       // G4ElementaryParticleCollider with no nucleus, no cascade and no de-excitation.
@@ -549,9 +572,7 @@ __host__ __device__ inline ApplyResult apply_yourself(
   if (res.n_tries >= lim.maximum_tries) {
     // "Null event if unsuccessful" - NoInteraction, which leaves the track alive with its
     // energy unchanged. NOT the same as a trivialised collider output.
-    res.no_interaction = true;
-    fs.status = HadFinalStateStatus::kIsAlive;
-    fs.energy_change = (projectile.kin_energy > real_t(0)) ? projectile.kin_energy : real_t(0);
+    no_interaction(projectile, fs, res);
     return res;
   }
 
@@ -560,9 +581,7 @@ __host__ __device__ inline ApplyResult apply_yourself(
     // throw; the fact is carried out by name and counted, and the final state is the same
     // NoInteraction that follows the throw in the source.
     res.would_throw = true;
-    res.no_interaction = true;
-    fs.status = HadFinalStateStatus::kIsAlive;
-    fs.energy_change = (projectile.kin_energy > real_t(0)) ? projectile.kin_energy : real_t(0);
+    no_interaction(projectile, fs, res);
     return res;
   }
 

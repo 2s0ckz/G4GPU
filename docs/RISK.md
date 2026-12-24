@@ -25298,6 +25298,9 @@ number is wrong by it; Windows backs the card with system memory and the run cra
 - A second Upload puts the limit down again; the raise now follows it. Before, it was made once in the life of the engine.
 - build_all.bat runs `examples/B1/stack_reserve.mac`: protons of 25 MeV, Fe56 of 1 GeV a nucleon and protons of 1 GeV in one session. The library as it was says "the driver raised" there and
   ends with 0; with the flat kernels taken out of the question again the new check ends it with 2. Protons of 1 GeV in lead, 60,000 events: no digit differs, 764 slots, 0.46 GB left.
+- **The digits do not depend on the number of slots as long as the same path runs.** p 1 GeV in lead with 640 and 1,024 slots against 764, n 14 MeV in water with 640, 1,024 and 2,048 against
+  1,780: no printed number differs. A user who asks for 2,048 slots (G4GPU_INTERACTION_SLOTS) with protons of 1 GeV on a 12 GB card leaves the flat pools no room; the program says so, all
+  reactions take the thread path, whose random numbers fall otherwise, and it is 18% slower: dose 78.80 +- 0.42 against 78.72 +- 0.42 nGy.
 
 ### V1180: CUDA 12.8 to 13.2.1 can leave stale values in registers where branches are nested, and says nothing; nothing of it is seen in this engine on sm_70 (P61)
 
@@ -25343,15 +25346,86 @@ PreCompound hands back an outgoing nucleus, so step 3 is in order there and 20 i
 | | below 5 MeV | 5 to 30 MeV | the most below 5 MeV |
 |---|---|---|---|
 | K+ | 23,400 | 2,300 | 135,368 |
-| K0S, K0L | 23,700 | 4,000 | 139,745 |
+| K0S, K0L | 23,700 | 3,800 | 139,745 |
 | Sigma- | 33,500 | 3,500 | 106,515 |
 | Omega- | 12,900 | 2,800 | 45,960 |
 | Lambda, Sigma+, Xi0, Xi- | 3,700 to 5,700 | 2,800 to 8,900 | 14,229 |
 | K- (absorbed) | 1,300 | 3,800 | 2,568; at rest 5,900, the most 34,859 |
 
-10 to 20 calls a cell. One thread of the Titan V makes some 100,000 a second, a processor thread a few milliseconds of it. Protons, neutrons and pions meet Bertini only above
-1 GeV and with PreCompound, so they do not come here.
+10 to 20 calls a cell, so the means are rough and the most is not the limit: a K+ below 1 MeV takes 3.6 million numbers, always (V1183). One thread of the Titan V makes some 100,000
+a second. Protons, neutrons and pions meet Bertini only above 1 GeV and with PreCompound, so they do not come here.
+
+**Geant4's own clock** (11.1.1, `ref/settings/slow_kaons.cc`, G4CascadeInterface alone, one thread of an i9-10850K at lowest priority beside other work, six calls a point, wall time, ms a call):
+
+| MeV | K+ on O16 | K+ on Ca40 | K+ on Pb208 | K0S on O16 | K- on O16 |
+|---|---|---|---|---|---|
+| 0.5 | 619 | 303 | 647 | 424 | 1.4 |
+| 1.0 | 1,069 | 560 | 578 | 929 | 1.8 |
+| 1.1 | 120 | 220 | 254 | 101 | 0.9 |
+| 1.3 | 38 | 18 | 47 | 13 | 0.4 |
+| 2 | 8.5 | 4.0 | 16 | 3.2 | 1.0 |
+| 5 | 1.0 | 0.8 | 1.7 | 1.5 | 0.7 |
+| 50 | 0.2 | 0.7 | 1.2 | 0.3 | 1.0 |
+
+Six calls scatter by half between 1.1 and 5 MeV. Below 1 MeV all K+ calls ended with the kaon unchanged.
 
 **What a user sees.** Beams of kaons of a few MeV, and antiprotons, whose annihilations make kaons, run slower than before: antiprotons of 150 MeV in water spend 58% of the card's
 time on 151 such reactions, 2.4 times slower for it. Doses and spectra are Geant4's. **Open**, for the next build: the rounds on random streams of their own, so that idle threads
 can take them (V1183).
+
+### V1183: the rounds of a slow kaon are played by all threads, the lowest that succeeds counts; and a K+ or K0 that no cascade can change ends at once (P61)
+
+The cure of V1182, in two parts.
+
+**1. A K+ or K0 below about 1 MeV ends without its 2,000 cascades.** It cannot be absorbed, so what leaves is a kaon and the nucleus or parts of it. With the nucleus whole, less than
+1 MeV of excitation (`quasielast_cut`) is set to 0 and the round is lost (V1182). `kaon_cannot_react` (bertini/cascade_interface.cuh) asks whether anything else has the energy: the
+nucleus left with 1 MeV or more, as itself or after charge exchange, or any piece out, bound as tightly as its nucleons allow. If not, the call ends as Geant4's does after its last try:
+`NoInteraction`, the kaon alive, energy and direction unchanged, nothing else; one function writes that end for every way of giving up.
+- No table says where it holds; the masses do, for every call. K+: from 1.09 MeV on Li6 to 1.002 on I127. K0: 1.03 on O16, 0.19 on Al27, and never where K0 + n -> K+ gives energy.
+- **Not proven**, and played as before: hydrogen, deuterium, helium, W, Pb and U, whose alpha is unbound (in Geant4 all of six K+ calls a point on Pb208 up to 1 MeV end unchanged as well).
+- Proof: `test_bertini_rounds -all`, 302 natural isotopes, K+ and K0: 262 pairs have a limit, 0.008 to 1.086 MeV. Played in spite of it (`InterfaceLimits::skip_closed_kaons = false`) at 0.9 and 0.999
+  of the limit: 0 reactions in 524 calls of 2,000 cascades, each with the shortcut's end. 100 keV above it, 82% react. With the limit put 50 keV too high, 13 calls react and the test fails.
+- 11.5.0 has the same constants: 100 and 20 tries, 1 MeV, 1 keV of recoil.
+
+**2. Rounds have streams of their own** (bertini/rounds.cuh). Geant4's rounds go on with one generator. Here round 0 does; round m = 100 x try + repeat starts Philox anew, keyed by the reaction and m.
+A thread of `run_interaction<kBertini>` plays the first 8. A reaction that needs more writes nothing and goes on a list; when the slots are free, `bertini_search` plays the next rounds of all listed
+reactions on all slots, and the LOWEST round that ends a call wins, whatever thread found it. The interaction kernel then plays that round and writes the result. So the digits do not hang on the number
+of threads or slots. A round whose event was on shell but looks elastic throws the rest of its hundred away, as in Geant4.
+- A call that ends in round 0 is the old one, bit for bit. All other calls give other digits than before this entry, with the same law.
+- Host: 972 calls of 9 beams searched with 1, 7 and 640 threads and 1, 8 and 100 first rounds, threads in two orders, last round 1,453: 0 differ from one thread, the next random number
+  included. If any find counts in place of the lowest, 46 differ.
+- Law, 20,000 calls a beam against a generator that runs on: 42 means, worst 2.3 sigma.
+- Against Geant4 11.1.1 itself (slow_kaons.csv, 20,000 K+ and 20,000 K0S of 1 to 5 MeV on O16, and as many here): unchanged calls, products, n, p, photons, K+, the kaon's energy
+  and direction, the photons' energy, in four ranges of energy: worst 2.3 sigma, mean square 1.08. `test_bertini_rounds` does it with 4,000 in every gate, 3 minutes in all.
+- Only reactions in flight are searched. Captures at rest and the photo- and lepto-nuclear reactions keep one generator from round to round and play in one thread, unchanged.
+- Card (Titan V, one million K+ of 4 MeV in water, 108 reactions in Bertini, 15 of them searched): the search on all slots, on 7 and on 1 thread, with 8 and with 1 first rounds, and every round in the
+  reaction's own thread: all printed numbers of the physics are the same, 0 of 48 lines. kBertini's time: 26.9 s before this entry, 14.3 s with part 1 alone in effect (all rounds in one thread),
+  1.06 s with the search; the run 42.2 s, 24.7 s and 11.5 s. K+ of 3 MeV, three million: 37.2 s and 3.8 s.
+- Only the engine's own kernels search. A hook project's play every round in one thread: the same digits, V1182's time.
+- `G4GPU_BERTINI_FIRST_ROUNDS` (8) and `G4GPU_BERTINI_ROUND_THREADS` (all) are for such tests.
+
+### V1184: nothing counted whether a queued nuclear reaction was ever done; one that is not takes its particles with it (P61)
+
+**Found** by V1183's own mistake. Its last launch had two arguments exchanged and did none of 61 listed reactions of kaons. All threads and seven threads gave the same digits; the energy that
+left the world was 0.001% short, and nothing was printed. Only the run in which one thread plays all rounds gave another dose. The stepping kernel ends a track when it queues its reaction, so a
+reaction that is never launched is a particle that is gone. The launches were right all the time; nobody would have known if not.
+
+**What each drain checks**
+
+| drain | before | now |
+|---|---|---|
+| kFtfp, kBertini, kBinary, kLightIon, kAtRest on threads | nothing | reactions brought to their end = reactions binned |
+| flat Binary, flat light ion | finished + handed back printed at the end of the run, not compared | compared in every drain |
+| what the flat drains hand back to threads | nothing | in the first line's count |
+| Bertini's rounds (V1183) | - | in the first line's count: a listed reaction counts only when its last round is played |
+| photonuclear, leptonuclear | the drained ones counted, compared with nothing | **the same: open.** The host does not wait there; it needs a count in the stepping units |
+
+`run_interaction` adds one for each reaction it brings to its end (`InteractionPool::n_done`); after each drain the engine compares and ends the run with FATAL and exit code 2.
+`G4GPU_TEST_LOSE_REACTION=thread`, `flat` or `rounds` takes one reaction out of every launch of that kind. build_all.bat runs all three and wants the FATAL.
+**Can the code before this entry lose one?** Read for it, and no way is known that a run on a card of up to 16 GB can meet: a thread launch strides over all its entries and is never wider than the
+slots; a full queue, a missing slot and a missing model are refused by name with the energy scored; the pending ring is emptied before a window ends, at the iteration bound too; a retried window
+throws everything away and starts again. In 242 kept logs with flat drains (13.9 million reactions) finished + handed back = entries, every time. For the thread launches there is no such number:
+**no way known, unchecked.** One limit was found that nobody watched: the list of what a flat drain hands back held 262,144 entries, and the queue of one iteration can be longer from about
+12.6 million track slots on (cards above 16 GB). It would take more reactions in one iteration than that, against 4,465 at the most seen; the list is as long as the queue now.
+
+@LOSE@
