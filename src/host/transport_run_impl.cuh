@@ -48,6 +48,7 @@
 
 #include "host/device_select.cuh"
 #include "host/paging_guard.cuh"
+#include "core/layout_tag.cuh"
 #include "host/transport_run.cuh"
 
 namespace g4gpu::host {

@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <vector>
 
+#include "core/layout_tag.cuh"
 #include "data/level_data.cuh"
 #include "host/device_select.cuh"
 #include "host/paging_guard.cuh"

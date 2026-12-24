@@ -22,6 +22,7 @@
 //
 // A project with its own step hook does not touch this file. It includes the impl header in
 // one .cu of its own and instantiates its own specialization there.
+#define G4GPU_DEFINES_LAYOUT  // core/layout_tag.cuh
 #include "host/transport_run_impl.cuh"
 
 namespace g4gpu::host {

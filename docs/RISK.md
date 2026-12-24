@@ -23327,7 +23327,11 @@ draws are the same draw only if every field agrees. Each field has its own bits 
 The purpose had a word to itself and needs 4 bits; the event took its place. No track carries a byte more.
 The base is set with the run key, and a window already ends where the 32 bits would wrap. A secondary's
 key is still a 32-bit hash, so it can repeat inside ONE event: n^2 / 2^33 pairs for n tracks, 0.003 for a
-shower of 5,000. Counted on V1122's 2e7 tracks: no shared stream, against 14,935 by the key alone.
+shower of 5,000. In an event of 4 million tracks (a heavy ion, or a beam written as one event) that is 1,860
+pairs, and P61 counted 1,710: about one track in 1,100 has a twin. Two twins at the same step number under the same
+purpose draw the same numbers. Each still has the right law, so no mean dose moves; that event's scatter would be off
+by at most the same share, 1e-3 of its variance, if every pair were the same species at the same energy. Left so.
+Counted on V1122's 2e7 tracks: no shared stream, against 14,935 by the key alone.
 
 **Every digit of every run moves, the default seed's too**, because the counters are new; the law of every
 draw is the same. The gate's references are to be taken again. The host tests and tapes build their
