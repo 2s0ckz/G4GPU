@@ -35,9 +35,10 @@ class QBBC : public G4VModularPhysicsList {
     }
     std::printf(
         "\n"
-        "      NOT here: the hadrons' and ions' own bremsstrahlung and pair production (a run in which that is\n"
-        "      more than 0.1%% of the energy loss says so), and nuclear reactions of electrons, positrons and\n"
-        "      muons that transfer 10 GeV or more. A reaction that cannot be finished is counted by name and\n"
+        "      NOT here: bremsstrahlung and pair production of pions, kaons, protons and antiprotons (a run\n"
+        "      in which that is more than 0.1%% of the energy loss says so; Geant4 gives ions and hyperons\n"
+        "      neither), and nuclear reactions of electrons, positrons and muons that transfer 10 GeV or\n"
+        "      more. A reaction that cannot be finished is counted by name and\n"
         "      printed with its energy at the end of the run; a primary that is not in the list above is refused.\n"
         "      Neutrinos carry their energy away. docs/PORTED.md has every class.\n");
   }
