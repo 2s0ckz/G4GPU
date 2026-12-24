@@ -25428,8 +25428,9 @@ step is that decay: a proton, an electron and an antineutrino, 0.78 MeV, on aver
 comment said the 10 us cut would end Geant4's track as well: that cut is asked for by G4NeutronGeneralProcess's length, and at rest nobody asks
 for it. In the recording Geant4 decays every one of the 81 it stopped, 2e10 to 4e12 ns later, 8.4e11 on average. Now the port does (`step_neutral`, `decay_at_rest_step`, which
 `step_neutral_strange` uses too; with it a pi0 at rest gets its 8.5e-8 ns). **How often:** one scattering on hydrogen in 90 at 5e-6 eV, in 18,000 at
-1e-3 eV, 5e-14 MeV over the energy (calculated with Geant4's formula, not counted in a run); on oxygen never. A dose: not measured; a neutron
-scatters a few times below 1 eV before the clock ends it, so I expect some 1e-5 of slow neutrons in water to do it, each 0.78 MeV where a capture leaves 2.2.
+1e-3 eV, 5e-14 MeV over the energy (calculated with Geant4's formula, not counted in a run); on oxygen never. In a tank of water of 1.4 m
+(the port's step functions on the host, 20,000 neutrons each of 1 and 14 MeV, 742,386 elastic scatterings) none stopped: the 10 us end a slow neutron before.
+By the formula about 1e-5 of them would, each with 0.78 MeV. No dose of the sweep can show it.
 
 **The comparison.** `ref/settings/neutral_steps.cc` records steps of the running QBBC with given random numbers, as `hadron_steps` does (V1066):
 neutrons of 5e-6 eV to 5 GeV, pi0, K0L, K0S, lambda, sigma0, xi0, eta, eta', anti-neutron, anti-lambda, anti-sigma0, anti-xi0, of 0 to 10 GeV, in air,
@@ -25472,8 +25473,8 @@ Geant4 (`step_hadron`); an ion's loss is held at 0 before the fluctuation, as th
 
 **Who and how much** (scan of the tables: 1 to 1000 MeV on the proton's scale, steps of 0.2% to 20% of the range that lose more than 1%): every negative hadron, antinucleus and
 the mu-, at 1 to 120 MeV, 0.4 to 1.1% of those steps, a gain of at most 0.12% of the energy (0.31% in air). **Only with `G4GPU_LOSS_TABLES=11.1.1`; with the
-repaired tables, the default, none.** So it touches the sweep's and the gate's rows of pi-, K-, mu- and antiprotons against plain 11.1.1, by my estimate (1% of steps times half
-the largest gain, some tens of steps) by 1e-4 of the energy or less; not measured. `step_lepton` still holds the loss at 0 first: its tables do not have the fault.
+repaired tables, the default, none.** So it touches the sweep's and the gate's rows of pi-, K-, mu- and antiprotons against plain 11.1.1, and hardly: of 18,000 tracks in 1.4 m of water
+(the port's step function on the host; pi- 20 and 100, mu- 100, K- 100, antiproton 50 and 100 MeV; 16 to 36 steps each) 5 gained in a step, 1e-7 of the energy at most on average. Short steps that lose over 1% are rare. `step_lepton` still holds the loss at 0 first: its tables do not have the fault.
 
 **It can fail.** The loss held at 0 again: that step. The anti-triton's cross section for the anti-deuteron: 258 steps. The hyperons' factor 0.88 as 0.99: 180.
 The omega's mass 1 MeV off: 646. The 107,546 steps of V1066 stay at 0 different. Not compiled for the card.
