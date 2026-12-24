@@ -39,11 +39,16 @@ __device__ inline int belongs_to_host(const TrackBuffer<real_t>& t, const HostRu
   return 0;
 }
 
+/// Of a flowing launch: the next place at the head, and the steps given back, whose tracks are still where they were.
+struct FlowHead {
+  int next, left;
+};
+
 /// Everything one beat reads back, in one copy. The cursors are bumped by the step kernels, the rest is the
 /// scan's.
 struct SeatBlock {
-  int emx_cursor, queue_cursor, staged, staging_overflow, hits, hits_lost, fault, unknown, head;
-  int left;  ///< of a flowing launch: the steps given back, whose tracks are still where they were
+  int emx_cursor, queue_cursor, staged, staging_overflow, hits, hits_lost, fault, unknown;
+  FlowHead flow;
   int n_free, last_used, below_first, n_wide, n_new, n_host;
   int counts[kSeatBuckets];
 };

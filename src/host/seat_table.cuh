@@ -1049,7 +1049,6 @@ class SeatTable final : public seats::Table {
     bool all = false;  ///< it steps every track there is, so what lay before it is empty afterwards
   };
   Flow flow_;
-  static_assert(offsetof(SeatBlock, left) == offsetof(SeatBlock, head) + sizeof(int), "read and written as a pair");
   /// Between the layout and the launch, so that nothing but the tracks' places differs from a run without it.
   void shuffle(ll n) {
     const ll range = top_ - low_;
@@ -1077,21 +1076,21 @@ class SeatTable final : public seats::Table {
     flow_.steps = n;
     flow_.all = n == top_ - low_ - h_.n_free;
     ++flows_;
-    const int head[2] = {static_cast<int>(flow_.start + placing), 0};  // and `left`
-    if (n > 0) { G4GPU_CUDA_CHECK(cudaMemcpy(&d_block_->head, head, sizeof head, cudaMemcpyHostToDevice)); }
+    const FlowHead head{static_cast<int>(flow_.start + placing), 0};
+    if (n > 0) { G4GPU_CUDA_CHECK(cudaMemcpy(&d_block_->flow, &head, sizeof head, cudaMemcpyHostToDevice)); }
     return true;
   }
   void close_flow() {
     if (!flow_.on) { return; }
-    int head[2] = {static_cast<int>(flow_.start + flow_.placing), 0};
-    if (flow_.steps > 0) { G4GPU_CUDA_CHECK(cudaMemcpy(head, &d_block_->head, sizeof head, cudaMemcpyDeviceToHost)); }
-    if (flow_.all && head[1] == 0) {
+    FlowHead head{static_cast<int>(flow_.start + flow_.placing), 0};
+    if (flow_.steps > 0) { G4GPU_CUDA_CHECK(cudaMemcpy(&head, &d_block_->flow, sizeof head, cudaMemcpyDeviceToHost)); }
+    if (flow_.all && head.left == 0) {
       low_ = flow_.start;
-      top_ = head[0];
+      top_ = head.next;
     } else if (flow_.start < top_) {
       low_ = 0;  // it wrote below the used part, which is still in use
     } else {
-      top_ = head[0];
+      top_ = head.next;
     }
     placed_ = 0;
     flow_.on = false;
@@ -1111,8 +1110,8 @@ class SeatTable final : public seats::Table {
     TrackBuffer<real_t> out = table_.view;
     out.grants = g;
     if (g.flowing()) {
-      out.count = &d_block_->head;
-      out.overflow = &d_block_->left;
+      out.count = &d_block_->flow.next;
+      out.overflow = &d_block_->flow.left;
     }
     const int per = e_.threads, nb = (n + per - 1) / per;
     live_fresh_ = false;
@@ -1214,7 +1213,10 @@ class SeatTable final : public seats::Table {
     new_ = 0;
   }
   void scan(bool from_zero = false) {
-    G4GPU_CUDA_CHECK(cudaMemsetAsync(&d_block_->n_free, 0, sizeof(SeatBlock) - offsetof(SeatBlock, n_free)));
+    // The scan's own part, from n_free to the end. Not by offsetof: in this class template MSVC refused a true
+    // assertion made with it.
+    char* const from = reinterpret_cast<char*>(&d_block_->n_free);
+    G4GPU_CUDA_CHECK(cudaMemsetAsync(from, 0, static_cast<size_t>(reinterpret_cast<char*>(d_block_ + 1) - from)));
     prof_.begin();
     seat_scan<real_t><<<blocks(std::max<ll>(top_ - low_, 1)), kBlock>>>(table_.view, static_cast<int>(low_),
                                                                static_cast<int>(top_),
