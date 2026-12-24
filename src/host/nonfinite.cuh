@@ -25,6 +25,7 @@
 #include <string>
 #include <vector>
 
+#include "core/fatal.hh"
 #include "core/particle.cuh"
 #include "core/track_buffer.cuh"
 
@@ -60,7 +61,7 @@ struct RunPosition {
               "    docs/RISK.md V1121.\n\n",
               where.c_str());
   std::fflush(stdout);
-  std::exit(kExitNonFinite);
+  seats::leave(kExitNonFinite);
 }
 
 /// "event 12 of this run (position 12 in the stream of seeds 61453 0)".

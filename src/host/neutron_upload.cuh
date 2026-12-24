@@ -41,7 +41,7 @@
 #include <string>
 #include <vector>
 
-#include "core/fatal.hh"
+#include "core/stop.cuh"
 #include "data/materials.cuh"
 #include "host/g4data.cuh"
 #include "physics/hadronic/neutron_general_xs.cuh"
@@ -89,11 +89,11 @@ inline const hadronic::xs::PxsDataSet<real_t>* upload_pxs(
     if (cudaMalloc(&p, n) != cudaSuccess) {
       std::printf("\nFATAL: could not allocate %zu bytes for a hadronic cross-section table\n",
                   n);
-      ::g4gpu::seats::leave(1);
+      ::g4gpu::exit_after_cuda_error(1);
     }
     if (cudaMemcpy(p, src, n, cudaMemcpyHostToDevice) != cudaSuccess) {
       std::printf("\nFATAL: could not upload %zu bytes of a hadronic cross-section table\n", n);
-      ::g4gpu::seats::leave(1);
+      ::g4gpu::exit_after_cuda_error(1);
     }
     own.allocs.push_back(p);
     own.bytes += n;
@@ -206,11 +206,11 @@ inline NeutronTableOwner<real_t> upload_neutron_tables(const data::Material<real
     void* p = nullptr;
     if (cudaMalloc(&p, n) != cudaSuccess) {
       std::printf("\nFATAL: could not allocate %zu bytes for the neutron general table\n", n);
-      ::g4gpu::seats::leave(1);
+      ::g4gpu::exit_after_cuda_error(1);
     }
     if (cudaMemcpy(p, src, n, cudaMemcpyHostToDevice) != cudaSuccess) {
       std::printf("\nFATAL: could not upload %zu bytes of the neutron general table\n", n);
-      ::g4gpu::seats::leave(1);
+      ::g4gpu::exit_after_cuda_error(1);
     }
     own.allocs.push_back(p);
     own.bytes += n;

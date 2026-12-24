@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 #include <cstdlib>
-#include "core/fatal.hh"
+#include "core/stop.cuh"
 #include "data/brems_data.cuh"
 #include "data/photoelectric_data.cuh"
 #include "data/rayleigh_data.cuh"
@@ -39,8 +39,10 @@ namespace g4gpu::host {
 }
 
 [[noreturn]] inline void fatal_upload(const char* what) {
-  std::printf("\nFATAL: could not upload %s tables to the device.\n", what);
-  ::g4gpu::seats::leave(2);
+  char why[160];
+  std::snprintf(why, sizeof why, "could not upload %s tables to the device", what);
+  std::printf("\nFATAL: %s.\n", why);
+  ::g4gpu::exit_after_cuda_error(2, why);
 }
 
 /// What the e+- energy-loss tables cost, reported like every other table's line.

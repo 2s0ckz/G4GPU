@@ -286,6 +286,8 @@ inline void Walk(const Physics& ph, std::int32_t pdg, long long e, u64 key, Refe
 
 struct Sizes {
   ll seats = 256, reserve = 4096, queue = 64, staging = 256, hits = 1 << 20;
+  /// Deposits that find a place in the table of sums by event for certain; 0: the sums are an array, which takes any number.
+  ll adds = 0;
 };
 
 class ToyTable : public Table {
@@ -339,6 +341,8 @@ class ToyTable : public Table {
         ++c->ready[sp][b];
       }
     }
+    // As the engine's: the sums' parts leave the card before a beat that may need more room than is left, while nothing steps.
+    if (size_.adds > 0 && size_.adds - added_ < std::min(size_.adds, kAddsPerStep * (c->total_ready() + c->n_wide + 1))) { take_out(); }
   }
   StepRoom room() const override {
     StepRoom r;
@@ -348,6 +352,8 @@ class ToyTable : public Table {
     r.uses[kRoomHostTracks] = ph_.host_one_in > 0 ? 0xfu : 0u;
     r.free[kRoomHits] = size_.hits - static_cast<ll>(hits_.size());
     r.uses[kRoomHits] = score_hits ? 0xfu : 0u;
+    r.free[kRoomAdds] = (size_.adds - added_) / kAddsPerStep - 1;  // the captain's own
+    r.uses[kRoomAdds] = size_.adds > 0 ? 0xfu : 0u;
     return r;
   }
 
@@ -416,7 +422,7 @@ class ToyTable : public Table {
       one(s, grants_.data(), g);
     }
   }
-  void finish_steps() override {}
+  void finish_steps() override { flying_ = unseen_ = false; }
 
   ll staged() const override { return static_cast<ll>(staged_.size()); }
   ll staging_room() const override { return size_.staging - staged(); }
@@ -436,6 +442,10 @@ class ToyTable : public Table {
   ll react(Work w, ll n, bool low_first, double* seconds) override {
     if (w != Work::kBertini) { return 0; }
     order(&queue_, low_first);
+    if (size_.adds > 0) {  // before the launch and not within it; what does not fit is left for the next one
+      if (size_.adds - added_ < kAddsPerStep * n) { take_out(); }
+      n = std::min(n, (size_.adds - added_) / kAddsPerStep);
+    }
     ll done = 0;
     *seconds = 1e-6 * static_cast<double>(n);
     while (done < n && !queue_.empty()) {
@@ -451,6 +461,7 @@ class ToyTable : public Table {
       for (const Track& t : out) { stage(e.event, t); }
       ++done;
     }
+    flying_ = unseen_ = false;
     Check(done > 0 || staging_room() < tune_.max_device_products, "no reaction fits an empty buffer");
     return done;
   }
@@ -578,7 +589,18 @@ class ToyTable : public Table {
     dose_[static_cast<std::size_t>(at.event)] += static_cast<ll>(edep);
   }
   int n_scores() const override { return 2; }
+  /// With a table by event the service is given rows, the last first: nobody may count on an order.
+  bool by_row() const override { return size_.adds > 0; }
+  void score_rows(EventSlot e, std::vector<RowSum>* out) override {
+    double sum[2] = {};
+    scores(e, sum);
+    out->clear();
+    for (int i = 1; i >= 0; --i) {
+      if (sum[i] != 0) { out->push_back({static_cast<std::uint64_t>(i), sum[i]}); }
+    }
+  }
   void scores(EventSlot e, double* out) override {
+    if (!part_.empty()) { take_out(); }
     out[0] = static_cast<double>(dose_[static_cast<std::size_t>(e)]);
     out[1] = static_cast<double>(path_[static_cast<std::size_t>(e)]);
   }
@@ -593,6 +615,7 @@ class ToyTable : public Table {
     number_.resize(live_.size(), -1);
     number_[static_cast<std::size_t>(e)] = -1;
     Check(live(e) == 0, "an event is closed with live tracks");
+    if (!part_.empty()) { take_out(); }
     dose_[static_cast<std::size_t>(e)] = path_[static_cast<std::size_t>(e)] = 0;
   }
   bool accepts(const Track& t, const char** why) override {
@@ -687,6 +710,25 @@ class ToyTable : public Table {
     return r;
   }
 
+  /// A deposit made on the card. The key of a part is the SLOT, so a part left there when the slot is given away would be the next event's.
+  void add(EventSlot e, ll mev) {
+    if (size_.adds == 0) {
+      dose_[static_cast<std::size_t>(e)] += mev;
+      return;
+    }
+    flying_ = unseen_ = true;
+    added_ += kAddsPerStep;  // the worst case, as it is planned: no part shares a place, and there is a non-ionizing one
+    Check(added_ <= size_.adds, "a deposit finds no room in the table by event");
+    part_.push_back({e, mev});
+  }
+  void take_out() {
+    Check(!flying_, "the table by event is read while launches write it");
+    Check(!unseen_, "parts of the table by event that nobody was told of");
+    for (const auto& p : part_) { dose_[static_cast<std::size_t>(p.first)] += p.second; }
+    part_.clear();
+    added_ = 0;
+  }
+
   /// One step with its granted seats, all or nothing.
   void one(int seat, const int* grants, int n) {
     Seat& s = seat_[static_cast<std::size_t>(seat)];
@@ -714,7 +756,7 @@ class ToyTable : public Table {
         hits_.push_back(h);
       }
     } else {
-      dose_[static_cast<std::size_t>(ev)] += x.deposit;
+      if (x.deposit != 0) { add(ev, x.deposit); }
     }
     ++s.t.step;
     if (x.react || x.host) {
@@ -759,7 +801,7 @@ class ToyTable : public Table {
     q.products += r.kids.size();
     books.born += r.kids.size();
     if (!r.survives && !r.declined) { ++books.ended; }
-    dose_[static_cast<std::size_t>(e.event)] += r.deposit;
+    if (r.deposit != 0) { add(e.event, r.deposit); }
     live(e.event) += static_cast<ll>(out.size()) - 1;
   }
 
@@ -772,6 +814,10 @@ class ToyTable : public Table {
   std::size_t next_free_ = 0;
   std::vector<Entry> queue_, host_, staged_;
   std::vector<Hit> hits_;
+  static constexpr ll kAddsPerStep = 2;
+  std::vector<std::pair<EventSlot, ll>> part_;
+  ll added_ = 0;
+  bool flying_ = false, unseen_ = false;
   Entry capt_{};
   bool capt_filed_ = false, capt_host_ = false, in_captain_ = false;
   std::vector<Track> buffer_;

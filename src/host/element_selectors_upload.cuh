@@ -7,6 +7,7 @@
 #include <memory>
 #include <vector>
 
+#include "core/stop.cuh"
 #include "data/brems_data.cuh"
 #include "data/materials.cuh"
 #include "data/rayleigh_data.cuh"
@@ -50,12 +51,12 @@ template <typename real_t>
 inline em::EmElementSelectors<real_t>* upload_element_selectors(const data::Material<real_t>* h_mats,
                                                                 int n_materials, real_t range_cut) {
   auto h = std::make_unique<em::EmElementSelectors<real_t>>();
-  if (!make_element_selectors<real_t>(h_mats, n_materials, range_cut, *h)) { std::exit(1); }
+  if (!make_element_selectors<real_t>(h_mats, n_materials, range_cut, *h)) { ::g4gpu::seats::leave(1); }
   em::EmElementSelectors<real_t>* d = nullptr;
   if (cudaMalloc(&d, sizeof(*h)) != cudaSuccess
       || cudaMemcpy(d, h.get(), sizeof(*h), cudaMemcpyHostToDevice) != cudaSuccess) {
     std::printf("FATAL: element selectors: device upload of %zu bytes failed\n", sizeof(*h));
-    std::exit(1);
+    ::g4gpu::exit_after_cuda_error(1);
   }
   return d;
 }

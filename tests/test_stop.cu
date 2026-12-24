@@ -6,6 +6,9 @@
 //
 // After a fault the program ends without the runtime's clean-up, in which the driver was seen to spin (V943): the
 // child's own static object says whether a clean-up ran. After an error the card survives there is one.
+//
+// With a handler, as a host program sets one (core/fatal.hh), nothing ends the program from inside: the handler gets the reason and
+// `Fatal` arrives here, with the word whether the card is dead. The child then does what such a program must: `_Exit` if so.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -37,8 +40,22 @@ __global__ void ask(int what, double* out) {
   if (threadIdx.x == 0 && blockIdx.x == 0) { *out = 1; }
 }
 
+int run_child(const char* which);
+int run_hosted(const char* which) {
+  seats::fatal_handler() = [](const char* why) { std::printf("HANDLER: %s\n", why); };
+  try {
+    return run_child(which);
+  } catch (const seats::Fatal& f) {
+    std::printf("CAUGHT, card %s: %s\n", f.card_dead ? "dead" : "alive", f.what());
+    std::fflush(stdout);
+    if (f.card_dead) { std::_Exit(7); }
+    return 7;
+  }
+}
+
 int run_child(const char* which) {
   g_child = true;
+  if (std::strncmp(which, "host-", 5) == 0) { return run_hosted(which + 5); }
   double* d = nullptr;
   if (std::strcmp(which, "memory") == 0) { G4GPU_CUDA_CHECK(cudaMalloc(&d, size_t(1) << 46)); }
   G4GPU_CUDA_CHECK(arm_stop_word());
@@ -66,7 +83,11 @@ int main(int argc, char** argv) {
       {"table", 3, "no mean free path table"},
       {"nameless", 1, "the card stopped without a reason (719)"},
       {"address", 1, "CUDA error an illegal memory access"},
-      {"memory", 1, "CUDA error out of memory"}};
+      {"memory", 1, "CUDA error out of memory"},
+      {"host-last", 0, "WENT ON"},
+      {"host-one", 7, "CAUGHT, card dead: a random stream was drawn past its last block"},
+      {"host-address", 7, "CAUGHT, card dead: CUDA error an illegal memory access"},
+      {"host-memory", 7, "CAUGHT, card alive: CUDA error out of memory"}};
   int bad = 0;
   for (const auto& c : cases) {
     std::string text;
@@ -77,9 +98,9 @@ int main(int argc, char** argv) {
     const int rc = _pclose(p);
     const bool went = text.find("WENT ON") != std::string::npos;
     const bool cleaned = text.find("CLEANED UP") != std::string::npos;
-    const bool alive = c.code == 0 || std::strcmp(c.name, "memory") == 0;
+    const bool alive = c.code == 0 || std::strstr(c.name, "memory") != nullptr;
     const bool ok = rc == c.code && text.find(c.text) != std::string::npos && went == (c.code == 0) && cleaned == alive;
-    std::printf("  %s  %-9s exit %d%s%s\n", ok ? "ok  " : "FAIL", c.name, rc, went ? ", went on" : "", cleaned ? ", cleaned up" : "");
+    std::printf("  %s  %-12s exit %d%s%s\n", ok ? "ok  " : "FAIL", c.name, rc, went ? ", went on" : "", cleaned ? ", cleaned up" : "");
     if (!ok) { std::printf("%s\n", text.c_str()); ++bad; }
   }
   std::printf("test_stop: %s\n", bad == 0 ? "OK" : "FAILED");

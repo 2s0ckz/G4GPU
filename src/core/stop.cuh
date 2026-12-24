@@ -24,7 +24,18 @@ enum class StopReason : uint32_t { kNone = 0, kRngStream = 1, kElementSelector =
 /// The exit code of each reason (host/nonfinite.cuh has 4).
 __host__ __device__ inline int stop_exit_code(StopReason r) { return r == StopReason::kRngStream ? 5 : 3; }
 
-inline void print_stop(StopReason r, uint32_t event, uint32_t purpose, uint32_t track) {
+/// The same in one line, for a host program's handler (core/fatal.hh).
+inline const char* stop_text(StopReason r) {
+  switch (r) {
+    case StopReason::kRngStream: return "a random stream was drawn past its last block (V1123)";
+    case StopReason::kElementSelector: return "an electromagnetic interaction has no element selector (V1053)";
+    case StopReason::kWentzelTable: return "a hadron's multiple scattering has no mean free path table (V1056)";
+    default: return "a kernel stopped the run; its reason is printed above";
+  }
+}
+
+inline void print_stop(StopReason r,
+ uint32_t event, uint32_t purpose, uint32_t track) {
   if (r == StopReason::kRngStream) {
     std::printf("\nFATAL: a random stream was drawn past its last block. The next draw would be another track's, so\n"
                 "       the program stops. A step or a nucleus has made more draws than src/core/rng.cuh allows it;\n"
@@ -83,9 +94,10 @@ inline cudaError_t arm_stop_word() {
 /// setting) ends with `std::exit` as before.
 /// A HOST PROGRAM IS NOT ENDED FROM HERE, dead card or not: its handler gets the reason and `seats::Fatal` goes up to the caller (core/fatal.hh).
 [[noreturn]] inline void exit_after_cuda_error(int code, const char* why = "the card stopped; its reason is printed above") {
-  if (seats::fatal_handler() != nullptr) { seats::fatal(why, code); }
   std::fflush(nullptr);
-  if (cudaDeviceSynchronize() != cudaSuccess) { std::_Exit(code); }
+  const bool dead = cudaDeviceSynchronize() != cudaSuccess;
+  if (seats::fatal_handler() != nullptr) { seats::fatal(why, code, dead); }
+  if (dead) { std::_Exit(code); }
   std::exit(code);
 }
 
@@ -100,7 +112,7 @@ inline void exit_if_stopped(cudaError_t e) {
   }
   const StopReason r = static_cast<StopReason>(w >> 60);
   print_stop(r, static_cast<uint32_t>(w >> 28), static_cast<uint32_t>(w >> 24) & 15u, static_cast<uint32_t>(w) & 0xffffffu);
-  exit_after_cuda_error(stop_exit_code(r));
+  exit_after_cuda_error(stop_exit_code(r), stop_text(r));
 }
 #endif
 

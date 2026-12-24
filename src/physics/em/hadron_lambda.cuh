@@ -52,6 +52,7 @@
 #include <cstdlib>
 #include <vector>
 
+#include "core/fatal.hh"
 #include "physics/em/coulomb_scattering.cuh"
 #include "physics/em/hadron_delta.cuh"
 #include "physics/em/hadron_range.cuh"
@@ -482,7 +483,7 @@ __host__ inline void find_hadronic_peaks(int n, XsShape want, XsFn xs, HadXsPeak
   std::vector<LepLamVec<double>> v1(static_cast<std::size_t>(n)), v2(static_cast<std::size_t>(n));
   if (nbin + 1 > 2 * kLepLamMaxNodes) {
     std::printf("FATAL: hadronic peak grid of %d nodes\n", nbin + 1);
-    std::exit(1);
+    seats::leave(1);
   }
   for (int m = 0; m < n; ++m) {
     LepLamVec<double>& a = v1[static_cast<std::size_t>(m)];

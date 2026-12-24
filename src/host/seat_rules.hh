@@ -57,6 +57,7 @@ struct Rules {
   bool count_held_to_last_portion = true;  ///< a reaction seated in parts counts until the last
   bool queue_room = true;          ///< a step that may file a reaction needs a free queue place
   bool hit_room = true;            ///< a step that may score needs a free hit place
+  bool adds_room = true;           ///< and room for its deposits, where the sums are a table by event
   bool hits_before_done = true;    ///< an event is not complete while its hits are on the device
   bool recall_on_detach = true;    ///< requests nobody is left to take go back to the device
   bool wait_names_the_event = true;  ///< a wait on an event reports only its own host tracks
@@ -123,8 +124,10 @@ struct Census {
   }
 };
 
-/// Room besides seats that a step may use one place of. `uses[k]` is a mask of species.
-enum RoomKind : int { kRoomReactions = 0, kRoomEmExtra, kRoomHostTracks, kRoomHits, kNumRooms };
+/// Room besides seats that a step may use one place of. `uses[k]` is a mask of species. kRoomAdds counts STEPS whose deposits
+/// surely find a place (host/event_scores.cuh): all launches of a beat are in flight together, so they share one count. The table
+/// keeps the captain's step out of it, and answers a census with room for one step at least, so nobody ever waits for it.
+enum RoomKind : int { kRoomReactions = 0, kRoomEmExtra, kRoomHostTracks, kRoomHits, kRoomAdds, kNumRooms };
 struct StepRoom {
   ll free[kNumRooms] = {};
   std::uint32_t uses[kNumRooms] = {};

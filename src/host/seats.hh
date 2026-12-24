@@ -69,6 +69,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include "core/fatal.hh"
 
@@ -334,6 +335,7 @@ struct StopReport {
   Track track;                 ///< the track to blame, when there is one
   std::uint64_t event_user = 0;
   char text[256] = {0};
+  bool card_dead = false;      ///< nothing may be launched or freed any more, and the process must end by `std::_Exit` (seats::Fatal)
 };
 
 // ---------------------------------------------------------------- the run's books
@@ -395,6 +397,12 @@ enum class Scoring : int {
   kHits        ///< every deposit, read with `drain_hits`
 };
 
+/// One sum of an event: `row` is its place in what `Service::scores` gives.
+struct RowSum {
+  std::uint64_t row = 0;
+  double mev = 0;
+};
+
 struct Config {
   /// Events that may be open at once: one row of scores and one live count each. The hybrid sets it to
   /// its worker threads; the standalone engine to what its score memory allows.
@@ -403,6 +411,10 @@ struct Config {
   /// `scores` gives a second number for each scorer, after all the first ones: the non-ionizing part of its
   /// deposit (G4Step::GetNonIonizingEnergyDeposit). Takes twice the score rows, so half the open events.
   bool sum_non_ionizing = false;
+  /// Over 0: the sums of the open events are kept in a table by event and row with about so many places on the card, for a caller
+  /// with too many rows to give every open event all of them (the voxels of a phantom). `score_rows` hands them out. Its
+  /// memory comes out of the seats'. An engine built without the tree geometry refuses it.
+  std::uint64_t event_table = 0;
   /// Device bytes for the seats, 0 for "what the card has free, less what the run needs besides".
   /// `seat_fraction` scales the result and exists for tests: a run at 0.01 must give the same doses.
   std::size_t seat_bytes = 0;
@@ -550,6 +562,9 @@ class Service {
 
   /// One sum per scorer of a COMPLETED event, in the scene's scorer order (two with `sum_non_ionizing`). MeV.
   virtual Answer scores(EventSlot event, double* out, int n) = 0;
+  /// The same sums, those that are not 0 alone and in no order. With `Config::event_table` this is the call to use: `scores` then
+  /// answers `kRefused` where the event has a sum in a row that `n` does not reach.
+  virtual Answer score_rows(EventSlot event, std::vector<RowSum>* out) = 0;
 
   /// Moves up to `max` hits of `event` (`kNoEvent`: of any) to `out`. A completed event may be closed
   /// only when this has said `kNothing` for it.

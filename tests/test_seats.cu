@@ -368,6 +368,20 @@ Outcome_ RunCase(const Case& c, const Rules& rules) {
                                   [&](const Open& x) { return x.slot == d.event; });
       double sums[2] = {0, 0};
       s.scores(d.event, sums, 2);
+      // The rows say the same, each once; and `scores` never leaves one out without a word.
+      std::vector<RowSum> rows;
+      const Answer said = s.score_rows(d.event, &rows);
+      double again[2] = {0, 0}, first = 0;
+      std::size_t some = 0;
+      for (const RowSum& r : rows) {
+        if (r.row < 2) { again[r.row] += r.mev; }
+      }
+      for (double x : sums) { some += (x != 0) ? 1 : 0; }
+      const bool short_said = c.sizes.adds == 0 || sums[1] == 0 || s.scores(d.event, &first, 1) == Answer::kRefused;
+      if (said != Answer::kOk || rows.size() != some || again[0] != sums[0] || again[1] != sums[1] || !short_said) {
+        out.why = "an event's rows are not its sums";
+        return out;
+      }
       int got = 0;
       while (s.drain_hits(d.event, hits.data(), static_cast<int>(hits.size()), &got) == Answer::kOk) {
         for (int i = 0; i < got; ++i) { o->hits += hits[static_cast<std::size_t>(i)].edep; }
@@ -457,6 +471,7 @@ Case RandomCase(int i) {
   }
   c.branches = c.physics.host_one_in == 0 && pick(3) == 0;
   if (pick(2) == 0) { c.tuning.working_set = 1 + pick(static_cast<int>(c.sizes.seats)); }
+  if (pick(3) == 0) { c.sizes.adds = 4 + pick(pick(2) == 0 ? 12 : 400); }
   return c;
 }
 
@@ -960,8 +975,9 @@ struct BadSum : toy::ToyTable {
   }
   const char* broken() const override { return bad ? "a sum is not a number" : toy::ToyTable::broken(); }
 };
-void SumsAreLookedAt() {
+void SumsAreLookedAt(toy::ll adds) {
   Case c;
+  c.sizes.adds = adds;
   Config config;
   config.open_events = 1;
   for (Side& s : config.side) { s = Side::kDeviceOnly; }
@@ -1392,7 +1408,8 @@ void Waiting() {
   }
   Threads();
   EventTableIsSeen();
-  SumsAreLookedAt();
+  SumsAreLookedAt(0);
+  SumsAreLookedAt(64);  // and where they come as rows
   StopsWakeEverybody();
   Stuck();
   const std::string on = WaitsForRoomAlone(Rules{});
@@ -1430,6 +1447,7 @@ void Rules_() {
       {"count let go at the first portion", &Rules::count_held_to_last_portion},
       {"no room kept in the queues", &Rules::queue_room},
       {"no room kept for hits", &Rules::hit_room},
+      {"no room kept for deposits", &Rules::adds_room},
       {"event done before its hits", &Rules::hits_before_done},
       {"count let go before a last part", &Rules::branch_holds_event},
   };
@@ -1474,7 +1492,8 @@ int main(int argc, char** argv) {
   if (argc > 1 && std::string(argv[1]) == "stop") {
     g_talk = argc > 2;
     EventTableIsSeen();
-    SumsAreLookedAt();
+    SumsAreLookedAt(0);
+    SumsAreLookedAt(64);  // and where they come as rows
     StopsWakeEverybody();
     return g_fails;
   }

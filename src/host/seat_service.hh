@@ -52,7 +52,10 @@ class SeatService final : public Service, private Outside {
       : table_(table), config_(config), tune_(tuning), limits_(limits), rules_(rules),
         loop_(table, *this, config, tuning, rules) {
     events_.resize(static_cast<std::size_t>(std::max(1, config.open_events)));
-    for (Event& e : events_) { e.score.resize(static_cast<std::size_t>(table.n_scores())); }
+    by_row_ = table.by_row();
+    if (!by_row_) {
+      for (Event& e : events_) { e.score.resize(static_cast<std::size_t>(table.n_scores())); }
+    }
     if (own_thread) {
       thread_ = std::thread([this] { run(); });
       if (limits_.silence > 0) { watcher_ = std::thread([this] { watch(); }); }
@@ -73,6 +76,8 @@ class SeatService final : public Service, private Outside {
       moved = loop_.beat();
     } catch (const std::exception& f) {  // Fatal where a host program has set a handler, or memory that ran out
       StopReport s;
+      const Fatal* const fatal = dynamic_cast<const Fatal*>(&f);
+      s.card_dead = fatal != nullptr && fatal->card_dead;
       s.stop = Stop::kInternal;
       std::snprintf(s.text, sizeof s.text, "%s", f.what());
       loop_.stop_now(s);
@@ -175,7 +180,31 @@ class SeatService final : public Service, private Outside {
     if (e == nullptr || e->state != EventState::kDone) {
       return over_ ? Answer::kFinished : Answer::kNothing;
     }
-    std::copy_n(e->score.begin(), std::min<std::size_t>(e->score.size(), n), out);
+    if (!by_row_) {
+      std::copy_n(e->score.begin(), std::min<std::size_t>(e->score.size(), n), out);
+      return Answer::kOk;
+    }
+    std::fill_n(out, n, 0.0);
+    for (const RowSum& r : e->rows) {
+      if (r.row >= static_cast<std::uint64_t>(n)) { return Answer::kRefused; }
+      out[r.row] = r.mev;
+    }
+    return Answer::kOk;
+  }
+  Answer score_rows(EventSlot event, std::vector<RowSum>* out) override {
+    Lock l(m_);
+    out->clear();
+    const Event* e = event_at(event);
+    if (e == nullptr || e->state != EventState::kDone) {
+      return over_ ? Answer::kFinished : Answer::kNothing;
+    }
+    if (by_row_) {
+      *out = e->rows;
+      return Answer::kOk;
+    }
+    for (std::size_t i = 0; i < e->score.size(); ++i) {
+      if (e->score[i] != 0) { out->push_back({i, e->score[i]}); }
+    }
     return Answer::kOk;
   }
 
@@ -525,6 +554,7 @@ class SeatService final : public Service, private Outside {
     std::thread::id owner;  ///< the thread that opened it, whose waits are told of its host tracks
     double carried = 0;
     std::vector<double> score;
+    std::vector<RowSum> rows;  ///< in place of `score` where the table keeps the sums by row
     std::deque<Hit> hits;
     std::deque<Track> host;  ///< tracks the device left to this event's thread
   };
@@ -965,7 +995,7 @@ class SeatService final : public Service, private Outside {
       const EventSlot slot = static_cast<EventSlot>(i);
       if (e.state == EventState::kOpen && !e.more && e.holds <= 0 && hits_clear
           && t.event_empty(slot)) {
-        t.scores(slot, e.score.data());
+        by_row_ ? t.score_rows(slot, &e.rows) : t.scores(slot, e.score.data());
         e.carried = t.carried_away(slot);
         if (t.broken() != nullptr) {  // a sum that is not a number is never handed out
           StopReport s;
@@ -997,6 +1027,7 @@ class SeatService final : public Service, private Outside {
   }
 
   Table& table_;
+  bool by_row_ = false;
   Config config_;
   Tuning tune_;
   Limits limits_;
