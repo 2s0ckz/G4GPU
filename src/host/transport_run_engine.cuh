@@ -17,6 +17,7 @@
 
 #include "host/transport_run_impl.cuh"
 #include "host/flat_drain.cuh"
+#include "host/neutron_repair.cuh"
 #include "host/run_notices.cuh"
 
 namespace g4gpu::host {
@@ -1101,6 +1102,10 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     // combined tables for `kFinal`. The combined ones are per SCENE, not per element, because
     // `BuildPhysicsTable` sums MACROSCOPIC cross sections and so needs the atom densities.
     neutron_tables_ = upload_neutron_tables<real_t>(h_mats_.data(), n_materials_);
+    // The two faults of 11.1.1's general process, repaired unless G4GPU_NEUTRONS=11.1.1 (docs/RISK.md V977). The order is set here
+    // and not in the class, whose header every kernel's unit includes; `SetNeutronGeneralOrder` after Upload still changes it.
+    if (host::neutrons_choice() == host::Neutrons::kRepaired) { host::repair_neutron_tables<real_t>(neutron_tables_, h_mats_.data(), n_materials_); }
+    neutron_order_ = host::neutron_order_of(host::neutrons_choice());
     d_neutron_xs_ = neutron_tables_.d_general;
 
     // P15: the five G4ParticleInelasticXS data sets and G4BGGPionInelasticXS. Beside the
@@ -3143,9 +3148,10 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
         // P22: the neutron general process's order, overridden per launch by
         // `G4GPU_NEUTRON_GP_ORDER` for the stage variable's reason. `reordered` (or anything
         // starting with `r`) is the order every neutron row before P22 was measured in; `11.1.1`
-        // (or `g4`/`geant4`) is the default. Anything else is NOT ignored quietly - a misspelled
+        // (or `g4`/`geant4`) is the release's. Anything else is NOT ignored quietly - a misspelled
         // override that left the default on would be a run labelled with the wrong physics -
-        // so it is reported, and the report line names what ran.
+        // so it is reported, and the report line names what ran. Since V977 the default belongs to
+        // `G4GPU_NEUTRONS`, which names both faults; this one is left for the tools that part them.
         had::NeutronGeneralOrder neutron_order = neutron_order_;
         if (const char* env = std::getenv("G4GPU_NEUTRON_GP_ORDER")) {
           if (env[0] == 'r' || env[0] == 'R') {
@@ -3853,6 +3859,9 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
     }
 
     host::print_loss_tables<real_t>(st.peak_live);
+    if (had_stage_used_ == had::HadronicStage::kFinal && d_neutron_xs_ != nullptr) {
+      host::print_neutrons(neutron_order_used_, neutron_tables_.n_low, neutron_iterations_ > 0);
+    }
     if (d_missing_radiative_ != nullptr) {
       MissingRadiative mr{};
       G4GPU_CUDA_CHECK(cudaMemcpy(&mr, d_missing_radiative_, sizeof mr, cudaMemcpyDeviceToHost));

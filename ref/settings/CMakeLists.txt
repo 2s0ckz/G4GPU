@@ -47,6 +47,9 @@ target_link_libraries(dump_bert ${Geant4_LIBRARIES})
 # Whole calls of FTFP, and Geant4 against itself with the beam a few last digits off (V970): dump_ftfp.exe <directory>, ftfp_calls_*.csv
 add_executable(dump_ftfp dump_ftfp.cc)
 target_link_libraries(dump_ftfp ${Geant4_LIBRARIES})
+# The neutron with its general process repaired, and with its three separate ones (V977): neutron_repaired.exe <directory> [separate], neutron_*.csv
+add_executable(neutron_repaired neutron_repaired.cc)
+target_link_libraries(neutron_repaired ${Geant4_LIBRARIES})
 # The electromagnetic calls of P62's comparison of versions, unchanged (V1060): dump_em.exe <directory>, em1110_*.csv
 add_executable(dump_em dump_em.cc)
 target_link_libraries(dump_em ${Geant4_LIBRARIES})

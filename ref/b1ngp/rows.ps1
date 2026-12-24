@@ -11,8 +11,8 @@
 # default since V1126, stage 1 before it, V194), `G4GPU_LIVE_PER_EVENT=32` (tools\b1_sweep.ps1's
 # hadron pool; the pool does not move the dose, build_all.bat's pool check asserts it), and
 # `G4GPU_ION_INELASTIC` cleared. `-NeutronOrder` sets `G4GPU_NEUTRON_GP_ORDER`, the P22 switch
-# between 11.1.1's charging of a boundary step (the default) and the reordered one; empty leaves
-# the engine's default, which is what a binary from before P22 needs.
+# between 11.1.1's charging of a boundary step and the reordered one; empty leaves 11.1.1's, which
+# this script asks for with `G4GPU_NEUTRONS=11.1.1` since the engine's default is the repaired neutron (V977).
 #
 # THE GEANT4 SIDE is ref\b1ngp\run.bat: Geant4's own B1 on QBBC's constructor list, with
 # `G4NeutronGeneralProcess` as 11.1.1 ships it (-Patch 0, which reads ref/B1build's exampleB1 to
@@ -96,12 +96,13 @@ foreach ($r in $table) {
   if ($Side -eq "port") {
     $env:G4GPU_HADRONIC_STAGE = "final"
     $env:G4GPU_LOSS_TABLES = "11.1.1"  # Geant4 as released is the other side (RISK V1057)
+    $env:G4GPU_NEUTRONS = "11.1.1"     # its tables from 1 keV and, unless -NeutronOrder says otherwise, its order (V977)
     $env:G4GPU_LIVE_PER_EVENT = "32"
     Remove-Item Env:\G4GPU_ION_INELASTIC -ErrorAction SilentlyContinue
     if ($NeutronOrder -ne "") { $env:G4GPU_NEUTRON_GP_ORDER = $NeutronOrder }
     else { Remove-Item Env:\G4GPU_NEUTRON_GP_ORDER -ErrorAction SilentlyContinue }
     $lines = & $PortExe $mac 2>&1 | ForEach-Object { "$_" }
-    Remove-Item Env:\G4GPU_HADRONIC_STAGE, Env:\G4GPU_LOSS_TABLES, Env:\G4GPU_LIVE_PER_EVENT -ErrorAction SilentlyContinue
+    Remove-Item Env:\G4GPU_HADRONIC_STAGE, Env:\G4GPU_LOSS_TABLES, Env:\G4GPU_NEUTRONS, Env:\G4GPU_LIVE_PER_EVENT -ErrorAction SilentlyContinue
     Remove-Item Env:\G4GPU_NEUTRON_GP_ORDER -ErrorAction SilentlyContinue
   } else {
     $lines = & cmd /c "`"$runG4`" `"$mac`" $Patch" 2>&1 | ForEach-Object { "$_" }

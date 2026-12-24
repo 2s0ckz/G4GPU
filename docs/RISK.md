@@ -24540,6 +24540,55 @@ comparison will be 0.065 to 0.07%. Expected: 0 in each; what the stored rows had
 chance. A row is closed below 2.5 sigma; the four together by their chi-square and their mean, which is allowed here because they
 share nothing. No piece is left out; one that crashes is named and run again with its seed.
 
+### V977: the neutron's two faults of 11.1.1 are repaired by default, by the user's word; `G4GPU_NEUTRONS=11.1.1` brings the release back (P62)
+
+QBBC of 11.0 to 11.3 has one process for the neutron, `G4NeutronGeneralProcess`, and it has two faults (V219, V958). **1.** Its tables begin at 1 keV and a slower
+neutron reads their first node, so its capture is that at 1 keV instead of growing as 1/v: 0.0049 of the right value in water at thermal energy. **2.** It looks
+the new cross section up before it charges the step just made, so a step that ended on a boundary is charged at the mean free path of the material behind it: a
+neutron out of air interacts on the surface of what it meets. Geant4 took the process out of QBBC in 11.4. The user on 2026-12-24: both are repaired by default,
+as the range tables are (V1057). Every other fault of 11.1.1 stays copied.
+
+**What is repaired, and where.** `src/host/neutron_repair.cuh`, included by the engine's host unit alone: of the 28 dependency files of the units only
+`transport_run.d` names a file that changed, so no unit with a physics kernel is compiled again.
+
+- the three tables below 20 MeV begin at 1e-5 eV. They are what the class builds itself after `SetMinEnergyLimit(1e-5*eV)`: 1,201 nodes instead of 401. They are put in
+  the place of those `upload_neutron_tables` has just made; the kernels read a table's length from the table. 19 kB more a material in single precision, 38 in double;
+- the order is `NeutronGeneralOrder::kReordered`, set by `Upload`. The kernels have both orders since P22 (V230);
+- `G4GPU_NEUTRONS`: unset or `repaired`, `11.1.1`; anything else ends the program and is named. No macro command, as for the range tables. `G4GPU_NEUTRON_GP_ORDER` stays
+  for tools that want one fault without the other (`ref/b1ngp/rows.ps1`), and the line of the run says so;
+- every run in the final stage ends with `neutrons: ...`, whatever the beam, and says if there was none.
+
+**Where the separate processes of 11.1.1 differ from the general one's tables.** `ref/settings/neutron_repaired.cc` records both from the running QBBC, in ten materials. Difference of
+the total cross section, tables read as the transport reads them against `ComputeCrossSection` at the energy itself:
+
+| energy | water, bone, air, polyethylene | aluminium, iron, iodine, tungsten, lead, uranium |
+|---|---|---|
+| below 0.1 eV | 2.2e-5 at most | 5.2e-5 at most |
+| 0.1 eV to 1 keV | 4.9e-5 at most | resonances between nodes 2.3% apart: in the mean I +14% (10 to 100 eV) and +17% (100 eV to 1 keV), U +5 to 6%, W +2 to 4%, Al, Fe, Pb below 0.1% |
+| 1 keV to 20 MeV | 1% at most, 0.005% in the mean | Pb -6.5% at one resonance, -0.06% in the mean of 1 to 10 keV; I +1.2% in the mean there |
+| 20 MeV to 1 GeV | +2.0% at most, +0.36% in the mean of 100 MeV to 1 GeV | the same, Pb +0.22%: table 3 has ten nodes a decade |
+| above 1 GeV | 0.4% at most | 0.3% at most |
+
+So the repaired neutron is the class of 11.1.1 without its two faults and not the three processes of 11.4. The one place where that is large is epithermal neutrons in iodine,
+tungsten and uranium. It is the class's own grid, it was there above 1 keV before, and it is not one of the two repairs. Below 1e-5 eV the first node is read, as before below 1 keV.
+
+`tests/test_neutrons_repaired.cu` holds the tables to the class's (1.1e-13), their reading to the separate processes, the switch and the line. Broken on purpose: a floor of 1e-9 MeV fails the node
+count and capture below 0.1 eV; `t2` without the inelastic part fails inelastic and capture; a switch that does not hear 11.1.1, and the two orders exchanged, fail by name.
+
+**The gate.** `build_all.bat` sets `G4GPU_NEUTRONS=11.1.1` beside `G4GPU_LOSS_TABLES=11.1.1` before its doses, so none of its references moves. So do `tools/b1_sweep.ps1`, `tools/compare_b1_beams.ps1`,
+`ref/b1hadron/stage1_compare.ps1`, `ref/b1ngp/rows.ps1`; `tools/p27_sweep.ps1` has `-Neutrons 11.1.1|repaired`, where repaired is b1mat with `/B1/had/neutronSeparate` on the other side. `test_neutron_general`, `test_particlexs`,
+`test_wiring` and `test_settings` hold the class as released, from functions that have not changed. `test_step_replay` takes the engine's tables and order, so it replays the repaired neutron.
+
+**What the proof must show, written before a run of it.** Port with the default against plain 11.1.1 with the three separate processes, both with the loss tables of 11.1.1:
+
+- B1 (bone trapezoid), neutrons of 0.0253 eV, 1 eV, 1 keV, 14 MeV, 100 MeV, 1 GeV, protons of 150 MeV and 1 GeV: each dose within three standard deviations of the difference, and that no worse than
+  2% of the dose (thermal to 1 keV: 4%);
+- `ref/neutron_slab`: six layers of tissue behind 10 cm of water, lead, bone, the same neutrons: the sum of the six within three standard deviations, chi2 of the seven volumes above 1e-3 in each row;
+- the same program step by step: elastic, inelastic and capture over the path of all neutrons, by volume and decade of energy, chi2 above 1e-3 in all;
+- with `G4GPU_NEUTRONS=11.1.1`, and with a program linked from the units of the gate before this change: every digit the same.
+
+A row outside is not repeated with more events until it is inside; it is looked into.
+
 ### V957: a kaon born in the nucleus stood still; 8,000 whole Binary cascades of p, n and pions are Geant4's now (P62)
 
 `ref/settings/bic_calls.cc` calls G4BinaryCascade::ApplyYourself of a running 11.1.1 with given random numbers: p, n, pi+ and pi- of 15 to
