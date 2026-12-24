@@ -155,6 +155,7 @@ struct BalanceEmitter {
 };
 
 int main() {
+  em::loss_tables_choice() = em::LossTables::k11_1_1;  // the reference is 11.1.1 as released (V1057)
   const std::string dir = oracle_dir();
   static data::Material<real_t> mats[data::kNumMaterials];
   data::build_b1_materials<real_t>(mats);

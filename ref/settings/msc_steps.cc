@@ -38,7 +38,7 @@
 #include "G4Track.hh"
 #include "G4VUserDetectorConstruction.hh"
 #include "G4VUserPrimaryGeneratorAction.hh"
-#include "QBBC.hh"
+#include "repair2531.hh"
 #define private public
 #define protected public
 #include "G4VMscModel.hh"
@@ -76,7 +76,7 @@ class Gun : public G4VUserPrimaryGeneratorAction {
 int main(int argc, char** argv) {
   G4RunManager run;
   run.SetUserInitialization(new Block);
-  run.SetUserInitialization(new QBBC(0));
+  run.SetUserInitialization(make_qbbc(argc > 2 && std::string(argv[2]) == "repair"));
   run.SetUserAction(new Gun);
   run.Initialize();
   run.BeamOn(1);

@@ -31,6 +31,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <vector>
 
 namespace g4gpu::em {
@@ -327,7 +328,26 @@ __host__ __device__ inline ParticleType hadron_species_particle(HadronSpecies s)
 /// that switches the interpolation. It has to reproduce the interpolation anyway: the
 /// interpolation rule is what the transport reads, and it is worth 4-9% where the value it
 /// omits is worth 5e-5.
-__host__ __device__ inline bool hadron_table_uses_spline(HadronSpecies s) {
+///
+/// **Which Geant4 (V1057).** All of the above is Geant4's problem 2531, in 11.0 to 11.1.1. 11.1.2 took the two
+/// `SetSpline(false)` out, and the port follows it by default: every table is splined, and range and inverse range are
+/// integrated from the splined dE/dx. `G4GPU_LOSS_TABLES=11.1.1` brings the release back for a comparison with it. The
+/// tables carry the difference in their second derivatives, so no kernel knows of it.
+enum class LossTables : int { kRepaired, k11_1_1 };
+
+/// What this process builds. Read once from the environment; a test sets it.
+__host__ inline LossTables& loss_tables_choice() {
+  static LossTables choice = [] {
+    const char* v = std::getenv("G4GPU_LOSS_TABLES");
+    if (v == nullptr || *v == 0 || std::strcmp(v, "repaired") == 0) { return LossTables::kRepaired; }
+    if (std::strcmp(v, "11.1.1") == 0) { return LossTables::k11_1_1; }
+    std::printf("FATAL: G4GPU_LOSS_TABLES=%s: it is 11.1.1 or repaired (docs/RISK.md V1057)\n", v);
+    std::exit(2);
+  }();
+  return choice;
+}
+__host__ inline bool hadron_table_uses_spline(HadronSpecies s, LossTables which = loss_tables_choice()) {
+  if (which == LossTables::kRepaired) { return true; }
   switch (s) {
     // part2 of a G4EmBuilder charge pair, sharing a radiative process constructed before its
     // own ionisation process.

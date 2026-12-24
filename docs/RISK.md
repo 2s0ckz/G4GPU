@@ -5087,6 +5087,8 @@ error inside `src/core/track_buffer.cuh`, naming neither the architecture nor th
 
 ### V46: the negative of every charge pair is the second particle registered, and loses its spline
 
+**The port follows Geant4 11.1.2 here by default since V1057; `G4GPU_LOSS_TABLES=11.1.1` is what this entry describes.**
+
 V44 left a located question with numbers on it: Geant4's transported B1 dose is 4.36% (mu),
 5.43% (pi) and 9.62% (K) higher for the positive of each charge pair, while
 `G4EmCalculator::GetDEDX` - the process's own restricted dE/dx table - has each pair 0.023%
@@ -23347,3 +23349,38 @@ more single scatters above it. The mean of 1 - cos over both is the same integra
 at every depth and the depth dose unchanged, below 0.1% and 0.01%. No gate should move by more than its noise, though
 every hadron track changes. Speed: one of two evaluations of the cross section per step is gone, and two closed forms
 are table reads; the hadron and muon kernels should gain some percent.
+
+**Afterwards.** 150 MeV protons in water on the host, `step_hadron` without nuclear reactions, 1.5 million tracks each,
+different seeds: stopping depth 158.6273 and 158.6279 +- 0.0014 mm; lateral width at 120, 140 and 160 mm +0.08 +- 0.16%,
++0.06 +- 0.13%, +0.19 +- 0.16%. Steps per track 25.99 and 26.02: the 0.03 are all below 0.1 MeV, at the end of the
+range, where a proton's largest angle was wrong. 16% more tracks a second on the host.
+
+### V1057: the loss tables of mu-, pi-, K- and the antiproton are those of Geant4 11.1.2 by default; `G4GPU_LOSS_TABLES=11.1.1` brings the released ones back (P52)
+
+Geant4's problem 2531 (V46; docs/G4_FINDINGS.md, entry 6) is a fault of 11.0 to 11.1.1: an antiproton of 50 MeV scored
+in thin layers of water goes twice too far. The user decided that the port follows the repair. That is two lines in
+Geant4, `SetSpline(false)` gone from G4MuBremsstrahlung and G4MuPairProduction, and the whole of what follows from them:
+
+- the summed dE/dx of the four negative particles, splined on the same nodes (up to 6%);
+- their range, splined and integrated from that dE/dx (up to 1.6%), and the inverse range of the same nodes (energies up to
+  3.5%); with them every particle that reads the K-'s or the antiproton's: sigma-, xi-, omega-, anti_sigma+, the
+  anti-nuclei;
+- the rates of muBrems and muPairProd of mu+ AND mu-: up to 13% and 11% between the first two nodes, 100 and 850 MeV.
+
+pi+, K+, protons and ions read what they read before.
+
+The choice is made on the host where the tables are built and lies in their second derivatives, so no kernel knows it
+and nothing is compiled twice. Any other value of the variable stops the run.
+
+**Reference:** 11.1.1 with the two calls undone before its tables are built (`ref/settings/repair2531.cc`, the same as P62's
+`repair2531`). `loss_tables.cc` reads dE/dx, range, two inverse ranges and the two rates through the running processes,
+16 particles, 3 materials, 1 keV to 100 TeV. `test_loss_tables`: the port agrees with either version to 8e-9 when set to
+it, 4,758 energies each, and differs from the other by the numbers above. Particles that are not muons are compared up to 300 MeV:
+the loss by hBrems and hPairProd is not in the port (P53). `test_settings` and `test_wentzel_steps` run at both
+values. Broken: K- left linear (4 of 6 columns), the rates left linear (2). The tests whose reference is plain 11.1.1
+(chargeodd, hadron_lambda, hadron_range, strange_tracks) set the old tables.
+
+**Comparisons with plain 11.1.1 need the variable:** every beam of mu-, pi-, K-, pbar, sigma-, xi-, omega-, anti_sigma+
+and the anti-nuclei, and mu+ above 100 MeV. build_all's dose gates have no such beam. In the sweep: 108 rows of
+mu-, pi-, K- and pbar, 16 of the strange and anti-nuclear ones, and mu+ (22 rows) above 100 MeV. Showers of other beams
+contain negative pions; their range tables count there too, by how much is not measured.

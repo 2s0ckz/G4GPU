@@ -5,9 +5,13 @@ cmake_minimum_required(VERSION 3.16)
 project(settings)
 find_package(Geant4 REQUIRED)
 include(${Geant4_USE_FILE})
-add_executable(settings settings.cc)
+add_executable(settings settings.cc repair2531.cc)
 target_link_libraries(settings ${Geant4_LIBRARIES})
 
 # The steps of its G4WentzelVIModel (V1056): run.bat <install> <build>/Release/msc_steps.exe wentzel_steps.csv
-add_executable(msc_steps msc_steps.cc)
+add_executable(msc_steps msc_steps.cc repair2531.cc)
 target_link_libraries(msc_steps ${Geant4_LIBRARIES})
+
+# dE/dx, range and the muon's radiative rates (V1057), with the tables of 11.1.1 or, with "repair", of 11.1.2
+add_executable(loss_tables loss_tables.cc repair2531.cc)
+target_link_libraries(loss_tables ${Geant4_LIBRARIES})

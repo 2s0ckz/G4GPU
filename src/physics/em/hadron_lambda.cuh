@@ -431,8 +431,10 @@ __host__ inline bool build_hadron_lambda_tables(const data::Material<real_t>* ma
     const data::Material<real_t>& mat = mats[m];
     // G4MuBremsstrahlung and G4MuPairProduction::MinPrimaryEnergy: `lowestKinEnergy`, 100 MeV and
     // 850 MeV. One model each.
+    // Linear in 11.1.1, the other half of problem 2531 (`LossTables`, em/hadron_range.cuh).
+    const bool mu_spline = loss_tables_choice() == LossTables::kRepaired;
     if (!build_heavy_lambda_vec<real_t>(
-            100.0, /*spline=*/false, 0.0, none,
+            100.0, mu_spline, 0.0, none,
             [&](double e) {
               return static_cast<double>(mu_brem_xs<real_t>(mat, ParticleType::kMuonPlus,
                                                             static_cast<real_t>(e),
@@ -440,7 +442,7 @@ __host__ inline bool build_hadron_lambda_tables(const data::Material<real_t>* ma
             },
             out.mu_brem[m])
         || !build_heavy_lambda_vec<real_t>(
-               850.0, /*spline=*/false, 0.0, none,
+               850.0, mu_spline, 0.0, none,
                [&](double e) {
                  return static_cast<double>(mu_pair_xs<real_t>(mat, ParticleType::kMuonPlus,
                                                                static_cast<real_t>(e),

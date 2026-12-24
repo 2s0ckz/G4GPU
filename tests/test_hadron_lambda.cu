@@ -290,6 +290,7 @@ static void test_ranges(const std::string& dir, const data::Material<real_t>* ma
 }
 
 int main(int argc, char** argv) {
+  em::loss_tables_choice() = em::LossTables::k11_1_1;  // the reference is 11.1.1 as released (V1057)
   const std::string dir = (argc >= 2) ? argv[1] : "ref/oracle/g4tables";
   data::Material<real_t> mats[data::kNumMaterials];
   data::build_b1_materials<real_t>(mats);

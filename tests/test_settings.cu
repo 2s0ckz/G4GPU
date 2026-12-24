@@ -344,6 +344,7 @@ static void species(PT t) {
     for (const char* p : {"/muBrems", "/muPairProd"}) {
       row(n + p + "/model 0", "angular generator", "G4ModifiedMephi", kMuRad, "inline real_t modified_mephi_cos_theta(");
       row(n + p, "fXSType", "enum 1", "physics/em/hadron_lambda.cuh", "makes them `fEmIncreasing`");
+      row(n + p, "spline", em::loss_tables_choice() == em::LossTables::kRepaired, "physics/em/hadron_lambda.cuh", "const bool mu_spline =");
     }
   }
   if (lepton || em::hadron_coul_row(t) >= 0) {
@@ -554,12 +555,18 @@ static void parameters() {
   }
 }
 
-int main(int argc, char** argv) {
-  const char* const path = argc > 1 ? argv[1] : "ref/oracle/settings_11.1.1.txt";
+/// The port with one choice of `em::LossTables` against the settings of the Geant4 it stands for.
+static bool compare(em::LossTables choice, const char* path, const char* out) {
+  em::loss_tables_choice() = choice;
+  g4.clear();
+  processes.clear();
+  rows = equal = differ = nowhere = gaps = 0;
+  kinds[0] = kinds[1] = kinds[2] = 0;
+  std::printf("== %s\n", path);
   std::ifstream f(path);
   if (!f) {
     std::printf("FAIL: %s is not there (ref/settings writes it)\n", path);
-    return 1;
+    return false;
   }
   int lines = 0;
   for (std::string l; std::getline(f, l);) {
@@ -575,10 +582,10 @@ int main(int argc, char** argv) {
       processes[where.substr(0, s)].insert(where.substr(s + 1));
     }
   }
-  table = std::fopen("out/settings_table.md", "w");
+  table = std::fopen(out, "w");
   if (table == nullptr) {
-    std::printf("FAIL: out/settings_table.md cannot be written\n");
-    return 1;
+    std::printf("FAIL: %s cannot be written\n", out);
+    return false;
   }
   std::fprintf(table, "| where | setting | running Geant4 | port | place in src/ | how | |\n|---|---|---|---|---|---|---|\n");
   parameters();
@@ -608,6 +615,13 @@ int main(int argc, char** argv) {
   std::printf("the port's side: %d written in the test, %d constants, %d calls\n", kinds[0], kinds[1], kinds[2]);
   std::printf("without a species in the port (%d): %s\n", no, others.c_str());
   const bool ok = differ == 0 && nowhere == 0 && lines > 20000 && rows > 1000;
-  std::printf("%s\n", ok ? "PASS" : "FAIL");
-  return ok ? 0 : 1;
+  return ok;
+}
+
+int main() {
+  const bool repaired =
+      compare(em::LossTables::kRepaired, "ref/oracle/settings_11.1.1_repaired.txt", "out/settings_table.md");
+  const bool plain = compare(em::LossTables::k11_1_1, "ref/oracle/settings_11.1.1.txt", "out/settings_table_11.1.1.md");
+  std::printf("%s\n", repaired && plain ? "PASS" : "FAIL");
+  return repaired && plain ? 0 : 1;
 }

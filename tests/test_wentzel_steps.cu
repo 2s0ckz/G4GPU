@@ -57,7 +57,12 @@ struct Column {
 };
 }  // namespace
 
-int main() {
+namespace {
+/// The steps of one Geant4: 11.1.1 as released, or with the range tables of 11.1.2 (V1057).
+int compare(em::LossTables choice, const char* path) {
+  em::loss_tables_choice() = choice;
+  g_fails = 0;
+  std::printf("== %s\n", path);
   data::MaterialTable<R> t{};
   data::build_b1_materials<R>(t.m);
   t.count = data::kNumMaterials;
@@ -79,9 +84,9 @@ int main() {
   s.hadron_range = ranges.get();
   s.wv_lepton = wv.get();
 
-  std::FILE* f = std::fopen("ref/oracle/wentzel_steps.csv", "r");
+  std::FILE* f = std::fopen(path, "r");
   if (f == nullptr) {
-    std::printf("FAIL: ref/oracle/wentzel_steps.csv is missing (ref/settings/msc_steps.cc makes it)\n");
+    std::printf("FAIL: %s is missing (ref/settings/msc_steps.cc makes it)\n", path);
     return 1;
   }
   // The step starts from Geant4's range. What is left, 2e-9, is the inverse range table, read for the mean energy.
@@ -156,6 +161,13 @@ int main() {
     g_fails += c->bad != 0;
   }
   if (rows < 7000 || face < 5000 || mean < 500 || modes != 0) { ++g_fails; }
-  std::printf("%s\n", g_fails ? "FAIL" : "PASS");
-  return g_fails ? 1 : 0;
+  return g_fails;
+}
+}  // namespace
+
+int main() {
+  const int fails = compare(em::LossTables::kRepaired, "ref/oracle/wentzel_steps_repaired.csv")
+                    + compare(em::LossTables::k11_1_1, "ref/oracle/wentzel_steps.csv");
+  std::printf("%s\n", fails ? "FAIL" : "PASS");
+  return fails ? 1 : 0;
 }

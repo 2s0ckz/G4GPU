@@ -83,7 +83,7 @@
 #include "G4VUserPrimaryGeneratorAction.hh"
 #include "G4WentzelVIModel.hh"
 #include "G4eCoulombScatteringModel.hh"
-#include "QBBC.hh"
+#include "repair2531.hh"
 #undef private
 #undef protected
 
@@ -416,7 +416,7 @@ class Gun : public G4VUserPrimaryGeneratorAction {
 int main(int argc, char** argv) {
   G4RunManager run;
   run.SetUserInitialization(new Block);
-  run.SetUserInitialization(new QBBC(0));
+  run.SetUserInitialization(make_qbbc(argc > 2 && std::string(argv[2]) == "repair"));
   run.SetUserAction(new Gun);
   run.Initialize();
   run.BeamOn(1);
