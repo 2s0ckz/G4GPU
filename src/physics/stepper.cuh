@@ -775,16 +775,16 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     // (`integral_accept`), which is `PostStepDoIt`'s first act. The draws are the same three
     // `-log(u)` in the same order, so only the rates differ.
     const em::LeptonLambdaTables<real_t>* const llt = s.lepton_lambda;
-    const real_t loge_pre = (llt != nullptr) ? log(p.ekin) : real_t(0);
+    // The energy each majorant was taken at travels with the track (V1065).
     const real_t delta_xs =
-        (llt != nullptr) ? llt->ioni_majorant(mat, is_positron, p.ekin, loge_pre)
+        (llt != nullptr) ? llt->ioni_majorant(mat, is_positron, p.ekin, p.mfp_lepton_ioni())
                          : em::delta_ray_xs(s.materials[mat], p.ekin, is_positron);
     const real_t d_delta = (delta_xs > real_t(0)) ? -log(rng.uniform()) / delta_xs
                                                  : geom::kInfinity<real_t>();
     // Bremsstrahlung photon emission is a third discrete competitor.
     const real_t brem_xs =
         (s.brems != nullptr && s.processes.bremsstrahlung)
-            ? ((llt != nullptr) ? llt->brem_majorant(mat, is_positron, p.ekin, loge_pre)
+            ? ((llt != nullptr) ? llt->brem_majorant(mat, is_positron, p.ekin, p.mfp_brem())
                                 : s.brems->xs_at(mat, is_positron, p.ekin))
             : real_t(0);
     const real_t d_brem = (brem_xs > real_t(0)) ? -log(rng.uniform()) / brem_xs
@@ -792,7 +792,7 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     // A positron can also annihilate in flight (G4eplusAnnihilation), a fourth competitor.
     const real_t annih_xs =
         (is_positron && s.processes.annihilation)
-            ? ((llt != nullptr) ? em::annihilation_majorant(s.materials[mat], p.ekin)
+            ? ((llt != nullptr) ? em::annihilation_majorant(s.materials[mat], p.ekin, p.mfp_annihil())
                                 : em::annihilation_xs(s.materials[mat], p.ekin))
             : real_t(0);
     // ---- end P44
@@ -819,7 +819,7 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
             // Geant4's table, seven nodes a decade and linear between them: off the model it is made of
             // by several per cent between 100 and 139 MeV (P52, docs/RISK.md V1061).
             ? ((llt != nullptr)
-                   ? llt->coul_at(mat, is_positron, p.ekin)
+                   ? llt->coul_majorant(mat, is_positron, p.ekin, p.mfp_lepton_coulomb())
                    : em::coulomb_xs_per_volume(s.materials[mat],
                                                is_positron ? ParticleType::kPositron
                                                            : ParticleType::kElectron,
@@ -1010,6 +1010,11 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     // fire two processes on one step.
     const bool coulomb_scatters = !hits_boundary && !annihilates && !emits_brem && !emits_delta
                                   && (d_coul <= t_step);
+    // PostStepDoIt of the process that won forgets its majorant, whether or not the candidate is accepted below.
+    if (annihilates) { p.mfp_annihil() = real_t(-1); }
+    if (emits_brem) { p.mfp_brem() = real_t(0); }
+    if (emits_delta) { p.mfp_lepton_ioni() = real_t(0); }
+    if (coulomb_scatters) { p.mfp_lepton_coulomb() = real_t(0); }
     // And the lepto-nuclear process after all of them, for the order the manager holds them in
     // (see `d_enuc`). The same tie rule, and the same measure-zero event it guards.
     //
@@ -1186,6 +1191,11 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
       p.pos = p.pos + geom::kPushDistance<real_t>() * p.dir;
       p.volume = geom::resolve_after_step(s.geometry, next_volume, p.pos);
       p.msc_tlimit = real_t(0);  // stepStatus == fGeomBoundary: refresh rangeinit and fr
+      // `DefineMaterial`: another couple forgets the majorants, another volume of the same material does not.
+      if (llt != nullptr
+          && (p.volume == geom::kOutsideWorld || geom::material_at(s.geometry, p.volume, p.pos) != mat)) {
+        p.forget_lepton_energies();
+      }
     }
     // Multiple scattering: deflection plus the correlated lateral displacement.
     //
@@ -1319,6 +1329,9 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
       const auto a = (p.ekin > real_t(0))
                          ? em::sample_annihilation_in_flight(p.ekin, p.dir, rng)
                          : em::sample_annihilation_at_rest<real_t>(rng);
+#if G4GPU_G4_PHYSICS >= 1150
+      if (!(p.ekin > real_t(0))) { em.parent_time -= em::kTauParaPositronium<real_t>() * log(rng.uniform()); }  // V954
+#endif
       em.pos = p.pos;
       em.volume = p.volume;
       em.event = p.event;
@@ -1404,6 +1417,9 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
   if (p.volume >= 0 && s.geometry.volumes[p.volume].score_index >= 0) { edep += p.ekin; }
   if (is_positron && p.volume != geom::kOutsideWorld) {  // one that left the world alive does not stop there
     const auto a = em::sample_annihilation_at_rest<real_t>(rng);
+#if G4GPU_G4_PHYSICS >= 1150
+    em.parent_time -= em::kTauParaPositronium<real_t>() * log(rng.uniform());  // V954
+#endif
     em.pos = p.pos;
     em.volume = p.volume;
     em.event = p.event;
@@ -1470,28 +1486,9 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
 ///     nuclear stopping into the table put the proton range 25% short at 10 keV; leaving it out
 ///     of the *stepper* would lose the energy entirely. See hadron_total_dedx.
 ///
-///   * **The loss is all local, and there is no discrete radiative process at all.** Two
-///     separate statements, and the second is the gap.
-///
-///     The continuous half is genuinely nothing. `ref/oracle/hadron_radiative.csv`'s dedx_brem
-///     and dedx_pair columns are zero for every proton and alpha row below a GeV, so there is
-///     no share to split off - and for the muon, which this function now steps,
-///     `muon_models.csv` puts the restricted radiative share of dE/dx in water at 5e-5 of the
-///     total at 1.6 GeV, 3.6e-4 at 10 GeV and 2.7e-3 at 100 TeV. Below every tolerance here.
-///
-///     The DISCRETE half is missing and is not small at high energy. Every charged hadron in
-///     QBBC carries `hBrems` and `hPairProd`, and mu+- carry `muBrems` and `muPairProd`
-///     (`ref/oracle/species_processes.csv`), and nothing below samples one. em/muon_radiative.
-///     cuh has both models' dE/dx and cross sections, exact, and neither model's
-///     `SampleSecondaries` - so the interaction length could be drawn and the final state could
-///     not be applied, which is why it is absent rather than half-wired. The mean free paths say
-///     where it starts to matter: a mu- in water at 1 GeV has a 649 m brem and 1.8 km pair
-///     length against a 6 m range, and at 10 GeV an 86 m pair length against a 58 m range - so
-///     a muon above about 10 GeV is transported here without its dominant loss channel. For
-///     pi+- pair production does not begin until 1.12 GeV and for the proton until 7.5 GeV.
-///     Pre-existing rather than new: the proton has been stepped without these two processes for
-///     as long as it has been stepped. docs/PORTED.md 1.3 and docs/RISK.md V38 carry the numbers
-///     and the reason no energy refusal was added.
+///   * hBrems and hPairProd of pi+-, K+- and p, pbar are here since P53, the muon's two since P46: the losses below the
+///     photon and the positron cut are in the dE/dx table (`build_hadron_range_table`), the photons and pairs above them are
+///     drawn here. The light ions, GenericIon and the hyperons have neither process in QBBC.
 ///
 ///   * **THE NUCLEAR INTERACTIONS ARE DECAY AND ELASTIC SCATTERING**, and single Coulomb
 ///     scattering beside them. This used to read "there are no nuclear interactions"; P8 added
@@ -1520,8 +1517,6 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
 ///         here: `G4AntiNuclElastic` was not started in P5 and `G4ComponentAntiNuclNuclearXS`
 ///         is refused by P2, so `elastic_channel` answers `kAntiNucleusRefused` and a pbar
 ///         draws no hadronic interaction length while every other charged hadron does.
-///       - `hBrems` and `hPairProd`, above - the models' dE/dx is exact and neither has a
-///         `SampleSecondaries`.
 ///
 ///     An elastic recoil heavier than an alpha maps to `kGenericIon`, which has no kernel, so
 ///     it is counted by name with its kinetic energy rather than transported. For a 200 MeV
@@ -1794,7 +1789,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // uniforms are equal with probability zero; the selection order is not worth a branch in
     // the one kernel whose ptxas this project has fought hardest (V195, V202).
     hadronic::xs::MaterialXs<real_t> el_mxs{};
-    // Not for a muon: it has neither process, and the two fields hold its brems' and pairs' energies.
+    // Not for a muon: it has neither process.
     const bool is_muon = (kt == ParticleType::kMuonMinus || kt == ParticleType::kMuonPlus);
     const real_t e_elastic =
         (had_int && had.hadron_elastic && !is_muon)
@@ -1892,15 +1887,21 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // its nodes, a zero at its first (`em/hadron_lambda.cuh`) - at the energy the process keeps (fEmIncreasing in every
     // material: a new one only after 20% of it is lost). Each length is drawn
     // only where its cross section is non-zero - above 100 MeV and 850 MeV - so a muon below
-    // those consumes the uniforms it did before. `is_muon` folds in the other kernels and the lines vanish.
+    // those consumes the uniforms it did before.
+    //
+    // P53: hBrems and hPairProd of pi+-, K+-, p and pbar are the same two processes with another model behind them, so the
+    // lines serve both; `radiates` folds, and in an ion's or a hyperon's kernel nothing is left of them.
+    const int rad_row = em::radiative_row(kt);
+    const bool radiates = rad_row >= 0;
+    const int rad_at = radiates ? rad_row : 0;
     real_t mubrem_xs = real_t(0), mupair_xs = real_t(0);
-    if (is_muon && em_int) {
+    if (radiates && em_int) {
       const auto kept = [&](real_t& e_kept) {
         return em::integral_energy(em::XsShape::kIncreasing, real_t(0), em::LepTwoPeaks<real_t>{}, p.ekin, real_t(0), e_kept);
       };
-      mubrem_xs = hlt->lam(hlt->mu_brem[mat], kept(p.mfp_mubrem()));
-      mupair_xs = hlt->lam(hlt->mu_pair[mat], kept(p.mfp_mupair()));
-    } else if (is_muon) {
+      mubrem_xs = hlt->lam(hlt->rad_brem[rad_at][mat], kept(p.mfp_brem()));
+      mupair_xs = hlt->lam(hlt->rad_pair[rad_at][mat], kept(p.mfp_pair()));
+    } else if (radiates) {
       em::mu_radiative_xs<real_t>(mm, type, p.ekin, mm.cut_gamma, mm.cut_positron, mubrem_xs,
                                   mupair_xs);
     }
@@ -1947,7 +1948,8 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // Behind `is_muon` and not merely an `fmin` with 1e30, because a hadron crossing a
     // near-vacuum can have a range past 1e30 mm and an unconditional `fmin` would then clip its
     // step; for the eleven other species the line does not exist after `is_muon` folds.
-    if (is_muon) { t_other = fmin(fmin(t_other, d_munuc), fmin(d_mubrem, d_mupair)); }
+    if (is_muon) { t_other = fmin(t_other, d_munuc); }
+    if (radiates) { t_other = fmin(t_other, fmin(d_mubrem, d_mupair)); }
 
     const real_t safety = geom::compute_safety(s.geometry, p.volume, p.pos);
     rep.safety = safety;
@@ -2052,10 +2054,10 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     const bool emits_delta = !hits_boundary && !decays && (d_delta <= t_step);
     // P46: the muon's two radiative processes, after muIoni and before CoulombScat - the
     // manager's order for mu+- (`species_processes.csv`: msc, muIoni, muBrems, muPairProd,
-    // CoulombScat, muonNuclear, Decay). Constant false outside the muon kernels.
-    const bool emits_mu_brem = is_muon && !hits_boundary && !decays && !emits_delta
+    // CoulombScat, muonNuclear, Decay); a hadron's hBrems and hPairProd stand in the same place.
+    const bool emits_mu_brem = radiates && !hits_boundary && !decays && !emits_delta
                                && (mubrem_xs > real_t(0)) && (d_mubrem <= t_step);
-    const bool emits_mu_pair = is_muon && !hits_boundary && !decays && !emits_delta
+    const bool emits_mu_pair = radiates && !hits_boundary && !decays && !emits_delta
                                && !emits_mu_brem && (mupair_xs > real_t(0))
                                && (d_mupair <= t_step);
     const bool mu_radiates = emits_mu_brem || emits_mu_pair;
@@ -2063,7 +2065,6 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // registers msc, hIoni, hBrems, hPairProd and then G4CoulombScattering, and G4DecayPhysics
     // runs before G4EmStandardPhysics in QBBC's constructor list - so Decay is ahead of every EM
     // process on the manager and CoulombScat is behind all of them. See the note on ties above.
-    // (`!mu_radiates` is P46's and folds to true for every species but the muons.)
     const bool coulomb_scatters =
         !hits_boundary && !decays && !emits_delta && !mu_radiates && (d_coul <= t_step);
     // And hadElastic after both, because `G4HadronElasticPhysicsXS` is registered after
@@ -2164,7 +2165,9 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
                - s.hadron_range->energy_from_range_for(
                      mm, h, mat, fmax(range - step_len, real_t(0)), e_before);
       }
-      loss = fmin(fmax(loss, real_t(0)), e_before);
+      // Not held above 0, for Geant4 does not until the energy is set: where 11.1.1's range table of a negative hadron runs backwards
+      // (problem 2531, V1057; G4GPU_LOSS_TABLES=11.1.1) the inversion gives more energy than the track has, and it leaves with that (V1077).
+      loss = fmin(loss, e_before);
 
       // ---- P26: "Corrections, which cannot be tabulated" - `currentModel->CorrectionsAlongStep`
       // under `if(isIon)`, where `AlongStepDoIt` calls it: on the mean loss, before the
@@ -2173,7 +2176,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
       // (`em::ion_corrections_along_step`).
       if (h.is_real_ion() || em::uses_dynamic_effective_charge(type)) {
         loss = em::ion_corrections_along_step<real_t>(mm, h, e_before, loss);
-        loss = fmin(loss, e_before);
+        loss = fmin(fmax(loss, real_t(0)), e_before);
       }
 
       // ---- energy-loss fluctuations.
@@ -2220,9 +2223,10 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
           loss = em::sample_fluctuation(mm, pd, e_before, tcut, tmax, step_len, loss,
                                         pd.charge * pd.charge, rng);
         }
-        loss = fmin(fmax(loss, real_t(0)), e_before);
+        loss = fmin(loss, e_before);
       }
       e_after = e_before - loss;
+      loss = fmax(loss, real_t(0));  // `finalT = preStepKinEnergy - eloss`, and only then `eloss = std::max(eloss, 0.0)`
     }
 
     // ---- nuclear stopping, G4NuclearStopping::AlongStepDoIt.
@@ -2327,18 +2331,19 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // SampleSecondaries. Every secondary is pushed - G4VEnergyLossProcess applies no cut to them
     // (ApplyCuts is false), and a pair's electron or positron may be below the cut - in
     // Geant4's push order, the brem's photon, the pair's electron then positron.
-    if (emits_mu_brem) { p.mfp_mubrem() = real_t(0); }
-    if (emits_mu_pair) { p.mfp_mupair() = real_t(0); }
+    if (emits_mu_brem) { p.mfp_brem() = real_t(0); }
+    if (emits_mu_pair) { p.mfp_pair() = real_t(0); }
     if (mu_radiates && p.ekin > real_t(0)
         && (!em_int
             || em::integral_accept(emits_mu_pair ? mupair_xs : mubrem_xs,
-                                   hlt->lam(emits_mu_pair ? hlt->mu_pair[mat] : hlt->mu_brem[mat],
+                                   hlt->lam(emits_mu_pair ? hlt->rad_pair[rad_at][mat] : hlt->rad_brem[rad_at][mat],
                                             p.ekin),
                                    rng))) {
       const em::MuRadFinalState<real_t> fs = em::mu_radiative_sample<real_t>(
-          s.hadron_range->mu_pair, mm, emits_mu_pair, p.ekin, pd.mass, mm.cut_gamma,
+          s.hadron_range->pair_sampling[rad_at], mm, emits_mu_pair, p.ekin, pd.mass, mm.cut_gamma,
           mm.cut_positron, p.dir, rng,
-          emits_mu_pair ? element_selectors(s).mu_pair[mat] : element_selectors(s).mu_brem[mat]);
+          emits_mu_pair ? element_selectors(s).rad_pair[rad_at][mat] : element_selectors(s).rad_brem[rad_at][mat],
+          rad_row > 0, pd.spin);
       if (fs.n > 0) {
         em.pos = p.pos;
         em.volume = p.volume;
@@ -2595,6 +2600,9 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // stay there. See P4's `sample_decay`, whose `at_rest` argument is exactly this.
     const real_t dir3[3] = {p.dir.x, p.dir.y, p.dir.z};
     decay::DecayProducts<real_t> products;
+    // The products are born when it decays, not when it stopped: AtRestGetPhysicalInteractionLength gives the lengths left
+    // times the mean life, 2.2 us for a mu+. A new draw for the lengths left has the same law (V1075).
+    em.parent_time += decay::at_rest_interaction_length<real_t>(pdg_code(type), -log(rng.uniform()));
     decay::sample_decay<real_t>(pdg_code(type), pd.mass, p.ekin, dir3, true, rng, products);
     em.pos = p.pos;
     em.volume = p.volume;
@@ -2659,6 +2667,25 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     }
   }
   return false;
+}
+
+/// G4Decay::AtRestDoIt of a neutral track: the products are born when it decays, the lengths left times the mean life later
+/// (AtRestGetPhysicalInteractionLength; docs/RISK.md V1075, V1076). False, and nothing done, where the species does not decay at rest.
+template <typename real_t, typename Rng, typename Emitter>
+__host__ __device__ inline bool decay_at_rest_step(ParticleType type, const Vec3<real_t>& dir, const had::HadronicWiring<real_t>& had,
+                                                   Rng& rng, Emitter& em, StepReport<real_t>& rep) {
+  if (!had.decay || !had::decay_at_rest_allowed(type, had.stage)) { return false; }
+  const real_t dir3[3] = {dir.x, dir.y, dir.z};
+  decay::DecayProducts<real_t> products;
+  em.parent_time += decay::at_rest_interaction_length<real_t>(pdg_code(type), -log(rng.uniform()));
+  decay::sample_decay<real_t>(pdg_code(type), particle_def<real_t>(type).mass, real_t(0), dir3, true, rng, products);
+  if (products.status == decay::DecayStatus::kOK) {
+    had::emit_decay_products<real_t>(products, em, had.books);
+    rep.process = ProcessId::fDecay;
+  } else if (products.status != decay::DecayStatus::kStable) {
+    had::book_refusal<real_t>(had.books, had::HadronicRefusal::kDecayChannel, real_t(0));
+  }
+  return true;
 }
 
 /// Advances one neutral hadron - a neutron or a pi0 - by a single step.
@@ -2754,6 +2781,19 @@ __host__ __device__ inline bool step_neutral(const Scene<real_t>& s, TrackState<
 
   const int mat = geom::material_at(s.geometry, p.volume, p.pos);
   rep.material = mat;
+
+  // ---- at rest. An elastic scattering that leaves a neutron less than the last bit of its total energy, some 6e-8 eV, leaves it
+  // none: it stops, alive, and of its processes only G4Decay acts at rest - 880 s later, for the time cut below is the general
+  // process's and that is not asked (V1076). One scattering in 90 on hydrogen at 5e-6 eV, one in 18,000 at 1e-3 eV.
+  if (!(p.ekin > real_t(0))) {
+    rep.status = StepStatus::fStopAndKill;
+    rep.process = ProcessId::fBelowTrackingCut;
+    em.pos = p.pos;
+    em.volume = p.volume;
+    em.event = p.event;
+    decay_at_rest_step(type, p.dir, had, rng, em, rep);
+    return false;
+  }
 
   // ---- the neutron time cut. Before geometry, before the cross section, as above.
   //
@@ -3068,14 +3108,8 @@ __host__ __device__ inline bool step_neutral(const Scene<real_t>& s, TrackState<
       }
     }
     if (!er.primary_survives) {
-      // `efinal == 0`, which an elastic scatter off hydrogen at 180 degrees produces. Geant4
-      // proposes fStopButAlive here (the neutron has `G4Decay` on its at-rest vector) and keeps
-      // a zero-energy track; this transport cannot step one, because `TrackState::advance`
-      // moves the clock by `L/(beta c)`. Killed with nothing left to deposit - which is where
-      // Geant4's track ends up as well, one step later and through the 10 us cut.
-      rep.status = StepStatus::fStopAndKill;
+      // `efinal == 0`: fStopButAlive, for the neutron has `G4Decay` on its at-rest vector. The next step is the branch at the top.
       p.ekin = real_t(0);
-      return false;
     }
     // `fPreviousStepSize` is set after every step, this one included; with the count cleared
     // above the next step draws and does not read it, which is Geant4's order as well.
@@ -3096,7 +3130,7 @@ __host__ __device__ inline bool step_neutral(const Scene<real_t>& s, TrackState<
   }
   {
     const auto cr = had::neutron_capture_apply<real_t>(
-        *had.neutron.capture, s.materials[mat], p.ekin, loge, p.dir, p.global_time, p.weight,
+        *had.neutron.capture, s.materials[mat], p.ekin, loge, p.dir, p.weight,
         had.level_data, mxs_cap, rng, em, p.event);
     if (cr.edep > real_t(0) && scores) { edep += cr.edep; }
     if (cr.overflow > 0) {
@@ -3309,17 +3343,7 @@ __host__ __device__ inline bool step_neutral_strange(const Scene<real_t>& s, Tra
   rep.true_length = real_t(0);
   rep.status = StepStatus::fStopAndKill;
   rep.process = ProcessId::fBelowTrackingCut;
-  if (had.decay && had::decay_at_rest_allowed(type, had.stage)) {
-    const real_t dir3[3] = {p.dir.x, p.dir.y, p.dir.z};
-    decay::DecayProducts<real_t> products;
-    decay::sample_decay<real_t>(pdg_code(type), mass, real_t(0), dir3, true, rng, products);
-    if (products.status == decay::DecayStatus::kOK) {
-      had::emit_decay_products<real_t>(products, em, had.books);
-      rep.process = ProcessId::fDecay;
-    } else if (products.status != decay::DecayStatus::kStable) {
-      had::book_refusal<real_t>(had.books, had::HadronicRefusal::kDecayChannel, real_t(0));
-    }
-  } else if (had.stage == had::HadronicStage::kFinal) {
+  if (!decay_at_rest_step(type, p.dir, had, rng, em, rep) && had.stage == had::HadronicStage::kFinal) {
     // The Fritiof annihilation of a neutral anti-hyperon, queued as `step_hadron` queues a
     // stopped antiproton's.
     const had::HadronicRefusal r = had::stopped_refusal(type);

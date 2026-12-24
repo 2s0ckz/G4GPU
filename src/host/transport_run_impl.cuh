@@ -424,7 +424,6 @@ __device__ __forceinline__ StepEnd one_step_hadron(const Scene<real_t>& scene, c
     if (!out.grants.on()) { out.append(p); }  // with seats it is where it was
     return {};
   }
-  note_missing_radiative<kType>(books.missing_radiative, p.step, static_cast<double>(p.ekin));
   const int slot = (p.volume >= 0) ? scene.geometry.volumes[p.volume].score_index : -1;
 
   // See the note in run_step_gamma: the cell the step *starts* in.

@@ -262,9 +262,10 @@ foreach ($b in $beams) {
   $env:G4GPU_HADRONIC_STAGE = "final"
   # Loss tables of 11.1.1 as released, the version of the other column (RISK V1057).
   $env:G4GPU_LOSS_TABLES = "11.1.1"
+  $env:G4GPU_NEUTRONS = "11.1.1"  # and its general neutron process (V977)
   $mac = New-Macro $b "port" $n
   $r = Invoke-Run { & $portExe $mac 2>&1 | ForEach-Object { "$_" } }
-  Remove-Item Env:\G4GPU_HADRONIC_STAGE, Env:\G4GPU_LOSS_TABLES -ErrorAction SilentlyContinue
+  Remove-Item Env:\G4GPU_HADRONIC_STAGE, Env:\G4GPU_LOSS_TABLES, Env:\G4GPU_NEUTRONS -ErrorAction SilentlyContinue
   Remove-Item Env:\G4GPU_ION_INELASTIC -ErrorAction SilentlyContinue
   Remove-Item Env:\G4GPU_LIVE_PER_EVENT -ErrorAction SilentlyContinue
   $d = Get-Dose $r.Out

@@ -23422,8 +23422,8 @@ hole: a proton whose energy is a NaN in the pool fails `ekin >= cut`, so it is a
 is scored only where there is a scorer; in the air before the phantom it was gone, the dose was finite and
 short of a proton, and the exit code 0. `append` sees only the tracks that go on. Since then a track that ends or
 waits in the interaction queue is looked at too (`TrackBuffer::end`): energy, position, direction. Not
-the clock, which for a track born at rest is 0 / 0 and moves no dose. **The tenth case has not been run with
-that yet**, nor a clean run of each species, which must not stop.
+the clock, which for a track born at rest is 0 / 0 and moves no dose. All ten cases of `tests/test_nonfinite.cu` stop with it, and
+40 species at 5, 300 and 5,000 MeV, 2,000 events each, do not (lib83).
 
 The cost of the track check on the card is not measured yet.
 
@@ -24258,6 +24258,8 @@ K- and pbar, 16 strange and anti-nuclear ones, the 22 of mu+ where above 100 MeV
 
 ### V1058: a run says what it leaves out of a fast hadron's energy loss, which loss tables it used, and names taus and hypernuclei (P52)
 
+*(The two processes are there since V1072, and the line about them is gone; the other two stand.)*
+
 QBBC gives pions, kaons, protons and antiprotons hBrems and hPairProd. The port has their cross sections and losses,
 tested, but not the processes (P53). Until now a run said nothing about it. The share of the energy loss that is
 missing, in bone, the worst of B1's materials:
@@ -24459,16 +24461,16 @@ fourth step, a number of interaction lengths that ends it within 20 mm: 435 of t
 none different, among 18,310 more steps that are Geant4's too (49,236 now). With its cross section 2% low in the rejection one
 of them fails.
 
-Not covered: the lepto-nuclear processes, switched off here. The interaction lengths are drawn anew every step; V1065 is about that.
+Not covered: the lepto-nuclear processes, switched off here. The interaction lengths are drawn anew every step; the energies of the majorants are kept (V1065).
 
 **Broken:** the early return left out (5,400 steps differ), the ionisation's limit kept from scattering (178 draws), the
 displacement switched off again (18), the photons outside the world (76); for photons the selecting number times 0.998.
 
-### V1065: Geant4 keeps the energy of its majorant from step to step; for e- and e+ the port takes a new one, 0.4% of the annihilations in flight in water (P52, open)
+### V1065: Geant4 keeps the energy of its majorant from step to step; for e- and e+ the port took a new one, 0.4% of the annihilations in flight in water (P52, fixed)
 
 In the integral approach a process proposes with its cross section at `mfpKinEnergy` and thins at the end of the step. Drawing
 the length anew is exact (no memory), a new majorant is not where the true cross section exceeds it: the rate is then
-the majorant's. Hadrons, muons and ions carry the energy since V1041, e- and e+ do not.
+the majorant's. Hadrons, muons and ions carry the energy since V1041, e- and e+ did not.
 
 `lepton_steps.exe out.csv keep` leaves Geant4's cache alone. Over its steps, interactions lost against the cross section at
 the energy along the step (an estimate from the table values, not a count):
@@ -24483,9 +24485,38 @@ the energy along the step (an estimate from the table values, not a count):
 | eIoni of e- and e+, water and bone | 0 | 0 |
 
 The annihilation loses them where a step takes more than 20% of the energy, so near the end of the range, where flight or rest
-makes little difference to the photons. **No dose effect was measured; from these shares it is far below 1e-4.** Transcribing it takes three
-numbers on an e+ and two on an e-; `ngp_left` and `ngp_prev_step` are free for them, a third is not, and the pool does not
-move those two for a lepton today.
+makes little difference to the photons. **No dose effect was measured; from these shares it is far below 1e-4.**
+
+**Now kept.** `mfpKinEnergy` of eIoni, eBrem, annihil and CoulombScat travels with the electron or positron. As in Geant4 it is forgotten
+by the process that ended the step, whether its candidate is accepted or not, and by all four in another material (`DefineMaterial`).
+It lies in words a lepton did not use, `ngp_prev_step`, `rad_word0`, `ngp_left` and `rad_word1`, read through `mfp_lepton_ioni()`,
+`mfp_brem()`, `mfp_annihil()` and `mfp_lepton_coulomb()`. No slot grows; the pool moves up to 32 bytes more for each e- and e+ step
+(16 read, 16 written). **What that costs on the card has not been measured.**
+
+`lepton_steps.exe <out> keep` and `keep_metals` record the four energies Geant4 holds when a step begins; `test_lepton_steps`
+starts from them and compares what the port holds after the step with what Geant4 brings into the next one.
+
+| | water, bone, air | lead, aluminium, polyethylene, air |
+|---|--:|--:|
+| whole steps with Geant4's energies and lengths | 47,234, none different | 109,178, none different |
+| energies kept for the next step, each process | 26,469, none different | 51,692, none different |
+
+One step of these needs an allowance of its own for the position. Urban takes the path along z as lambda*(1 - exp(-tau)); with tau = 4e-6
+in air one last bit of the exponential is 4.3e-7 mm of displacement, and the test now computes that for every step.
+
+Each rule removed alone, energies then wrong (first file, second file):
+
+| removed | eIoni | eBrem | annihil | CoulombScat | whole steps |
+|---|--:|--:|--:|--:|--:|
+| eBrem's own reset | 0 | 3,011, 20,815 | 0 | 0 | 0 |
+| annihil's own reset | 0 | 0 | 3, 8 | 0 | 0 |
+| eIoni's and CoulombScat's own reset | 9,563, 10,042 | 0 | 0 | 655, 47 | 0 |
+| forgetting in another material | 1,184, 1,061 | 1,184, 1,061 | 378, 467 | 507, 195 | 0 |
+| eIoni's energy taken anew every step (the port before) | 4,337, 13,353 | 0, 29 | 0 | 0 | 1,228, 1,480 |
+
+The first form of the test did not see the fourth: it compared only steps that stayed in one material. The counts of the rows of eBrem, annihil and the last are
+from that form (25,285 and 50,631 comparisons). The steps are compared with V1125's two lines of P64 in the tree, which this branch
+does not have. The lepto-nuclear processes are switched off in the recorder.
 
 ### V1066: narrow beams of protons, antiprotons, pions, kaons and muons were too narrow in every version before this one: WentzelVI's displacement was thrown away; 29,246 whole steps of muons, hadrons and ions now Geant4's (P52)
 
@@ -24705,6 +24736,112 @@ photoelectric effect, Rayleigh scattering). It changes no distribution; the test
 
 **Broken:** the grid from 1 keV, 64,271 steps of e- and e+ and 1,588 of hadrons fail, and `test_cuts` in six materials.
 
+### V1072: hBrems and hPairProd: pions, kaons, protons and antiprotons radiate as in Geant4, 53,684 and 53,862 whole steps (P53)
+
+What V1058 announced at the end of a run is in the transport now, and the announcement is gone. For pi+-, K+-, p and pbar, and
+for no other particle here (G4EmBuilder gives the light ions, GenericIon and the hyperons neither process):
+
+- **the loss.** The restricted losses of both processes are in the dE/dx table, summed at each node as `BuildDEDXTable` does, below
+  the photon cut for the photons and the POSITRON cut for the pairs; the muon's were left out until now as well. With cuts of 0.7 mm
+  this is 1e-9 of the loss: a pair has at least 4 electron masses, so below a positron cut of 2.04 MeV every pair is a secondary.
+  With cuts of 50 mm the pairs are 0.25% of the loss at 100 TeV. A deuteron, a triton and a hyperon read the proton's or
+  antiproton's table of the IONISATION, which is therefore kept apart (`HadronRangeTable::ioni`).
+- **the rates.** One pair of tables for each mass (`radiative_row`: mu, pi, K, p), as the particle and its antiparticle share the
+  process. They begin at the process's 100 and 850 MeV although the model of the pairs begins at 8 m (3.9 GeV for a kaon, 7.5 GeV
+  for a proton): the line of `G4MuPairProduction` that raises the limit to 8 m runs only where the process makes its model itself,
+  and G4hPairProduction hands it a finished one. So those tables begin with several zeros.
+- **the final states.** The muon's, with the hadron's mass, one table for sampling the pairs per mass, 3.4 MB together, and
+  G4hBremsstrahlungModel's own differential cross section, the only function that model overrides; it reads the spin.
+- **the integral approach.** Each process keeps the energy of its majorant (V1041) from step to step: two more numbers in a track
+  beside the four, `mfp_brem` and `mfp_pair`, 16 bytes a slot. The muon had them in fields that a hadron's two nuclear processes use.
+
+**Proof.** `test_loss_tables`: loss, range, energy and the rates of both processes to 100 TeV, both settings of the loss tables, and with
+cuts of 50 mm, 25,488 energies, worst 7.6e-9 (its first version did not have the third table and passed without the radiative losses). `test_hadron_lambda` (96 tables between their nodes), `test_element_selector`. `test_em_sampling`: 58,200 events of the two models,
+0.1 MeV to 10 TeV, the same uniforms on both sides: none differs, energies to 1e-10 and directions to 1e-8. `test_hadron_steps`: beams of 5 to
+50 GeV added to both recordings of V1066 and V1071, 335 and 812 steps end with hBrems, 234 and 320 with
+hPairProd; of 53,684 steps in air, water and bone and 53,862 in lead, aluminium and polyethylene none differs. (Run with
+P64's two lines of V1070 in the source.)
+
+**Three things the comparison showed.**
+- The kaon's mass was 493.677; G4KaonPlus.cc has `0.493677*GeV`, one bit less. In a pair's energy that bit is 1e-10 to 3e-9, by
+  the running sums of the sampling table. It is Geant4's now, and every result with a kaon moves in the last digits.
+- The model of muonNuclear leaves a muon below 0.67 GeV as it is, and the port asks it as well; the test took that for a rejection (3 steps).
+- He3's energy after a step agrees to 3e-7, the others' to 2e-7 or better: its range is the alpha's table, scaled.
+
+**What moves.** The steps of these six particles above 100 MeV take other random numbers, so every row of theirs from 100 MeV up has
+new last digits. What the dose can gain is less than the share of the two processes in the primary's own loss (G4EmCalculator, no cut):
+
+| | 3 GeV water, lead | 10 GeV water, bone, lead | 100 GeV water, lead | 1 TeV water, lead |
+|---|--:|--:|--:|--:|
+| pions | 0.04%, 0.45% | 0.21%, 0.27%, 2.5% | 3.8%, 30% | 34%, 84% |
+| kaons | 0.001%, 0.01% | 0.02%, 0.03%, 0.26% | 0.6%, 6.9% | 9.4%, 53% |
+| protons, antiprotons | 0 | 0.006%, 0.007%, 0.07% | 0.25%, 3.0% | 4.6%, 34% |
+
+At 1 GeV a pion radiates once in 1.4 km of water, a proton once in 84 km. The sweep has rows to 10 GeV. Only the pions' at 10 GeV can
+move by a visible amount: in water and bone by less than their 0.15% statistics or just that, in lead by less than 2.5%, most of the dose there
+being the shower's (its rows have 0.7%).
+
+**Broken, one at a time:** the muon's differential cross section for a hadron (2,900 of 210,000 events of `test_em_sampling`); the
+muon's tables for all (599 steps more than without the break); the energy of the majorant not forgotten after a pair (128 more); no
+process for the hadrons (11,835 more); the radiative losses of the hadrons left out (`test_loss_tables`, 2.5e-3) and read by the
+sigma- as well (2.0e-3); the table of the pairs from the model's limit instead of 850 MeV (18 tables of `test_hadron_lambda`); the element's
+table from 850 MeV instead of the model's limit (1,919 comparisons of `test_element_selector`); the kaon's mass as it was (63 events).
+
+**Not done:** no kernel with this has been compiled for the card or run; the gates and rows above 1 GeV follow with the next full build.
+The recordings have names of their own, `*_rad.csv` and `loss_tables_cut50.csv`, so that the tests of the commits before this one keep theirs.
+
+
+**From what energy on it matters, in every build without this entry.** The energy in GeV where hBrems and hPairProd pass a share of the unrestricted
+energy loss, from `G4EmCalculator` of the running QBBC (`loss_tables.exe <file> passes`; no transport). The negative particles pass within
+0.3% of the same energies.
+
+| material | pi: 0.1%, 1%, 10% | K: 0.1%, 1%, 10% | p, pbar: 0.1%, 1%, 10% | share at 10 GeV: pi, K, p |
+|---|--:|--:|--:|--:|
+| water | 6.0, 33, 250 | 27, 140, 1060 | 53, 280, 2080 | 0.21%, 0.02%, 0.01% |
+| polyethylene | 7.4, 42, 320 | 33, 180, 1350 | 65, 350, 2650 | 0.15%, 0.01%, 0.00% |
+| air | 6.1, 35, 270 | 28, 150, 1140 | 55, 300, 2240 | 0.20%, 0.02%, 0.01% |
+| compact bone | 4.9, 27, 200 | 23, 120, 840 | 45, 230, 1660 | 0.27%, 0.03%, 0.01% |
+| aluminium | 3.7, 20, 140 | 18, 87, 610 | 35, 170, 1200 | 0.40%, 0.04%, 0.01% |
+| iron | 2.3, 12, 79 | 11, 52, 340 | 22, 100, 670 | 0.81%, 0.08%, 0.02% |
+| copper | 2.1, 11, 72 | 10, 48, 310 | 21, 94, 620 | 0.91%, 0.09%, 0.03% |
+| tungsten | 1.2, 5.5, 34 | 6.1, 25, 150 | 12, 48, 290 | 2.27%, 0.24%, 0.07% |
+| lead | 1.1, 5.2, 32 | 5.9, 23, 140 | 12, 46, 270 | 2.46%, 0.26%, 0.07% |
+
+It is the share of the particle's own loss, not of a dose: photons and pairs take part of it away, and in a beam with reactions their showers add dose
+that does not have it. Ions, deuterons to alphas and hyperons have neither process in QBBC, and muons have had theirs since P46.
+
+The sweep goes to 10 GeV. 14 of its rows are above 0.1%: pi+ and pi- of 10 GeV in all six materials (0.15 to 0.41%, in lead 2.5%) and
+K+ and K- of 10 GeV in lead (0.26%). Port against Geant4 there: -0.52 to +0.02% with errors of 0.3% in the four condensed light materials, 1.0% in
+air, and in lead -0.09 +- 0.95, -0.20 +- 0.96, +0.27 +- 0.89 and +0.70 +- 0.92%. None could show it, and none contradicts it.
+
+**The first rows on the card, planned on Dec 24 before any of them (06:31).** pi+ and protons of 100 GeV and 1 TeV along the axis into 60 mm of lead
+(ten radiation lengths) in slices of 2 mm, 300 mm wide, cut 0.7 mm; `ref/proton/proton_depth.cc`, one source built for both sides. Elastic
+and inelastic reactions, photo- and electronuclear are off on both sides (`hadronic`), since their showers would hide the radiation.
+- Geant4 11.1.1: for each beam 10 pieces of 2,000 events, seeds 9500100 + 1013 i, 9510100 + , 9520100 + , 9530100 + (pi+ 100 GeV, 1 TeV, p 100 GeV,
+  1 TeV); the error is taken from the scatter of the pieces. The same with hBrems and hPairProd off (`radiation`), seeds 9540100 + to
+  9570100 +: what the port gives today.
+- Port, when b28cef9 is built: 10 pieces of 20,000 events of each beam, seeds of their own.
+- Expected: the port's deposit in six groups of 10 mm equals Geant4's (`hadronic`), chi-square over the six groups and four beams; and the row
+  without the two processes is what 920b85e gives. Seen before this was written: 300 pi+ of 1 TeV left 4.1 GeV in the last slice, 300 protons
+  without radiation 1.0 GeV, so the effect is not a matter of percent there.
+
+**Geant4's side, 07:05, before any run of the port.** All 80 pieces. MeV per primary and cm of lead, errors from the scatter of 10 pieces:
+
+| beam | hBrems, hPairProd | 0-10 mm | 10-20 | 20-30 | 30-40 | 40-50 | 50-60 |
+|---|---|--:|--:|--:|--:|--:|--:|
+| pi+ 100 GeV | on | 16.34 +- 0.05 | 18.75 +- 0.10 | 21.02 +- 0.17 | 22.87 +- 0.28 | 24.33 +- 0.44 | 25.07 +- 0.59 |
+| | off | 15.55 +- 0.04 | 16.72 +- 0.10 | 17.57 +- 0.17 | 18.40 +- 0.38 | 19.04 +- 0.47 | 19.32 +- 0.41 |
+| pi+ 1 TeV | on | 18.62 +- 0.13 | 28.69 +- 0.39 | 43.18 +- 0.98 | 59.23 +- 1.50 | 74.01 +- 2.00 | 84.66 +- 2.95 |
+| | off | 15.61 +- 0.03 | 16.68 +- 0.06 | 17.51 +- 0.14 | 18.39 +- 0.24 | 19.35 +- 0.35 | 19.77 +- 0.42 |
+| p 100 GeV | on | 15.34 +- 0.03 | 16.51 +- 0.06 | 17.24 +- 0.11 | 17.81 +- 0.14 | 18.22 +- 0.10 | 18.29 +- 0.16 |
+| | off | 15.17 +- 0.03 | 16.30 +- 0.08 | 16.99 +- 0.08 | 17.49 +- 0.12 | 17.93 +- 0.13 | 17.88 +- 0.16 |
+| p 1 TeV | on | 16.57 +- 0.06 | 19.57 +- 0.12 | 22.65 +- 0.25 | 25.36 +- 0.36 | 27.15 +- 0.40 | 27.95 +- 0.46 |
+| | off | 15.56 +- 0.04 | 16.62 +- 0.06 | 17.46 +- 0.13 | 18.15 +- 0.15 | 18.62 +- 0.12 | 18.63 +- 0.17 |
+
+Over the 60 mm the two processes are worth a factor 1.204 +- 0.020, 2.87 +- 0.07, 1.016 +- 0.006 and 1.326 +- 0.016. Groups of one beam are not
+independent: a shower begun early is in all behind it, so the chi-square needs their correlation, from the pieces. In a beam with its reactions on,
+these factors are smaller, since showers of the reactions add to both rows; that is not measured here.
+
 ### V1073: photons of 1 and 10 GeV in water and bone, the plan before the runs (P52)
 
 P58 took the stored sweep together: every row ran on one default seed on each side, so all B1 rows share the places of the gun and
@@ -24713,17 +24850,107 @@ their mean says little (V1091). What was left as a pointer: photons +0.178 +- 0.
 
 | | Geant4 11.1.1, 16 pieces of a million, `setSeeds` | port, two runs of 8 million, seeds |
 |---|---|---|
-| 1 GeV, water | 9100000 + 1013 i | 1001, 1002 |
-| 1 GeV, bone | 9200000 + 1013 i | 1003, 1004 |
-| 10 GeV, water | 9300000 + 1013 i | 1005, 1006 |
-| 10 GeV, bone | 9400000 + 1013 i | 1007, 1008 |
+| 1 GeV, water | 9100000 + 1013 i | 110, 111 x 16777216 |
+| 1 GeV, bone | 9200000 + 1013 i | 112, 113 x 16777216 |
+| 10 GeV, water | 9300000 + 1013 i | 114, 115 x 16777216 |
+| 10 GeV, bone | 9400000 + 1013 i | 116, 117 x 16777216 |
 
 QBBC as it ships on both sides, the port with the binary of the next gate that passes and
 `G4GPU_LOSS_TABLES=11.1.1`. (Changed at 06:45, before any run of the port: the gate meant first was at 00ed49b, which has V1050 but also the
-fault of Urban's limit that V1125 repairs; it was stopped. The binary must have both, V1050 and V1125.) The error of a
+fault of Urban's limit that V1125 repairs; it was stopped. The binary must have both, V1050 and V1125.) (Seeds changed on 24 December, before any run of the port: the plan had 1001 to 1008, but the random keys of runs of 8 million need seeds 16777216 apart.) The error of a
 comparison will be 0.065 to 0.07%. Expected: 0 in each; what the stored rows had beyond it is V1050 (0.04 to 0.05% at 1 GeV) and
 chance. A row is closed below 2.5 sigma; the four together by their chi-square and their mean, which is allowed here because they
 share nothing. No piece is left out; one that crashes is named and run again with its seed.
+
+### V977: the neutron's two faults of 11.1.1 are repaired by default, by the user's word; `G4GPU_NEUTRONS=11.1.1` brings the release back (P62)
+
+QBBC of 11.0 to 11.3 has one process for the neutron, `G4NeutronGeneralProcess`, and it has two faults (V219, V958). **1.** Its tables begin at 1 keV and a slower
+neutron reads their first node, so its capture is that at 1 keV instead of growing as 1/v: 0.0049 of the right value in water at thermal energy. **2.** It looks
+the new cross section up before it charges the step just made, so a step that ended on a boundary is charged at the mean free path of the material behind it: a
+neutron out of air interacts on the surface of what it meets. Geant4 took the process out of QBBC in 11.4. The user on 2026-12-24: both are repaired by default,
+as the range tables are (V1057). Every other fault of 11.1.1 stays copied.
+
+**What is repaired, and where.** `src/host/neutron_repair.cuh`, included by the engine's host unit alone: of the 28 dependency files of the units only
+`transport_run.d` names a file that changed, so no unit with a physics kernel is compiled again.
+
+- the three tables below 20 MeV begin at 1e-10 eV. They are what the class builds itself after `SetMinEnergyLimit(1e-10*eV)`: 1,701 nodes instead of 401. They are put in
+  the place of those `upload_neutron_tables` has just made; the kernels read a table's length from the table. 31 kB more a material in single precision, 62 in double;
+- the order is `NeutronGeneralOrder::kReordered`, set by `Upload`. The kernels have both orders since P22 (V230);
+- `G4GPU_NEUTRONS`: unset or `repaired`, `11.1.1`; anything else ends the program and is named. No macro command, as for the range tables. `G4GPU_NEUTRON_GP_ORDER` stays
+  for tools that want one fault without the other (`ref/b1ngp/rows.ps1`), and the line of the run says so;
+- every run in the final stage ends with `neutrons: ...`, whatever the beam, and says if there was none.
+
+**Where the separate processes of 11.1.1 differ from the general one's tables.** `ref/settings/neutron_repaired.cc` records both from the running QBBC, in ten materials. Difference of
+the total cross section, tables read as the transport reads them against `ComputeCrossSection` at the energy itself:
+
+| energy | water, bone, air, polyethylene | aluminium, iron, iodine, tungsten, lead, uranium |
+|---|---|---|
+| below 0.1 eV | 2.2e-5 at most | 5.2e-5 at most |
+| 0.1 eV to 1 keV | 4.9e-5 at most | resonances between nodes 2.3% apart: in the mean I +14% (10 to 100 eV) and +17% (100 eV to 1 keV), U +5 to 6%, W +2 to 4%, Al, Fe, Pb below 0.1% |
+| 1 keV to 20 MeV | 1% at most, 0.005% in the mean | Pb -6.5% at one resonance, -0.06% in the mean of 1 to 10 keV; I +1.2% in the mean there |
+| 20 MeV to 1 GeV | +2.0% at most, +0.36% in the mean of 100 MeV to 1 GeV | the same, Pb +0.22%: table 3 has ten nodes a decade |
+| above 1 GeV | 0.4% at most | 0.3% at most |
+
+So the repaired neutron is the class of 11.1.1 without its two faults and not the three processes of 11.4. The one place where that is large is epithermal neutrons in iodine (contrast media,
+scintillators), tungsten and uranium. It is the class's own grid, it was there above 1 keV before, and it is not one of the two repairs.
+
+**The lower end, corrected by the proof.** The first version (de379c0) began at 1e-5 eV. The data files of capture begin at 1 eV in water and `G4NeutronCaptureXS` goes on as 1/v down to 1e-10 eV, where it stops;
+elastic scattering is constant below its files' first point (1 keV for H and O), inelastic below 0.96 eV. QBBC's elastic scattering has targets at rest, so a neutron cools below room temperature, in 10 us in water
+down to 1e-6 eV. Counted step by step in the slab, thermal beam in water, port against Geant4: 99 captures between 1e-6 and 1e-5 eV where 168 were due, 5.1 sigma, 0.7% of all captures. From 1e-10 eV
+nothing is left out: below, both sides hold everything constant. Differences from the separate processes below 0.1 eV are 5.1e-5 at most down to there.
+
+**What is not repaired and was found here:** `G4NeutronInelasticXS` holds the reactions of He3, Li6, B10 and N14 constant below 0.96 eV, 6.2 times too small at thermal energy (docs/G4_FINDINGS.md 20). The separate processes
+have it too, and the port has copied it.
+
+`tests/test_neutrons_repaired.cu` holds the tables to the class's (1.1e-13), their reading to the separate processes, the switch and the line. Broken on purpose: a floor of 1e-11 MeV fails the node count and capture at 1e-6 eV, one of 1e-9 MeV the node
+count and capture below 0.1 eV; `t2` without the inelastic part fails inelastic and capture; a switch that does not hear 11.1.1, and the two orders exchanged, fail by name.
+
+**The gate.** `build_all.bat` sets `G4GPU_NEUTRONS=11.1.1` beside `G4GPU_LOSS_TABLES=11.1.1` before the doses it holds to 11.1.1, so none of its references moves. So do `tools/b1_sweep.ps1`, `tools/compare_b1_beams.ps1`,
+`ref/b1hadron/stage1_compare.ps1`, `ref/b1ngp/rows.ps1`; `tools/p27_sweep.ps1` has `-Neutrons 11.1.1|repaired`, where repaired is b1mat with `/B1/had/neutronSeparate` on the other side. `test_neutron_general`, `test_particlexs`,
+`test_wiring` and `test_settings` hold the class as released, from functions that have not changed. `test_step_replay` takes the engine's tables and order, so it replays the repaired neutron.
+
+**What the proof must show, written before a run of it.** Port with the default against plain 11.1.1 with the three separate processes, both with the loss tables of 11.1.1:
+
+- B1 (bone trapezoid), neutrons of 0.0253 eV, 1 eV, 1 keV, 14 MeV, 100 MeV, 1 GeV, protons of 150 MeV and 1 GeV: each dose within three standard deviations of the difference, and that no worse than
+  2% of the dose (thermal to 1 keV: 4%);
+- `ref/neutron_slab`: six layers of tissue behind 10 cm of water, lead, bone, the same neutrons: the sum of the six within three standard deviations, chi2 of the seven volumes above 1e-3 in each row;
+- the same program step by step: elastic, inelastic and capture over the path of all neutrons, by volume and decade of energy, chi2 above 1e-3 in all;
+- with `G4GPU_NEUTRONS=11.1.1`, and with a program linked from the units of the gate before this change: every digit the same.
+
+A row outside is not repeated with more events until it is inside; it is looked into.
+
+**B1, first events** (Titan V, the units of the gate before this change with the new host unit; port against Geant4):
+
+| beam | port over Geant4 | sigma |
+|---|--:|--:|
+| n 0.0253 eV, 2 M events each | +4.4 +- 4.4% | 1.0 |
+| n 1 eV, 2 M | +7.2 +- 4.5% | 1.6 |
+| n 1 keV, 2 M | +3.7 +- 5.0% | 0.7 |
+| n 14 MeV, 1 M | -0.23 +- 0.52% | -0.4 |
+| n 100 MeV, 0.4 M (Geant4 2 M) | +0.39 +- 0.70% | 0.6 |
+| n 1 GeV, 0.1 M | -1.45 +- 1.50% | -1.0 |
+| p 150 MeV, 2 M; the trapezoid lies behind its range | -2.1 +- 2.0% | -1.0 |
+| p 1 GeV, 0.1 M | -0.18 +- 0.68% | -0.3 |
+
+All inside. With `G4GPU_NEUTRONS=11.1.1` dose, error and step count of n 100 MeV (4574.74 pGy per 10,000), n thermal and p 1 GeV (19417.4) are those of a program linked with the old host unit, to every digit.
+
+The three slow rows missed the 4% that was asked for and lie on one side: together +5.1 +- 2.7%. **They get ten times the events on both sides. What decides, written before they ran:** each row, first events kept in the sum,
+passes within three standard deviations; the mean of the three is quoted, and if it stays on one side by more than two, the cause is looked for in elastic scattering at thermal energy, the yield of the
+2.2 MeV photon and the depth of the captures. Most of a slow neutron's fate here is the class's time limit: 1.76 of 2 million thermal ones end at 10 us, in Geant4 as in the port.
+
+**The tenfold runs: the lean is gone.** 22 million events a side and row, first ones in the sum, dose of an event in 1e-15 Gy:
+
+| beam | Geant4 11.1.1, separate | port, default | difference | sigma |
+|---|--:|--:|--:|--:|
+| n 0.0253 eV | 0.07176(64) | 0.07145(64) | -0.4 +- 1.3% | -0.3 |
+| n 1 eV | 0.06501(61) | 0.06547(62) | +0.7 +- 1.3% | 0.5 |
+| n 1 keV | 0.05469(57) | 0.05428(57) | -0.8 +- 1.5% | -0.5 |
+
+The three together -0.13 +- 0.78%, the new events alone -0.64 +- 0.81%. All pass, inside the 4% too. P52 counted captures apart from this: 400,000 neutrons of 1 MeV in 1.4 m of water on the
+host, 34,062 captures against 33,903 +- 184 from 1/v and the time flown; the class as released gives 74 of 60,000 where 5,601 are expected.
+
+**The gate has one row that runs the default** (`examples/B1/neutron_default.mac`, `tools/check_neutrons.ps1`): 100 MeV neutrons in B1 without either variable, 200,000 events, against 2634.8 +- 7.5 pGy per 10,000 from 2 M events of the
+separate processes, limit 4 sigma, and the line `neutrons: repaired`. First run 2659.4 +- 23.8. The dose of the release, 4574.7, fails it by 43 sigma; so does a missing line.
 
 ### V957: a kaon born in the nucleus stood still; 8,000 whole Binary cascades of p, n and pions are Geant4's now (P62)
 
@@ -25278,6 +25505,121 @@ One process a size, one run a beam. Neutrons and photons have the same ten digit
 flat pools and 71.735 +- 0.146 without, whose nuclei come from another stream (V319). At the end 130 to 510 MB were free, and the shared card memory stood at its idle value.
 What stands above about 28,672 B a thread, 4 GB and a refused proton beam is the engine of Nov 24. A real small card was still not run.
 
+### V1074: where the electromagnetic side reads a table as Geant4 does and where it takes a formula, after V1040 to V1072 (P52, list)
+
+Geant4 samples a rate from a table with a spline or a line between its nodes, so a formula that is "more exact" differs from it. The
+lead asked for the places that are left.
+
+| quantity | Geant4 | port | largest difference, where measured |
+|---|---|---|---|
+| photon, all rates | G4GammaGeneralProcess' tables | the same tables | V246 |
+| eIoni, eBrem, annihil, lambda | tables | tables | V1050, V1065: whole steps, 0 different |
+| CoulombScat of e- and e+ | coarse table | table | V1061; it was 8% at 115 MeV |
+| dE/dx, range, inverse range of e- and e+ | tables | tables | V1062; it was 7e-5 |
+| ionisation, CoulombScat, radiation of muons and hadrons, lambda | tables | tables | 3e-7, 6e-7 in lead (V1041, V1072) |
+| dE/dx and range of muons, hadrons, ions | tables | tables | 7.6e-9 (V1043, V1072) |
+| WentzelVI's mean free path | table | table | V1056 |
+| Urban's mean free path of e- and e+ | table | P61 works on it | not compared here |
+| dE/dx in Urban's model | the loss table | the same | V1059; it was 0.53% |
+| element of a compound | G4EmElementSelector | the same grid | V1050, V1051, V1072 |
+| LPM functions | table, nodes 0.01 apart | the same | V1044; it was 0.11% at 100 TeV |
+| cube root in conversion | G4Pow's A13 | the same | V1048; it was 4e-6 |
+| energy of a muon's or hadron's pair | G4MuPairProduction's table | the same | V346, V1072 |
+| photonuclear and lepto-nuclear | tables | not compared by this package | - |
+
+A formula stays with a switch off only: `G4GPU_GAMMA_GENERAL_TABLES=0`, `G4GPU_PHOTON_NUCLEAR=0`, `G4GPU_EM_INTEGRAL=0`. These are
+not Geant4's runs to the last digits, and a comparison "on minus off" with them holds this difference too (V1069).
+
+### V1075: what decayed at rest did so at once: the electron of a stopped mu+ came 2.2 us too early; and what else of a track that stops is not Geant4's (P52, first of three pieces done)
+
+Read in 11.1.1 (`G4SteppingManager::Stepping`, `InvokeAlongStepDoItProcs`, `InvokeAtRestDoItProcs`, the at-rest methods of G4Decay,
+G4eplusAnnihilation and G4HadronStoppingProcess). A step that takes the last of the energy keeps the status and the process of what limited
+it. The track's own status then becomes `fStopButAlive` if the particle has a process at rest, else `fStopAndKill`. In the first case one more step
+follows: length 0, energy 0, `fAtRestDoItProc`, process with the shortest time.
+
+| particle | at rest | time until it happens in Geant4 | port |
+|---|---|---|---|
+| e-, p, d, t, He3, alpha, ions | nothing | - | dies in the step, dose right, status `fStopAndKill` instead of the step's |
+| e+ | annihilation | 0 | in the same step |
+| mu+, pi+, K+ and all others that decay at rest | G4Decay | lengths left times the mean life: 2.2 us, 26 ns, 12 ns on average | in the same step, the delay since this entry; it was 0 |
+| mu- | capture or decay in orbit | the wait in the K shell | in the same step, wait there (`muon_bound_decay.cuh`) |
+| pi-, K-, pbar, negative hyperons | capture | 0 | in the same step |
+
+**Dose:** none of this moves one; no process of the port looks at the time but the neutron's limit of 10 us, and no decay at rest here makes a neutron
+but those of hyperons, at 0.1 to 0.3 ns. **An action that gates by time sees the electrons of stopped mu+ 2.2 us too early.**
+
+1. *The delay.* **Done.** One exponential draw before `sample_decay(..., true, ...)` in `step_hadron` and `step_neutral`, added to the emitter's
+   `parent_time`. G4Decay keeps the lengths left from the track's start and takes the flight off; without memory a new draw has the same law. It moves the random
+   numbers of every stopped mu+, pi+ and K+, so digits of their rows, not their law. The only piece that was wrong physics. `test_strange_tracks`: 40,000
+   decays each of mu+, pi+, K+, lambda and K0S at rest, mean and mean square of the wait against the mean lives in Geant4's particle classes: within
+   2.01 sigma. Without the draw all five fail. Whole steps of hadrons (`test_hadron_steps`) as before. The device compile (ptxas) was not run here, only nvcc's front end.
+2. *The status of a track without a process at rest.* `rep.status` is no longer overwritten where it dies; the kill is said by
+   `GetTrackStatus()`. No draw, no energy. Actions that ask for `fStopAndKill` of the step find none: a change of the interface, for the README.
+3. *The step at rest.* For particles with one: a second step report, length 0, `fAtRestDoItProc`, with the at-rest products as its secondaries.
+   Either the kernel calls the hook twice, no slot and no draw changed; or the track goes back to the pool with energy 0, as a neutral hadron
+   does today, one more launch for each. The first is cheaper; it needs the hook to take two reports in a step (P49's and P64's files). The
+   step count of a run then goes up by one for each such track, as in Geant4.
+   Test: the whole-step recorders write the at-rest step too.
+
+
+### V974: the products of every reaction, capture and orbit decay are born when Geant4's are, levels' lives included (P62; V954's rest)
+
+V1075 gave decays at rest their wait. What else carries one in Geant4, and was computed or drawn here and then lost:
+
+| product of | Geant4 | was |
+|---|---|---|
+| Binary cascade, FTFP | G4PhotonEvaporation::GenerateGamma adds `-ltime log(u)` to the nucleus's time and gives it to photon and nucleus; the generator hands it on | number drawn, delay thrown away |
+| a neutron's capture | the same | computed, not given to the track |
+| a mu- captured | the wait in the K shell and the levels, less 1 ns: G4CascadeInterface sets no time, a G4HadSecondary's is then -1 ns, and G4HadronStoppingProcess adds it; not below 0 | wait computed, not given to the track |
+| a mu- decaying in its orbit | the wait, to electron and neutrinos (G4MuonMinusBoundDecay.cc:161-174) | 0, with a comment that said so |
+| Bertini in flight, light ions | none | none |
+| a positron at rest, 11.5.0 only | `-0.12 ns log(u)`, drawn last (G4eplusAnnihilation.cc:201, 238) | 0 |
+
+**How.** `emit_interaction_result` and `neutron_capture_apply` put the product's delay on the emitter's clock (`parent_time`) before each push and take it off after the last.
+`fill_result_into` is given 0 for the track's time, or its clock would count twice; and a difference of two large floats would lose the delay. The levels' time travels in
+`Fragment::creation_time`, `DeexProduct::time` and `CascadeProduct::time`, floats in what was padding: no record grows, no slot, and no random number is added in the 1110
+engine, so every other number of a run is the same.
+
+**Against Geant4, whole calls on given random numbers, each product's time**, 11.1.1 (`ref/settings/bic_calls.cc`, `dump_ftfp.cc`, `dump_stopping.cc` write it now):
+
+| test | calls | products later than 0.1 ps | not Geant4's |
+|---|--:|--:|--:|
+| `test_bic_calls` | 14,000 | 5,420 | 0 |
+| `test_ftfp_calls`, events equal to 1e-9 | 12,000 | 1,586 | 0 |
+| `test_stopping_calls` | 10,000 | 13,600 later than 0 | 0 |
+| `test_capture`, against the model | 4,000 | 165 | 0 |
+
+The first run found two faults of this change itself: products of the cascade without a time kept that of the event before in the slot (790 wrong), and FTFP's hadrons gave their
+string's formation time, which G4GeneratorPrecompoundInterface does not hand on (1,850 wrong).
+
+**Broken:** without the levels' delay 8,110 and 2,280 products of the two cascades' tests are at another time; without the orbit decay's wait, or without the 1 ns,
+`test_stopping_calls` fails; with the clock not put back `test_strange_tracks` (first product at 5000 ns, not 5080.5) and `test_capture` (282 products) fail.
+
+**Size.** Photons after a 200 MeV proton's reaction come 0.002 ns (O) to 0.02 ns (Fe) late on the mean, a mu-'s products 80 ns (Pb) to 1.8 us (O, C). No dose moves;
+a result in a time window does. A float has 0.25 ns left at 3 ms, a slow neutron's age: a delay of 0.1 ns is lost there. ptxas has not seen it.
+
+### V975: the electron's nuclear reaction scattered it at 180 degrees to Geant4's azimuth; 10,000 whole calls of the photon's and the leptons' models are Geant4's now (P62)
+
+`ref/settings/dump_emextra.cc` calls the models of a running Geant4 on given random numbers: G4LowEGammaNuclearModel (2 to 200 MeV), the photon on hydrogen and deuterium (to 6 GeV),
+G4ElectroVDNuclearModel and G4MuonVDNuclearModel (to 9.9 GeV), H to Pb. `test_emextra_calls` replays 10,000 of 11.1.1: no call differs, by decision, product, or the lepton's
+energy and direction. In 391 calls momenta are 1e-9 to 3e-7 off (a few-body decay on H, D and He turns the last digit of the photon's energy into 1e-8); moving the beam by such a
+digit does that to 898.
+
+`orthogonal()` of +z is -x in CLHEP, and `electro_vd_apply` had +x. The azimuth is uniform, so no result moves: two signs.
+
+The headers also carry what 11.5.0 changed, under `G4GPU_G4_PHYSICS`; the 1110 engine does not see it. The comparison is on the hybrid's branch (V972 there).
+
+**Broken:** with the old signs 2,790 of the 2,908 electrons' calls differ. **Not here:** a virtual photon above 10 GeV, refused by name (V169); the photon's string model above 3 GeV.
+
+### V976: the light-ion reaction writes into the slot's own final state; a slot is 41,024 bytes smaller (P62; V962's "cheaper, not done")
+
+`blir_apply_yourself` and `ion_pack` take a final state of any width from 512 up. `run_arm_light_ion` and the drain's `pack` pass `InteractionSlot::fs`, 856 places, where they
+filled `blir_fs` and copied it. A slot is 1,661,256 bytes (1,702,280), with FTFP's workspace 2,339,192, about 28 MB of the card for 688 slots, and a copy of up to 512 products less.
+The tail pool's entry keeps its 512. A refused reaction leaves `fs` half written; the caller returns before it reads it, as it does for FTFP and Bertini, which always wrote there.
+
+**Same reactions:** 4,920 of deuterons, alphas and C12 on O to Pb, 15 MeV to 1 GeV a nucleon, by `tests/tool_reaction_tape.cu` before and after: the same files, byte for byte
+(counts, energies, fragments). `test_used_slot` passes. **Broken:** a final state of 128 does not compile.
+
 ### V1128: a thousand reactions of each hadronic unit, as it is linked, against the host; what becomes another reaction there is rounding, and the host does as much to itself (P64)
 
 **The need.** V942 changed how the nine interaction units are compiled, and ptxas had made wrong jump tables without a word. The unit tests hold the
@@ -25383,13 +25725,16 @@ secondary removed passed in 16 of the 18 kernels that were right, so now none ma
 overwritten, and one track written three places behind the end of its list fail in all twenty kernels each. One number of one step off by 1e-6 fails in the fourteen whose
 limit is 0; in the other six it is one more of the few allowed.
 
+**The neutral kernel has to be counted again.** Its number, 11, is from before the neutron repair (P62), which gives it longer tables and another order. The row is marked in
+`kReference`: a failure by the counts alone says RECOUNT, and is still a failure. `tools/recount_step_replay.sh neutron` counts, once the units exist.
+
 **Not covered**: a launch with fewer tracks than asked, the throttle's pass-through, trajectories, other hooks, other cards.
 
 ### V1130: a gun with an energy spectrum from a file shot every primary with 0 MeV (P64)
 `G4ParticleGun::SetEnergySpectrumFromCSV` (`/gun/spectrum`, and the builder's "Import spectrum CSV") read the file and noted how many points it has. The table's addresses were
 set only in a copy of the source for the card, from the time when the card drew the primaries. The gun draws them on the host since before the first published
 version; there the addresses were null, `sample_spectrum` answers 0 for that, and every primary had no energy. The run went to its end with the message
-"energy spectrum: n points". So this was wrong in every published version up to V363, and nobody can have had a dose from it. No test
+"energy spectrum: n points". So this was wrong in the published f7a4888 and in every version before it, and nobody can have had a dose from it. No test
 and no published number used a spectrum. Found because the lead asked for the allocations that nobody checks: the copy to the card was one, and it had no reader.
 
 The gun gives the sampler its own table now, at every primary, so that a copied gun uses its own. The upload is gone, and with it a fault that could not be seen: a second, longer
@@ -25398,6 +25743,127 @@ gives 1,000, 3,000, 6,000) and two guns with different tables. Without the fix a
 
 **What the numbers of the file mean** is this program's own rule, G4ParticleGun has no spectrum: a row's intensity is the probability of the interval that ends at its energy, and
 the first row's is added to the first interval. A file whose rows name the middle or the lower edge of a bin has to be shifted by the user.
+
+### V1131: a gun of several particles shot one, a vertex's time was lost, and an event of several primaries counted as several events (P64)
+
+Four faults of `G4ParticleGun` and the run manager, found by a test that reads every setting of the gun back from the card (`tests/test_gun_run.cu`). All are in the
+published f7a4888.
+
+- **`G4ParticleGun(n)`, `SetNumberOfParticles(n)`, `/gun/number n`: one particle an event, whatever n was.** Now n, on one vertex, as Geant4's loop does. Where the
+  gun has a distribution of directions or energies, which Geant4's has not, each particle draws its own, as those of G4SingleParticleSource do.
+- **The time of a vertex** (`G4PrimaryVertex(position, t0)`) never left the host. It decides what the time cut of the neutrons sees: 0 of 100 neutrons that start
+  at 20 us were killed by the cut of 10 us, now 100.
+- **The event.** The engine runs each primary as an event of its own. A generator that puts several into one G4Event had right sums, but its squares, and so the printed uncertainty,
+  were those of single primaries; the event action was called once a primary with the primary's number, and a scorer's `Accept()` was asked
+  about primaries. `G4RunManager::EventBook` puts the events together from what the engine returns. The kernels know nothing of it.
+- **The spectrum file** was read again for every event by the builder and by its projects, and its line printed as often. Once a run now.
+
+A run whose every event is one primary takes the old path and keeps its digits: 0.7658950682 +- 0.00119 MeV an event for 2,000,000 events of 6 MeV photons in B1, before and after.
+
+The numbers in the engine's messages and in step records still count primaries; a run with other events says so.
+
+### V1132: of the scorers only the energy deposit was one: flux, track length and number of steps showed MeV, the dose showed MeV as well, and a second scorer read zero (P64)
+
+The kernels add `edep` into one slot, that of the volume, and nothing ever read a scorer's quantity. In the published f7a4888:
+
+- `G4PSTrackLength`, `G4PSCellFlux`, `G4PSNofStep` and `kFlatSurfaceFlux` returned the energy deposit in MeV. The builder offers the first three as "len", "flux" and "count", printed the number
+  as MeV and a dose beside it, so there the unit was right and the name wrong. **They refuse now** and name the step tally; the builder's buttons are grey
+  with the same sentence, and a model saved with one of them opens and is not run.
+- `G4PSDoseDeposit` returned MeV. **It gives Gy now**, the energy over `G4RunManager::ScoredMass`, and its `Accept()` is asked in Gy. The builder and its projects divided by the mass themselves, so
+  their dose was right. *A project written before this divides once more:* the run prints for each dose scorer its dose, energy and mass and says to save the project again.
+  The sums of `G4Run` stay in MeV for every scorer.
+- **A second scorer of a detector, and all but the last of several detectors of one volume, read zero.** In the builder that is two scorers on one solid. Each has its number now: a volume that feeds
+  several scorers has a slot that belongs to none of them, and each scorer adds up its slots, event by event (`G4RunManager::PlanSlots`).
+- **The mass of a scored volume** (`G4RunManager::ScoredMass`) was sampled whenever another volume's bounding sphere came near, also when none reached into it: two boxes side by side were
+  0.4% off. A volume that loses no sample to another has the solid's own volume now, in full precision.
+- A scorer of several volumes gave the stepping action one step for all, under the name of the first. One step a volume now.
+
+A volume with one scorer keeps its slot and its digits. `tests/test_surface.cu` holds five scorers on two boxes against one scorer a box, sums and squares:
+all 18 comparisons agree to the ten digits printed (20,000 photons of 6 MeV on the Titan V: 18,503.73816 MeV in the near box, 35,011.30382 in both; doses of 7.411564231e-10 and 4.314945608e-10 Gy). With
+the headers before this the first eight are all wrong, five of them zero and the detector on both boxes 16,507.6 MeV, the far box alone; then the test's stepping action is handed a step
+without a volume and the program crashes.
+
+What a dose over several volumes is: all energy over all mass. Geant4's G4PSDoseDeposit divides each copy by its own mass and keeps the copies apart.
+
+What the refused ones need in the kernels is in docs/SURFACE.md, for the next build of all units.
+
+### V1133: the rest of what a program can call: each works as in Geant4, or refuses by its name, or changes no result; docs/SURFACE.md has the list (P64)
+
+Every class and setter of `src/g4` was looked at for calls that are taken and change nothing. These gave a wrong number without a word, or with a note only, in the published f7a4888:
+
+| call | what it did | now |
+|---|---|---|
+| `G4Random::setTheEngine(e)`, then `setTheSeed(s)` or `/random/setSeeds` | seeded an engine that nobody asked: the same primaries in every job | seeds the one in use |
+| elements by atoms and by mass in one material | the first one decided for all | refused, as in Geant4 |
+| `SetUseICRU90Data` after `Initialize()` | nothing | refused |
+| a modular physics list with electromagnetic physics alone | all of QBBC's hadronic physics ran | refused |
+| `G4EmStandardPhysics_option4` | the standard models, and a note | refused |
+| `ConstructProcess` of a list or of a constructor | never called | does not compile |
+| `SetCutValue(c, "gamma")` | set all four cuts | the four must be alike |
+| a cut set after `Initialize()`, `/run/setCut` too | nothing | refused |
+| `G4UserTrackingAction`, `G4UserStackingAction` | never called, and a note | refused |
+| a `G4VSensitiveDetector` of the user's own | never called | refused |
+| a `G4UserSteppingAction` and no scorer | never called | refused |
+| `G4Step::GetStepLength`, `GetTrack`, `GetPostStepPoint`, a point's position, energy and time | zero, or the primary's | refuse |
+| a touchable's mother, a copy's number | the volume itself, the first copy's | refuse |
+| `SetSensitiveDetector(name)` where several volumes have the name | the first | refused, as in Geant4 |
+| `BeamOn(n, macro)`, `/random/resetEngineFrom` | nothing | refused |
+| `/gun/energy 6` and `/gun/position 0 0 1` without a unit | MeV and mm | Geant4's GeV and cm, and a line |
+| a number that is missing or cannot be read in a macro; `/run/beamOn 1e6` | zero; one event | refused |
+| a macro after a refused command | went on, with the beam of before | stops there, as Geant4's batch; drawing goes on |
+
+*Refused* is code 2 and a sentence with the name of the call and what to use instead. What `Initialize()` finds ends the program at the run and not before, so that the builder can say it and keep the
+model (`G4RunManager::Refusal`).
+
+**Without the fix** `tests/test_surface.cu` fails in 24 refusals and 9 commands and then ends at `/run/beamOn 1e6`; its card part (`-card`) in
+10 refusals and 4 density effects, and `-scorers` as V1132 says. Not all of the table's rows have a test: docs/SURFACE.md says which.
+
+### V1134: a material that a program makes from one element had not Sternheimer's numbers for the density effect, but the general formula (P64)
+
+`new G4Material("Lead", 82., 207.19*g/mole, 11.35*g/cm3)` is how many Geant4 programs make their lead. Geant4 looks its density effect up in Sternheimer's table by the
+element, also for a compound with more than 90% of its atoms of one element (tungsten alloys), and moves it by the logarithm of the nominal density over the material's own. The port did that for
+the materials of G4NistManager alone. What a test had seen for its own lead stands above since long: 2.7% too much collision loss at 10 MeV. That a user's lead goes the same way was not
+noticed. Wrong in the published f7a4888. `G4Material::SetDensityEffect` follows G4IonisParamMat::ComputeDensityEffectParameters now.
+
+No published row is touched: the sweeps under docs/sweep and B1 take all of their materials from G4NistManager.
+
+### V1135: elements with their own molar mass, compounds inside others, gases with their own pressure, and the unit of pressure itself (P64)
+
+Found by the same look; all of it wrong without a word in the published f7a4888, and all of it host arithmetic:
+
+- **`G4Element` with a molar mass of its own**: the number of atoms was worked out with the natural one. Heavy water had twice its deuterium.
+- **`AddMaterial` of a material made by numbers of atoms**: the numbers were taken for masses. Water with 50% lead got nine times its hydrogen.
+- **the same `G4Element` twice** was two elements, which the density effect counts apart.
+- **temperature and pressure of a gas** were dropped in the constructor. They move the density effect by ln(P T0 / (P0 T)): 2.3 in C at 10 atm.
+- **a material of exactly 10 mg/cm3 without a state** was a solid; Geant4 says gas.
+- **`atmosphere`, `bar` and `pascal`** were 6.24e9 times too small, so that a density worked out from a pressure was. `year` had 365.25 days, Geant4's has 365.
+- **`G4LogicalVolume::GetMass`** left the daughters out, where Geant4 takes the displaced material off and adds theirs.
+- What Geant4 ends the program for is refused at the run: atoms and masses in one material, a mass fraction outside 0 to 1, a molar mass below Z. Fractions that do not add up to 1
+  are scaled with a note, as there. A material of the program's own under a NIST name is refused; Geant4 would mix the two.
+
+The molar mass in `G4Material(name, z, a, density)` is not used. Geant4's constructor does not use it either, it takes the NIST element.
+
+**Proof.** `ref/own_materials` has 25 such materials, the masses of three volumes with daughters and 114 units and constants, and a small Geant4 11.1.1 program that prints them; `tests/test_own_materials.cu` makes them from the same
+lines. All 140 lines agree to the twelve digits printed. With the headers before this 27 fail. The record of every NIST material, 309 at three cuts, with and without ICRU 90, is the
+same as before in every bit, and the PTX of two units, mu- and the Binary cascade, is the same but for the names that nvcc makes
+from the file.
+
+What stays: an element with its own molar mass has the natural isotopes for the nuclear reactions, as in Geant4 (G4Element::AddNaturalIsotopes). Deuterium made in this way reacts as
+hydrogen in both.
+
+### V946: the host tests were assembled for a card nobody has, up to 12 GB and ten minutes for one test
+
+On 2026-12-24 at 12:38 the PC had 1.1 GB of memory left. The full build compiled three host tests at once: `ptxas` took 11.9 GB for
+`test_bic_apply` and 5.0 and 3.6 GB, still growing, for `test_ftf_model` and `test_bertini_apply`; two programs beside it held 15 GB more. The memory
+watchdog stopped the largest, and the build failed on it.
+
+The plain tests of `build_all.bat` call the physics on the host. Their kernels are probes: they show that the code compiles for the device, and nothing launches
+them, except in `test_ftfp_tape` and `test_ion_arm`. No `-arch` was given, so nvcc made machine code for sm_52, which neither a Volta nor any later card can run;
+the two tests with a launch got their kernel from the driver, out of the PTX.
+
+- `tools/build_tests.ps1` now compiles plain tests with `-gencode arch=compute_52,code=compute_52`: the same PTX, no `ptxas`. `test_bic_apply`: 140 s instead of 622 to 644.
+- Beside a running compile it starts another only with 12 GB of memory free (`-MinFreeGB`).
+- What is lost: a plain test no longer shows that `ptxas` accepts its probe. The engine's own units show that for the code that runs.
 
 ### V945: Fermi break-up kept its lists on the device stack, 6 KB in every function that de-excites, twice in one chain, and they are in the slot now (P61)
 
@@ -25525,7 +25991,8 @@ What the user has not saved in the builder is lost after such a fault, as it was
 
 **The drain of the flat pools never ended after a fault** (P64). `flat_drain` goes on until the card's counts say that nothing is left, and it did not look whether the copy of
 those counts had worked: after a fault `h` kept its old numbers and the rounds went on for ever, on one core, without a word, and with the card in use. Seen on the Titan V with
-the units of lib83 and the queue's address made wrong on purpose: Binary and light ions were both still running 30 s later. The counts, the launches of a round
+the units of lib83 and the queue's address made wrong on purpose: Binary and light ions were both still running 30 s later. With the two units built
+again from a79480d both end by themselves with the message and code 1, after 13 and 22 s, and a normal replay of them passes (1,024 reactions each, none otherwise). The counts, the launches of a round
 and the set-up of the pools are checked now; `test_unit_replay` runs itself with that fault for both units and wants exit code 1. A launch that the driver refuses
 is an error too now: the copy after it succeeds, so it was the same endless loop.
 
@@ -25641,3 +26108,62 @@ where ten threads with one event each use ten. By arithmetic 540 MB with 40 volu
 name. `events_with_room` gives the number of open events whose sums fit in a tenth of the free memory: 10,000 events take 80 MB with
 1,000 volumes. OPEN: the hybrid's engine has to call them, and the plugin has to hold no more events open than that; until then nothing changes.
 Compiled as far as the front end and MSVC; not run.
+
+### V1076: a neutron that an elastic scattering stops decays in Geant4; the port killed it. Whole steps of neutrons, pi0, eta and the neutral strange hadrons are Geant4's (P52)
+
+**The fault.** An elastic scattering leaves the neutron the difference of two total energies, `e - m`, so less than some 6e-8 eV is 0 to
+the last bit. `G4HadronElasticProcess` then proposes `fStopButAlive`, because the neutron has G4Decay on its at-rest vector, and the next
+step is that decay: a proton, an electron and an antineutrino, 0.78 MeV, on average 880 s later. The port killed the neutron there, and its
+comment said the 10 us cut would end Geant4's track as well: that cut is asked for by G4NeutronGeneralProcess's length, and at rest nobody asks
+for it. In the recording Geant4 decays every one of the 81 it stopped, 2e10 to 4e12 ns later, 8.4e11 on average. Now the port does (`step_neutral`, `decay_at_rest_step`, which
+`step_neutral_strange` uses too; with it a pi0 at rest gets its 8.5e-8 ns). **How often:** one scattering on hydrogen in 90 at 5e-6 eV, in 18,000 at
+1e-3 eV, 5e-14 MeV over the energy (calculated with Geant4's formula); on oxygen never. Of 120,000 neutrons
+of 1 and 14 MeV in 1.4 m of water (the port's step functions on the host, 2,236,948 elastic scatterings) 5 stopped; most are ended by the 10 us before. Each adds
+0.78 MeV, some 3e-5 MeV a neutron: no dose of the sweep can show it.
+
+**The comparison.** `ref/settings/neutral_steps.cc` records steps of the running QBBC with given random numbers, as `hadron_steps` does (V1066):
+neutrons of 5e-6 eV to 5 GeV, pi0, K0L, K0S, lambda, sigma0, xi0, eta, eta', anti-neutron, anti-lambda, anti-sigma0, anti-xi0, of 0 to 10 GeV, in air,
+water, bone, lead, aluminium and polyethylene. The neutron has 11.1.1's general process: its number of lengths and the step before it go in as
+Geant4 has them. The capture is one interaction in 20,000, so every seventh number that names the process is set just below 1. `test_neutral_steps`:
+
+| 43,117 steps, **0 different** | compared | the others within |
+|---|--:|--:|
+| process, whether the track goes on, whether it is handed to a model, count of random numbers | 43,117 | exact |
+| length, place, clock | 43,117 | 1e-12; what the last bit of `exp(-left)` allows (5e-5 at worst, decays of neutrons) |
+| lengths left and step before, handed to the next step | 16,218 | 3e-14 |
+| energy and direction after elastic scattering, the nucleus hit, its recoil | 3,530 recoils | 0 and 6e-16 |
+| products of captures: nuclide, energy, direction, birth (with V974) | 17,306 | 0, 6e-16, 1e-15 |
+| products of decays in flight and at rest: which, energy, direction, birth | 13,966 | 2e-13; neutrons 2e-9 (the last bit of 1 GeV), photons and neutrinos 3e-8 (V285) |
+| model of an inelastic reaction, outside 1-1.5 and 3-6 GeV | 4,836 | exact |
+
+Left out: 102 steps whose interaction was too near for the way the number goes in; the products of 30 eta' that go through a rho0 or omega, which the
+port decays at once and Geant4 in a step of its own. Nine sigma0 had a mass up to 6e-7 off a sigma0's from the reaction that made them: Geant4 decays them with it, the
+port with the particle's; they agree to that, 1e-5 of a photon of 100 MeV at most. **What this does not say:** where two models share an energy the port draws the model before the target and Geant4
+after, so the same numbers give another model there; what the models make is their own tests'; a K0 as such is no track in the port (mixed where it is made, V226).
+The step functions run on the host here; the card's are the host's by V1129.
+
+**It can fail.** Each of these alone does: the step before charged at its own length (V219's other order), 2,516 steps in one file; no 10 us cut, 198 and 200; the
+elastic target from other sums, 1,485 and 1,199; the capture's from the elastic table, 280 and 98; no delay at rest, all 161 neutrons at rest (80 of them born so) and 20 of each other;
+the
+order of elastic and inelastic turned; no decay at rest, all 161. Not compiled for the card.
+
+### V1077: 11.1.1's tables hand a slowing negative hadron energy, and the port kept it from it; whole steps of the charged hyperons and the antinuclei are Geant4's (P52)
+
+**The comparison.** The recorder and the test of V1066, with sigma+-, xi-, omega-, their antiparticles, anti-deuteron, anti-triton, anti-He3 and
+anti-alpha of 20 MeV to 4 GeV, in water and bone and in lead, aluminium and polyethylene (`hadron_steps_strange.csv`, `hadron_steps_strange_metals.csv`,
+11.1.1's loss tables). 18,909 steps: process, status, length, place, direction, loss, delta electrons, counts of random numbers, the energies the integral approach
+keeps, whether the elastic or the inelastic interaction happens. Lengths to 6e-9, energies to 2e-8. **One step differed, and it was the port's fault.** What a step at
+rest does is not in the recording (V1075 has the delays), nor what the reactions make.
+
+**The one.** An anti-triton of 176.23 MeV crossed 0.95 mm of bone and left with 176.27 MeV. Geant4's problem 2531 (V1057) makes the range and the inverse range of a negative
+particle disagree, and for some short steps the inversion returns more energy than the track had. `G4VEnergyLossProcess::AlongStepDoIt` takes `finalT = preStepKinEnergy -
+eloss` with that negative loss, and after it `eloss = std::max(eloss, 0.0)`: the track gains, the deposit is 0. The port held the loss at 0 first. Now it does as
+Geant4 (`step_hadron`); an ion's loss is held at 0 before the fluctuation, as there.
+
+**Who and how much** (scan of the tables: 1 to 1000 MeV on the proton's scale, steps of 0.2% to 20% of the range that lose more than 1%): every negative hadron, antinucleus and
+the mu-, at 1 to 120 MeV, 0.4 to 1.1% of those steps, a gain of at most 0.12% of the energy (0.31% in air). **Only with `G4GPU_LOSS_TABLES=11.1.1`; with the
+repaired tables, the default, none.** So it touches the sweep's and the gate's rows of pi-, K-, mu- and antiprotons against plain 11.1.1, and hardly: of 18,000 tracks in 1.4 m of water
+(the port's step function on the host; pi- 20 and 100, mu- 100, K- 100, antiproton 50 and 100 MeV; 16 to 36 steps each) 5 gained in a step, 1e-7 of the energy at most on average. Short steps that lose over 1% are rare. `step_lepton` still holds the loss at 0 first: its tables do not have the fault.
+
+**It can fail.** The loss held at 0 again: that step. The anti-triton's cross section for the anti-deuteron: 258 steps. The hyperons' factor 0.88 as 0.99: 180.
+The omega's mass 1 MeV off: 646. The 107,546 steps of V1066 stay at 0 different. Not compiled for the card.

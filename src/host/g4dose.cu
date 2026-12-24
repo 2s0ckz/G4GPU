@@ -710,8 +710,8 @@ int main(int argc, char** argv) {
   std::printf("dose10k %.4f pGy  sigma %.4f pGy\n", r.dose10k, r.sigma10k);
   std::printf("time %.1f ms, %.4g events/s, %lld track-steps\n", r.ms,
               n_events / (r.ms * 1e-3), r.steps);
-  // P22: which order the neutron general process charges a boundary step in - 11.1.1's unless
-  // `G4GPU_NEUTRON_GP_ORDER=reordered` - and whether it acted. Printed on EVERY run, because
+  // P22: which order the neutron general process charges a boundary step in - 11.1.1's with
+  // `G4GPU_NEUTRONS=11.1.1` (docs/RISK.md V977) - and whether it acted. Printed on EVERY run, because
   // a run in stage 1 has no general process, a photon beam below 2 MeV makes no neutron, and
   // "it did not act" is a statement this line has to be able to make rather than leave to an
   // absence (docs/RISK.md V230).

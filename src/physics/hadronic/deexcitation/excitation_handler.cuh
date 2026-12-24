@@ -80,6 +80,7 @@ struct DeexProduct {
   int z = 0;
   int a = 0;
   int pdg = 0;
+  float time = 0.0f;         ///< G4ReactionProduct::GetFormationTime: Fragment::creation_time, ns; in what was padding
   double excitation = 0.0;   ///< already zeroed below fMinExcitation, as the handler does
   int floating_level = 0;
   bool long_lived = false;
@@ -314,6 +315,7 @@ __host__ __device__ inline bool unstable_break_up(Fragment& nucleus, Fragment& e
   LorentzVector mom2(v * mom, e2);
   mom2.boost(bst);
   emitted = make_fragment(unstable_afr()[idx], unstable_zfr()[idx], mom2);
+  emitted.creation_time = nucleus.creation_time;
 
   lv -= mom2;
   Z -= unstable_zfr()[idx];
@@ -631,6 +633,7 @@ __host__ __device__ inline DeexStatus deexcite(const Fragment& initial,
       if (fr.refused_work_overflow) { st.refused_capacity = true; }
       if (fr.n > 1) {
         for (int i = 0; i < fr.n; ++i) {
+          ws.step[i].creation_time = frag.creation_time;  // G4FermiBreakUpVI::BreakFragment
           sort_secondary_fragment(ws.step[i], results, evap_list, st);
         }
         if (st.refused_capacity) { break; }
@@ -671,6 +674,7 @@ __host__ __device__ inline DeexStatus deexcite(const Fragment& initial,
     p.a = f.a;
     p.pdg = deex_fixed_pdg(f.z, f.a, f.pdg_if_not_nucleus);
     p.long_lived = f.long_lived;
+    p.time = f.creation_time;
     if (p.pdg != 0 || f.a == 0) {
       p.excitation = 0.0;
       p.floating_level = 0;

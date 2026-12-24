@@ -45,6 +45,11 @@ namespace g4gpu::host {
   ::g4gpu::exit_after_cuda_error(2, why);
 }
 
+/// A table that did not arrive leaves the card with whatever was in that memory, and a kernel would read cross sections out of it.
+inline void copy_table(void* card, const void* host, std::size_t bytes, const char* what) {
+  if (cudaMemcpy(card, host, bytes, cudaMemcpyHostToDevice) != cudaSuccess) { fatal_upload(what); }
+}
+
 /// What the e+- energy-loss tables cost, reported like every other table's line.
 ///
 /// Worth a line of its own because the object grew by a factor of eight when the ceiling came
@@ -99,13 +104,13 @@ inline data::PhotoElectricTable<real_t>* upload_photoelectric(const std::string&
     fatal_upload("photoelectric");
     return nullptr;
   }
-  cudaMemcpy(d_te, te.data(), nb, cudaMemcpyHostToDevice);
-  cudaMemcpy(d_tv, tv.data(), nb, cudaMemcpyHostToDevice);
+  copy_table(d_te, te.data(), nb, "photoelectric");
+  copy_table(d_tv, tv.data(), nb, "photoelectric");
 
   host_table.table_e = d_te;
   host_table.table_v = d_tv;
   host_table.table_n = static_cast<int>(te.size());
-  cudaMemcpy(d_table, &host_table, sizeof(host_table), cudaMemcpyHostToDevice);
+  copy_table(d_table, &host_table, sizeof(host_table), "photoelectric");
 
   std::printf("photoelectric: %d elements, %d tabulated points\n", host_table.n_elements,
               host_table.table_n);
@@ -165,8 +170,8 @@ inline BremsUpload<real_t> upload_brems(const std::string& dir,
     out.sb = nullptr;
     return out;
   }
-  cudaMemcpy(out.table, &h_bt, sizeof(h_bt), cudaMemcpyHostToDevice);
-  cudaMemcpy(out.sb, &h_sb, sizeof(h_sb), cudaMemcpyHostToDevice);
+  copy_table(out.table, &h_bt, sizeof(h_bt), "bremsstrahlung");
+  copy_table(out.sb, &h_sb, sizeof(h_sb), "bremsstrahlung");
   std::printf("bremsstrahlung: %d Seltzer-Berger element tables, %d energy bins\n",
               h_sb.n_elements, data::kBremsBins);
   return out;
@@ -193,12 +198,12 @@ inline data::RayleighTable<real_t>* upload_rayleigh(const std::string& dir, cons
     fatal_upload("Rayleigh");
     return nullptr;
   }
-  cudaMemcpy(d_te, te.data(), nb, cudaMemcpyHostToDevice);
-  cudaMemcpy(d_tv, tv.data(), nb, cudaMemcpyHostToDevice);
+  copy_table(d_te, te.data(), nb, "Rayleigh");
+  copy_table(d_tv, tv.data(), nb, "Rayleigh");
   h.table_e = d_te;
   h.table_v = d_tv;
   h.table_n = static_cast<int>(te.size());
-  cudaMemcpy(d_t, &h, sizeof(h), cudaMemcpyHostToDevice);
+  copy_table(d_t, &h, sizeof(h), "Rayleigh");
   std::printf("rayleigh: %d elements, %d tabulated points\n", h.n_elements, h.table_n);
   return d_t;
 }
@@ -211,8 +216,8 @@ inline em::UrbanTable<real_t>* upload_msc(const data::Material<real_t>* mats, in
   auto* h = new em::UrbanTable<real_t>();
   em::build_urban_table<real_t>(mats, n_materials, *h);
   em::UrbanTable<real_t>* d = nullptr;
-  cudaMalloc(&d, sizeof(em::UrbanTable<real_t>));
-  cudaMemcpy(d, h, sizeof(em::UrbanTable<real_t>), cudaMemcpyHostToDevice);
+  if (cudaMalloc(&d, sizeof(em::UrbanTable<real_t>)) != cudaSuccess) { fatal_upload("Urban multiple scattering"); }
+  copy_table(d, h, sizeof(em::UrbanTable<real_t>), "Urban multiple scattering");
   std::printf("msc: Urban transport mfp for %d materials, %d energy bins, %.1f KiB\n",
               n_materials, em::kMscBins, sizeof(em::UrbanTable<real_t>) / 1024.0);
   delete h;
@@ -235,7 +240,7 @@ inline em::WentzelLeptonTable<real_t>* upload_wv_lepton(const data::Material<rea
     delete h;
     fatal_upload("e+- WentzelVI transport mfp");
   }
-  cudaMemcpy(d, h, sizeof(em::WentzelLeptonTable<real_t>), cudaMemcpyHostToDevice);
+  copy_table(d, h, sizeof(em::WentzelLeptonTable<real_t>), "e+- WentzelVI transport mfp");
   std::printf("msc: WentzelVI transport mfp for e+- above %g MeV, %d materials, %d bins, "
               "and for hadrons and muons, %d bins, %.1f KiB\n",
               em::kWvLeptonEMin, n_materials, em::kWvLeptonBins, em::kWvHadronBins,
@@ -272,12 +277,12 @@ inline data::PhotoElectricTable<real_t>* upload_photoelectric_for(const std::str
     fatal_upload("photoelectric");
     return nullptr;
   }
-  cudaMemcpy(d_te, te.data(), nb, cudaMemcpyHostToDevice);
-  cudaMemcpy(d_tv, tv.data(), nb, cudaMemcpyHostToDevice);
+  copy_table(d_te, te.data(), nb, "photoelectric");
+  copy_table(d_tv, tv.data(), nb, "photoelectric");
   host_table.table_e = d_te;
   host_table.table_v = d_tv;
   host_table.table_n = static_cast<int>(te.size());
-  cudaMemcpy(d_table, &host_table, sizeof(host_table), cudaMemcpyHostToDevice);
+  copy_table(d_table, &host_table, sizeof(host_table), "photoelectric");
   std::printf("photoelectric: %d elements, %d tabulated points\n", host_table.n_elements,
               host_table.table_n);
   return d_table;
@@ -308,8 +313,8 @@ inline BremsUpload<real_t> upload_brems_for(const std::string& dir,
     out.sb = nullptr;
     return out;
   }
-  cudaMemcpy(out.table, &h_bt, sizeof(h_bt), cudaMemcpyHostToDevice);
-  cudaMemcpy(out.sb, &h_sb, sizeof(h_sb), cudaMemcpyHostToDevice);
+  copy_table(out.table, &h_bt, sizeof(h_bt), "bremsstrahlung");
+  copy_table(out.sb, &h_sb, sizeof(h_sb), "bremsstrahlung");
   std::printf("bremsstrahlung: %d Seltzer-Berger element tables, %d energy bins\n",
               h_sb.n_elements, data::kBremsBins);
   return out;

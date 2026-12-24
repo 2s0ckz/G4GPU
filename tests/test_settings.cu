@@ -336,15 +336,19 @@ static void species(PT t) {
     row(b + "/model 1", "class", "G4eBremsstrahlungRelModel", "data/brems_data.cuh", "kSeltzerBergerLimit()");
   }
   if (is_muon(t)) {
-    want.insert({"muBrems", "muPairProd", "muonNuclear"});
+    want.insert("muonNuclear");
     hadronic_process(n + "/muonNuclear", "G4MuonNuclearProcess", t, "G4KokoulinMuonNuclearXS", {{"G4MuonVDNuclearModel", 0, ex::vd_max_energy_MeV()}},
                      "physics/hadronic/emextra/config.cuh", "vd_max_energy_MeV()");
-    row(n + "/muBrems/model 0", "class", "G4MuBremsstrahlungModel", kMuRad, "inline real_t mu_brem_dxs(");
-    row(n + "/muPairProd/model 0", "class", "G4MuPairProductionModel", kMuRad, "inline real_t mu_pair_dxs(");
-    for (const char* p : {"/muBrems", "/muPairProd"}) {
+  }
+  if (em::radiative_row(t) >= 0) {
+    const std::string x = is_muon(t) ? "mu" : "h", c = is_muon(t) ? "Mu" : "h";
+    want.insert({x + "Brems", x + "PairProd"});
+    row(n + "/" + x + "Brems/model 0", "class", "G4" + c + "BremsstrahlungModel", kMuRad, is_muon(t) ? "inline real_t mu_brem_dxs(" : "inline real_t h_brem_dxs(");
+    row(n + "/" + x + "PairProd/model 0", "class", "G4" + c + "PairProductionModel", kMuRad, "inline real_t mu_pair_dxs(");
+    for (const std::string& p : {"/" + x + "Brems", "/" + x + "PairProd"}) {
       row(n + p + "/model 0", "angular generator", "G4ModifiedMephi", kMuRad, "inline real_t modified_mephi_cos_theta(");
       row(n + p, "fXSType", "enum 1", "physics/em/hadron_lambda.cuh", "makes them `fEmIncreasing`");
-      row(n + p, "spline", em::loss_tables_choice() == em::LossTables::kRepaired, "physics/em/hadron_lambda.cuh", "const bool mu_spline =");
+      row(n + p, "spline", em::loss_tables_choice() == em::LossTables::kRepaired, "physics/em/hadron_lambda.cuh", "const bool rad_spline =");
     }
   }
   if (lepton || em::hadron_coul_row(t) >= 0) {
@@ -355,10 +359,6 @@ static void species(PT t) {
     row(c + "/model 0", "recoilThreshold", 0.0, kCoulomb, "CoulombFinalState<real_t> coulomb_sample_secondaries(");
     row(c, "minKinEnergy", lepton ? em::kMscEnergyLimit<R>() : em::kCoulombHadronMinEnergy<R>(), kCoulomb,
         lepton ? "real_t kMscEnergyLimit()" : "real_t kCoulombHadronMinEnergy()");
-  }
-  if (uses_wentzel_msc(t) && !is_muon(t)) {
-    want.insert({"hBrems", "hPairProd"});
-    gap(n, "hBrems, hPairProd", "nothing is said; 0.1% of dE/dx near 5 GeV for pi, 25 for K, 45 for p (P53)", kStepper, "QBBC carries `hBrems` and `hPairProd`");
   }
 
   if (decay::decay_table_for(pdg).count > 0) { want.insert("Decay"); }
@@ -468,7 +468,7 @@ static void parameters() {
       {"lateralDisplacementAlg96", "true", kUrban, "displacement"},
       {"useAngGeneratorForIonisation", "false", "physics/em/hadron_delta.cuh", "kMaxTries"},
       {"useMottCorrection", "false", "physics/em/wentzel_xs.cuh", "Mott corrections always added"},
-      {"integral", "true", "physics/em/hadron_lambda.cuh", "inline real_t integral_energy("},
+      {"integral", "true", "physics/em/lepton_lambda.cuh", "inline real_t integral_energy("},
       {"birks", "false", kStepper, "edep = loss"},
       {"fICRU90", "false", "data/materials.cuh", "icru90"},
       {"gener", "true", "physics/em/gamma_processes.cuh", "bool general_process"},

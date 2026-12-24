@@ -2,7 +2,7 @@
 // V1063). ref/settings/em_sampling.cc asked every model that QBBC made for itself with the uniforms of `Tape` below; the port
 // gets the same ones and must choose the same element, draw as many, and return the same energies and directions.
 //
-//   test_em_sampling.exe [em_sampling.csv]
+//   test_em_sampling.exe [em_sampling_rad.csv]
 //
 // What the port does around a sampler (which element, which model at which energy) is repeated here as step_lepton,
 // step_gamma and step_hadron do it, except that they draw a uniform for the element of a one-element material too.
@@ -117,8 +117,10 @@ int main(int argc, char** argv) {
   pe->table_e = te.data();
   pe->table_v = tv.data();
   pe->table_n = static_cast<int>(te.size());
-  auto pairs = std::make_unique<em::MuPairSamplingTable<real_t>>();
-  em::build_mu_pair_sampling_table<real_t>(*pairs, particle_def<real_t>(ParticleType::kMuonPlus).mass);
+  auto pairs = std::make_unique<em::MuPairSamplingTable<real_t>[]>(em::kNumRadiativeRows);
+  for (int r = 0; r < em::kNumRadiativeRows; ++r) {
+    em::build_mu_pair_sampling_table<real_t>(pairs[r], particle_def<real_t>(em::radiative_row_species(r)).mass);
+  }
 
   const std::map<std::string, ParticleType> types = {
       {"mu-", ParticleType::kMuonMinus},   {"mu+", ParticleType::kMuonPlus},       {"pi-", ParticleType::kPionMinus},
@@ -194,10 +196,12 @@ int main(int argc, char** argv) {
       s.primary.d = data::sample_rayleigh_direction(s.z, e, dir, t);
     } else if (particle == "C12") {
       delta(em::sample_ion_delta<real_t>(em::stepped_ion<real_t>(6, 12), e, cut, dir, t));
-    } else if (process == "muBrems" || process == "muPairProd") {
-      const bool pair = process == "muPairProd";
-      const auto r = em::mu_radiative_sample<real_t>(*pairs, m, pair, e, particle_def<real_t>(types.at(particle)).mass, cut,
-                                                     cut, dir, t, pair ? sel->mu_pair[mat] : sel->mu_brem[mat]);
+    } else if (process == "muBrems" || process == "muPairProd" || process == "hBrems" || process == "hPairProd") {
+      const bool pair = process == "muPairProd" || process == "hPairProd";
+      const int row = em::radiative_row(types.at(particle));
+      const auto pd = particle_def<real_t>(types.at(particle));
+      const auto& el = pair ? sel->rad_pair[row][mat] : sel->rad_brem[row][mat];
+      const auto r = em::mu_radiative_sample<real_t>(pairs[row], m, pair, e, pd.mass, cut, cut, dir, t, el, row > 0, pd.spin);
       s.primary = {r.primary_ekin, r.primary_dir};
       s.n = r.n;
       for (int i = 0; i < r.n && i < 2; ++i) { s.sec[i] = {r.sec_ekin[i], r.sec_dir[i]}; }
@@ -207,7 +211,7 @@ int main(int argc, char** argv) {
     return s;
   };
 
-  std::ifstream f(argc > 1 ? argv[1] : "ref/oracle/em_sampling.csv");
+  std::ifstream f(argc > 1 ? argv[1] : "ref/oracle/em_sampling_rad.csv");
   std::string line;
   std::getline(f, line);
   std::map<std::string, std::map<double, Row>> all;
@@ -299,7 +303,7 @@ int main(int argc, char** argv) {
     differ += a.wrong;
     ++cases;
   }
-  const bool ok = differ == 0 && cases == 22 * 3 && events > 100000;
+  const bool ok = differ == 0 && cases == 32 * 3 && events > 100000;
   std::printf("%s: %d models and materials, %ld events, %ld not Geant4's\n", ok ? "PASS" : "FAIL", cases, events, differ);
   return ok ? 0 : 1;
 }

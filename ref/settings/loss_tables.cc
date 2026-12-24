@@ -1,8 +1,10 @@
 // dE/dx, range, inverse range and the muon's two radiative rates as the running QBBC reads them (P52, docs/RISK.md
 // V1057): through GetDEDX, GetRange, GetKineticEnergy and GetLambda of the process, between the nodes and on them.
 // With "repair" as second argument the tables are those of 11.1.2 (repair2531.hh).
+// With "cut50" the production cuts are 50 mm, so that the cut for the pairs is above 4 electron masses. Below it no pair is
+// a continuous loss, and with cuts of 0.7 mm the radiative losses are 1e-9 of dE/dx: nothing would show their absence.
 // With "share": the unrestricted losses by ionisation, bremsstrahlung and pair production of the six hadrons whose last
-// two the port leaves out (V1058).
+// two the port left out until V1072.
 // With "lambda": the cross section per mm of every tabulated discrete EM process of a charged particle, GetLambda,
 // between the nodes (V1061), and in the same columns dE/dx, range, the energy at half the range and the transport mean
 // free path of e- and e+ (V1062).
@@ -21,6 +23,7 @@
 #include "G4ProductionCutsTable.hh"
 #include "G4RunManager.hh"
 #include "G4VUserDetectorConstruction.hh"
+#include "G4VUserPhysicsList.hh"
 #include "G4VEmProcess.hh"
 #include "G4VMscModel.hh"
 #include "G4VMultipleScattering.hh"
@@ -33,6 +36,7 @@ class Block : public G4VUserDetectorConstruction {
   G4VPhysicalVolume* Construct() override {
     auto* nist = G4NistManager::Instance();
     auto* w = new G4LogicalVolume(new G4Box("w", 1000, 1000, 1000), nist->FindOrBuildMaterial("G4_AIR"), "w");
+    nist->FindOrBuildMaterial("G4_Pb");  // for "share"
     auto* top = new G4PVPlacement(nullptr, G4ThreeVector(), w, "w", nullptr, false, 0);
     for (int i = 0; i < 2; ++i) {
       auto* l = new G4LogicalVolume(new G4Box(kNames[i], 50, 50, 50), nist->FindOrBuildMaterial(kNames[i]), kNames[i]);
@@ -54,7 +58,9 @@ class Gun : public G4VUserPrimaryGeneratorAction {
 int main(int argc, char** argv) {
   G4RunManager run;
   run.SetUserInitialization(new Block);
-  run.SetUserInitialization(make_qbbc(argc > 2 && std::string(argv[2]) == "repair"));
+  auto* list = make_qbbc(argc > 2 && std::string(argv[2]) == "repair");
+  if (argc > 2 && std::string(argv[2]) == "cut50") { list->SetDefaultCutValue(50); }
+  run.SetUserInitialization(list);
   run.SetUserAction(new Gun);
   run.Initialize();
   run.BeamOn(1);
@@ -64,7 +70,7 @@ int main(int argc, char** argv) {
     G4EmCalculator calc;
     std::fprintf(f, "particle,material,energy,hIoni,hBrems,hPairProd\n");
     for (const char* pn : {"pi+", "pi-", "kaon+", "kaon-", "proton", "anti_proton"}) {
-      for (const char* mn : kNames) {
+      for (const char* mn : {kNames[0], kNames[1], kNames[2], "G4_Pb"}) {
         for (double e : {3e3, 1e4, 3e4, 1e5, 1e6, 1e7}) {
           std::fprintf(f, "%s,%s,%.17g", pn, mn, e);
           for (const char* process : {"hIoni", "hBrems", "hPairProd"}) {
@@ -73,6 +79,31 @@ int main(int argc, char** argv) {
           }
           std::fprintf(f, "\n");
         }
+      }
+    }
+    std::fclose(f);
+    return 0;
+  }
+  if (argc > 2 && std::string(argv[2]) == "passes") {  // the energies where the radiation passes a share of the loss, by bisection
+    G4EmCalculator calc;
+    std::fprintf(f, "particle,material,passes_0.1%%,passes_1%%,passes_10%%,share_3GeV,share_10GeV,share_100GeV,share_1TeV\n");
+    for (const char* pn : {"pi+", "pi-", "kaon+", "kaon-", "proton", "anti_proton"}) {
+      for (const char* mn : {"G4_WATER", "G4_POLYETHYLENE", "G4_AIR", "G4_BONE_COMPACT_ICRU", "G4_Al", "G4_Fe", "G4_Cu", "G4_W", "G4_Pb"}) {
+        const auto* p = G4ParticleTable::GetParticleTable()->FindParticle(pn);
+        const auto* m = G4NistManager::Instance()->FindOrBuildMaterial(mn);
+        const auto share = [&](double e) {
+          const double i = calc.ComputeDEDX(e, p, "hIoni", m, e), b = calc.ComputeDEDX(e, p, "hBrems", m, e),
+                       q = calc.ComputeDEDX(e, p, "hPairProd", m, e);
+          return (b + q) / (i + b + q);
+        };
+        std::fprintf(f, "%s,%s", pn, mn);
+        for (double s : {1e-3, 1e-2, 1e-1}) {
+          double lo = 1e3, hi = 1e8;
+          while (hi / lo > 1.0005) { const double e = std::sqrt(lo * hi); (share(e) < s ? lo : hi) = e; }
+          std::fprintf(f, ",%.4g", std::sqrt(lo * hi));
+        }
+        for (double e : {3e3, 1e4, 1e5, 1e6}) { std::fprintf(f, ",%.4g", share(e)); }
+        std::fprintf(f, "\n");
       }
     }
     std::fclose(f);
@@ -125,6 +156,11 @@ int main(int argc, char** argv) {
   }
   std::fprintf(f, "particle,material,energy,dedx,range,energy_at_0.9_range,energy_at_0.5_range,brems,pair\n");
   const auto* pct = G4ProductionCutsTable::GetProductionCutsTable();
+  for (std::size_t i = 0; i < pct->GetTableSize(); ++i) {
+    const auto* k = pct->GetMaterialCutsCouple(static_cast<G4int>(i));
+    const auto energy = [&](int j) { return (*pct->GetEnergyCutsVector(j))[i]; };
+    std::fprintf(f, "cuts,%s,%.17g,%.17g,%.17g\n", k->GetMaterial()->GetName().c_str(), energy(0), energy(1), energy(2));
+  }
   for (const char* pn : {"mu-", "mu+", "pi-", "pi+", "kaon-", "kaon+", "anti_proton", "proton", "sigma-", "sigma+", "xi-",
                          "omega-", "anti_deuteron", "anti_alpha", "deuteron", "alpha"}) {
     auto* p = G4ParticleTable::GetParticleTable()->FindParticle(pn);
@@ -133,8 +169,10 @@ int main(int argc, char** argv) {
     const G4ProcessVector* pv = p->GetProcessManager()->GetProcessList();
     for (std::size_t i = 0; i < pv->size(); ++i) {
       auto* l = dynamic_cast<G4VEnergyLossProcess*>((*pv)[static_cast<G4int>(i)]);
-      if (l != nullptr && l->GetProcessName() == "muBrems") { brems = l; }
-      if (l != nullptr && l->GetProcessName() == "muPairProd") { pair = l; }
+      if (l == nullptr) { continue; }
+      const std::string name = l->GetProcessName();
+      if (name == "muBrems" || name == "hBrems") { brems = l; }
+      if (name == "muPairProd" || name == "hPairProd") { pair = l; }
     }
     for (const char* mn : kNames) {
       const G4MaterialCutsCouple* c = nullptr;

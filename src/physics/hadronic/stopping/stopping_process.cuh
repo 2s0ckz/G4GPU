@@ -366,6 +366,7 @@ __host__ __device__ inline AtRestResult at_rest(
       s.direction = Vec3<real_t>{real_t(bd.direction[i].x), real_t(bd.direction[i].y),
                                  real_t(bd.direction[i].z)};
       s.creator_model_id = dio_model_id;
+      s.time = real_t(cap_time);  // AddNewParticle(dp, time): the electron leaves when the muon decays, not when it stops
       if (!fs.add_secondary(s)) { r.refusal = StoppingRefusal::kSecondaryOverflow; return r; }
     }
   }
@@ -432,10 +433,13 @@ __host__ __device__ inline AtRestResult at_rest(
   }
   r.reentry_count = 1;   // one ApplyYourself; CheckResult never returns null in this port
 
-  // Every NUCLEAR secondary carries the capture delay. The EM cascade's and the bound decay's do
-  // not - they happened at the top of the step.
+  // Every NUCLEAR secondary carries the capture delay. The atomic cascade's do not: they leave when the muon stops.
+  //
+  // G4CascadeInterface sets no time, a G4HadSecondary's is then -1 ns, and `sec->SetTime(capTime + sec->GetTime())` adds it: what
+  // Geant4 gives the products of a muon's capture is 1 ns less than the wait, and 0 if that is negative (docs/G4_FINDINGS.md 15). Copied.
+  const double unset = (r.arm == NuclearArm::kFritiof) ? 0.0 : -1.0;
   for (int i = n_before; i < fs.n_secondaries; ++i) {
-    fs.secondaries[i].time = real_t(double(fs.secondaries[i].time) + cap_time);
+    fs.secondaries[i].time = real_t(double(fs.secondaries[i].time) + cap_time + unset);
   }
   return r;
 }

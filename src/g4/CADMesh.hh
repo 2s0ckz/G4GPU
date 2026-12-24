@@ -98,11 +98,10 @@ class TessellatedMesh {
     return GetSolid();
   }
   G4VSolid* GetSolid(const G4String& name) {
-    std::printf(
-        "note: CADMesh::GetSolid(\"%s\") on \"%s\" returns the whole file as one mesh; named\n"
-        "      sub-objects are not separated here.\n",
-        name.c_str(), path_.c_str());
-    return GetSolid();
+    std::printf("\nFATAL: CADMesh::GetSolid(\"%s\") on \"%s\": the readers here make one mesh of a file and do not keep\n"
+                "  the names of its objects. GetSolid() is the whole file; for a part, write that part to a file of its own.\n",
+                name.c_str(), path_.c_str());
+    std::exit(2);
   }
   std::vector<G4VSolid*> GetSolids() { return {GetSolid()}; }
 

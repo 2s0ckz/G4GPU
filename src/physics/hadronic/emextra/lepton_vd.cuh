@@ -149,9 +149,9 @@ struct LeptonVdResult {
 /// `G4*VDNuclearModel::CalculateHadronicVertex`. `gamma_total_energy` is
 /// `incident->GetTotalEnergy()`, which for a photon is its energy.
 ///
-/// `gamma_dir` is the photon's direction in the lab; the Bertini and FTF entry points take a
-/// projectile along +z, so the caller rotates the secondaries afterwards exactly as
-/// `G4HadronicProcess::FillResult` does for every other inelastic model.
+/// The Bertini and FTF entry points take a projectile along +z. In 11.1.1 the reaction's particles stay there, so that
+/// `G4HadronicProcess::FillResult` turns them to the LEPTON's direction; 11.5.0 turns them to the photon's first
+/// (`secondaries_along`).
 template <typename real_t, int kCap, typename Rng>
 __host__ __device__ inline void lepton_hadronic_vertex(double gamma_total_energy,
                                                        const HadNucleus& target,
@@ -201,6 +201,20 @@ __host__ __device__ inline void lepton_hadronic_vertex(double gamma_total_energy
   // and through nothing else; that header is not in this branch. See the file header.
   r.refusal = EmExtraRefusal::kSubModel;
 }
+
+#if G4GPU_G4_PHYSICS >= 1150
+/// The turn 11.5.0 added to `CalculateHadronicVertex` of both models: the sub-model takes its projectile along +z, and the virtual
+/// photon, of momentum `p`, flies at an angle to the lepton. 11.1.1 leaves the reaction's particles along the lepton.
+template <typename real_t, int kCap>
+__host__ __device__ inline void secondaries_along(HadFinalState<real_t, kCap>& fs, const deex::Vec3d& p) {
+  const deex::Vec3d dir = normalize(p);
+  for (int i = 0; i < fs.n_secondaries; ++i) {
+    Vec3<real_t>& u = fs.secondaries[i].direction;
+    const deex::Vec3d v = rotate_uz(deex::Vec3d{double(u.x), double(u.y), double(u.z)}, dir);
+    u = Vec3<real_t>{static_cast<real_t>(v.x), static_cast<real_t>(v.y), static_cast<real_t>(v.z)};
+  }
+}
+#endif
 
 // ---------------------------------------------------------------------------------------------
 // G4ElectroVDNuclearModel
@@ -342,12 +356,16 @@ __host__ __device__ inline LeptonVdResult electro_vd_apply(
   if (cost < -1.0) { cost = -1.0; }
   const double sint = std::sqrt(1.0 - cost * cost);
   const double phi = units::twopi<double>() * rng.uniform();
-  // `dir` is +z here; `ortx = dir.orthogonal().unit()` is CLHEP's `orthogonal()`, which for
-  // (0,0,1) returns (1,0,0) - the branch that picks the smallest component. `orty = dir x ortx`
-  // is then (0,1,0). Written out for +z because the projectile always arrives along +z in this
-  // port and the process rotates the result.
-  const double sinx = sint * std::sin(phi);
-  const double siny = sint * std::cos(phi);
+#if G4GPU_G4_PHYSICS >= 1150
+  // `G4ThreeVector findir(sint*cos(phi), sint*sin(phi), cost)`
+  const double sinx = sint * std::cos(phi);
+  const double siny = sint * std::sin(phi);
+#else
+  // `findir = cost*dir + sint*sin(phi)*ortx + sint*cos(phi)*orty`. The projectile arrives along +z, for which CLHEP's
+  // `orthogonal()` is (-1,0,0), so that `orty = dir x ortx` is (0,-1,0).
+  const double sinx = -sint * std::sin(phi);
+  const double siny = -sint * std::cos(phi);
+#endif
   fs.momentum_change = Vec3<real_t>{static_cast<real_t>(sinx), static_cast<real_t>(siny),
                                     static_cast<real_t>(cost)};
   fs.energy_change = static_cast<real_t>(finE - mProj);
@@ -361,6 +379,9 @@ __host__ __device__ inline LeptonVdResult electro_vd_apply(
   // `photonEnergy` travelling along the momentum transfer. CalculateHadronicVertex then reads
   // `GetTotalEnergy()`, which is photonEnergy.
   lepton_hadronic_vertex(photonEnergy, target, fs, ws, lt, pool, r, rng);
+#if G4GPU_G4_PHYSICS >= 1150
+  secondaries_along(fs, deex::Vec3d{-finP * sinx, -finP * siny, iniP - finP * cost});
+#endif
   // The hadronic vertex clears the final state, so the scattered lepton is written back after
   // it. `AddSecondaries` in Geant4 appends to a particle change whose status and energy the EM
   // vertex already set; here the order is reversed and the effect is the same.
@@ -501,6 +522,11 @@ __host__ __device__ inline LeptonVdResult muon_vd_apply(
   // sqrt(NewKinEnergy*(NewKinEnergy+2*Mass))`, which is the ordinary form - two spellings of
   // the same quantity, one line apart.
   lepton_hadronic_vertex(ep, target, fs, ws, lt, pool, r, rng);
+#if G4GPU_G4_PHYSICS >= 1150
+  const double initMomentum = std::sqrt(KineticEnergy * (TotalEnergy + Mass));
+  const double finalMomentum = std::sqrt(NewKinEnergy * (NewKinEnergy + 2.0 * Mass));
+  secondaries_along(fs, deex::Vec3d{-finalMomentum * dirx, -finalMomentum * diry, initMomentum - finalMomentum * dirz});
+#endif
   fs.status = HadFinalStateStatus::kIsAlive;
   fs.energy_change = static_cast<real_t>(NewKinEnergy);
   fs.momentum_change = Vec3<real_t>{static_cast<real_t>(dirx), static_cast<real_t>(diry),

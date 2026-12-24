@@ -325,11 +325,8 @@ __host__ __device__ inline ParticleType hadron_species_particle(HadronSpecies s)
 /// only msc and an ionisation process - so `n_dedx` is 1, `BuildTables`' `if (1 < n_dedx)`
 /// is false, and no summed vector is ever made.
 ///
-/// This port has no radiative dE/dx in `hadron_total_dedx` (docs/PORTED.md 1.3, worth 5e-5 of
-/// the restricted total for a 1.6 GeV muon in water and less below), so it never had the term
-/// that switches the interpolation. It has to reproduce the interpolation anyway: the
-/// interpolation rule is what the transport reads, and it is worth 4-9% where the value it
-/// omits is worth 5e-5.
+/// The radiative losses are in this port's sum since P53. Before it they were left out, and the interpolation, which
+/// is worth 4-9%, was already transcribed.
 ///
 /// **Which Geant4 (V1057).** All of the above is Geant4's problem 2531, in 11.0 to 11.1.1. 11.1.2 took the two
 /// `SetSpline(false)` out, and the port follows it by default: every table is splined, and range and inverse range are
@@ -692,6 +689,10 @@ struct HadronRangeTable {
   /// dE/dx was 6% off Geant4's at 10 keV and 14% across the 2-100 MeV band in air, on exactly
   /// the antiproton's own nodes. Same nodes, other interpolation: `dedx` is shared, only the
   /// second derivatives differ, and for every splined base they are bit-for-bit `dedx_d2`.
+  ///
+  /// P53: `dedx` is the SUM with the two radiative processes where the species has them, and the `IonisationTable` is not:
+  /// `ioni` holds it. A deuteron, a triton and a hyperon read the proton's or antiproton's here and never its radiation.
+  real_t ioni[static_cast<int>(HadronSpecies::kCount)][data::kMaxMaterials][kHadronRangeBins];
   real_t ioni_d2[static_cast<int>(HadronSpecies::kCount)][data::kMaxMaterials][kHadronRangeBins];
 
   /// Range, mm, and its spline second derivatives.
@@ -709,7 +710,9 @@ struct HadronRangeTable {
   /// this struct is uploaded whole and read by the one stepper that needs it, so no engine
   /// host code changes; 841 kB in double beside the range tables' megabyte. Built by
   /// `build_hadron_range_table`, so every caller that builds the ranges has it.
-  MuPairSamplingTable<real_t> mu_pair;
+  ///
+  /// P53: one for each of `radiative_row`'s models, 3.4 MB together.
+  MuPairSamplingTable<real_t> pair_sampling[kNumRadiativeRows];
 
   /// Restricted ionisation dE/dx at this energy, MeV/mm.
   ///
@@ -726,7 +729,7 @@ struct HadronRangeTable {
   /// `dedx_at` through the base's `IonisationTable()` - the always-splined `ioni_d2` - which is
   /// what a species with a base particle reads. See `ioni_d2`.
   __host__ __device__ real_t ioni_dedx_at(HadronSpecies sp, int material, real_t kinetic) const {
-    const real_t* row = dedx[static_cast<int>(sp)][material];
+    const real_t* row = ioni[static_cast<int>(sp)][material];
     const real_t* d2 = ioni_d2[static_cast<int>(sp)][material];
     real_t x = data::spline_value<real_t>(energy, row, d2, kHadronRangeBins, kinetic);
     if (kinetic < e_min) { x *= sqrt(kinetic / e_min); }
@@ -858,8 +861,10 @@ __host__ inline void build_hadron_range_table(const data::Material<real_t>* mats
   t.e_min = real_t(kHadronRangeEMin);
   t.e_max = real_t(kHadronRangeEMax);
   t.n_materials = n_materials;
-  build_mu_pair_sampling_table<real_t>(
-      t.mu_pair, static_cast<double>(particle_def<real_t>(ParticleType::kMuonMinus).mass));
+  for (int r = 0; r < kNumRadiativeRows; ++r) {
+    build_mu_pair_sampling_table<real_t>(t.pair_sampling[r],
+                                         static_cast<double>(particle_def<real_t>(radiative_row_species(r)).mass));
+  }
 
   for (int b = 0; b < kHadronRangeBins; ++b) {
     t.energy[b] = static_cast<real_t>(
@@ -909,6 +914,17 @@ __host__ inline void build_hadron_range_table(const data::Material<real_t>* mats
                     kHadronRangeEMin, s, m);
         g4gpu::seats::leave(2);
       }
+      // `G4LossTableBuilder::BuildDEDXTable` (P53): the sum, at each node, of the ionisation's, the bremsstrahlung's and the
+      // pair production's restricted losses, the last two below the photon and the POSITRON cut. A pair has at least
+      // 4 electron masses: with a positron cut below 2.04 MeV, 7 mm in water, all pairs are secondaries, and the photons
+      // below a keV are 1e-9 of the loss. With cuts of 50 mm the pairs are 0.2% of it at 100 TeV.
+      const std::vector<double> yi = y;
+      if (const int row = radiative_row(pt); row >= 0) {
+        for (int b = 0; b < kHadronRangeBins; ++b) {
+          y[b] += static_cast<double>(radiative_brem_dedx<real_t>(mats[m], row, t.energy[b], mats[m].cut_gamma))
+                  + static_cast<double>(mu_pair_dedx<real_t>(mats[m], pt, t.energy[b], mats[m].cut_positron));
+        }
+      }
       // Splined for part1 of each charge pair and NOT for part2, which is Geant4's behaviour
       // and not a choice - see hadron_table_uses_spline above. Zeroing the second derivatives
       // is exact rather than approximate: spline_value's correction term is
@@ -925,16 +941,12 @@ __host__ inline void build_hadron_range_table(const data::Material<real_t>* mats
         t.dedx[s][m][b] = static_cast<real_t>(y[b]);
         t.dedx_d2[s][m][b] = static_cast<real_t>(d2[b]);
       }
-      // The IonisationTable's spline, which a derived species reads (`ioni_d2`). For a splined
-      // species it IS `d2`, copied rather than recomputed so the two cannot differ in a bit.
+      // The IonisationTable and its spline, which a derived species reads (`ioni_d2`).
       {
         std::vector<double> id2(kHadronRangeBins);
-        if (use_spline) {
-          id2 = d2;
-        } else {
-          data::fill_second_derivatives(x.data(), y.data(), kHadronRangeBins, id2.data());
-        }
+        data::fill_second_derivatives(x.data(), yi.data(), kHadronRangeBins, id2.data());
         for (int b = 0; b < kHadronRangeBins; ++b) {
+          t.ioni[s][m][b] = static_cast<real_t>(yi[b]);
           t.ioni_d2[s][m][b] = static_cast<real_t>(id2[b]);
         }
       }

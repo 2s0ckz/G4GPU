@@ -18,7 +18,7 @@
 //   CoulombScat one per charge pair for mu, pi, K (the vector of the positive one); p and
 //               anti_proton each their own; not splined; a tabulated zero at its first node
 //
-// hBrems and hPairProd are P53's and are not here.
+//   muBrems, muPairProd, hBrems, hPairProd: one per mass (`radiative_row`)
 //
 // THE CACHE IS PHYSICS HERE. lepton_lambda.cuh draws every step against a fresh majorant and says
 // why that is the same distribution: any majorant thins to the same process. That holds only where
@@ -65,65 +65,6 @@ namespace g4gpu::em {
 /// peak search.
 template <typename real_t> __host__ __device__ constexpr real_t kHadIntegralMinEnergy() {
   return real_t(1);
-}
-
-/// `G4CrossSectionType` and `G4HadXSType` in one: the two enumerate the same five shapes.
-enum class XsShape : int { kNone = 0, kIncreasing, kDecreasing, kOnePeak, kTwoPeaks };
-
-/// THE INTEGRAL APPROACH'S CHOICE OF ENERGY: `G4VEnergyLossProcess::ComputeLambdaForScaledEnergy`,
-/// `G4VEmProcess::ComputeIntegralLambda` and `G4HadronicProcess::UpdateCrossSectionAndMFP`, which
-/// are one function written three times. Returns the energy `preStepLambda` belongs to and leaves it
-/// in @p cached - Geant4's `mfpKinEnergy`, where <= 0 stands for its DBL_MAX ("none").
-///
-/// @param e        the (scaled) kinetic energy at the start of the step
-/// @param epeak    kOnePeak's peak, DBL_MAX where the material has none
-/// @param pk       kTwoPeaks' structure
-/// @param decreasing_floor  `minKinEnergy` of G4HadronicProcess's fHadDecreasing; 0 for a
-///                 G4VEmProcess, whose fEmDecreasing has none
-template <typename real_t>
-__host__ __device__ inline real_t integral_energy(XsShape shape, real_t epeak,
-                                                  const LepTwoPeaks<real_t>& pk, real_t e,
-                                                  real_t decreasing_floor, real_t& cached) {
-  const real_t lf = kLambdaFactor<real_t>();
-  const real_t inv = real_t(1) / lf;
-  const bool none = !(cached > real_t(0));
-  // "e*invLambdaFactor < mfpKinEnergy" and "e < mfpKinEnergy", with none = DBL_MAX.
-  const bool far_below = none || (e * inv < cached);
-  const bool below = none || (e < cached);
-  if (shape == XsShape::kIncreasing) {
-    if (far_below) { cached = e; }
-    return cached;
-  }
-  if (shape == XsShape::kDecreasing) {
-    if (none || (below && cached > decreasing_floor)) { cached = fmax(e * lf, decreasing_floor); }
-    return cached;
-  }
-  if (shape == XsShape::kOnePeak) {
-    if (e <= epeak) {
-      if (far_below) { cached = e; }
-    } else if (below) {
-      cached = fmax(epeak, e * lf);
-    }
-    return cached;
-  }
-  if (shape == XsShape::kTwoPeaks) {
-    const bool at_or_below = none || (e <= cached);
-    if (e <= pk.e1peak) {
-      if (far_below) { cached = e; }
-    } else if (e <= pk.e1deep) {
-      if (at_or_below || cached >= pk.e1deep) { cached = fmax(pk.e1peak, e * lf); }
-    } else if (e <= pk.e2peak) {
-      if (far_below) { cached = e; }
-    } else if (e <= pk.e2deep) {
-      if (at_or_below || cached >= pk.e2deep) { cached = fmax(pk.e2peak, e * lf); }
-    } else if (e <= pk.e3peak) {
-      if (far_below) { cached = e; }
-    } else if (at_or_below) {
-      cached = fmax(pk.e3peak, e * lf);
-    }
-    return cached;
-  }
-  return e;  // no integral approach: the cross section at the step's own energy, nothing carried
 }
 
 // ---------------------------------------------------------------------------------- the rows
@@ -202,8 +143,8 @@ struct HadronLambdaTables {
   XsShape ioni_shape[kNumHadIoniRows];
   real_t ioni_epeak[kNumHadIoniRows][data::kMaxMaterials];
   LepLamVec<real_t> coul[kNumHadCoulRows][data::kMaxMaterials];
-  LepLamVec<real_t> mu_brem[data::kMaxMaterials];
-  LepLamVec<real_t> mu_pair[data::kMaxMaterials];
+  LepLamVec<real_t> rad_brem[kNumRadiativeRows][data::kMaxMaterials];  ///< `radiative_row`: muBrems, hBrems
+  LepLamVec<real_t> rad_pair[kNumRadiativeRows][data::kMaxMaterials];
   /// The two radiative processes keep G4VEnergyLossProcess's default type, one peak; in every
   /// material tried neither peaks and `SetLambdaTable` makes them `fEmIncreasing`. There the cache
   /// is a true majorant and is not carried; `build` refuses a scene in which one of them peaks.
@@ -432,38 +373,34 @@ __host__ inline bool build_hadron_lambda_tables(const data::Material<real_t>* ma
       }
     }
   }
-  for (int m = 0; m < n; ++m) {
-    const data::Material<real_t>& mat = mats[m];
-    // G4MuBremsstrahlung and G4MuPairProduction::MinPrimaryEnergy: `lowestKinEnergy`, 100 MeV and
-    // 850 MeV. One model each.
-    // Linear in 11.1.1, the other half of problem 2531 (`LossTables`, em/hadron_range.cuh).
-    const bool mu_spline = loss_tables_choice() == LossTables::kRepaired;
-    if (!build_heavy_lambda_vec<real_t>(
-            100.0, mu_spline, 0.0, none,
-            [&](double e) {
-              return static_cast<double>(mu_brem_xs<real_t>(mat, ParticleType::kMuonPlus,
-                                                            static_cast<real_t>(e),
-                                                            mat.cut_gamma));
-            },
-            out.mu_brem[m])
-        || !build_heavy_lambda_vec<real_t>(
-               850.0, mu_spline, 0.0, none,
-               [&](double e) {
-                 return static_cast<double>(mu_pair_xs<real_t>(mat, ParticleType::kMuonPlus,
-                                                               static_cast<real_t>(e),
-                                                               mat.cut_positron));
-               },
-               out.mu_pair[m])) {
+  // Linear in 11.1.1, the other half of problem 2531 (`LossTables`, em/hadron_range.cuh).
+  const bool rad_spline = loss_tables_choice() == LossTables::kRepaired;
+  for (int r = 0; r < kNumRadiativeRows; ++r) {
+    for (int m = 0; m < n; ++m) {
+      const data::Material<real_t>& mat = mats[m];
+      // `MinPrimaryEnergy` of the PROCESS, 100 MeV and 850 MeV for a hadron too: `G4hPairProduction` hands its base class
+      // a finished model, and the line that raises the process's limit to 8 m is the one that makes one. The model's own
+      // limit is 8 m, so a kaon's and a proton's table begins with several zeros.
+      if (!build_heavy_lambda_vec<real_t>(
+              100.0, rad_spline, 0.0, none,
+              [&](double e) { return static_cast<double>(radiative_brem_xs<real_t>(mat, r, static_cast<real_t>(e), mat.cut_gamma)); },
+              out.rad_brem[r][m])
+          || !build_heavy_lambda_vec<real_t>(
+                 850.0, rad_spline, 0.0, none,
+                 [&](double e) {
+                   return static_cast<double>(mu_pair_xs<real_t>(mat, radiative_row_species(r), static_cast<real_t>(e), mat.cut_positron));
+                 },
+                 out.rad_pair[r][m])) {
+        return false;
+      }
+    }
+    real_t peak[data::kMaxMaterials];
+    if (find_cross_section_max<real_t>(out.rad_brem[r], n, peak) || find_cross_section_max<real_t>(out.rad_pair[r], n, peak)) {
+      std::printf("FATAL: the bremsstrahlung or pair production of species %d has a peak in one of this scene's materials; "
+                  "their integral approach is transcribed for a rising cross section only (em/hadron_lambda.cuh)\n",
+                  static_cast<int>(radiative_row_species(r)));
       return false;
     }
-  }
-  real_t peak[data::kMaxMaterials];
-  if (find_cross_section_max<real_t>(out.mu_brem, n, peak)
-      || find_cross_section_max<real_t>(out.mu_pair, n, peak)) {
-    std::printf("FATAL: muBrems or muPairProd has a peak in one of this scene's materials; their "
-                "integral approach is transcribed for a rising cross section only "
-                "(em/hadron_lambda.cuh)\n");
-    return false;
   }
   return true;
 }

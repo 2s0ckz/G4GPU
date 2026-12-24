@@ -3,7 +3,7 @@ rem Builds the programs of ref\settings that make files for the tests, against G
 rem build.bat [target ...]: without arguments those that ref\oracle\run.bat runs. Visual Studio 16 2019 as in ref\gammagp\build.bat.
 setlocal
 set TARGETS=%*
-if "%TARGETS%"=="" set TARGETS=bic_calls nn_collisions dump_bert dump_ftfp settings msc_steps loss_tables em_sampling lepton_steps gamma_steps hadron_steps dump_em
+if "%TARGETS%"=="" set TARGETS=bic_calls nn_collisions dump_bert dump_ftfp dump_emextra dump_stopping settings msc_steps loss_tables em_sampling lepton_steps gamma_steps hadron_steps neutron_repaired dump_em
 call "%~dp0..\..\setupenv.bat" || exit /b 1
 if not exist "%~dp0..\..\out\settingsbuild" mkdir "%~dp0..\..\out\settingsbuild"
 pushd "%~dp0..\..\out\settingsbuild"

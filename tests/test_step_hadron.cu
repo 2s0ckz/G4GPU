@@ -120,6 +120,7 @@ struct RecordingEmitter {
                                        int event_id) {
     return push(particle_type_of_nucleus(z, a), dir, ekin, event_id, ion_za_of(z, a));
   }
+  real_t parent_time = 0;  // a decay at rest puts its delay here (V1075)
 };
 
 /// One step of one track, written so the host and the device paths are the same source.

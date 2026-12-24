@@ -274,9 +274,7 @@ static void test_ranges(const std::string& dir, const data::Material<real_t>* ma
       double wd = 0, ed = 0, wr = 0, er = 0;
       const bool count = gd.e.size() == static_cast<std::size_t>(em::kHadronRangeBins)
                          && gr.e.size() == gd.e.size();
-      // To 10 GeV of the table's own species: above, hBrems' and hPairProd's sub-cut losses are in
-      // Geant4's sum and not in the port's (P53).
-      for (std::size_t j = 0; count && j < gd.e.size() && gd.e[j] < 1.0e4; ++j) {
+      for (std::size_t j = 0; count && j < gd.e.size(); ++j) {
         const double a = t->dedx[s][m][j] / gd.v[j] - 1.0, b = t->range[s][m][j] / gr.v[j] - 1.0;
         if (std::fabs(a) > std::fabs(wd)) { wd = a; ed = gd.e[j]; }
         if (std::fabs(b) > std::fabs(wr)) { wr = b; er = gd.e[j]; }
@@ -324,10 +322,10 @@ int main(int argc, char** argv) {
                                                -1.0, -1.0);
     });
   }
-  compare(dir, "muBrems.mu+", t.mu_brem, false, 2e-9, [&](int m, double e) {
+  compare(dir, "muBrems.mu+", t.rad_brem[0], false, 2e-9, [&](int m, double e) {
     return em::mu_brem_xs<real_t>(mats[m], ParticleType::kMuonPlus, e, mats[m].cut_gamma);
   });
-  compare(dir, "muPairProd.mu+", t.mu_pair, false, 2e-9, [&](int m, double e) {
+  compare(dir, "muPairProd.mu+", t.rad_pair[0], false, 2e-9, [&](int m, double e) {
     return em::mu_pair_xs<real_t>(mats[m], ParticleType::kMuonPlus, e, mats[m].cut_positron);
   });
   for (int r = 0; r < em::kNumHadIoniRows; ++r) {
@@ -339,7 +337,7 @@ int main(int argc, char** argv) {
     std::printf("\n");
   }
   fails += check_lambda_between(
-      (argc >= 4) ? argv[3] : "ref/oracle/lambda_between.csv", (8 + 8 + 4) * 3,
+      (argc >= 4) ? argv[3] : "ref/oracle/lambda_between.csv", (8 + 8 + 8 + 8) * 3,
       [&](const std::string& proc, const std::string& particle, int m, double e) {
         const std::map<std::string, ParticleType> types = {
             {"mu-", ParticleType::kMuonMinus},   {"mu+", ParticleType::kMuonPlus},
@@ -347,10 +345,10 @@ int main(int argc, char** argv) {
             {"kaon-", ParticleType::kKaonMinus}, {"kaon+", ParticleType::kKaonPlus},
             {"proton", ParticleType::kProton},   {"anti_proton", ParticleType::kAntiProton}};
         const auto p = types.find(particle);
-        if (p == types.end() || proc == "hBrems" || proc == "hPairProd") { return -1.0; }
+        if (p == types.end()) { return -1.0; }
         const auto& v = proc == "CoulombScat"  ? t.coul[em::hadron_coul_row(p->second)][m]
-                        : proc == "muBrems"    ? t.mu_brem[m]
-                        : proc == "muPairProd" ? t.mu_pair[m]
+                        : proc == "muBrems" || proc == "hBrems"       ? t.rad_brem[em::radiative_row(p->second)][m]
+                        : proc == "muPairProd" || proc == "hPairProd" ? t.rad_pair[em::radiative_row(p->second)][m]
                                                : t.ioni[em::hadron_ioni_row(p->second)][m];
         return v.value(e, std::log(e));
       });

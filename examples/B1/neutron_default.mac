@@ -1,0 +1,9 @@
+# Neutrons of 100 MeV with the engine's own choice of neutrons (docs/RISK.md V977): build_all.bat runs this without G4GPU_NEUTRONS and
+# G4GPU_LOSS_TABLES, tools/check_neutrons.ps1 holds the dose to Geant4 11.1.1 with the three separate processes. With the two faults of 11.1.1's
+# general process the dose is 68% higher.
+/run/initialize
+/control/verbose 0
+/run/verbose 1
+/gun/particle neutron
+/gun/energy 100 MeV
+/run/beamOn 200000

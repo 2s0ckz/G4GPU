@@ -1,12 +1,7 @@
-// What a run says about itself at its end (docs/RISK.md V1058): the tracks whose bremsstrahlung and pair production this
-// port leaves out, the loss tables it used, and the names of the particles it has no species for.
+// What a run says about itself at its end (docs/RISK.md V1058): the loss tables it used, and the names of the particles it has no species for.
 //
-//   1. note_missing_radiative counts a track once, on its first step, above the threshold, and keeps the highest energy
-//   2. the thresholds are where the missing share of the energy loss is 0.1%, and the share rises from there on
-//      and the share is Geant4's own (ref/oracle/hadron_losses.csv, `loss_tables.exe <file> share` of ref/settings)
-//   3. the lines, read back
-//   4. the loss tables' line comes for exactly the species whose tables or rates differ between the two choices
-//   5. every particle of the running QBBC without a species here has a name of its own among the refusals
+//   1. the loss tables' line comes for exactly the species whose tables or rates differ between the two choices
+//   2. every particle of the running QBBC without a species here has a name of its own among the refusals
 //      (ref/oracle/settings_11.1.1.txt, the PDG codes from decay_applicable.csv)
 #include <cmath>
 #include <cstdio>
@@ -20,6 +15,7 @@
 
 #include "data/materials.cuh"
 #include "host/run_notices.cuh"
+#include "physics/em/hadron_lambda.cuh"
 #include "physics/hadronic/wiring.cuh"
 
 using namespace g4gpu;
@@ -50,65 +46,7 @@ int main() {
   static data::Material<real_t> mats[data::kNumMaterials];
   data::build_b1_materials<real_t>(mats);
 
-  // 1 and 3
-  MissingRadiative r{};
-  for (double& f : r.from) { f = 5000; }
-  constexpr ParticleType pi = ParticleType::kPionMinus;
-  note_missing_radiative<pi>(&r, 0u, 4999.0);
-  note_missing_radiative<pi>(&r, 0u, 1e5);
-  note_missing_radiative<pi>(&r, 1u, 2e5);  // a later step
-  note_missing_radiative<pi>(&r, 0u, 6000.0);
-  note_missing_radiative<ParticleType::kMuonMinus>(&r, 0u, 1e6);  // has both processes
-  note_missing_radiative<ParticleType::kAlpha>(&r, 0u, 1e6);      // Geant4 gives it neither
-  note_missing_radiative<pi>(nullptr, 0u, 1e6);
-  check(r.count[1] == 2, "two pi- began above the threshold");
-  check(r.count[0] + r.count[2] + r.count[3] + r.count[4] + r.count[5] == 0, "nothing else counted");
-  const std::string line = printed([&](std::FILE* f) { host::print_missing_radiative<real_t>(r, mats, data::kNumMaterials, f); });
-  std::printf("%s", line.c_str());
-  check(line.rfind("missing energy loss: 2 pi- began above 5 GeV, the highest at 100 GeV: the energy loss of these tracks is up to ", 0) == 0
-            && line.find('\n') == line.size() - 1, "one line with the species, the count and the energy");
-  check(printed([&](std::FILE* f) { host::print_missing_radiative<real_t>(MissingRadiative{}, mats, data::kNumMaterials, f); }).empty(),
-        "no line without such a track");
-
-  // 2
-  const MissingRadiative t = host::make_missing_radiative<real_t>(mats, data::kNumMaterials);
-  for (int i = 0; i < kMissingRadiativeRows; ++i) {
-    const ParticleType p = kMissingRadiativeType[i];
-    check(missing_radiative_row(p) == i, "row of its own type");
-    const double at = host::missing_radiative_share<real_t>(mats, data::kNumMaterials, p, t.from[i]);
-    std::printf("%-7s above %7.3g GeV; share there %.5f%%, at 100 GeV %.3f%%, at 1 TeV %.2f%%\n", particle_name(p), t.from[i] / 1000,
-                100 * at, 100 * host::missing_radiative_share<real_t>(mats, data::kNumMaterials, p, 1e5),
-                100 * host::missing_radiative_share<real_t>(mats, data::kNumMaterials, p, 1e6));
-    check(std::fabs(at - 1e-3) < 1e-5, std::string("0.1% at the threshold of ") + particle_name(p));
-    double before = 0;
-    for (double e = 100; e < 1.01e8; e *= std::pow(10.0, 0.25)) {
-      const double s = host::missing_radiative_share<real_t>(mats, data::kNumMaterials, p, e);
-      check(s >= before, std::string("the share falls with energy: ") + particle_name(p) + " " + std::to_string(e));
-      before = s;
-    }
-  }
-
-  {
-    std::ifstream f("ref/oracle/hadron_losses.csv");
-    int n = 0;
-    double worst = 0;
-    for (std::string s; std::getline(f, s);) {
-      char pn[32], mn[64];
-      double e, ion, brems, pair;
-      if (std::sscanf(s.c_str(), "%31[^,],%63[^,],%lf,%lf,%lf,%lf", pn, mn, &e, &ion, &brems, &pair) != 6) { continue; }
-      const int m = std::strcmp(mn, "G4_WATER") == 0 ? data::kWater : std::strcmp(mn, "G4_AIR") == 0 ? data::kAir : data::kBoneCompact;
-      for (int i = 0; i < kMissingRadiativeRows; ++i) {
-        if (std::strcmp(particle_name(kMissingRadiativeType[i]), pn) != 0) { continue; }
-        const double ours = host::missing_radiative_share<real_t>(mats + m, 1, kMissingRadiativeType[i], e);
-        worst = std::max(worst, std::fabs(ours / ((brems + pair) / (ion + brems + pair)) - 1));
-        ++n;
-      }
-    }
-    std::printf("the share against Geant4's in %d places: worst %.2g\n", n, worst);
-    check(n == 108 && worst < 2e-3, "the share is Geant4's");
-  }
-
-  // 4: against the tables themselves, not against the function's own rule
+  // 1: against the tables themselves, not against the function's own rule
   auto old_t = std::make_unique<em::HadronRangeTable<real_t>>();
   auto new_t = std::make_unique<em::HadronRangeTable<real_t>>();
   static em::ShellTables<real_t> shell;
@@ -119,6 +57,15 @@ int main() {
   em::build_hadron_range_table<real_t>(mats, cuts.data(), *old_t, &shell, data::kNumMaterials);
   em::loss_tables_choice() = em::LossTables::kRepaired;
   em::build_hadron_range_table<real_t>(mats, cuts.data(), *new_t, &shell, data::kNumMaterials);
+  auto rates = std::make_unique<em::HadronLambdaTables<real_t>[]>(2);
+  for (int k = 0; k < 2; ++k) {
+    em::loss_tables_choice() = k == 0 ? em::LossTables::k11_1_1 : em::LossTables::kRepaired;
+    check(em::build_hadron_lambda_tables<real_t>(mats, data::kNumMaterials, real_t(0.7), rates[k]), "the tables of the rates");
+  }
+  const auto rates_differ = [&](ParticleType q) {
+    const int r = em::radiative_row(q);
+    return r >= 0 && std::memcmp(rates[0].rad_pair[r], rates[1].rad_pair[r], sizeof rates[0].rad_pair[r]) != 0;
+  };
   std::string named;
   for (int i = 0; i < static_cast<int>(ParticleType::kNumTypes); ++i) {
     const ParticleType p = static_cast<ParticleType>(i);
@@ -133,7 +80,7 @@ int main() {
       const ParticleType q = static_cast<ParticleType>(j);
       if (species_index(q) != sp || particle_def<real_t>(q).charge == 0 || q == ParticleType::kElectron || q == ParticleType::kPositron) { continue; }
       const int h = static_cast<int>(em::hadron_species_of<real_t>(q));
-      differ = differ || q == ParticleType::kMuonPlus
+      differ = differ || rates_differ(q)
                || std::memcmp(old_t->range_d2[h], new_t->range_d2[h], sizeof old_t->range_d2[h]) != 0;
     }
     check(s.empty() == !differ, std::string("loss tables' line for ") + particle_name(p));
@@ -150,7 +97,7 @@ int main() {
   std::printf("%s", old_line.c_str());
   check(old_line.find("of Geant4 11.1.1 as released") != std::string::npos, "says 11.1.1");
 
-  // 5
+  // 2
   // the particles with a process beside Transportation and Decay, as test_settings counts them
   std::set<std::string> with_physics;
   std::ifstream settings("ref/oracle/settings_11.1.1.txt");

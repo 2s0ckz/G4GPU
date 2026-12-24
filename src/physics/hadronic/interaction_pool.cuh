@@ -49,7 +49,7 @@ struct InteractionPool;
 /// `build_interaction_pool` and read by it; 0 (the default) gives every slot one, as before.
 ///
 /// WHY THE TWO COUNTS DIFFER (docs/RISK.md V285). FTFP's workspace is a pool of its own beside the
-/// slots - 677,936 B a slot against the slot's 1,702,280 - and only two buckets reach it: kFtfp,
+/// slots - 677,936 B a slot against the slot's 1,661,256 - and only two buckets reach it: kFtfp,
 /// and kAtRest for a stopped antinucleon's Fritiof arm. The Binary cascade, the light-ion
 /// reaction and Bertini never touch it. So a pool sized for the Binary bucket's width paid 41% on
 /// top of every slot for a workspace those launches cannot use; with the count separate, the

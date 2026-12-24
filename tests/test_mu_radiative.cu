@@ -278,7 +278,7 @@ int main() {
           r0.u = u.data();
           r0.size = u.size();
           em::EmElementSelector<real_t> sel;
-          em::build_mu_radiative_selector<real_t>(m, k == 2, cut, sel);
+          em::build_radiative_selector<real_t>(m, 0, k == 2, cut, sel);
           const int ie = sel.select(e, std::log(e), r0.uniform());
           ++acc[k].el_n;
           if (static_cast<int>(m.z[ie] + 0.5) != z) {

@@ -54,10 +54,19 @@
 #include "host/g4data.cuh"
 #include "physics/hadronic/capture/capture_process.cuh"
 #include "physics/hadronic/deexcitation/corrections.cuh"
+#include "physics/hadronic/neutron_wiring.cuh"
 
 using namespace g4gpu;
 using namespace g4gpu::physics::hadronic;
 using real_t = double;
+
+/// Notes the clock at which each product is pushed.
+struct ClockEmitter {
+  real_t parent_time = 0;
+  std::vector<double> t;
+  int push(ParticleType, const Vec3<real_t>&, real_t, int, unsigned short = 0) { t.push_back(parent_time); return 0; }
+  int push_nucleus(int, int, const Vec3<real_t>&, real_t, int) { t.push_back(parent_time); return 0; }
+};
 
 namespace {
 
@@ -515,6 +524,48 @@ int main() {
                 worst_sigma, kMaxSigma, over);
     if (worst_sigma > 0.0) { std::printf("      %s\n", worst_where.c_str()); }
     if (over > 0) { g_fails += over; }
+  }
+
+  // ------------------------------------------------------------------ 4. the delay reaches the track
+  // The model's times are Geant4's (2). neutron_capture_apply is to give them to the tracks: the same captures with the same numbers, once
+  // through it and once from the model, for a neutron caught 200 us after the event began (docs/RISK.md V954).
+  {
+    static data::Material<real_t> mats[data::kNumMaterials];
+    data::build_b1_materials<real_t>(mats);
+    static data::ParticleXsTable<real_t> table;
+    static hadronic::xs::PxsDataSet<real_t> cap;
+    if (!hadronic::xs::pxs_load<real_t>(hadronic::xs::PxsKind::kNeutronCapture, hadronic::xs::neutron<real_t>(), host::g4particlexs_subdir("neutron"), table, cap)) {
+      fail("the capture cross sections would not load");
+    } else {
+      const double t0 = 2e5;
+      int wrong = 0, photons = 0, late = 0;
+      double sum = 0;
+      for (int i = 0; i < 4000; ++i) {
+        const data::Material<real_t>& m = mats[i % 2 ? data::kBoneCompact : data::kWater];
+        const real_t e = 0.01, loge = std::log(e);
+        hadronic::xs::MaterialXs<real_t> mxs;
+        (void)had::neutron_sub_xs_per_volume<real_t>(&cap, m, e, loge, mxs);
+        ClockEmitter em;
+        em.parent_time = t0;
+        Philox<real_t> a(77u, unsigned(i), 0xC10Cu), b(77u, unsigned(i), 0xC10Cu);
+        (void)had::neutron_capture_apply<real_t>(cap, m, e, loge, Vec3<real_t>{0, 0, 1}, real_t(1), lt, mxs, a, em, 0);
+        const auto t = hadronic::xs::store_sample_za_rng<real_t>(hadronic::xs::pxs_xs_functions<real_t>(cap, e, loge), m, hadronic::xs::nist_isotopes_of<real_t>(m), mxs, b);
+        HadFinalState<real_t, kCap> fs;
+        (void)capture::neutron_rad_capture_apply<real_t, kCap>(had::neutron_projectile<real_t>(e), HadNucleus{t.z, t.a, 0}, lt, b, &fs);
+        wrong += int(em.t.size()) != fs.n_secondaries || em.parent_time != t0;
+        for (int j = 0; j < fs.n_secondaries && j < int(em.t.size()); ++j) {
+          const double d = std::max(0.0, double(fs.secondaries[j].time));
+          wrong += em.t[j] != t0 + d;
+          if (fs.secondaries[j].pdg == 22) {
+            ++photons;
+            late += d > 0;
+            sum += d;
+          }
+        }
+      }
+      std::printf("\n4. 4,000 captures in water and bone: %d photons, %d after the capture, %.4g ns on average; %d not at the model's time\n", photons, late, sum / photons, wrong);
+      if (wrong > 0 || late < 100) { fail("%d products of a capture are not born when their level decays (%d are late at all)", wrong, late); }
+    }
   }
 
   std::printf("\n%s (%d failures)\n", (g_fails == 0) ? "PASSED" : "FAILED", g_fails);

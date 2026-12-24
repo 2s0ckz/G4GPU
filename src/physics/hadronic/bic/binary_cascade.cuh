@@ -101,7 +101,7 @@
 //   * **the secondaries' global time.** Geant4 sets `timePrimary + max(GetFormationTime(), 0)`.
 //     P5's `HadProjectile` carries no global time, so `timePrimary` is zero here. For a primary
 //     at global time zero - which is every call the framework makes today - that is the same
-//     number, and the formation time IS carried on the cascade path.
+//     number, and the formation time IS carried: what the levels of the residual waited (docs/RISK.md V954).
 #ifndef G4GPU_BIC_BINARY_CASCADE_CUH
 #define G4GPU_BIC_BINARY_CASCADE_CUH
 
@@ -147,11 +147,10 @@ struct BicRefusal {
   }
 };
 
-/// The two things a precompound-path call cannot supply, reported rather than invented, plus
+/// What a precompound-path call cannot supply, reported rather than invented, plus
 /// what the two retry loops did.
 struct BicReport {
   bool creator_ids_unavailable = false;  ///< see the file header; precompound path only
-  bool times_unavailable = false;        ///< likewise
   bool no_interaction = false;           ///< both loops gave up: Geant4 returns the primary alive
   int outer_tries = 0;                   ///< `interactionCounter`
   int inner_tries = 0;                   ///< 200 - collisionLoopMaxCount, on the last outer turn
@@ -378,14 +377,13 @@ __host__ __device__ inline preco::PrecoStatus apply_yourself(
     status = preco::deexcite(frag, ex, lt, pool, pws, rng);
     result.status = physics::hadronic::HadFinalStateStatus::kStopAndKill;
     rep.creator_ids_unavailable = true;
-    rep.times_unavailable = true;
     for (int i = 0; i < status.n_products; ++i) {
       const deex::DeexProduct& p = pws.products[i];
       physics::hadronic::HadSecondary<double> s;
       s.pdg = p.pdg;
       s.z = p.z;
       s.a = p.a;
-      s.time = 0.0;
+      s.time = p.time;
       s.weight = 1.0;
       s.creator_model_id = -1;   // see the file header
       const double pdg_mass =
@@ -523,7 +521,7 @@ __host__ __device__ inline preco::PrecoStatus apply_yourself(
     s.a = p.nucleus_a;
     // `G4double time=(*iter)->GetFormationTime(); if(time < 0.0) time = 0.0;` and then
     // `timePrimary + time`, with `timePrimary` zero here - see the file header.
-    s.time = 0.0;
+    s.time = p.time;
     s.weight = 1.0;
     s.creator_model_id = p.creator_model_id;
     // `new G4DynamicParticle(definition, GetTotalEnergy(), GetMomentum())`, whose mass is the

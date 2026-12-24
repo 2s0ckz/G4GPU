@@ -119,6 +119,7 @@ constexpr int kMaxBins = 400;          ///< storage bound; the run picks how man
 inline double& half_xy() { static double v = 150.0; return v; }
 inline double& world_half() { static double v = 200.0; return v; }
 inline double& depth() { static double v = 100.0; return v; }
+inline std::string& material() { static std::string v = "G4_WATER"; return v; }
 
 // Slab thickness and count are runtime, not compile-time, and that is worth the small
 // awkwardness: the phantom's own slab boundaries chop every step, so the binning is not just
@@ -142,7 +143,11 @@ class Phantom : public G4VUserDetectorConstruction {
   G4VPhysicalVolume* Construct() override {
     auto* nist = G4NistManager::Instance();
     G4Material* vac = nist->FindOrBuildMaterial("G4_Galactic");
-    G4Material* water = nist->FindOrBuildMaterial("G4_WATER");
+    G4Material* water = nist->FindOrBuildMaterial(cfg::material());
+    if (water == nullptr) {
+      std::printf("FATAL: no material named '%s'\n", cfg::material().c_str());
+      std::exit(2);
+    }
 
     auto* world_box = new G4Box("World", cfg::world_half() * mm, cfg::world_half() * mm,
                                 cfg::world_half() * mm);
@@ -265,6 +270,17 @@ int main(int argc, char** argv) {
   const std::string particle = (argc > 6) ? argv[6] : "proton";
   const double depth_mm = (argc > 7) ? std::atof(argv[7]) : 100.0;
   const double half_xy = (argc > 8) ? std::atof(argv[8]) : 150.0;
+  // Another material, and what is switched off (docs/RISK.md V1072): "" is the gate's list below, on Geant4's side alone;
+  // "none" is QBBC as it ships on both sides; "hadronic" is without elastic and inelastic reactions on both sides, for the
+  // radiation of a hadron, which a shower of its reactions would hide; "radiation" is without that too, on Geant4's side alone.
+  // The seed is the last.
+  cfg::material() = (argc > 9) ? argv[9] : "G4_WATER";
+  const std::string off_choice = (argc > 10) ? argv[10] : "";
+  const long seed = (argc > 11) ? std::atol(argv[11]) : 12345;
+  if (off_choice != "" && off_choice != "none" && off_choice != "hadronic" && off_choice != "radiation") {
+    std::printf("FATAL: '%s' is none of none, hadronic, radiation\n", off_choice.c_str());
+    return 2;
+  }
   cfg::slab() = slab;
   cfg::depth() = depth_mm;
   cfg::half_xy() = half_xy;
@@ -355,8 +371,20 @@ int main(int argc, char** argv) {
   // and in the opposite direction. `kFinal` is `G4NeutronGeneralProcess` as QBBC builds it.
   // docs/RISK.md V194.
   rm->GetEngine().SetHadronicStage(g4gpu::had::HadronicStage::kFinal);
+  if (off_choice == "hadronic" || off_choice == "radiation") {
+    rm->GetEngine().SetHadronicProcesses(true, false, false);
+    rm->GetEngine().SetHadronicInelastic(false, false);
+    rm->GetEngine().SetIonInelastic(false);
+    rm->GetEngine().SetEmExtraProcesses(false, false, false);
+  }
 #endif
 
+#ifndef G4GPU_PORT
+  if (off_choice == "hadronic" || off_choice == "radiation") {  // inside the photon's general process, so only reachable before the lists are built
+    G4UImanager::GetUIpointer()->ApplyCommand("/physics_lists/em/GammaNuclear false");
+    G4UImanager::GetUIpointer()->ApplyCommand("/physics_lists/em/ElectroNuclear false");
+  }
+#endif
   rm->Initialize();
 
 #ifndef G4GPU_PORT
@@ -374,7 +402,20 @@ int main(int argc, char** argv) {
   // IT ALSO SILENTLY IGNORES A NAME NOTHING HAS (docs/RISK.md V43), which is why the dump
   // below is printed rather than trusted: three of these names are here for species this run
   // cannot make, so that the list is the same in a run that can.
-  {
+  if (off_choice != "") {
+    G4UImanager* ui = G4UImanager::GetUIpointer();
+    if (off_choice == "hadronic" || off_choice == "radiation") {
+      for (const char* p : {"hadElastic", "ionElastic", "protonInelastic", "pi+Inelastic", "pi-Inelastic", "kaon+Inelastic",
+                            "kaon-Inelastic", "anti_protonInelastic"}) {
+        ui->ApplyCommand(G4String("/process/inactivate ") + p);
+      }
+    }
+    if (off_choice == "radiation") {
+      for (const char* p : {"hBrems", "hPairProd"}) { ui->ApplyCommand(G4String("/process/inactivate ") + p); }
+    }
+    ui->ApplyCommand("/particle/select " + particle);
+    ui->ApplyCommand("/particle/process/dump");  // what ran, and not what was meant (V43)
+  } else {
     G4UImanager* ui = G4UImanager::GetUIpointer();
     const char* off[] = {
         // The radiative processes of a charged hadron. em/muon_radiative.cuh has both models'
@@ -474,7 +515,7 @@ int main(int argc, char** argv) {
   }
 #endif
 
-  G4Random::setTheSeed(12345);
+  G4Random::setTheSeed(seed);
   for (int i = 0; i < cfg::bins(); ++i) { g_edep[i] = 0; }
   rm->BeamOn(n_events);
 
@@ -497,8 +538,8 @@ int main(int argc, char** argv) {
   }
   std::fclose(f);
 
-  std::printf("%d %s of %g MeV in %g mm of water (half-width %g mm) -> %s\n", n_events,
-              Gun::Particle().c_str(), energy, cfg::depth(), cfg::half_xy(), out);
+  std::printf("%d %s of %g MeV in %g mm of %s (half-width %g mm) -> %s\n", n_events,
+              Gun::Particle().c_str(), energy, cfg::depth(), cfg::material().c_str(), cfg::half_xy(), out);
   std::printf("  total deposited %.6g MeV of %.6g MeV in  (%.4f%%)\n", total, n_events * energy,
               100.0 * total / (n_events * energy));
   delete rm;
