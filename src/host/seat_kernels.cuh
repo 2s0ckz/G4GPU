@@ -361,15 +361,16 @@ __global__ void seat_export(TrackBuffer<real_t> t, const int* list, int n, bool 
   }
 }
 
-/// Deposits the host made for the engine's sums.
+/// A deposit the host adds to an event's sum, for a step whose reaction went to the host. By row and event and not by its place in
+/// `score`, so that a table by event (P63) can take it like any other deposit.
 struct SeatDeposit {
-  long long at;
+  int row, event;
   double mev;
 };
 template <typename real_t>
-__global__ void seat_deposit(const SeatDeposit* d, int n, double* score) {
+__global__ void seat_deposit(const SeatDeposit* d, int n, int stride, double* score) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < n) { atomicAdd(&score[d[i].at], d[i].mev); }
+  if (i < n) { atomicAdd(&score[static_cast<size_t>(d[i].row) * stride + d[i].event], d[i].mev); }
 }
 
 }  // namespace g4gpu::host

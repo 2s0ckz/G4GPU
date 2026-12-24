@@ -875,13 +875,13 @@ struct TrackBuffer {
   }
 
   /// Writes a whole track into a place that is the caller's.
-  __device__ void put(int slot, const TrackState<real_t>& t) {
+  __host__ __device__ void put(int slot, const TrackState<real_t>& t) {
     put_birth(slot, t);
     put_moved(slot, t);
   }
 
   /// What is fixed when a track is made.
-  __device__ void put_birth(int slot, const TrackState<real_t>& t) {
+  __host__ __device__ void put_birth(int slot, const TrackState<real_t>& t) {
     ion_za[slot] = t.ion_za;
     event[slot] = t.event;
     rng_key[slot] = t.rng_key;
@@ -895,8 +895,9 @@ struct TrackBuffer {
     }
   }
 
-  /// What a step can change. A track written back where it was read has the rest there already.
-  __device__ void put_moved(int slot, const TrackState<real_t>& t) {
+  /// What a step can change. A track written back where it was read has the rest there already. A NEW FIELD THAT A STEP CHANGES
+  /// GOES HERE: tests/test_track_put.cu names one that is not. On the host for that test.
+  __host__ __device__ void put_moved(int slot, const TrackState<real_t>& t) {
     species[slot] = static_cast<int>(t.species);
     x[slot] = t.pos.x;   y[slot] = t.pos.y;   z[slot] = t.pos.z;
     dx[slot] = t.dir.x;  dy[slot] = t.dir.y;  dz[slot] = t.dir.z;

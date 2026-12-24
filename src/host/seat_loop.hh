@@ -70,6 +70,8 @@ class Table {
   virtual void finish_steps() = 0;
   /// What went wrong that cannot: a buffer over its end, a species without a kernel. Null when nothing.
   virtual const char* broken() const { return nullptr; }
+  /// Brings what only the card has counted into `books`, once nothing steps any more: the neutrinos.
+  virtual void close_books() {}
 
   // ---- products waiting for seats
   virtual ll staged() const = 0;

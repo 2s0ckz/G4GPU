@@ -66,6 +66,7 @@ class SeatRun final : public SeatWindows, public seats::Outside {
       stuck_ = table_.broken();
       return false;
     }
+    table_.close_books();
     table_.books.events_opened += static_cast<std::uint64_t>(n);
     table_.books.events_closed += static_cast<std::uint64_t>(n);
     if (!table_.books.closes()) {

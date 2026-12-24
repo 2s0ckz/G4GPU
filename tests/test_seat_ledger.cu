@@ -5,7 +5,7 @@
 //   test_seat_ledger [number of one case] [-nuclear]
 //
 // `-nuclear`: the losses that need a photonuclear reaction too, for a build that has the interaction units.
-// It runs three other tests as children: test_rare_shower_lose, test_seat_service_lose and test_seat_energy_lose, which are
+// It runs four other tests as children: test_rare_shower_lose, test_seat_service_lose, test_seat_energy_lose and test_seat_scores_lose, which are
 // those tests linked with the units seats and gamma compiled with -DG4GPU_SEATS_SABOTAGE. The losses in a
 // step are a photon's.
 #include <cstdio>
@@ -26,6 +26,7 @@ struct Case {
 };
 #define RARE ".\\test_rare_shower_lose.exe 200000 "
 #define ENERGY ".\\test_seat_energy_lose.exe "
+#define SCORES ".\\test_seat_scores_lose.exe "
 #define SERVE ".\\test_seat_service_lose.exe 20000 "
 const Case kCases[] = {
     // Nothing lost: the same children must pass, or a stop of theirs says nothing.
@@ -66,6 +67,9 @@ const Case kCases[] = {
     {13, "the count of steps that filed a reaction", RARE "-way 0", "", true},
     {22, "a filed reaction", RARE "-way 0", "", true},
     {27, "a product on its way into the table", RARE "-way 0", "", true},
+    // What no ledger sees: a neutrino booked by a step and again when that step is taken again.
+    {0, "nothing, voxels and neutrinos", SCORES, "", true},
+    {30, "a neutrino, booked twice", SCORES, "", true, "test_seat_scores: FAILED"},
 };
 
 

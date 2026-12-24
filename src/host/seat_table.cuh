@@ -231,6 +231,7 @@ class SeatTable final : public seats::Table {
       mark("the arena's first bytes");
     }
     carve(fraction, live_events);
+    neutrinos_before_ = neutrinos();
     mark("the arena carved and emptied");
     if (prof_.on) { G4GPU_CUDA_CHECK(cudaStreamSynchronize(0)); }
     mark("the card has caught up");
@@ -572,6 +573,14 @@ class SeatTable final : public seats::Table {
     G4GPU_CUDA_CHECK(cudaMemcpy(&h_.nonfinite, &d_block_->nonfinite, sizeof h_.nonfinite, cudaMemcpyDeviceToHost));
     if (h_.nonfinite.count > 0) { broken_ = nonfinite_text(); }
     return h_.nonfinite.count == 0;
+  }
+
+  /// The ledger said "0 neutrinos booked" of every run. They are born and go out at once, so its sum closes either way.
+  void close_books() override {
+    begin_thread();
+    const std::uint64_t n = neutrinos() - neutrinos_before_;
+    books.born += n - books.carried;
+    books.carried = n;
   }
 
   /// Before and after a window of `n` events with G4GPU_SEATS_SIZES: the primary and every particle an event had after it.
@@ -998,7 +1007,8 @@ class SeatTable final : public seats::Table {
     const int n = static_cast<int>(deposits_.size());
     G4GPU_CUDA_CHECK(cudaMemcpy(d_states_, deposits_.data(), sizeof(SeatDeposit) * deposits_.size(),
                                 cudaMemcpyHostToDevice));
-    seat_deposit<real_t><<<blocks(n), kBlock>>>(reinterpret_cast<const SeatDeposit*>(d_states_), n, e_.score);
+    seat_deposit<real_t><<<blocks(n), kBlock>>>(reinterpret_cast<const SeatDeposit*>(d_states_), n, e_.stride,
+                                              e_.score);
     G4GPU_CUDA_CHECK(cudaStreamSynchronize(0));
     deposits_.clear();
   }
@@ -1172,6 +1182,9 @@ class SeatTable final : public seats::Table {
 
   /// For a step done again: its first attempt booked what the emitter books. What it scores it scores now.
   EmitterBooks redo_books() const {
+#ifdef G4GPU_SEATS_SABOTAGE
+    if (lose_ == 30) { return e_.books; }  // a neutrino of such a step is booked twice: tests/test_seat_scores.cu
+#endif
     EmitterBooks b;
     b.refuse_strange = e_.books.refuse_strange;
     b.non_ionizing_rows = e_.books.non_ionizing_rows;
@@ -1719,7 +1732,7 @@ class SeatTable final : public seats::Table {
     }
   }
   void add_deposit(int scorer, int event, double mev) {
-    deposits_.push_back({static_cast<long long>(scorer) * e_.stride + event, mev});
+    deposits_.push_back({scorer, event, mev});
     if (deposits_.size() >= kDeposits) { flush_deposits(); }
   }
   /// A deposit where the reaction is, for a caller that scores for itself.
@@ -1872,6 +1885,15 @@ class SeatTable final : public seats::Table {
                                 cudaMemcpyDeviceToHost));
   }
   int made_at_ = 0;  ///< SeatGrants::made_at
+  std::uint64_t neutrinos_before_ = 0;  ///< the engine's count goes on over all its runs without an emptying of its own
+  std::uint64_t neutrinos() const {
+    if (e_.books.carried_by_type == nullptr) { return 0; }
+    int by_type[static_cast<int>(ParticleType::kNumTypes)] = {};
+    G4GPU_CUDA_CHECK(cudaMemcpy(by_type, e_.books.carried_by_type, sizeof by_type, cudaMemcpyDeviceToHost));
+    std::uint64_t n = 0;
+    for (int k : by_type) { n += static_cast<std::uint64_t>(k); }
+    return n;
+  }
   /// `by` tracks fewer of the event in the table, known on the host: carried to the device in one go.
   void uncount(int event, int by) {
     if (d_live_ == nullptr) { return; }

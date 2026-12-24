@@ -25057,6 +25057,27 @@ table faults in every run. The search for numbers that are not finite (V1121) fo
 by none, so the card is asked again when a window or an event closes, and an event's sums are looked at before they are handed out. With
 that look left out, an event whose dose is not a number is handed out.
 
+**The sums that are not one by event and scorer** (asked by the lead). What a drained, repeated or handed-over step does to each, read
+from the source; the last column is what has to show it on the card, and nothing has run yet:
+
+| sum | under the seats | shown by |
+|---|---|---|
+| voxels, over the run | added after the step is sure of its seats, on the line below the event's sum | test_seat_scores, cell by cell against two copies |
+| neutrinos' energy by event | booked while the step makes its children, so also by one that is then given back; its repetition books nothing | the same test (the run's sum and the number of each kind), with K+ decays repeated; planted fault 30 |
+| a user's StepHook | called after the step is sure of its seats, once | test_custom_hook and test_voxel_scoring, which count inside the run |
+| non-ionizing part | a row of its own beside the event's sum, same place | test_neutron_general; not compared between the schedulers |
+
+A step whose reaction goes to a host's thread is booked by the host side of the table and not by a kernel. That side now names row and event
+instead of an address, so that a table by event (P63's `add_to_score`) can take it: IT DOES NOT CALL THAT FUNCTION YET, for it is on
+another branch. It adds nothing to a voxel, and shows the step to no hook of a user's; both exist only in a standalone run, where no
+reaction goes to a host. The hybrid scores by event or by deposit, and may not read the voxel sum of the engine.
+
+A track that keeps its seat is written back by `TrackBuffer::put_moved` alone. tests/test_track_put.cu gives every field of a TrackState a
+new value and names each that `put_moved` left behind; a new field stops it from compiling until it is named there. Seen to fail with `ekin`,
+with `weight` and with `status` taken out, and with an int put into a gap between two fields.
+
+The ledger said "0 neutrinos booked" of every run, pions too. It has the card's own count now.
+
 **The speed.** One program, the full build of the merged tree, runs both loops (`G4GPU_SCHED`), as a user gets it: final stage, the flat
 pools by the engine's own choice. The seats refuse hadrons by name until `G4GPU_SEATS_HADRONS=1` is set; it is set in every run here. An earlier plan compared two older programs. It was dropped because the old loop there carried the flat
 pools in photon runs, worth 5% (V1126), in favour of the seats.

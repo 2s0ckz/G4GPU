@@ -493,6 +493,7 @@ class SeatService final : public Service, private Outside {
       callers_.notify_all();
     }
     join();
+    table_.close_books();
     Ledger& b = table_.books;
     b.events_opened = opened_;
     b.events_closed = closed_;
