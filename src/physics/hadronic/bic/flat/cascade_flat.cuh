@@ -370,7 +370,7 @@ __host__ __device__ inline void flat_straggle(FlatCascade<N, P, C>& c, const Fla
 // different stream of the same law, which is what the relaxed rule of V302 admits and the
 // campaigns hold statistically (P38 proved the per-nucleon phases are `Init`'s law, V319).
 //
-// THE FALL-BACK, by name: a cascade past `kFactoryMaxTag` nuclei, a nuclide outside A 1..64,
+// THE FALL-BACK, by name: a cascade past `kFactoryMaxTag` nuclei or step `kFactoryMaxStep`, a nuclide outside A 1..64,
 // or the factory switched off (`G4GPU_FLAT_FACTORY=0`) samples on its lane with
 // `nucleus_init` from `rng`, as P36 did - each a function of the cascade alone. A factory
 // REFUSAL (placement or ReduceSum's logic) is not a fall-back: it is the same law's refusal,
@@ -382,15 +382,18 @@ template <int N, int P, int C>
 __host__ __device__ inline void flat_set_key(FlatCascade<N, P, C>& c, unsigned key_lo,
                                              unsigned key_hi) {
   c.nkey_lo = key_lo;
-  c.nkey_hi = key_hi & 0xffffffu;
+  c.nkey_hi = key_hi;
 }
 
 /// A request for `(a, z)` into `nucleons` / `rep`, tag `tag`; false if the factory cannot take
 /// it (the caller samples on the lane).
 __device__ inline bool flat_push_nucleus(const npool::FactoryLists& lists, Nucleon* nucleons,
                                          NucleusReport* rep, int a, int z, unsigned key_lo,
-                                         unsigned key_hi, int tag, RunKey run) {
-  if (tag < 0 || static_cast<unsigned>(tag) > npool::kFactoryMaxTag) { return false; }
+                                         unsigned key_hi, int tag, const Philox<double>& rng) {
+  if (tag < 0 || static_cast<unsigned>(tag) > npool::kFactoryMaxTag
+      || key_hi > npool::kFactoryMaxStep) {
+    return false;
+  }
   npool::FactoryRequest r;
   r.nucleons = nucleons;
   r.report = rep;
@@ -399,7 +402,8 @@ __device__ inline bool flat_push_nucleus(const npool::FactoryLists& lists, Nucle
   r.key_lo = key_lo;
   r.key_hi = key_hi;
   r.tag = static_cast<unsigned>(tag);
-  r.run = run;
+  r.run = rng.run_key();
+  r.event = rng.event_word();
   return npool::factory_push(lists, r);
 }
 
@@ -409,7 +413,7 @@ __device__ inline void flat_request_target(FlatCascade<N, P, C>& c,
                                            const npool::FactoryLists& lists) {
   const int tag = c.n_nuclei++;
   c.nuc_ready = flat_push_nucleus(lists, c.nucleons, &c.nuc_rep, c.ta, c.tz, c.nkey_lo,
-                                  c.nkey_hi, tag, c.rng.run_key())
+                                  c.nkey_hi, tag, c.rng)
                     ? 1
                     : 0;
 }

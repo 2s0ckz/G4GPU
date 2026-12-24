@@ -91,6 +91,9 @@ struct Scene {
   /// track. Here because the Scene is the one argument every stepping and interaction kernel
   /// takes; `BeamOn` sets it. Defaulted for the same reason as the pointer above.
   RunKey run_key{};
+  /// P64 (V1123): the position in the run's stream of the window's event 0, which with a track's own
+  /// `event` is the event word of its random streams (`track_rng`). Set with `run_key`.
+  uint32_t event_base = 0u;
 };
 
 /// Fraction of the residual range a lepton may travel in one step. This is Geant4's

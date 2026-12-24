@@ -30,7 +30,8 @@
 
 namespace g4gpu::host {
 
-/// The exit code. 1 is a CUDA error, 2 a refused input, 3 a run that lost tracks.
+/// The exit code. 1 is a CUDA error, 2 a refused input, 3 a run that lost tracks, 5 a random stream that
+/// ran out (core/rng.cuh).
 inline constexpr int kExitNonFinite = 4;
 
 /// The indices i below n whose v[i] is not finite, at most `keep` of them, and their count.

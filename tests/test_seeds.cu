@@ -4,16 +4,19 @@
 // that differed only in low bits ran the same set of showers in another order - 1 and 2 share every
 // one of a million. The seed is Philox's own key now (src/core/rng.cuh, V1122).
 //
-//   1. THE DEFAULT SEED'S STREAMS are the recorded ones, word for word.
+//   1. THE RECORDED STREAMS - the host tests' and tapes', the raw constructor's at the default seed -
+//      are what they were, word for word. The engine's own moved with V1123.
 //   2. NO SHARED EVENT. For 100 pairs of seeds - small, consecutive, differing in one high bit,
 //      random, and in the second number of /random/setSeeds only - the first 128 bits every one of a
 //      million events draws, compared as sets. The same count is made with the old key as a
 //      control: it must find what V363 found, or this test could not see the fault.
 //   3. ONE PROCESS PAST 2^32 PRIMARIES does not start over.
-//   4. A STREAM MADE FROM A STREAM - a cascade's nuclei from the factory - inherits the run key.
-//   5. EVERY GENERATOR made from a track in src/ takes the run key: read from the sources, because a
+//   4. A STREAM MADE FROM A STREAM - a cascade's nuclei from the factory - inherits the run key and
+//      the event.
+//   5. EVERY GENERATOR made from a track in src/ takes the run key and the event: read from the sources, because a
 //      site without it draws the default seed's numbers under every seed and no dose shows it.
-//   6. HOW MANY TRACKS OF ONE RUN SHARE A KEY, counted on `child_rng_key` against N^2 / 2^33.
+//   6. HOW MANY TRACKS OF ONE RUN SHARE A TRACK KEY, counted on `child_rng_key` against N^2 / 2^33:
+//      what V1123's event word is for (tests/test_rng_layout.cu counts with it).
 //
 // Host only. That the engine itself is given the key is tests/test_seed_spread's to show, on the
 // card.
@@ -46,8 +49,8 @@ struct Id {
 };
 
 /// The first block of a primary's first step: what tells one event's stream from another's.
-Id stream_id(uint32_t track_key, RunKey run) {
-  Philox<double> r(track_key, 0u, 0u, run);
+Id stream_id(uint32_t track_key, RunKey run, uint32_t event = 0u) {
+  Philox<double> r = Philox<double>::of(run, event, track_key, 0u, RngPurpose::kGamma);
   uint64_t w[4];
   for (auto& x : w) { x = static_cast<uint64_t>(r.uniform() * 4294967296.0); }
   return Id{(w[0] << 32) | w[1], (w[2] << 32) | w[3]};
@@ -59,7 +62,7 @@ std::vector<Id> events(uint64_t seed, int n, bool old_scheme) {
     const uint32_t e = static_cast<uint32_t>(i);
     v[static_cast<std::size_t>(i)] =
         old_scheme ? stream_id(static_cast<uint32_t>(seed) ^ e, RunKey{})
-                   : stream_id(primary_rng_key(e), run_key_of(seed));
+                   : stream_id(primary_rng_key(e), run_key_of(seed), e);
   }
   std::sort(v.begin(), v.end());
   return v;
@@ -141,9 +144,11 @@ int main(int argc, char** argv) {
     const uint64_t wrap = 0x100000000ull;
     bool differ = true;
     for (uint64_t i = 0; i < 1000; ++i) {
-      const Id a = stream_id(primary_rng_key(static_cast<uint32_t>(i)), run_key_of(1, i));
+      const Id a = stream_id(primary_rng_key(static_cast<uint32_t>(i)), run_key_of(1, i),
+                             static_cast<uint32_t>(i));
       const uint64_t late = wrap + i;
-      const Id b = stream_id(primary_rng_key(static_cast<uint32_t>(late)), run_key_of(1, late));
+      const Id b = stream_id(primary_rng_key(static_cast<uint32_t>(late)), run_key_of(1, late),
+                             static_cast<uint32_t>(late));
       differ = differ && !(a == b);
     }
     check(differ, "position 2^32 + i is not position i again");
@@ -151,10 +156,11 @@ int main(int argc, char** argv) {
 
   std::printf("4. a stream made from a stream\n");
   {
-    Philox<double> r(1u, 2u, 3u, run_key_of(77, 0));
+    Philox<double> r = Philox<double>::of(run_key_of(77, 0), 9u, 1u, 2u, RngPurpose::kInteraction);
     r.uniform();
     const RunKey k = r.run_key(), w = run_key_of(77, 0);
-    check(k.k0 == w.k0 && k.k1 == w.k1, "a cascade's generator hands its run key on");
+    check(k.k0 == w.k0 && k.k1 == w.k1 && r.event_word() == 9u,
+          "a cascade's generator hands its run key and its event on");
   }
 
   std::printf("5. every generator made from a track\n");
@@ -163,24 +169,26 @@ int main(int argc, char** argv) {
     const char* files[] = {"/host/transport_run_impl.cuh", "/host/transport_run_int_impl.cuh",
                            "/host/flat_drain_kernels.cuh", "/host/transport_run_engine.cuh",
                            "/host/flat_drain.cuh"};
+    // A generator made from a track is `track_rng(scene, p, purpose)`, which takes the run key and
+    // the event itself (V1123); one built by hand from a track's key is what this looks for.
     int sites = 0, without = 0;
     for (const char* f : files) {
       const std::string t = slurp(root + f);
       if (t.empty()) { check(false, f); continue; }
-      for (std::size_t i = t.find("rng_key, "); i != std::string::npos;
-           i = t.find("rng_key, ", i + 1)) {
-        const std::size_t line = t.rfind('\n', i) + 1;
-        const std::string s = t.substr(line, t.find('\n', i) - line);
+      for (std::size_t line = 0, e; line < t.size(); line = e + 1) {
+        e = t.find('\n', line);
+        if (e == std::string::npos) { e = t.size(); }
+        std::string s = t.substr(line, e - line);
+        s = s.substr(0, s.find("//"));
+        sites += s.find("track_rng<") != std::string::npos;
         const std::size_t ph = s.find("Philox<");
-        if (ph == std::string::npos || s.find("//") < ph) { continue; }
-        ++sites;
-        if (s.find("run_key)") == std::string::npos) {
+        if (ph != std::string::npos && s.find("rng_key", ph) != std::string::npos) {
           ++without;
           std::printf("       %s: %s\n", f, s.c_str());
         }
       }
     }
-    // The factory's own four, and the three requests that give it the cascade's run key.
+    // The factory's own four, and the three requests that give it the cascade's generator.
     auto count = [&](const char* f, const char* what) {
       const std::string t = slurp(root + f);
       int c = 0;
@@ -188,11 +196,12 @@ int main(int argc, char** argv) {
       return c;
     };
     const char* nf = "/physics/hadronic/npool/nucleus_factory.cuh";
-    const int streams = count(nf, " = factory_stream("), keyed = count(nf, ", tag, job.run);");
-    const int asked = count("/physics/hadronic/bic/flat/cascade_flat.cuh", "c.rng.run_key()")
-                      + count("/physics/hadronic/bic/flat/ion_flat.cuh", "c.rng.run_key()");
+    const int streams = count(nf, " factory_stream(key_lo,"),
+              keyed = count(nf, ", tag, job.run, job.event);");
+    const int asked = count("/physics/hadronic/bic/flat/cascade_flat.cuh", "tag, c.rng)")
+                      + count("/physics/hadronic/bic/flat/ion_flat.cuh", ", c.rng)");
     char msg[160];
-    std::snprintf(msg, sizeof msg, "%d generators, %d without the run key", sites, without);
+    std::snprintf(msg, sizeof msg, "%d generators from a track, %d built by hand", sites, without);
     check(sites == 8 && without == 0, msg);
     std::snprintf(msg, sizeof msg, "the nucleus factory: %d streams, %d keyed, %d requests keyed",
                   streams, keyed, asked);

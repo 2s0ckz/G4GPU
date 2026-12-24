@@ -1,20 +1,31 @@
-// Philox4x32-10 counter-based RNG. Keyed by (event, track, purpose) so a track's
-// stream is independent of scheduling order and reproducible run to run.
+// Philox4x32-10 counter-based RNG: a track's stream is a function of what the track IS, so it is
+// independent of scheduling order and reproducible run to run.
 //
-// WHERE THE RUN'S SEED GOES (P64, docs/RISK.md V1122). Into Philox's own key words, `RunKey`, and
-// nowhere else. The counter holds what tells two draws of ONE run apart - the block, the track's
-// key, its step, the purpose - and until P64 the seed was in there too, as `seed ^ event` in the
-// primary's track key: an XOR with a small constant only permutes the events 0..N-1, so two runs
-// whose seeds differed below the bits N spans ran the same showers in another order. Philox's
-// output for one key is a bijection of the counter and for another key an unrelated one, so two
-// seeds share nothing at any number of events.
+// WHAT TELLS TWO DRAWS APART, and where each lives (P64, docs/RISK.md V1122, V1123). Philox maps a
+// 128-bit counter to 128 random bits, one to one, under a 64-bit key. So two draws are the same
+// draw only if every field below agrees, and each field has bits of its own:
 //
-// EVERY generator built from a track takes the run key: `Philox(p.rng_key, p.step, purpose,
-// scene.run_key)`, and a nucleus the factory builds for a cascade that cascade's
-// (`Philox::run_key`). A site that left it out would draw the default seed's numbers whatever the
-// seed is; tests/test_seeds.cu reads the sources for one.
+//   key words      the run: its two seeds, and the events' position above 2^32 (`RunKey`)
+//   counter 3      the event, its position in the run's stream (32 bits; the key has the rest)
+//   counter 1      the track's key within its event (32 bits)
+//   counter 2      the track's step (32 bits; for a nucleus of the factory 24, and the lane's 8)
+//   counter 0      the purpose (4 bits), the factory's tag (9), and the block (28, or 19 there)
+//
+// Until V1122 the seed was XORed into the track key, where it only permuted the events. Until V1123
+// the event was not there at all: it was the primary's track key, and a secondary's 32-bit hash of it
+// could be another event's - T / 2^32 of a run's T tracks, and two tracks with one key are nearly the
+// same track. Now a key can only repeat inside one event.
+//
+// EVERY generator built from a track is `track_rng(scene, p, purpose)`, and a nucleus the factory
+// builds for a cascade takes the cascade's run key and event. The (event, track, purpose) constructor
+// is the host tests' and the tapes': recorded streams, which do not move.
+//
+// THE BLOCK HAS AN END: 2^28 - 1 blocks of four draws a step, 2^19 - 1 a nucleus's lane and phase.
+// A draw past it would be another stream's, so it stops the program by name (`rng_stream_ended`).
 #pragma once
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 namespace g4gpu {
 
 __host__ __device__ inline uint32_t mulhi32(uint32_t a, uint32_t b) {
@@ -38,13 +49,9 @@ __host__ __device__ inline uint32_t mix32(uint32_t x) {
 }
 
 /// Deterministic RNG key for a secondary. Distinct parents, distinct steps, and distinct
-/// child slots within one step all yield uncorrelated keys. The key has 32 bits, so tracks of one
-/// run do collide: with N tracks a given one shares its key with another with probability about
-/// N / 2^32, 2.3% at 1e8 tracks and 21% at 1e9. Two tracks with one key draw the same numbers at
-/// equal step counts. Each one's own distribution is right, so no mean is biased; what they lose
-/// is independence of each other, and the variance of a sum over the run grows by at most that same
-/// fraction N / 2^32 - reached only if the pairs were also the same particle at the same energy and
-/// place. docs/RISK.md V1122 weighs a wider key.
+/// child slots within one step all yield uncorrelated keys. The key has 32 bits and is told apart from
+/// another EVENT's by the counter's event word, so only tracks of one event can share one: n of them
+/// have n^2 / 2^33 pairs, 0.003 for a shower of 5,000 tracks. docs/RISK.md V1123.
 __host__ __device__ inline uint32_t child_rng_key(uint32_t parent_key, uint32_t parent_step,
                                                   uint32_t child_index) {
   return mix32(parent_key ^ mix32(parent_step * 0x9E3779B9u + child_index + 1u));
@@ -63,7 +70,7 @@ struct RunKey {
 /// The run key of a seed: the first number of `/random/setSeeds` in the low word, the second in
 /// the high one. One to one, so two different seeds never have the same key; and
 /// `kDefaultRunSeed` gives the default key, so the default seed's runs are what they always were.
-/// `position` is where in the stream the events are: a primary's track key holds 32 bits of it and
+/// `position` is where in the stream the events are: the counter's event word holds 32 bits of it and
 /// comes round again after 4.3e9 primaries in one process (15 minutes of the 6 MeV photon gate), so
 /// what is above them goes in here.
 __host__ __device__ inline RunKey run_key_of(uint64_t seed, uint64_t position = 0) {
@@ -80,19 +87,76 @@ __host__ __device__ inline uint32_t primary_rng_key(uint32_t position) {
   return kDefaultRunSeed ^ position;
 }
 
-template <typename real_t>
+/// What a stream is for: the counter's top four bits. A track draws under one of the first five at
+/// each step, a nucleus of the factory under one of the last four.
+enum class RngPurpose : uint32_t {
+  kGamma = 0u,
+  kLepton = 1u,
+  kHadron = 2u,
+  kNeutral = 3u,
+  kInteraction = 4u,
+  kNucleusTypes = 8u,
+  kNucleusPositions = 9u,
+  kNucleusMomenta = 10u,
+  kNucleusRotation = 11u,
+};
+
+/// The exit code of a random stream that ran out (host/nonfinite.cuh lists the others).
+inline constexpr int kExitRngStream = 5;
+inline constexpr const char* kRngStreamEnded =
+    "FATAL: a random stream was drawn past its last block. The next draw would be another track's, so\n"
+    "       the program stops. A step or a nucleus has made more draws than src/core/rng.cuh allows it;\n"
+    "       that is a loop that does not end, or a limit to widen there (docs/RISK.md V1123).\n";
+
+/// No draw is handed out and nothing goes on. On the card the kernel traps and the next CUDA call
+/// reports it; `G4GPU_CUDA_CHECK` gives that error this name.
+__host__ __device__ inline void rng_stream_ended() {
+#ifdef __CUDA_ARCH__
+  __trap();
+#else
+  std::printf("\n%s", kRngStreamEnded);
+  std::fflush(stdout);
+  std::exit(kExitRngStream);
+#endif
+}
+
+template <typename real_t, int kBlockBits = 28>
 class Philox {
  public:
+  /// Blocks 0 .. kLastBlock - 1 are drawn; kLastBlock is the stop, so the block never carries into
+  /// the bits above it.
+  static constexpr uint32_t kLastBlock = (1u << kBlockBits) - 1u;
+
+  /// Three words as they are. For the host tests, the tapes and the standalone programs.
   __host__ __device__ Philox(uint32_t event, uint32_t track, uint32_t purpose = 0,
                              RunKey run = RunKey{})
       : ctr_{0u, event, track, purpose}, key_{run.k0, run.k1}, idx_(4) {}
 
-  /// The run key this generator draws under, for a stream derived from it.
+  /// The stream of one track's step (or one lane of a nucleus): every field in its own bits.
+  __host__ __device__ static Philox of(RunKey run, uint32_t event, uint32_t track_key,
+                                       uint32_t step, RngPurpose purpose, uint32_t tag = 0u) {
+    Philox r(track_key, step, event, run);
+    r.ctr_[0] = (static_cast<uint32_t>(purpose) << 28) | (tag << kBlockBits);
+    return r;
+  }
+
+  /// The run key and the event this generator draws under, for a stream derived from it.
   __host__ __device__ RunKey run_key() const {
     RunKey k;
     k.k0 = key_[0];
     k.k1 = key_[1];
     return k;
+  }
+  __host__ __device__ uint32_t event_word() const { return ctr_[3]; }
+
+  /// Blocks drawn so far, and one word of the next block's counter: for the tests that count draws
+  /// and that hold the layout above.
+  __host__ __device__ uint32_t blocks() const { return ctr_[0] & kLastBlock; }
+  __host__ __device__ uint32_t counter_word(int i) const { return ctr_[i]; }
+  /// Moves to block @p b. Tests only: how else would one reach the last.
+  __host__ __device__ void set_block(uint32_t b) {
+    ctr_[0] = (ctr_[0] & ~kLastBlock) | (b & kLastBlock);
+    idx_ = 4;
   }
 
   /// Uniform in (0,1). Never returns exactly 0 or 1, so log() and division are safe.
@@ -119,6 +183,7 @@ class Philox {
 
  private:
   __host__ __device__ void advance() {
+    if ((ctr_[0] & kLastBlock) == kLastBlock) { rng_stream_ended(); }
     uint32_t c[4] = {ctr_[0], ctr_[1], ctr_[2], ctr_[3]};
     uint32_t k[2] = {key_[0], key_[1]};
     for (int r = 0; r < 10; ++r) {
@@ -141,4 +206,14 @@ class Philox {
   int idx_;
 };
 
+/// The generator of track @p p at its step, for @p purpose. `scene.event_base` is the window's first
+/// event in the run's stream; `p.event` is the window's own index, which the scores use.
+template <typename real_t, typename SceneT, typename TrackT>
+__host__ __device__ inline Philox<real_t> track_rng(const SceneT& scene, const TrackT& p,
+                                                    RngPurpose purpose) {
+  return Philox<real_t>::of(scene.run_key, scene.event_base + static_cast<uint32_t>(p.event),
+                            p.rng_key, p.step, purpose);
+}
+
 }  // namespace g4gpu
+

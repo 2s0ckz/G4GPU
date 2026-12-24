@@ -23223,7 +23223,7 @@ events. The seed is now in the key (`run_key_of`): Philox is a different permuta
 every key, which is what the key is for. The primary's track key is its position alone. **The default
 seed 0xF00D maps to the key words that were the constant, and its track keys are unchanged, so every
 stream recorded with it is the same to the bit**: by construction and in `test_seeds`; the gate's own
-runs are not repeated yet. Every other seed gives new showers.
+runs are not repeated yet. (V1123 moves the engine's runs; the recorded host streams stay.) Every other seed gives new showers.
 
 **Two more ways the streams repeated, closed with it.**
 - `/random/setSeeds a b` used `a` alone. Two runs with (1, 5) and (1, 6) were the same run. `b` is the
@@ -23289,9 +23289,8 @@ counted in B1:
 
 **Until it is changed, split a long run over seeds**: runs with different seeds share no key, so ten runs of
 1e8 have the 1e8 figure and not the 1e9 one. (Several `/run/beamOn` under one seed do not help.)
-**The cure costs no memory**: the event's global number as a counter word of its own, which frees up when
-the block count and the purpose share one word. A key is then shared only inside one event. It moves
-every digit of every run, the default seed's too, and is proposed for the next full build.
+**Done in V1123**: the event's global number is a counter word of its own, and a key is shared only inside
+one event. The two tables above are for every run made before it.
 
 **The B1 gate on independent seeds.** Not run yet.
 
@@ -23301,6 +23300,54 @@ independent runs: README, V66, V96, V223, V225, P26's gate, docs/B1_SWEEP.md, do
 say what a change did on those showers; their "+/-" over five seeds is not one over five independent
 samples. P27's reruns on 20261121 and V360's on multiples of 16777216 share nothing with the default
 seed and stand.
+
+### V1123: the event's number has a counter word of its own, so tracks of two events never draw the same numbers; a stream that runs out stops the program (P64, closes V1122's rest)
+
+**The layout** (`src/core/rng.cuh`). Philox is one to one from its 128-bit counter to its output, so two
+draws are the same draw only if every field agrees. Each field has its own bits now:
+
+| word | a track's step | a lane of the nucleus factory |
+|---|---|---|
+| 0 | purpose 4 bits, block 28 | purpose (phase) 4, tag 9, block 19 |
+| 1 | track key | the cascade's track key |
+| 2 | step | step 24, lane 8 |
+| 3 | event: `Scene::event_base` + `event` | the cascade's event |
+| key | the run's two seeds, and the event's position above 2^32 | the same |
+
+The purpose had a word to itself and needs 4 bits; the event took its place. No track carries a byte more.
+The base is set with the run key, and a window already ends where the 32 bits would wrap. A secondary's
+key is still a 32-bit hash, so it can repeat inside ONE event: n^2 / 2^33 pairs for n tracks, 0.003 for a
+shower of 5,000. Counted on V1122's 2e7 tracks: no shared stream, against 14,935 by the key alone.
+
+**Every digit of every run moves, the default seed's too**, because the counters are new; the law of every
+draw is the same. The gate's references are to be taken again. The host tests and tapes build their
+generators from three words as they always did, and those streams do not move.
+
+**The block has an end now, and passing it stops the program**: exit code 5, "a random stream was drawn past
+its last block". It would otherwise count on into the tag and the purpose and hand out another stream's
+numbers. A track's step has 1,073,741,820 draws. A factory lane has 2,097,148: its own trial budget,
+1000 x 256 trials of 6.73 draws, takes 1,722,772 +- 2,001 at A = 256. (14 bits, 65,532 draws, were
+planned first; that budget does not fit them.) What nuclei really draw, 1,000 of each, all lanes together:
+
+| | C12 | Fe56 | Xe132 | W184 | Au197 | Pb208 | U238 |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| mean | 153 | 3,033 | 5,398 | 6,902 | 7,262 | 7,565 | 8,373 |
+| most | 260 | 4,296 | 6,616 | 8,104 | 8,840 | 9,032 | 9,680 |
+
+**A second repeat, closed with it.** The factory cut the cascade's step to 24 bits without a word, so a
+track's nuclei came round after 16,777,216 steps. A cascade past that step, or past tag 511 (it was 4,095),
+samples its nucleus on its own lane, the fall-back that was there for the tag.
+
+**Tests.** `tests/test_rng_layout.cu`, host: every field read back out of the counter on the edges of each
+(event 2^32 - 1, block 65,535 and 65,536, the last block) and on 2,000,000 random sets; no counter twice
+over the grid of edges, and with any one of the five fields (seven for the factory) left out 20,160 to
+37,500 of them are; the window's base; the last block's four draws, and the program that stops at the
+fifth, for both streams. `tests/test_seeds.cu` reads the sources for a generator built by hand from a
+track's key.
+**Not done yet**: nvcc has not compiled this and nothing has run on a card. `tests/test_seeds.cu` in its new
+form has not been run, and neither test has been run against the sources with the fix taken out. That the
+stop arrives on the card as `cudaErrorIllegalInstruction`, by which `G4GPU_CUDA_CHECK` names it, is read
+from CUDA's documentation and not seen.
 
 ### V1080: P58 - why hadrons leave too much dose in lead: two faults in how an interaction ends, found by comparing one interaction at a time; no cross section is a cause
 

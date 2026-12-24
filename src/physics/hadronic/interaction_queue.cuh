@@ -423,6 +423,9 @@ __host__ __device__ inline int baryon_number_of(ParticleType t, int ion_a) {
 /// each step rather than carrying `theNumberOfInteractionLengthLeft` - see
 /// `decay_in_flight_length`'s header), so what a comparison rests on is that every draw has the
 /// right distribution and that the run is reproducible. Both hold.
+///
+/// P64 (V1123): the engine's kernels write it as `RngPurpose::kInteraction`; this word is the one the
+/// host tests' and tapes' recorded streams carry.
 inline constexpr unsigned int kInteractionRngPurpose = 0x1E7Au;
 
 // =============================================================================================

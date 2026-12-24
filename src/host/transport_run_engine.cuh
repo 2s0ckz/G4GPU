@@ -2278,6 +2278,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
       const int n_batch = static_cast<int>(std::min<unsigned long long>(
           to_wrap, std::min((win_cap > batch_) ? win_cap : try_batch, n_events - base)));
       scene_.run_key = run_key_of(seed, at);
+      scene_.event_base = static_cast<uint32_t>(at);  // V1123
       const int n_first = std::min(try_batch, n_batch);
       G4GPU_CUDA_CHECK(cudaMemset(d_win_score, 0, sizeof(double) * n_scorers_ * stride));
       // Zeroed with the scores and for the same reason: it is indexed by the BATCH-local event

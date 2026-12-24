@@ -61,9 +61,9 @@ __device__ inline void ion_request(FlatIon<N, P, C>& r, const npool::FactoryList
   FlatCascade<N, P, C>& c = r.c;
   const int t = c.n_nuclei++;
   const bool p_ok = flat_push_nucleus(lists, r.proj_nucleons, &r.proj_rep, r.f.pa, r.f.pz,
-                                      c.nkey_lo, c.nkey_hi, 2 * t, c.rng.run_key());
+                                      c.nkey_lo, c.nkey_hi, 2 * t, c.rng);
   const bool t_ok = p_ok && flat_push_nucleus(lists, c.nucleons, &c.nuc_rep, r.f.ta, r.f.tz,
-                                              c.nkey_lo, c.nkey_hi, 2 * t + 1, c.rng.run_key());
+                                              c.nkey_lo, c.nkey_hi, 2 * t + 1, c.rng);
   c.nuc_ready = t_ok ? 1 : 0;
 }
 
