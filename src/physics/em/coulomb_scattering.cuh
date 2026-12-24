@@ -816,7 +816,8 @@ __host__ __device__ __noinline__ CoulombStepResult<real_t> coulomb_fire(
 
   // SelectIsotopeNumber, then GetNuclearMass(ia, iz) - the mass factD and the recoil use, and
   // NOT the element's mean atomic mass that the cross sections above were computed with.
-  const int ia = data::nist_sample_isotope_n(iz, static_cast<double>(rng.uniform()));
+  // GetCurrentIsotope draws a number only where there is a choice.
+  const int ia = data::nist_sample_isotope_n(iz, data::nist_element_n_isotopes(iz) > 1 ? static_cast<double>(rng.uniform()) : 0.0);
   if (ia <= 0) { return out; }   // no NIST element at this Z; coulomb_refuse_isotope_selection
   const real_t target_mass = data::nuclear_mass<real_t>(ia, iz);
   if (!(target_mass > real_t(0))) { return out; }

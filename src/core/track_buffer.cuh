@@ -425,6 +425,9 @@ struct TrackState {
   __host__ __device__ real_t& mfp_coulomb() { return msc_tlimit; }
   __host__ __device__ real_t& mfp_elastic() { return ngp_prev_step; }
   __host__ __device__ real_t& mfp_inelastic() { return ngp_left; }
+  /// A muon has neither hadronic process, and two radiative ones: G4MuBremsstrahlung and G4MuPairProduction keep theirs here.
+  __host__ __device__ real_t& mfp_mubrem() { return ngp_prev_step; }
+  __host__ __device__ real_t& mfp_mupair() { return ngp_left; }
   /// A step into another MATERIAL: `DefineMaterial` and `mat != currentMat` forget all of them.
   /// @p has_coulomb is false for an Urban species, whose `msc_tlimit` is not this file's to clear.
   __host__ __device__ void forget_mfp_energies(bool has_coulomb) {
