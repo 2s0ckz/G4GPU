@@ -642,9 +642,7 @@ std::size_t TransportEngine<real_t, StepHook>::InteractionStackBytes(std::size_t
 /// first gives the exact number, but takes 0.5 s of every run, of which a short one lasts 5. cudaFuncGetAttributes
 /// loads a kernel without launching it; one that this program was linked without cannot be launched either.
 template <typename real_t, typename StepHook>
-void TransportEngine<real_t, StepHook>::CheckStepCode() {
-  std::size_t before = 0, after = 0, total = 0;
-  cudaMemGetInfo(&before, &total);
+inline void load_step_code() {
   const auto load = [](auto* kernel) {
     cudaFuncAttributes a;
     if (cudaFuncGetAttributes(&a, kernel) != cudaSuccess) { cudaGetLastError(); }
@@ -669,6 +667,13 @@ void TransportEngine<real_t, StepHook>::CheckStepCode() {
   load(run_step_neutral<real_t, ParticleType::kPiZero, StepHook>);
   load(run_step_strange<real_t, true, StepHook>);
   load(run_step_strange<real_t, false, StepHook>);
+}
+
+template <typename real_t, typename StepHook>
+void TransportEngine<real_t, StepHook>::CheckStepCode() {
+  std::size_t before = 0, after = 0, total = 0;
+  cudaMemGetInfo(&before, &total);
+  load_step_code<real_t, StepHook>();
   cudaMemGetInfo(&after, &total);
   const double used = static_cast<double>(before - after) / 1048576.0, plan = kStepCodeBytes / 1048576.0;
   std::printf("kernel code: the stepping kernels take %.0f MB of the %.0f planned for them\n", used, plan);
@@ -722,17 +727,45 @@ void TransportEngine<real_t, StepHook>::RaiseStackForInteractions() {
     const host::SelectedDevice& dev = host::select_device();
     const long long threads = static_cast<long long>(dev.prop.multiProcessorCount) *
                               static_cast<long long>(dev.prop.maxThreadsPerMultiProcessor);
-    size_t f0 = 0, t0 = 0;
-    cudaMemGetInfo(&f0, &t0);
     host::PagingRequest r;
     r.what = "the device stack raise for the interaction kernels";
     r.asked = (want - have) * static_cast<std::size_t>(threads);
+    size_t f0 = 0, t0 = 0;
+    cudaMemGetInfo(&f0, &t0);
+    // CUDA loads a kernel's code at its first launch and asks nobody: what the raise leaves must hold it, or Windows pages.
+    // Where that is not certain the code is loaded now, which takes half a second once, and the free memory read again.
+    const std::size_t flat_code = flat_pool_().ok() ? kFlatCodeBytes : 0;
+    if (f0 >= r.asked && f0 < r.asked + kStepCodeBytes + flat_code) {
+      load_step_code<real_t, StepHook>();
+      cudaMemGetInfo(&f0, &t0);
+      r.asked += flat_code;
+    }
     r.free_bytes = f0;
     r.total_bytes = t0;
     r.card = dev.prop.name;
     r.resident_threads = threads;
     r.frame = need;
     r.per_thread = want;
+    // Said here and not by the guard: what helps depends on where the memory went (V1127).
+    if (host::paging_verdict(r.asked, f0, host::paging_allowed_by_env()) == host::PagingVerdict::kRefused) {
+      const double gb = 1073741824.0;
+      const double tracks = static_cast<double>(arena_half_ * 2);
+      std::printf("\nFATAL: %s asks %.3f GB of the device, and %.3f GB of %.2f GB are free on %s.\n"
+                  "       A nuclear reaction needs %zu bytes of stack a thread, and the card reserves them for all of\n"
+                  "       its %lld threads. The run is refused, because Windows would back what is missing with\n"
+                  "       system memory and the run would crawl.\n",
+                  r.what, double(r.asked) / gb, double(f0) / gb, double(t0) / gb, r.card, want, threads);
+      if (static_cast<double>(f0) + tracks > double(r.asked) + 0.1 * gb) {
+        std::printf("       A SMALLER BATCH HELPS: %d events hold %.2f GB of tracks. With no batch of your own\n"
+                    "       (SetBatchSize(0), the default) the program leaves this memory itself.\n",
+                    batch_, tracks / gb);
+      } else {
+        std::printf("       A smaller batch does not help here: only more free memory on this card, or another\n"
+                    "       card. A beam that makes no nuclear reaction runs.\n");
+      }
+      std::printf("       docs/RISK.md V239, V258, V1127.\n");
+      std::exit(2);
+    }
     host::refuse_if_paging(r);
   }
   const cudaError_t e = cudaDeviceSetLimit(cudaLimitStackSize, want);
@@ -1095,11 +1128,98 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     }
     memory_mark("before the track buffers");
     window_kept_ = 0;
+    // Before the batch is chosen, which counts on it.
+    // G4GPU_LIVE_PER_EVENT overrides the pool for any program, flag or no flag. It exists to
+    // answer one question - is this answer converged in the pool size - which cannot be
+    // asked of a program that has no such option, and which is exactly the question a
+    // result that moved when the pool changed demands.
+    if (const char* env = std::getenv("G4GPU_LIVE_PER_EVENT")) {
+      const double v = std::atof(env);
+      if (v >= 1.0) { live_per_event_ = v; }
+    }
     int first_slots = 128;  // the interaction pool as first built; fewer where the card is short of memory
     {
       size_t free_b = 0, total_b = 0;
       const cudaError_t mem_err = cudaMemGetInfo(&free_b, &total_b);
 
+      const auto largest = [&](const auto& fits) {
+        long long lo = 1024, hi = 4194304;
+        while (lo < hi) {
+          const long long mid = lo + (hi - lo + 1) / 2;
+          if (fits(mid)) { lo = mid; } else { hi = mid - 1; }
+        }
+        return lo;
+      };
+      const auto tracks_b = [&](long long b) {
+        return track_arena_half_bytes<real_t>(static_cast<long long>(b * live_per_event_)) * 2;
+      };
+      const auto leave_room = [&] {
+        // THE BATCH MUST NOT TAKE WHAT THE FIRST NUCLEAR REACTION NEEDS (P64, docs/RISK.md V1127). It raises the stack for every
+        // thread the card can hold, and where the tracks had taken that memory the run was refused there: a share of what is
+        // free knows neither the card's processors nor its other users. A card with room keeps its batch.
+        // A batch named by the caller is held to it as well: the raise reads what is free, but the code that CUDA loads after it
+        // asks nobody, and Windows would page it.
+        //
+        // What does not grow with the batch: the raise, the kernels' code, the pending queue, the interaction slots (2.29 MB
+        // with FTFP's workspace, measured; the pool comes later and its type is opaque here, V233), and 192 MB for
+        // Upload's small buffers, 0.10 GB on the Titan V from 0.4 to 2.4 million events, and what the driver rounds up.
+        // A scored voxel grid is a sum over the run and is allocated last.
+        std::size_t grid = 0;
+        for (const auto& v : scene.volumes) {
+          if (v.score_per_voxel) { grid = sizeof(double) * scene.pool.voxel_cells.size(); }
+        }
+        constexpr int kFewSlots = 32;
+        const auto beside_the_batch = [&](int slots) {
+          return StackRaiseBytes() + kStepCodeBytes + (std::size_t(192) << 20)
+                 + sizeof(had::PendingInteraction<real_t>) * static_cast<std::size_t>(kPendingCap + 2048)
+                 + static_cast<std::size_t>(slots) * 2350000u + grid;
+        };
+        // What does, without the tracks: the dispatch lists, the secondaries' buffer, two queues, scores, carried energy,
+        // the drop list and the primaries.
+        const auto beside_the_tracks = [&](long long b) {
+          const std::size_t live = static_cast<std::size_t>(b * live_per_event_);
+          const std::size_t waiting = live / max_secondaries_per_step(kSpeciesProton)
+                                      + live / (10 * max_secondaries_per_step(kSpeciesGamma));
+          return live * 4 * sizeof(int) + waiting * (sizeof(had::PendingInteraction<real_t>) + sizeof(int))
+                 + static_cast<std::size_t>(b) * (sizeof(double) * (n_scorers_ + 1) + sizeof(Primary<real_t>) + 1);
+        };
+        // Slots named by the caller are counted, not chosen.
+        int named = std::max(interaction_slots_request_, 0);
+        if (const char* env = std::getenv("G4GPU_INTERACTION_SLOTS")) { if (std::atoi(env) > 0) { named = std::atoi(env); } }
+        const int usual = named > 0 ? named : 128, least = named > 0 ? named : kFewSlots;
+        std::size_t need = beside_the_batch(usual);
+        const auto fits = [&](long long b) { return tracks_b(b) + beside_the_tracks(b) + need <= free_b; };
+        if (!fits(batch_)) {
+          const int by_share = batch_;
+          if (need + (std::size_t(512) << 20) > free_b) {
+            first_slots = least;  // 0.2 GB for the tracks, and reactions wait for a slot more often
+            need = beside_the_batch(first_slots);
+          }
+          if (fits(1024)) {
+            batch_ = std::min(by_share, static_cast<int>(largest(fits)));
+            std::printf("batch: %d events and not %d, because a nuclear reaction needs %.2f GB beside the tracks, "
+                        "%.2f GB of it device stack (docs/RISK.md V1127)\n",
+                        batch_, by_share, double(need) / 1073741824.0, double(StackRaiseBytes()) / 1073741824.0);
+          } else {
+            // The largest batch that leaves room for all but the stack, so that a beam without reactions runs.
+            first_slots = usual;
+            need = beside_the_batch(first_slots) - StackRaiseBytes();
+            if (!fits(batch_)) {
+              first_slots = least;
+              need = beside_the_batch(first_slots) - StackRaiseBytes();
+              batch_ = std::min(by_share, static_cast<int>(largest(fits)));
+            }
+            std::printf("batch: THIS CARD HAS NO ROOM FOR A NUCLEAR REACTION: %.2f GB are free and it needs %.2f GB, "
+                        "%.2f GB of it device stack for all %d processors. A beam that makes none runs; one that "
+                        "makes one is refused there. More free memory on this card, or another card, is the only "
+                        "help: a smaller batch is not (docs/RISK.md V1127)\n",
+                        double(free_b) / 1073741824.0,
+                        double(beside_the_batch(least) + tracks_b(1024) + beside_the_tracks(1024))
+                            / 1073741824.0,
+                        double(StackRaiseBytes()) / 1073741824.0, host::select_device().prop.multiProcessorCount);
+          }
+        }
+      };
       if (batch_ <= 0) {
         if (mem_err != cudaSuccess || free_b == 0) {
           // No way to ask: fall back to something that fits any card this runs on at all.
@@ -1116,70 +1236,8 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
               static_cast<double>(free_b + flat_b) * mem_fraction_ - static_cast<double>(kStepCodeBytes);
           const size_t budget =
               (share > static_cast<double>(flat_b)) ? static_cast<size_t>(share) - flat_b : 0;
-          const auto largest = [&](const auto& fits) {
-            long long lo = 1024, hi = 4194304;
-            while (lo < hi) {
-              const long long mid = lo + (hi - lo + 1) / 2;
-              if (fits(mid)) { lo = mid; } else { hi = mid - 1; }
-            }
-            return lo;
-          };
-          const auto tracks_b = [&](long long b) {
-            return track_arena_half_bytes<real_t>(static_cast<long long>(b * live_per_event_)) * 2;
-          };
           batch_ = static_cast<int>(largest([&](long long b) { return tracks_b(b) <= budget; }));
-          // AND NOT WHAT THE FIRST NUCLEAR REACTION NEEDS (P64, docs/RISK.md V1127). It raises the device stack for every
-          // thread the card can hold, and where the tracks had taken that memory the run was refused there: a share of what is
-          // free knows neither the card's processors nor its other users. A card with room keeps its batch.
-          //
-          // What does not grow with the batch: the raise, the kernels' code, the pending queue, the interaction slots (2.29 MB
-          // with FTFP's workspace, measured; the pool comes later and its type is opaque here, V233), and 192 MB for
-          // Upload's small buffers, 0.10 GB on the Titan V from 0.4 to 2.4 million events, and what the driver rounds up.
-          // A scored voxel grid is a sum over the run and is allocated last.
-          std::size_t grid = 0;
-          for (const auto& v : scene.volumes) {
-            if (v.score_per_voxel) { grid = sizeof(double) * scene.pool.voxel_cells.size(); }
-          }
-          constexpr int kFewSlots = 32;
-          const auto beside_the_batch = [&](int slots) {
-            return StackRaiseBytes() + kStepCodeBytes + (std::size_t(192) << 20)
-                   + sizeof(had::PendingInteraction<real_t>) * static_cast<std::size_t>(kPendingCap + 2048)
-                   + static_cast<std::size_t>(slots) * 2350000u + grid;
-          };
-          // What does, without the tracks: the dispatch lists, the secondaries' buffer, two queues, scores, carried energy,
-          // the drop list and the primaries.
-          const auto beside_the_tracks = [&](long long b) {
-            const std::size_t live = static_cast<std::size_t>(b * live_per_event_);
-            const std::size_t waiting = live / max_secondaries_per_step(kSpeciesProton)
-                                        + live / (10 * max_secondaries_per_step(kSpeciesGamma));
-            return live * 4 * sizeof(int) + waiting * (sizeof(had::PendingInteraction<real_t>) + sizeof(int))
-                   + static_cast<std::size_t>(b) * (sizeof(double) * (n_scorers_ + 1) + sizeof(Primary<real_t>) + 1);
-          };
-          std::size_t need = beside_the_batch(128);
-          const auto fits = [&](long long b) { return tracks_b(b) + beside_the_tracks(b) + need <= free_b; };
-          if (!fits(batch_)) {
-            const int by_share = batch_;
-            if (interaction_slots_request_ <= 0 && need + (std::size_t(512) << 20) > free_b) {
-              first_slots = kFewSlots;  // 0.2 GB for the tracks, and reactions wait for a slot more often
-              need = beside_the_batch(first_slots);
-            }
-            if (fits(1024)) {
-              batch_ = static_cast<int>(largest(fits));
-              std::printf("batch: %d events and not %d, because a nuclear reaction needs %.2f GB beside the tracks, "
-                          "%.2f GB of it device stack (docs/RISK.md V1127)\n",
-                          batch_, by_share, double(need) / 1073741824.0, double(StackRaiseBytes()) / 1073741824.0);
-            } else {
-              first_slots = 128;
-              std::printf("batch: THIS CARD HAS NO ROOM FOR A NUCLEAR REACTION: %.2f GB are free and it needs %.2f GB, "
-                          "%.2f GB of it device stack for all %d processors. A beam that makes none runs; one that "
-                          "makes one is refused there. More free memory on this card, or another card, is the only "
-                          "help: a smaller batch is not (docs/RISK.md V1127)\n",
-                          double(free_b) / 1073741824.0,
-                          double(beside_the_batch(kFewSlots) + tracks_b(1024) + beside_the_tracks(1024))
-                              / 1073741824.0,
-                          double(StackRaiseBytes()) / 1073741824.0, host::select_device().prop.multiProcessorCount);
-            }
-          }
+          leave_room();
           std::printf("batch: %d events (auto) - %.2f GB of track buffers, %.0f%% of %.2f GB "
                       "free\n",
                       batch_,
@@ -1226,6 +1284,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
                       double(free_b) / 1073741824.0, double(safe) / 1073741824.0, lo);
           std::exit(2);
         }
+        if (mem_err == cudaSuccess && free_b > 0) { leave_room(); }
       }
     }
 
@@ -1243,14 +1302,6 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     //
     // A pool has no shape to get wrong, so there is nothing here to seed it with.
     {
-      // G4GPU_LIVE_PER_EVENT overrides the pool for any program, flag or no flag. It exists to
-      // answer one question - is this answer converged in the pool size - which cannot be
-      // asked of a program that has no such option, and which is exactly the question a
-      // result that moved when the pool changed demands.
-      if (const char* env = std::getenv("G4GPU_LIVE_PER_EVENT")) {
-        const double v = std::atof(env);
-        if (v >= 1.0) { live_per_event_ = v; }
-      }
       pool_ = static_cast<long long>(batch_ * live_per_event_);
       // A capacity is an int the whole way down. The automatic sizer cannot ask for more than
       // this - it bisects to at most 4194304 events - but a caller who sets both a batch and a

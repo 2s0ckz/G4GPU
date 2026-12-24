@@ -19,9 +19,10 @@ cd "$(dirname "$0")/.." || exit 2
 export HT_TREE=$PWD HT_OUT=$PWD/out/host_tests HT_ROOT=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
 J=4; export HT_NVCC=
 while :; do case "$1" in -j) J=$2; shift 2;; -nvcc) HT_NVCC=1; shift;; *) break;; esac; done
+export HT_RES=$HT_OUT/result${HT_NVCC:+_nvcc}.txt  # the two kinds may run side by side
 mkdir -p "$HT_OUT"
 [ "$HT_ROOT" -ef "$HT_TREE" ] || (cd "$HT_ROOT/ref/oracle" && for f in *; do [ "$f" = run.bat ] || cp -ru "$f" "$HT_TREE/ref/oracle/"; done)
-: > "$HT_OUT/result.txt"
+: > "$HT_RES"
 cat > "$HT_OUT/shim.h" <<'H'
 #include <cmath>
 #include "cuda_runtime.h"
@@ -41,21 +42,21 @@ one() {
     { echo "@echo off"; echo "set VSCMD_SKIP_SENDTELEMETRY=1"; echo "call \"$w\\setupenv.bat\" >nul"; echo "cd /d \"$o\""
       echo "nvcc -std=c++17 -O2 -arch=sm_70 -ptx -I \"$w\\src\" -I \"$w\\src\\g4\" -o $t.ptx \"$w\\tests\\$t.cu\""; } | sed 's/$/\r/' > "$HT_OUT/$t.nvcc.bat"
     cmd //c "$o\\$t.nvcc.bat" > "$HT_OUT/$t.nvcc.log" 2>&1; rc=$?; rm -f "$HT_OUT/$t.ptx"
-    echo "$t $rc" >> "$HT_OUT/result.txt"
+    echo "$t $rc" >> "$HT_RES"
     [ $rc = 0 ] || echo "$t does not compile with nvcc: $(grep -m1 -a error "$HT_OUT/$t.nvcc.log" | cut -c1-200)"; return
   fi
   { echo "@echo off"; echo "set VSCMD_SKIP_SENDTELEMETRY=1"; echo "call \"$w\\setupenv.bat\" >nul"
     echo "cl /nologo /std:c++17 /O2 /EHsc /bigobj /TP /FI\"$o\\shim.h\" /I\"$w\\src\" /I\"$w\\src\\g4\" /I\"%CUDA_PATH%\\include\" /Fo\"$o\\$t.obj\" /Fe\"$o\\$t.exe\" \"$w\\tests\\$t.cu\" /link /LIBPATH:\"%CUDA_PATH%\\lib\\x64\" cudart_static.lib"; } | sed 's/$/\r/' > "$HT_OUT/$t.bat"
   rm -f "$HT_OUT/$t.exe"; cmd //c "$o\\$t.bat" > "$HT_OUT/$t.build.log" 2>&1
-  if [ ! -e "$HT_OUT/$t.exe" ]; then echo "$t BUILD" >> "$HT_OUT/result.txt"; echo "$t does not build: $(grep -m1 -a error "$HT_OUT/$t.build.log" | cut -c1-200)"; return; fi
+  if [ ! -e "$HT_OUT/$t.exe" ]; then echo "$t BUILD" >> "$HT_RES"; echo "$t does not build: $(grep -m1 -a error "$HT_OUT/$t.build.log" | cut -c1-200)"; return; fi
   rm -f "$HT_OUT/$t.obj"
   "$HT_OUT/$t.exe" > "$HT_OUT/$t.log" 2>&1; rc=$?
-  echo "$t $rc" >> "$HT_OUT/result.txt"
+  echo "$t $rc" >> "$HT_RES"
   [ $rc = 0 ] || echo "$t exit $rc: $(grep -m1 -a FAIL "$HT_OUT/$t.log" | cut -c1-200)"
 }
 export -f one
 L=$*; [ -n "$L" ] || L=$(tr -d '\r' < build_all.bat | sed -n 's/^set TESTS=\(test_.*\)/\1/p' | tr ' ' '\n' | grep '^test_' | grep -vx "$([ -n "$HT_NVCC" ] || echo 'test_decay\|test_rng_layout')")
 printf '%s\n' $L | xargs -P "$J" -I{} bash -c 'one {}'
-n=$(printf '%s\n' $L | wc -l); p=$(grep -c ' 0$' "$HT_OUT/result.txt")
+n=$(printf '%s\n' $L | wc -l); p=$(grep -c ' 0$' "$HT_RES")
 echo "$p of $n tests $([ -n "$HT_NVCC" ] && echo compile with nvcc || echo pass) ($(git log -1 --format=%h)$(git diff --quiet HEAD -- src tests || echo ' with changes'))"
 [ "$p" = "$n" ]

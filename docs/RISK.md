@@ -25070,8 +25070,8 @@ paged and no dose was wrong. A block that takes memory first imitates the smalle
 | 8 GB | refused | refused | runs | 1,386,000 instead of 1,576,320 |
 | 6 GB | refused | refused | runs | 458,272 instead of 1,008,680 |
 | 5 GB | not run | refused | runs | 94,208 instead of 724,864 |
-| 4 GB | refused | refused | refused, and said at the start | |
-| 3 GB | not run | refused at the interaction pool | the same, and said at the start | |
+| 4 GB | refused | refused | protons refused, said at the start; photons of 6 MeV run | 441,048, as before |
+| 3 GB | not run | photons refused too | protons refused, said at the start; photons run | 57,104 instead of 157,232 |
 
 The columns before are photons of 6 MeV, which run down to 4 GB, and then protons of 200 MeV. "Now" is one process each with protons
 of 200 MeV, neutrons of 14 MeV, photons of 30 MeV and of 6 MeV: neutrons and photons have the same dose to ten digits on every
@@ -25082,8 +25082,17 @@ card at run time, the kernels' code (V1006), 128 interaction slots, the queues, 
 0.5 GB for the tracks it starts with 32 slots. A card with room keeps its batch and with it its digits.
 
 **What no batch can cure**: the stack alone is 28,672 B a thread, 4.4 GB on the Titan V. With 4 GB free the run says at its start that
-a beam without reactions runs and one with them will be refused. At 3 GB the tables, the slots and the smaller stack of the
-stepping kernels already fill the card; only a smaller frame of the interaction kernels would help.
+a beam without reactions runs and one with them will be refused, and the batch leaves room for all but the stack, so that photons of 6 MeV
+run with 3 GB as well. Only a smaller frame of the interaction kernels would help the others. The refusal itself says whether a smaller
+batch helps, and its numbers.
+
+**Nothing of a run may lie in system memory**, so three more ways to the same place are closed. A batch named by the caller was held only to
+the 55%: 1,500,000 events with 8 GB free ran with the right doses and left 0 MB. It is held to the same rule now, 1,386,000, says so, and
+leaves 194 MB. Interaction slots named by the caller were in no account; they are counted. `G4GPU_LIVE_PER_EVENT` was read after the batch was
+chosen, so a value of 8 took twice the share; it is read before. And the guard of the raise read the free memory, while CUDA loads each kernel's
+code after it and asks nobody: where less than that code (V1006) would be left, the raise loads it first, half a second once, and
+then decides. In one run it refused so, 1.938 GB with the pools' code against 1.887 free. Windows' own counter of shared card memory stayed at
+its idle value in every run, the one with 0 MB included, so nothing was seen to page before either; it was not excluded.
 
 **A real small card is not this**: its stack goes with its own processors. CALCULATED, not run: an RTX 3070 (70,656 threads) needs 0.81 GB for the
 raise and keeps the batch of its share. All runs here: engine of Nov 24 (74e5850) with this block in its host source; the joined source

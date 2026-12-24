@@ -1,13 +1,13 @@
 // The oracle of the Binary cascade of nucleons and pions: whole calls of G4BinaryCascade::ApplyYourself of a running Geant4 on a
 // prescribed random sequence.
 //
-//   run.bat <install> <build>/Release/bic_calls.exe <directory> [times 8,000 calls]
+//   run.bat <install> <build>/Release/bic_calls.exe <directory> [times 14,000 calls]
 //
 //   bic_calls_cases.csv      projectile (PDG code), target, energy, the seed, how many random numbers the call took, whether
 //                            the primary went on unchanged, and how many secondaries it made
 //   bic_calls_products.csv   every secondary, in its order
 //
-// Protons, neutrons and charged pions of 15 to 1,500 MeV, where QBBC gives them to this model, on H to Pb. Nucleons below 45 MeV
+// 8,000 calls of protons, neutrons and charged pions of 15 to 1,500 MeV, where QBBC gives them to this model, on H to Pb, and 6,000 below 15 MeV, neutrons from 0.025 eV. Nucleons below 45 MeV
 // go to the precompound model in one step; hydrogen has a loop of its own (Propagate1H1).
 #include <algorithm>
 #include <cmath>
@@ -120,12 +120,19 @@ int main(int argc, char** argv) {
   auto* tape = new Tape;
   auto* own = G4Random::getTheEngine();
   long products = 0, most = 0, most_draws = 0, alive = 0;
-  const int n_cases = 8000 * scale;
+  const Nuclide slow[] = {{3, 6}, {5, 10}, {5, 11}, {7, 14}, {8, 17}, {15, 31}, {17, 35}, {20, 44}};
+  const int n_fast = 8000 * scale, n_cases = n_fast + 6000 * scale;
   for (int i = 0; i < n_cases; ++i) {
-    auto* beam_particle = G4ParticleTable::GetParticleTable()->FindParticle(beams[pick(4)]);
+    // Below 15 MeV after the others: neutrons half of the time, from 0.025 eV; some on the nuclides that react with slow ones.
+    const bool low = i >= n_fast;
+    auto* beam_particle = G4ParticleTable::GetParticleTable()->FindParticle(beams[low && in.flat() < 0.33 ? 1 : pick(4)]);
     // Two thirds on the nuclides of tissue and shielding plastics.
-    const Nuclide t = in.flat() < 0.67 ? target[pick(8)] : target[pick(14)];
-    const double e = 15.0 * std::pow(100.0, in.flat());
+    const Nuclide t = low && in.flat() < 0.2 ? slow[pick(8)] : in.flat() < 0.67 ? target[pick(8)] : target[pick(14)];
+    const bool neutron = beam_particle->GetPDGEncoding() == 2112;
+    double e = !low ? 15.0 * std::pow(100.0, in.flat())
+                     : neutron && in.flat() < 0.25 ? 2.5e-8 * std::pow(4e7, in.flat()) : (neutron ? 1.0 : 0.1) * std::pow(neutron ? 15.0 : 150.0, in.flat());
+    // G4PARTICLEXS has no reaction of a proton on He4 below 7.3 MeV. Asked for one all the same, Geant4 gives a Li5 lighter than its ground state.
+    if (beam_particle->GetPDGEncoding() == 2212 && t.a == 4 && e < 7.33) { e += 7.33; }
     const std::uint64_t seed = 1000003ull * std::uint64_t(i + 1) + 5;
     G4Random::setTheEngine(own);
     G4DynamicParticle beam(beam_particle, G4ThreeVector(0, 0, 1), e * MeV);
@@ -159,6 +166,7 @@ int main(int argc, char** argv) {
   }
   std::fclose(c);
   std::fclose(p);
+  G4Random::setTheEngine(own);
   std::printf("DUMP cases %d, unchanged %ld, products %ld, most in one %ld, most random numbers %ld\n", n_cases,
               alive, products, most, most_draws);
   return 0;
