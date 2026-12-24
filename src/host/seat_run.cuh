@@ -133,6 +133,7 @@ std::shared_ptr<seats::Service> serve_seats(SeatEngine<real_t, StepHook> e, cons
 
 // The stock engine's, in a unit of its own (host/transport_run_seats.cu).
 #ifndef G4GPU_SEATS_UNIT
+extern template class SeatTable<double, StepTap<double>>;
 extern template class SeatRun<double, StepTap<double>>;
 extern template std::shared_ptr<seats::Service> serve_seats<double, StepTap<double>>(
     SeatEngine<double, StepTap<double>>, const seats::Config&);
