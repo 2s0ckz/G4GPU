@@ -280,10 +280,7 @@ static void test_ranges(const std::string& dir, const data::Material<real_t>* ma
         if (std::fabs(a) > std::fabs(wd)) { wd = a; ed = gd.e[j]; }
         if (std::fabs(b) > std::fabs(wr)) { wr = b; er = gd.e[j]; }
       }
-      // GenericIon's is 9e-6 at a few keV and the alpha's in air 4e-8 at the MeV: not traced.
-      const double tol = (s == static_cast<int>(em::HadronSpecies::kGenericIon)) ? 1e-5
-                         : (s == static_cast<int>(em::HadronSpecies::kAlpha))    ? 1e-7
-                                                                                 : 1e-8;
+      const double tol = 1e-8;
       const bool ok = count && std::fabs(wd) < tol && std::fabs(wr) < tol;
       if (!ok) { ++fails; }
       std::printf("%s %-19s %-5s dE/dx %+.1e at %.4g MeV, range %+.1e at %.4g MeV\n",

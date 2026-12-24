@@ -22972,7 +22972,7 @@ error falling exactly as 1/e.
 | | dE/dx at the first node above | range at 100 MeV | after the join, dE/dx and range |
 |---|--:|--:|--:|
 | alpha, water | +1.1% | -0.22% | 7e-10 |
-| GenericIon, water | -1.6% | +0.09% | 9e-6 (at a few keV; not traced) |
+| GenericIon, water | -1.6% | +0.09% | 9e-6 (at a few keV; V1046), then 7e-10 |
 | proton, water (d, t, sigma+ read it) | +0.14% | -0.008% | 6e-10 |
 | mu-, bone | +0.6% | -0.004% | 5e-9 |
 
@@ -23058,6 +23058,15 @@ Still wider than the error, or not explained, largest first. Nothing below was c
 | `compare_depth.ps1`: R80, plateau, falloff width | 0.5 mm, 1%, 0.15 mm | 0.063 mm, 0.10%, 0.036 mm | a guard; the figures are those build_all.bat records |
 
 The Bertini, FTF and strange-particle tests compare to 1e-9 or in standard errors and are not listed.
+
+### V1046: `G4BraggIonModel` has its own helium mass, 3.727417 GeV, and the port used the alpha's, 3.727379 - 9e-6 of GenericIon's dE/dx, explained away in a comment (P52)
+
+What V1043 left. The model scales an ion that is not an alpha by `rateMassHe2p = HeMass/proton_mass_c2` and
+reads its effective charge at `massFactor*E`, both with `HeMass(3.727417*CLHEP::GeV)`; the alpha's PDG mass is
+3.727379. The port had the second in both, and its comment put the 1e-5 that `test_bragg` saw down to the
+ASTAR and PSTAR tabulations, with a limit of 5e-5 for it. After: all 40 dE/dx and range tables within 4e-9 of
+Geant4's nodes (the alpha's 4e-8 in air was this too), one limit of 1e-8; `test_bragg` 1e-6 in every row.
+With the alpha's mass back both tests fail. No dose can show it.
 
 ### V922: the e+- Urban transport length is now read from Geant4's own table form; the old 240-bin table was up to 2.5% (water) and 25% (e+ in lead) off just above 10 MeV
 

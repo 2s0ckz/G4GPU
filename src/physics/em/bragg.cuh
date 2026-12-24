@@ -149,16 +149,22 @@ __host__ __device__ inline real_t bragg_dedx(const data::Material<real_t>& m,
 
 // ------------------------------------------------------------------ ions (BraggIon)
 
+/// The model's own helium mass, `HeMass(3.727417*CLHEP::GeV)` - NOT the alpha's, which is 3727.379.
+/// The port had the alpha's until P52: 1e-5 in the scaled energy of every ion that is not an alpha,
+/// and 9e-6 in GenericIon's dE/dx (docs/RISK.md V1046).
+template <typename real_t> __host__ __device__ constexpr real_t bragg_ion_he_mass() {
+  return real_t(3727.417);
+}
 /// massFactor = 1000 * amu_c2 / HeMass, from the G4BraggIonModel constructor.
 template <typename real_t> __host__ __device__ inline real_t bragg_ion_mass_factor() {
   constexpr real_t kAmu = units::amu_c2<real_t>();
-  constexpr real_t kHeMass = real_t(3727.379);
+  constexpr real_t kHeMass = bragg_ion_he_mass<real_t>();
   return real_t(1000) * kAmu / kHeMass;
 }
 /// rateMassHe2p = HeMass / proton_mass_c2.
 template <typename real_t> __host__ __device__ inline real_t rate_mass_he2p() {
   constexpr real_t kProtonMass = units::proton_mass_c2<real_t>();
-  constexpr real_t kHeMass = real_t(3727.379);
+  constexpr real_t kHeMass = bragg_ion_he_mass<real_t>();
   return kHeMass / kProtonMass;
 }
 
@@ -222,13 +228,9 @@ __host__ __device__ inline real_t ziegler_ion_stopping_power(int z, real_t t_he)
 /// Two branches. One of the 74 NIST materials gets the tabulated ASTAR stopping power;
 /// anything else gets the per-element Ziegler helium fit.
 ///
-/// Geant4 arrives at a non-alpha's answer by a different route - `HeDEDX` reads the *proton*
-/// PSTAR table at the ion's own energy, with no scaling at all - and the two agree to about
-/// one part in a hundred thousand on every point in ref/oracle/bragg.csv. That is not luck:
-/// at these energies the ASTAR and PSTAR tabulations differ by exactly the effective charge
-/// squared, which is the factor being divided out. tests/test_bragg.cu asserts the alpha path
-/// to a part in a million and the non-alpha path to five in a hundred thousand, separately,
-/// so that the looser of the two claims cannot hide behind the tighter one.
+/// A non-alpha agrees with ref/oracle/bragg.csv to the file's digits, as an alpha does. It was 1e-5 off
+/// until P52, and a paragraph here explained that by the ASTAR and PSTAR tabulations; it was the helium
+/// mass (`bragg_ion_he_mass`).
 ///
 /// G4BraggIonModel has a third branch - HasMaterialForHe, its own eleven-compound list - which
 /// is not here. Every compound in it is also a NIST material, so branch 1 takes those; a
