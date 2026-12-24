@@ -53,18 +53,10 @@
 //   G4VEmProcess, CoulombScat                 seven nodes a decade from 100 MeV, LINEAR (fEmIncreasing;
 //                                             P52, docs/RISK.md V1061)
 //
-// THE ONE THING NOT CARRIED, AND WHY IT IS THE SAME DISTRIBUTION. Geant4 caches `preStepLambda`
-// and `mfpKinEnergy` across a track's steps and recomputes them only when the energy leaves the
-// window the cache was made for. Every value the cache can hold is a MAJORANT of the rate over
-// the step it is used for, and thinning against any majorant samples the same process - the
-// cache decides how many candidate points are thrown away, not how many survive. So the majorant
-// here is computed afresh each step, as Geant4 computes it on the first step of a track and after
-// every interaction (`mfpKinEnergy = DBL_MAX`), and the interaction length is redrawn each step
-// as every other discrete length in this transport is (`TrackState::ngp_left`'s note: exact for a
-// process that charges a step at the length it was drawn with, which this one does). The cases
-// in which Geant4's own scheme is not exact - a step whose energy falls below the majorant's
-// energy, lambdaFactor*E, inside one step - are the cases this one is not exact in either; the
-// step function's dRoverRange of 0.2 is what keeps them rare on both sides.
+// THE ENERGY OF THE MAJORANT TRAVELS WITH THE TRACK (docs/RISK.md V1065). Geant4 keeps `preStepLambda` and `mfpKinEnergy`
+// from step to step and takes new ones when the energy leaves the window they were made for. While the value is a majorant
+// of the rate over the step, thinning samples the same process whichever it is. Where a step loses more than the window the
+// rate is the majorant's, and then it matters which one it is. The interaction length is redrawn each step, which is exact.
 #pragma once
 #include <cfloat>
 #include <cmath>
@@ -94,9 +86,6 @@ constexpr int kLepLamMaxNodes = 96;
 template <typename real_t> __host__ __device__ constexpr real_t kLambdaFactor() {
   return real_t(0.8);
 }
-
-/// `G4CrossSectionType`, the four the e+- processes can end up with.
-enum class LepXsType : int { kIncreasing = 0, kOnePeak = 1, kTwoPeaks = 2, kDecreasing = 3 };
 
 /// One `G4PhysicsLogVector`, on the device. `LogVecHost` is the host builder of the same object.
 template <typename real_t>
@@ -139,6 +128,65 @@ struct LepTwoPeaks {
   real_t e1peak, e1deep, e2peak, e2deep, e3peak;
 };
 
+/// `G4CrossSectionType` and `G4HadXSType` in one: the two enumerate the same five shapes.
+enum class XsShape : int { kNone = 0, kIncreasing, kDecreasing, kOnePeak, kTwoPeaks };
+
+/// THE INTEGRAL APPROACH'S CHOICE OF ENERGY: `G4VEnergyLossProcess::ComputeLambdaForScaledEnergy`,
+/// `G4VEmProcess::ComputeIntegralLambda` and `G4HadronicProcess::UpdateCrossSectionAndMFP`, which
+/// are one function written three times. Returns the energy `preStepLambda` belongs to and leaves it
+/// in @p cached - Geant4's `mfpKinEnergy`, where <= 0 stands for its DBL_MAX ("none").
+///
+/// @param e        the (scaled) kinetic energy at the start of the step
+/// @param epeak    kOnePeak's peak, DBL_MAX where the material has none
+/// @param pk       kTwoPeaks' structure
+/// @param decreasing_floor  `minKinEnergy` of G4HadronicProcess's fHadDecreasing; 0 for a
+///                 G4VEmProcess, whose fEmDecreasing has none
+template <typename real_t>
+__host__ __device__ inline real_t integral_energy(XsShape shape, real_t epeak,
+                                                  const LepTwoPeaks<real_t>& pk, real_t e,
+                                                  real_t decreasing_floor, real_t& cached) {
+  const real_t lf = kLambdaFactor<real_t>();
+  const real_t inv = real_t(1) / lf;
+  const bool none = !(cached > real_t(0));
+  // "e*invLambdaFactor < mfpKinEnergy" and "e < mfpKinEnergy", with none = DBL_MAX.
+  const bool far_below = none || (e * inv < cached);
+  const bool below = none || (e < cached);
+  if (shape == XsShape::kIncreasing) {
+    if (far_below) { cached = e; }
+    return cached;
+  }
+  if (shape == XsShape::kDecreasing) {
+    if (none || (below && cached > decreasing_floor)) { cached = fmax(e * lf, decreasing_floor); }
+    return cached;
+  }
+  if (shape == XsShape::kOnePeak) {
+    if (e <= epeak) {
+      if (far_below) { cached = e; }
+    } else if (below) {
+      cached = fmax(epeak, e * lf);
+    }
+    return cached;
+  }
+  if (shape == XsShape::kTwoPeaks) {
+    const bool at_or_below = none || (e <= cached);
+    if (e <= pk.e1peak) {
+      if (far_below) { cached = e; }
+    } else if (e <= pk.e1deep) {
+      if (at_or_below || cached >= pk.e1deep) { cached = fmax(pk.e1peak, e * lf); }
+    } else if (e <= pk.e2peak) {
+      if (far_below) { cached = e; }
+    } else if (e <= pk.e2deep) {
+      if (at_or_below || cached >= pk.e2deep) { cached = fmax(pk.e2peak, e * lf); }
+    } else if (e <= pk.e3peak) {
+      if (far_below) { cached = e; }
+    } else if (at_or_below) {
+      cached = fmax(pk.e3peak, e * lf);
+    }
+    return cached;
+  }
+  return e;  // no integral approach: the cross section at the step's own energy, nothing carried
+}
+
 /// eIoni, eBrem and CoulombScat of e- [0] and e+ [1], per material, and their cross-section types.
 template <typename real_t>
 struct LeptonLambdaTables {
@@ -146,8 +194,8 @@ struct LeptonLambdaTables {
   LepLamVec<real_t> ioni[2][data::kMaxMaterials];
   LepLamVec<real_t> brem[2][data::kMaxMaterials];
   LepLamVec<real_t> coul[2][data::kMaxMaterials];
-  LepXsType ioni_type[2];
-  LepXsType brem_type[2];
+  XsShape ioni_type[2];
+  XsShape brem_type[2];
   real_t ioni_epeak[2][data::kMaxMaterials];  ///< `theEnergyOfCrossSectionMax`, DBL_MAX: none
   real_t brem_epeak[2][data::kMaxMaterials];  ///< the same, when eBrem fell back to one peak
   LepTwoPeaks<real_t> brem_peaks[2][data::kMaxMaterials];
@@ -158,36 +206,22 @@ struct LeptonLambdaTables {
     return vec.value(e, log(e));
   }
 
-  /// `ComputeLambdaForScaledEnergy` with `mfpKinEnergy = DBL_MAX` - the majorant of a fresh
-  /// step (see the header's note on the cache). `loge` is `preStepLogScaledEnergy`.
-  __host__ __device__ static real_t majorant(const LepLamVec<real_t>& vec, LepXsType type,
-                                             real_t epeak, const LepTwoPeaks<real_t>& pk,
-                                             real_t e, real_t loge) {
-    const real_t lf = kLambdaFactor<real_t>();
-    if (type == LepXsType::kIncreasing) { return vec.value(e, loge); }
-    if (type == LepXsType::kOnePeak) {
-      if (e <= epeak) { return vec.value(e, loge); }
-      return lam(vec, fmax(epeak, e * lf));
-    }
-    // kTwoPeaks
-    if (e <= pk.e1peak) { return vec.value(e, loge); }
-    if (e <= pk.e1deep) { return lam(vec, fmax(pk.e1peak, e * lf)); }
-    if (e <= pk.e2peak) { return vec.value(e, loge); }
-    if (e <= pk.e2deep) { return lam(vec, fmax(pk.e2peak, e * lf)); }
-    if (e <= pk.e3peak) { return vec.value(e, loge); }
-    return lam(vec, fmax(pk.e3peak, e * lf));
+  /// `preStepLambda`, 1/mm: the table at the energy `ComputeLambdaForScaledEnergy` picks. @p cached is that energy, the
+  /// one of the step before on entry, <= 0 for none.
+  __host__ __device__ real_t ioni_majorant(int mat, bool pos, real_t e, real_t& cached) const {
+    const int p = pos ? 1 : 0;
+    return lam(ioni[p][mat], integral_energy(ioni_type[p], ioni_epeak[p][mat], brem_peaks[p][mat], e, real_t(0), cached));
+  }
+  __host__ __device__ real_t brem_majorant(int mat, bool pos, real_t e, real_t& cached) const {
+    const int p = pos ? 1 : 0;
+    return lam(brem[p][mat], integral_energy(brem_type[p], brem_epeak[p][mat], brem_peaks[p][mat], e, real_t(0), cached));
+  }
+  __host__ __device__ real_t coul_majorant(int mat, bool pos, real_t e, real_t& cached) const {
+    return lam(coul[pos ? 1 : 0][mat],
+               integral_energy(XsShape::kIncreasing, real_t(0), LepTwoPeaks<real_t>{}, e, real_t(0), cached));
   }
 
-  __host__ __device__ real_t ioni_majorant(int mat, bool pos, real_t e, real_t loge) const {
-    const int p = pos ? 1 : 0;
-    return majorant(ioni[p][mat], ioni_type[p], ioni_epeak[p][mat], brem_peaks[p][mat], e, loge);
-  }
-  __host__ __device__ real_t brem_majorant(int mat, bool pos, real_t e, real_t loge) const {
-    const int p = pos ? 1 : 0;
-    return majorant(brem[p][mat], brem_type[p], brem_epeak[p][mat], brem_peaks[p][mat], e, loge);
-  }
-  /// CoulombScat: the table at the energy itself, before the step (`fEmIncreasing`, and it does rise
-  /// with energy) and after it. Both only from the model's activation limit, 100 MeV, up - the caller's.
+  /// CoulombScat after the step. This and `coul_majorant` only from the model's activation limit, 100 MeV, up - the caller's.
   __host__ __device__ real_t coul_at(int mat, bool pos, real_t e) const {
     return lam(coul[pos ? 1 : 0][mat], e);
   }
@@ -201,11 +235,12 @@ struct LeptonLambdaTables {
 };
 
 /// G4eplusAnnihilation, `fEmDecreasing` and no table: `ComputeIntegralLambda`'s
-/// `preStepLambda = GetCurrentLambda(e*lambdaFactor)` - the model, through `ComputeCurrentLambda`.
+/// `preStepLambda = GetCurrentLambda(e*lambdaFactor)` - the model, through `ComputeCurrentLambda` - taken anew
+/// when the energy falls below that one.
 template <typename real_t>
 __host__ __device__ inline real_t annihilation_majorant(const data::Material<real_t>& m,
-                                                        real_t e) {
-  return annihilation_xs(m, e * kLambdaFactor<real_t>());
+                                                        real_t e, real_t& cached) {
+  return annihilation_xs(m, integral_energy(XsShape::kDecreasing, real_t(0), LepTwoPeaks<real_t>{}, e, real_t(0), cached));
 }
 
 /// The rejection itself: `preStepLambda*G4UniformRand() >= lx` means NO interaction.
@@ -414,16 +449,16 @@ __host__ inline bool build_lepton_lambda_tables(const data::Material<real_t>* ma
     }
     // eIoni: fEmOnePeak (G4VEnergyLossProcess's default), and fEmIncreasing if no couple peaks.
     out.ioni_type[p] = find_cross_section_max<real_t>(out.ioni[p], n, out.ioni_epeak[p])
-                           ? LepXsType::kOnePeak
-                           : LepXsType::kIncreasing;
+                           ? XsShape::kOnePeak
+                           : XsShape::kIncreasing;
     // eBrem: fEmTwoPeaks; SetLambdaTable falls back to one peak, then to increasing.
     if (fill_peaks_structure<real_t>(out.brem[p], n, out.brem_peaks[p])) {
-      out.brem_type[p] = LepXsType::kTwoPeaks;
+      out.brem_type[p] = XsShape::kTwoPeaks;
       for (int m = 0; m < n; ++m) { out.brem_epeak[p][m] = static_cast<real_t>(DBL_MAX); }
     } else {
       out.brem_type[p] = find_cross_section_max<real_t>(out.brem[p], n, out.brem_epeak[p])
-                             ? LepXsType::kOnePeak
-                             : LepXsType::kIncreasing;
+                             ? XsShape::kOnePeak
+                             : XsShape::kIncreasing;
     }
   }
   return true;

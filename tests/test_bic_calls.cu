@@ -100,6 +100,7 @@ struct Case {
 };
 struct Product {
   int z = 0, a = 0, pdg = 0;
+  double time = 0.0;  // ns after the reaction, G4HadSecondary::GetTime
   deex::LorentzVector lv;
 };
 
@@ -194,6 +195,7 @@ int main(int argc, char** argv) {
     p.a = i(r[2]);
     p.pdg = i(r[3]);
     p.lv = deex::LorentzVector(d(r[4]), d(r[5]), d(r[6]), d(r[7]));
+    if (r.size() > 8) { p.time = std::fmax(0.0, d(r[8])); } else { p.time = -1.0; }
     want.push_back(p);
   }
   int first = 0;
@@ -240,6 +242,7 @@ int main(int argc, char** argv) {
   long other = 0, refused = 0, products = 0, rounded = 0, touchy = 0, precompound = 0, hydrogen = 0, cascade = 0, alive_calls = 0;
   long by[4][2] = {};
   double worst = 0.0;
+  long late = 0, wrong_time = 0;
   for (std::size_t k = 0; k < cases.size(); ++k) {
     Case c = cases[k];
     SplitMixRng rng;
@@ -295,6 +298,11 @@ int main(int argc, char** argv) {
       c = cases[k];
     }
     const double own_off = off;
+    for (int j = 0; good && j < c.n; ++j) {
+      const double t = want[c.first + j].time;
+      late += t > 1e-4;
+      wrong_time += std::fabs(fs.secondaries[j].time - t) > 1e-6;
+    }
     if (good) {  // how many of Geant4's own events hang on the last digit: the measure of what `rounded` may be
       for (const double e : {1.0 + 2.3e-16, 1.0 - 2.3e-16}) {
         c.ekin = cases[k].ekin * e;
@@ -330,6 +338,8 @@ int main(int argc, char** argv) {
   // As many as one last digit changes, and four sigma: the compilers' arithmetic is no worse than that.
   check(rounded <= 0.5 * touchy + 4 * std::sqrt(0.5 * touchy + 1), "no more differ than one last digit moves", num("calls", double(rounded)));
   check(worst < 1e-9, "momentum and energy, of the event's largest", num("worst", worst));
+  // How long the levels lived before the photon and the nucleus left (docs/RISK.md V954); a file without times is an old one: ref/oracle/run.bat.
+  check(late > 1000 && wrong_time == 0, "when each is born, to 1e-6 ns", num("later than 0.1 ps", double(late)) + num("; not Geant4's", double(wrong_time)));
   check(refused == 0, "nothing refused", num("refused", double(refused)));
   check(cascade > 5000 && precompound > 500 && hydrogen > 300, "every road is taken", "");
   std::printf("%s\n", fails == 0 ? "PASS" : "FAIL");

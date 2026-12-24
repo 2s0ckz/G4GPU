@@ -113,7 +113,7 @@ int main(int argc, char** argv) {
   std::FILE* c = Open(dir, "bic_calls_cases.csv");
   std::FILE* p = Open(dir, "bic_calls_products.csv");
   std::fprintf(c, "case,projectile,ekin,tz,ta,seed,n_uniforms,alive,n_products\n");
-  std::fprintf(p, "case,Z,A,pdg,px,py,pz,e\n");
+  std::fprintf(p, "case,Z,A,pdg,px,py,pz,e,time_ns\n");
   Tape in;
   in.Start(11500077);
   auto pick = [&](int n) { return int(in.flat() * n); };
@@ -153,9 +153,9 @@ int main(int argc, char** argv) {
       const bool nucleus_or_nucleon = a > 0 && (d->GetParticleType() == "nucleus" || d->GetPDGEncoding() == 2212
                                                 || d->GetPDGEncoding() == 2112);
       const auto v = s->Get4Momentum();
-      std::fprintf(p, "%d,%d,%d,%d,%.17g,%.17g,%.17g,%.17g\n", i + 1,
+      std::fprintf(p, "%d,%d,%d,%d,%.17g,%.17g,%.17g,%.17g,%.9g\n", i + 1,
                    nucleus_or_nucleon ? int(std::lrint(d->GetPDGCharge())) : 0, nucleus_or_nucleon ? a : 0,
-                   nucleus_or_nucleon ? 0 : d->GetPDGEncoding(), v.px(), v.py(), v.pz(), v.e());
+                   nucleus_or_nucleon ? 0 : d->GetPDGEncoding(), v.px(), v.py(), v.pz(), v.e(), r->GetSecondary(k)->GetTime() / ns);
       delete s;
     }
     r->Clear();

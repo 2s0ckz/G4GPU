@@ -40,18 +40,12 @@ struct IonPolicy {
                                  bic::flat::FlatScratch<kN, kP>& scr) {
     bic::flat::stage_ion_nucleus(r, env, nsc, scr);
   }
-  /// `blir_cascade_arm` after `Interact` into `blir_fs`, then `run_arm_light_ion`'s
-  /// `copy_final_state`.
+  /// `blir_cascade_arm` after `Interact`, into the slot's final state as `run_arm_light_ion` does.
   __device__ static bool pack(Rec& r, had::InteractionSlot<double>& s,
                               const had::InteractionPool<double>& pool,
                               const data::LevelTable& lt, const preco::PrecoWorkspace& pws) {
     bic::BlirStorage store = had::blir_storage_of<double>(s, pool);
-    if (bic::flat::ion_pack(r, store, lt, pool.fermi, pws, s.blir_fs) !=
-        bic::flat::kIonFinalState) {
-      return false;
-    }
-    had::copy_final_state<double>(s.blir_fs, s.fs);
-    return true;
+    return bic::flat::ion_pack(r, store, lt, pool.fermi, pws, s.fs) == bic::flat::kIonFinalState;
   }
 
   // ---- P42 (docs/RISK.md V331): the larger record a reaction that would outgrow its own is
@@ -72,12 +66,7 @@ struct IonPolicy {
                                   const had::InteractionPool<double>& pool,
                                   const data::LevelTable& lt, const preco::PrecoWorkspace& pws) {
     bic::BlirStorage store = had::blir_storage_of<double>(s, pool);
-    if (bic::flat::ion_pack(b, store, lt, pool.fermi, pws, s.blir_fs) !=
-        bic::flat::kIonFinalState) {
-      return false;
-    }
-    had::copy_final_state<double>(s.blir_fs, s.fs);
-    return true;
+    return bic::flat::ion_pack(b, store, lt, pool.fermi, pws, s.fs) == bic::flat::kIonFinalState;
   }
 
   // ---- P41 (docs/RISK.md V325, V327): the tail pool. The light-ion arm's products (85 at most,

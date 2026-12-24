@@ -67,7 +67,7 @@ inline constexpr G4double picosecond = 1.e-12 * second;
 inline constexpr G4double minute = 60 * second;
 inline constexpr G4double hour = 60 * minute;
 inline constexpr G4double day = 24 * hour;
-inline constexpr G4double year = 365.25 * day;
+inline constexpr G4double year = 365 * day;
 
 inline constexpr G4double ns = nanosecond;
 inline constexpr G4double s = second;
@@ -134,7 +134,6 @@ inline constexpr G4double picogray = 1.e-12 * gray;
 // ---------------------------------------------------------------- amount, temperature
 inline constexpr G4double mole = 1.0;
 inline constexpr G4double kelvin = 1.0;
-inline constexpr G4double atmosphere = 101325 * (1.e-6 * megaelectronvolt / (mm * mm * mm));
 
 // `pascal` is a legacy calling-convention macro in windef.h (`#define pascal __stdcall`), so
 // declaring a variable of that name fails to compile in any translation unit that has included
@@ -143,8 +142,11 @@ inline constexpr G4double atmosphere = 101325 * (1.e-6 * megaelectronvolt / (mm 
 #ifdef pascal
 #undef pascal
 #endif
-inline constexpr G4double pascal = atmosphere / 101325;
+// Until V1135 the three were 6.24e9 times too small. Nothing here read them; a program that works out a gas's density from its pressure did.
+inline constexpr G4double newton = joule / meter;
+inline constexpr G4double pascal = newton / meter2;
 inline constexpr G4double bar = 100000 * pascal;
+inline constexpr G4double atmosphere = 101325 * pascal;
 
 inline constexpr G4double perCent = 0.01;
 inline constexpr G4double perThousand = 0.001;

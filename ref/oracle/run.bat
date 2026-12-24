@@ -20,6 +20,9 @@ rem `run.bat recorders [directory]`: only the block of that name below, into the
 set "REC=%~dp0."
 if /I "%~1"=="recorders" if not "%~2"=="" set "REC=%~f2"
 if /I "%~1"=="recorders" goto recorders
+rem ref\dumpbuild is not in git: a fresh clone has no dumper until this line. cd again, the dumper writes where it stands.
+call "%~dp0..\dump\build.bat" || exit /b 1
+cd /d "%~dp0"
 "%~dp0..\dumpbuild\Release\g4dump.exe" || exit /b 1
 
 rem P21: G4GammaGeneralProcess, asked rather than read - ref\gammagp\gammagp.cc against the same
@@ -63,33 +66,36 @@ call "%~dp0..\urban\build.bat" || exit /b 1
 call "%~dp0..\urban\run.bat" "%~dp0urban_transport.csv" || exit /b 1
 
 :recorders
-rem Whole calls of the hadronic models on given random numbers (docs/RISK.md V957, V960, V961, V963, V970), 15 minutes, most of it dump_ftfp, which repeats
+rem Whole calls of the hadronic models on given random numbers (docs/RISK.md V957, V960, V961, V963, V970, V974, V975), 20 minutes, most of it dump_ftfp, which repeats
 rem 10,000 calls with the beam's last digits moved:
 rem   bic_calls       bic_calls_cases.csv, bic_calls_products.csv                    tests\test_bic_calls.cu
 rem   nn_collisions   nn_collisions.csv, resonance_decays.csv                        tests\test_nn_collisions.cu
 rem   dump_bert       bert_calls_cases.csv, bert_calls_products.csv                  tests\test_bert_calls.cu
 rem   dump_ftfp       ftfp_calls_cases.csv, ftfp_calls_products.csv, ftfp_calls_moved.csv   tests\test_ftfp_calls.cu
+rem   dump_emextra    emextra_calls_cases.csv, emextra_calls_products.csv            tests\test_emextra_calls.cu
+rem   dump_stopping   stopping_calls_cases.csv, stopping_calls_products.csv          tests\test_stopping_calls.cu
 rem They change with Geant4 and with these programs only. A gate that has the files may leave them: the tests say which one is missing.
 rem The programs take the directory without a backslash at its end, hence the dot.
 call "%~dp0..\settings\build.bat" || exit /b 1
 setlocal
-for %%P in (bic_calls nn_collisions dump_bert dump_ftfp) do (
+for %%P in (bic_calls nn_collisions dump_bert dump_ftfp dump_emextra dump_stopping) do (
   call "%~dp0..\settings\run.bat" "%G4BASE%" "%~dp0..\..\out\settingsbuild\Release\%%P.exe" "%REC%" || exit /b 1
 )
 endlocal
 
-rem The electromagnetic side the same way (P52, docs/RISK.md V1055 to V1071), 4 minutes. The third word is the program's switch.
+rem The electromagnetic side the same way (P52, docs/RISK.md V1055 to V1072), 5 minutes. The third word is the program's switch.
 rem   settings       settings_11.1.1.txt, _repaired.txt      V1055  tests\test_settings.cu, tests\test_run_notices.cu
 rem   msc_steps      wentzel_steps.csv, _repaired.csv        V1056  tests\test_wentzel_steps.cu
-rem   loss_tables    loss_tables.csv, _repaired.csv          V1057  tests\test_loss_tables.cu
+rem   loss_tables    loss_tables_rad.csv, _repaired_rad.csv, _cut50.csv   V1057, V1072  tests\test_loss_tables.cu
 rem                  hadron_losses.csv                       V1058  tests\test_run_notices.cu
 rem                  lambda_between.csv                      V1061  tests\test_lepton_lambda.cu, tests\test_hadron_lambda.cu
-rem   em_sampling    em_sampling.csv                         V1063  tests\test_em_sampling.cu
-rem   lepton_steps   lepton_steps.csv, _metals.csv           V1064, V1071  tests\test_lepton_steps.cu
+rem   em_sampling    em_sampling_rad.csv                     V1063, V1072  tests\test_em_sampling.cu
+rem   lepton_steps   lepton_steps.csv, _metals.csv, _kept.csv, _metals_kept.csv   V1064, V1071, V1065  tests\test_lepton_steps.cu
 rem   gamma_steps    gamma_steps.csv, _metals.csv            V1064, V1071  tests\test_gamma_steps.cu
-rem   hadron_steps   hadron_steps_kept.csv, hadron_steps_metals.csv        V1066, V1071  tests\test_hadron_steps.cu
+rem   hadron_steps   hadron_steps_rad.csv, hadron_steps_metals_rad.csv   V1066, V1071, V1072  tests\test_hadron_steps.cu
+rem   neutron_repaired  neutron_repaired_tables.csv, neutron_repaired_mats.csv, neutron_separate_xs.csv   V977  tests\test_neutrons_repaired.cu
 rem   dump_em        em1110_scatter.csv and seven more       V1060  tests\test_wentzel_sampling.cu (P62's program)
-for %%P in ("settings settings_11.1.1.txt" "settings settings_11.1.1_repaired.txt repair" "msc_steps wentzel_steps.csv" "msc_steps wentzel_steps_repaired.csv repair" "loss_tables loss_tables.csv" "loss_tables loss_tables_repaired.csv repair" "loss_tables hadron_losses.csv share" "loss_tables lambda_between.csv lambda" "em_sampling em_sampling.csv" "lepton_steps lepton_steps.csv" "lepton_steps lepton_steps_metals.csv metals" "gamma_steps gamma_steps.csv" "gamma_steps gamma_steps_metals.csv metals" "hadron_steps hadron_steps_kept.csv" "hadron_steps hadron_steps_metals.csv metals" "dump_em .") do (
+for %%P in ("settings settings_11.1.1.txt" "settings settings_11.1.1_repaired.txt repair" "msc_steps wentzel_steps.csv" "msc_steps wentzel_steps_repaired.csv repair" "loss_tables loss_tables_rad.csv" "loss_tables loss_tables_repaired_rad.csv repair" "loss_tables loss_tables_cut50.csv cut50" "loss_tables hadron_losses.csv share" "loss_tables lambda_between.csv lambda" "em_sampling em_sampling_rad.csv" "lepton_steps lepton_steps.csv" "lepton_steps lepton_steps_metals.csv metals" "lepton_steps lepton_steps_kept.csv keep" "lepton_steps lepton_steps_metals_kept.csv keep_metals" "gamma_steps gamma_steps.csv" "gamma_steps gamma_steps_metals.csv metals" "hadron_steps hadron_steps_rad.csv" "hadron_steps hadron_steps_metals_rad.csv metals" "neutron_repaired ." "neutron_repaired . separate" "dump_em .") do (
   call :record %%~P || exit /b 1
 )
 rem slow_kaons.csv, V1183, tests\test_bertini_rounds.cu: 20 minutes, because one K+ of 1 MeV costs Geant4 a second.

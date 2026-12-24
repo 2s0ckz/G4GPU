@@ -59,6 +59,7 @@ class G4NistManager {
     return new G4Element(name, name, static_cast<G4double>(z), a * g / mole);
   }
 
+  G4bool IsNistName(const G4String& name) const { return Find(name) != nullptr; }
   /// How many NIST materials this build knows about.
   G4int GetNumberOfNistMaterials() const { return g4gpu::g4::nist::kNumNistMaterials; }
   const g4gpu::g4::nist::NistMaterial* GetNistMaterials() const {

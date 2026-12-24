@@ -164,9 +164,8 @@ struct InteractionSlot {
   /// a stale entry - or the zero of a fresh slot - hands a secondary its whole rest mass as
   /// motion. `run_inelastic` and `run_at_rest` both do; the second did not until V199.
   real_t pdg_mass[kInteractionSecondaryCap];
-  /// The two models with final-state types of their own.
+  /// The nucleon cascade's own final state. The light-ion reaction writes into `fs` (docs/RISK.md V976).
   bic::BicFinalState bic_fs;
-  bic::BlirFinalState blir_fs;
 
   // ---- the Binary cascade's 256-entry working lists (`bic::BicScratch`,
   // bic/cascade_scratch.cuh): the index lists of `propagate`, `do_time_step`,
@@ -190,9 +189,10 @@ struct InteractionSlot {
 /// `bic_scratch` above): a slot and FTFP's workspace 2,288,928 bytes, the default 128 slots
 /// 293.0 MB (279.4 MiB, as `Upload` prints it), paid once per slot instead of once per resident
 /// thread of the card on the stack. docs/RISK.md V962: 1,696,392, +27,520 for `blir_fs` at 512 and +51,200 for `bic_scratch`'s
-/// lists of 512. V963: 1,702,280, +5,888 for the mass of each of Bertini's particles. A change to any array here fails the build until this
+/// lists of 512. V963: 1,702,280, +5,888 for the mass of each of Bertini's particles.
+/// V976: 1,661,256, the light-ion reaction writes into `fs`. A change to any array here fails the build until this
 /// number, the comment and docs/RISK.md move together.
-static_assert(sizeof(InteractionSlot<double>) == 1702280,
+static_assert(sizeof(InteractionSlot<double>) == 1661256,
               "InteractionSlot<double> changed size - update this pin, its comment and the "
               "slot budget in docs/RISK.md (V234-V237) together. docs/RISK.md V167.");
 
@@ -708,7 +708,7 @@ __host__ __device__ __noinline__ bool run_arm_light_ion(
   bic::BlirRefusal ref;
   bic::BlirReport rep;
   bic::BlirStorage store = blir_storage_of<real_t>(s, pool);
-  bic::blir_apply_yourself(proj, tgt, lt, fpool, pws, store, rng, s.blir_fs, ref, rep);
+  bic::blir_apply_yourself(proj, tgt, lt, fpool, pws, store, rng, s.fs, ref, rep);
   if (ref.cascade) {
     // `G4BinaryCascade::Propagate` refused inside `Interact` - `ref.cascade_ref` says which of
     // its refusals. The name is the one this hole had while `Interact` was missing, because a
@@ -723,7 +723,6 @@ __host__ __device__ __noinline__ bool run_arm_light_ion(
     out.refusal = HadronicRefusal::kBinaryRefused;
     return false;
   }
-  copy_final_state<real_t>(s.blir_fs, s.fs);
   return true;
 }
 
@@ -1029,14 +1028,20 @@ __host__ __device__ __noinline__ InteractionOutcome run_at_rest(
 /// code, and a code `core/particle.cuh` has no row for is booked under
 /// `kInelasticSecondarySpecies` rather than dropped.
 ///
+/// A product's `time` is its delay after the reaction: how long a level of the residual lived, or a captured muon in
+/// its atom (docs/RISK.md V954). The callers give `fill_result_into` 0 for the track's own time, because a delay of
+/// 0.01 ns added to a float clock and taken off again is lost from 100 us on.
+///
 /// @return the number of secondaries that became tracks or bookings.
 template <typename real_t, typename Emitter>
 __host__ __device__ inline int emit_interaction_result(
     const physics::hadronic::HadronicStepResult<real_t, kInteractionSecondaryCap>& r,
     Emitter& em, const HadronicRefusalBooks& books) {
   int emitted = 0;
+  const real_t clock = em.parent_time;
   for (int i = 0; i < r.n_secondaries; ++i) {
     const physics::hadronic::HadSecondary<real_t>& q = r.secondaries[i];
+    em.parent_time = clock + q.time;
     // A HYPERON IS NOT A NUCLEUS, and until P23a this loop sent it down the nucleus path.
     // Bertini's `G4CascadeInterface` fills every secondary's baryon number off
     // `G4InuclElementaryParticle` - `inucl_names_baryon` is 1 for the lambda, the three sigmas,
@@ -1069,6 +1074,7 @@ __host__ __device__ inline int emit_interaction_result(
     em.push(t, q.direction, q.kin_energy, 0);
     ++emitted;
   }
+  em.parent_time = clock;
   if (r.secondary_overflow > 0) {
     book_refusal<real_t>(books, HadronicRefusal::kInelasticSecondaryOverflow, real_t(0));
   }

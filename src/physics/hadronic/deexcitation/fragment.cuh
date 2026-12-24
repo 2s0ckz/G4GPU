@@ -124,17 +124,21 @@ struct Fragment {
   double excitation = 0.0;
   int z = 0;
   int a = 0;
-  int lambdas = 0;
-  int floating_level = 0;   ///< G4Fragment::GetFloatingLevelNumber
+  short lambdas = 0;
   bool long_lived = false;  ///< G4Fragment::IsLongLived
   /// Set when the excitation came out below -10 eV. G4Fragment prints a warning here
   /// (ExcitationEnergyWarning) and clamps to zero; a device kernel cannot print, so the fact
   /// travels with the fragment.
   bool negative_excitation = false;
+  int floating_level = 0;   ///< G4Fragment::GetFloatingLevelNumber
   /// 0 for a nucleus. A gamma or an electron produced by photon evaporation is carried as a
   /// Fragment with A = 0 and this set, exactly as G4Fragment does with its particle-definition
   /// constructor - so one output list holds both.
   int pdg_if_not_nucleus = 0;
+  /// G4Fragment::GetCreationTime, ns after the reaction: how long the levels above lived. A photon gets it from
+  /// G4PhotonEvaporation::GenerateGamma, and so does the nucleus that is left; what evaporates starts at 0 again, as in
+  /// Geant4, whose EmittedFragment sets none. It stands where the struct had padding (docs/RISK.md V954).
+  float creation_time = 0.0f;
 
   /// G4Fragment::CalculateMassAndExcitationEnergy.
   __host__ __device__ void recalculate() {

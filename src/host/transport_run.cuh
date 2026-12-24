@@ -415,9 +415,11 @@ class TransportEngine {
   void SetHadronicStage(had::HadronicStage s) { had_stage_ = s; }
   had::HadronicStage GetHadronicStage() const { return had_stage_; }
   /// P22: how `G4NeutronGeneralProcess` charges a step that ended on a boundary - 11.1.1's order
-  /// (the default: the count carried on the neutron's track and charged at the NEXT material's
+  /// (the count carried on the neutron's track and charged at the NEXT material's
   /// mean free path) or the reordered one (each step at the length it was taken with: this
   /// port before P22, to the bit). See `had::NeutronGeneralOrder`; docs/RISK.md V219, V230.
+  /// `Upload` sets it to what `G4GPU_NEUTRONS` says, the reordered one unless that is 11.1.1 (V977),
+  /// so a call of this has to come after `Upload`.
   ///
   /// Beside the stage and for the stage's reasons: a run-time setting, read at each launch, and
   /// `G4GPU_NEUTRON_GP_ORDER=11.1.1` or `=reordered` overrides it per launch, because
@@ -660,9 +662,6 @@ class TransportEngine {
   int* d_carried_n_ = nullptr;
   int* d_refused_ = nullptr;
   double* d_refused_e_ = nullptr;
-  /// Thresholds, counts and highest energies of `note_missing_radiative` (V1058).
-  MissingRadiative* d_missing_radiative_ = nullptr;
-  MissingRadiative missing_radiative_{};  ///< as uploaded: thresholds of this scene, no counts
   /// P8's per-refusal ledgers: one count and one energy per `had::HadronicRefusal`.
   int* d_had_refused_n_ = nullptr;
   double* d_had_refused_e_ = nullptr;
@@ -670,7 +669,7 @@ class TransportEngine {
   /// The stage the last BeamOn actually ran - `had_stage_` unless `G4GPU_HADRONIC_STAGE` said
   /// otherwise. It is what the report prints.
   had::HadronicStage had_stage_used_ = had::HadronicStage::kStage1;
-  /// P22: the neutron general process's order, as set and as the last launch USED it after
+  /// P22: the neutron general process's order, as set (by `Upload` from `G4GPU_NEUTRONS`, V977) and as the last launch USED it after
   /// `G4GPU_NEUTRON_GP_ORDER`. The report prints the second, as it prints the stage.
   had::NeutronGeneralOrder neutron_order_ = had::NeutronGeneralOrder::kGeant4_11_1_1;
   had::NeutronGeneralOrder neutron_order_used_ = had::NeutronGeneralOrder::kGeant4_11_1_1;

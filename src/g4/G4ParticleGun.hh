@@ -7,8 +7,10 @@
 #pragma once
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 #include "core/particle.cuh"
 #include "core/track_buffer.cuh"      // ion_za_of: the nuclide's encoding on a track
@@ -338,9 +340,18 @@ class G4ParticleGun {
   /// it as a density would silently reweight every bin by its width.
   G4bool SetEnergySpectrumFromCSV(const G4String& path);
 
-  /// The spectrum, if one was loaded, for the run manager to upload.
-  const std::vector<G4double>& SpectrumEnergies() const { return spec_e_; }
-  const std::vector<G4double>& SpectrumCdf() const { return spec_cdf_; }
+  struct Spectrum { std::vector<G4double> energy, cdf; };
+  /// The files read in this run. The builder and the projects that it writes set up the gun for every event, the file's name included;
+  /// without this a run of a million events read the file a million times and printed its line as often. Only during a run
+  /// (G4RunManager::RunEvents), so that a file changed between two runs is read again.
+  struct SpectraOfRun {
+    std::map<G4String, std::shared_ptr<const Spectrum>> read;
+    bool running = false;
+  };
+  static SpectraOfRun& Spectra() {
+    static SpectraOfRun s;
+    return s;
+  }
 
   // ---------------------------------------------------------------- per-event generation
 
@@ -377,14 +388,34 @@ class G4ParticleGun {
   G4ParticleDefinition* definition_ = nullptr;
   G4double charge_ = 0;
   G4bool shoot_ion_ = false;
-  std::vector<G4double> spec_e_, spec_cdf_;
+  std::shared_ptr<const Spectrum> spectrum_;  ///< shared by the guns copied from this one, and never changed
 };
 
 inline G4bool G4ParticleGun::SetEnergySpectrumFromCSV(const G4String& path) {
+  const auto use = [this](std::shared_ptr<const Spectrum> s) {
+    spectrum_ = std::move(s);
+    src_.energy_shape = g4gpu::EnergyShape::kSpectrum;
+  };
+  if (Spectra().running) {
+    const auto known = Spectra().read.find(path);
+    if (known != Spectra().read.end()) {
+      use(known->second);
+      return true;
+    }
+  }
+  // In a run nobody looks at the answer: the events would go on with whatever energy the gun had before.
+  const auto refuse = [] {
+    if (Spectra().running) {
+      std::printf("FATAL: the run's primaries would not have the energies asked for\n");
+      std::fflush(stdout);
+      std::exit(2);
+    }
+    return false;
+  };
   FILE* f = std::fopen(path.c_str(), "r");
   if (f == nullptr) {
     std::printf("cannot read energy spectrum %s\n", path.c_str());
-    return false;
+    return refuse();
   }
   std::vector<G4double> e, w;
   char line[512];
@@ -402,7 +433,7 @@ inline G4bool G4ParticleGun::SetEnergySpectrumFromCSV(const G4String& path) {
   if (e.size() < 2) {
     std::printf("energy spectrum %s has %d usable rows; need at least 2\n", path.c_str(),
                 static_cast<int>(e.size()));
-    return false;
+    return refuse();
   }
 
   // Sort by energy, then integrate. A file out of order is common enough to be worth handling.
@@ -416,20 +447,21 @@ inline G4bool G4ParticleGun::SetEnergySpectrumFromCSV(const G4String& path) {
   for (G4double v : w) { total += v; }
   if (total <= 0) {
     std::printf("energy spectrum %s has zero total intensity\n", path.c_str());
-    return false;
+    return refuse();
   }
-  spec_e_ = e;
-  spec_cdf_.assign(e.size(), 0.0);
+  auto s = std::make_shared<Spectrum>();
+  s->energy = e;
+  s->cdf.assign(e.size(), 0.0);
   G4double acc = 0;
   for (std::size_t i = 0; i < w.size(); ++i) {
     acc += w[i];
-    spec_cdf_[i] = acc / total;
+    s->cdf[i] = acc / total;
   }
-  spec_cdf_.front() = 0.0;
-  spec_cdf_.back() = 1.0;
-  src_.energy_shape = g4gpu::EnergyShape::kSpectrum;
-  src_.spectrum.n = static_cast<int>(spec_e_.size());
-  std::printf("energy spectrum: %d points, %.4g to %.4g MeV\n", src_.spectrum.n,
-              spec_e_.front(), spec_e_.back());
+  s->cdf.front() = 0.0;
+  s->cdf.back() = 1.0;
+  std::printf("energy spectrum: %d points, %.4g to %.4g MeV\n", static_cast<int>(e.size()),
+              e.front(), e.back());
+  if (Spectra().running) { Spectra().read[path] = s; }
+  use(s);
   return true;
 }

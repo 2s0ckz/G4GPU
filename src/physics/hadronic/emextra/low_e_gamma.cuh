@@ -29,6 +29,8 @@
 // `PrecoStatus::n_preco_products` is asserted to be zero for every case in this package's
 // grid.
 //
+// That is 11.1.1. 11.5.0 gives the fragment one excited proton and one hole, and the exciton stage emits (docs/RISK.md V975).
+//
 // The one exception is the ENTRY gate, which can skip even that single CalculateProbability:
 // `(Z < minZ && A < minA) || U < fLowLimitExc*A || U > A*fHighLimitExc`. A 10 MeV photon on
 // carbon gives U = 9.996 MeV and `fLowLimitExc*A` = 0.1*12 = 1.2, so it enters; a 1 MeV photon
@@ -140,6 +142,12 @@ __host__ __device__ inline LowEGammaResult low_e_gamma_apply(
   // `frag.SetCreatorModelID(secID)` - a label, not a physical quantity; P5's HadSecondary
   // carries the creator id and this package's callers set it.
   preco::Excitons ex;   // zero particles, zero charged, zero holes - see the header
+#if G4GPU_G4_PHYSICS >= 1150
+  // `frag.SetNumberOfExcitedParticle(1, 1); frag.SetNumberOfHoles(1, 1);`: 11.5.0 starts with a charged particle and a hole.
+  ex.particles = 1;
+  ex.charged = 1;
+  ex.holes = 1;
+#endif
   const preco::PrecoStatus st = preco::deexcite(frag, ex, lt, pool, pws, rng);
   r.n_products = st.n_products;
   r.n_preco_products = st.n_preco_products;

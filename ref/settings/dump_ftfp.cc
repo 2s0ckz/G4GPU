@@ -135,7 +135,7 @@ int main(int argc, char** argv) {
   std::FILE* c = Open(dir, "ftfp_calls_cases.csv");
   std::FILE* p = Open(dir, "ftfp_calls_products.csv");
   std::fprintf(c, "case,projectile,ekin,tz,ta,seed,n_uniforms,alive,n_products,bz,ba\n");
-  std::fprintf(p, "case,Z,A,pdg,px,py,pz,e\n");
+  std::fprintf(p, "case,Z,A,pdg,px,py,pz,e,time_ns\n");
   std::FILE* m = Open(dir, "ftfp_calls_moved.csv");
   std::fprintf(m, "case,digits,n_uniforms,alive,n_products,products\n");
   Tape in;
@@ -187,7 +187,8 @@ int main(int argc, char** argv) {
       const int z = nucleus_or_nucleon ? int(std::lrint(d->GetPDGCharge())) : 0, code = nucleus_or_nucleon ? 0 : d->GetPDGEncoding();
       made += "," + std::to_string(z) + "/" + std::to_string(nucleus_or_nucleon ? a : 0) + "/" + std::to_string(code);
       if (digits == 0) {
-        std::fprintf(p, "%d,%d,%d,%d,%.17g,%.17g,%.17g,%.17g\n", i + 1, z, nucleus_or_nucleon ? a : 0, code, v.px(), v.py(), v.pz(), v.e());
+        std::fprintf(p, "%d,%d,%d,%d,%.17g,%.17g,%.17g,%.17g,%.9g\n", i + 1, z, nucleus_or_nucleon ? a : 0, code, v.px(), v.py(), v.pz(), v.e(),
+                     r->GetSecondary(k)->GetTime() / ns);
       }
       delete s;
     }

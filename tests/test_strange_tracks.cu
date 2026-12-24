@@ -129,9 +129,12 @@ struct BalanceEmitter {
   int charge = 0, baryon = 0, n = 0, n_antineutron = 0, n_gamma = 0;
   double etot = 0;
   ParticleType last = ParticleType::kNumTypes;
+  real_t clock[4] = {};  // parent_time when the product was pushed
+  __host__ __device__ void note_clock() { if (child_count <= 4u) { clock[child_count - 1u] = parent_time; } }
   __host__ __device__ int push(ParticleType t, const Vec3<real_t>&, real_t ekin, int,
                                unsigned short za = 0) {
     ++child_count;
+    note_clock();
     ++n;
     last = t;
     if (t == ParticleType::kAntiNeutron) { ++n_antineutron; }
@@ -145,6 +148,7 @@ struct BalanceEmitter {
   }
   __host__ __device__ int push_nucleus(int z, int a, const Vec3<real_t>&, real_t ekin, int) {
     ++child_count;
+    note_clock();
     ++n;
     charge += z;
     last = particle_type_of_nucleus(z, a);
@@ -534,6 +538,64 @@ int main() {
         }
       }
     }
+    // V1075: what decays at rest waits for it. Mean and mean square of the wait against the mean life in
+    // Geant4's G4MuonPlus.cc, G4PionPlus.cc and so on.
+    {
+      geom::Volume<real_t> vols[1] = {{{geom::SolidType::kBox, {500, 500, 500}},
+                                       geom::make_translation<real_t>({0, 0, 0}), 0, data::kWater, 0}};
+      Scene<real_t> scene{};
+      scene.geometry = geom::Geometry<real_t>{vols, 1, 0};
+      scene.materials = mats;
+      scene.elements = &elements;
+      scene.hadron_range = &hrt;
+      scene.wv_lepton = &wv;
+      scene.range_cut = real_t(0.7);
+      had::HadronicWiring<real_t> had{};
+      had.stage = had::HadronicStage::kFinal;
+      had.queue.items = qbuf.data();
+      had.queue.cursor = &qcursor;
+      had.queue.capacity = 4;
+      had.books.count = ref_n.data();
+      had.books.energy = ref_e.data();
+      const std::pair<ParticleType, double> stopped[] = {{ParticleType::kMuonPlus, 2196.98}, {ParticleType::kPionPlus, 26.033}, {ParticleType::kKaonPlus, 12.380},
+                                                        {ParticleType::kLambda, 0.2631}, {ParticleType::kKaonZeroShort, 0.08954}};
+      for (const auto& [pt, tau] : stopped) {
+        constexpr int kDecays = 40000;
+        double s1 = 0, s2 = 0;
+        int n = 0, none = 0;
+        for (int k = 0; k < kDecays; ++k) {
+          TrackState<real_t> p{};
+          p.species = pt;
+          p.volume = 0;
+          p.rng_key = 77001u + static_cast<unsigned int>(k) * 2654435761u + 104729u * static_cast<unsigned int>(pt);
+          const bool neutral = pt == ParticleType::kLambda || pt == ParticleType::kKaonZeroShort;
+          p.begin(Vec3<real_t>{0, 0, 0}, Vec3<real_t>{0, 0, 1}, neutral ? real_t(0) : real_t(1e-4), 0, 0u, ProcessId::fNotDefined, real_t(0), real_t(1));
+          Philox<real_t> rng(p.rng_key, p.step, 0xB19Du);
+          BalanceEmitter em;
+          StepReport<real_t> rep;
+          real_t edep = 0;
+          bool queued = false;
+          qcursor = 0;
+          if (neutral) {
+            step_neutral_strange(scene, p, pt, had, rng, em, edep, rep, vis::no_capture(), &queued);
+          } else {
+            step_hadron(scene, p, pt, had, rng, em, edep, rep, vis::no_capture(), &queued, pt);
+          }
+          if (rep.process != ProcessId::fDecay || rep.status != StepStatus::fStopAndKill) { continue; }
+          ++n;
+          none += !(em.parent_time > 0);
+          s1 += em.parent_time;
+          s2 += static_cast<double>(em.parent_time) * em.parent_time;
+        }
+        const double z1 = (s1 / n / tau - 1) * std::sqrt(double(n)), z2 = (s2 / n / (2 * tau * tau) - 1) * std::sqrt(n / 5.0);
+        std::printf("  %s at rest: %d decays, wait %.5g ns, Geant4's mean life %.5g: %+.2f sigma, its square %+.2f sigma\n",
+                    particle_name(pt), n, s1 / n, tau, z1, z2);
+        ++g_compared;
+        if (n < kDecays / 2 || none > 0 || !(std::fabs(z1) < 4) || !(std::fabs(z2) < 4)) {
+          fail(std::string(particle_name(pt)) + " at rest decays without Geant4's wait");
+        }
+      }
+    }
     std::printf("  %lld steps: %lld decays in flight, %lld at rest, %lld elastic scatters, %lld "
                 "interactions queued; %lld decays out of balance, worst energy %.2e\n",
                 steps, decays, rest_decays, elastic, queued_n, bad, worst_e);
@@ -609,6 +671,31 @@ int main() {
       ++g_compared;
       if (em.n != 0 || ref_n[static_cast<int>(had::HadronicRefusal::kBcHadronSecondary)] != 1) {
         fail("a D+ was not booked under kBcHadronSecondary");
+      }
+    }
+    // V954: a product is born its own delay after the reaction, and -1 ns, G4HadSecondary's "nobody set it", is none.
+    {
+      static hp::HadFinalState<real_t, had::kInteractionSecondaryCap> fs;
+      static hp::HadronicStepResult<real_t, had::kInteractionSecondaryCap> r;
+      const real_t delay[4] = {real_t(80.5), real_t(-1), real_t(0.0625), real_t(0)}, want[4] = {real_t(5080.5), real_t(5000), real_t(5000.0625), real_t(5000)};
+      fs.n_secondaries = 4;
+      for (int i = 0; i < 4; ++i) {
+        fs.secondaries[i] = hp::HadSecondary<real_t>{};
+        fs.secondaries[i].pdg = i < 3 ? 22 : 2112;
+        fs.secondaries[i].a = i < 3 ? 0 : 1;
+        fs.secondaries[i].direction = Vec3<real_t>{0, 0, 1};
+        fs.secondaries[i].kin_energy = 1;
+        fs.secondaries[i].time = delay[i];
+      }
+      had::fill_result_into<real_t, had::kInteractionSecondaryCap, had::kInteractionSecondaryCap>(fs, Vec3<real_t>{0, 0, 1}, real_t(0), real_t(1), false,
+                                                                                                 nullptr, r);
+      BalanceEmitter em;
+      em.parent_time = 5000;
+      had::emit_interaction_result<real_t>(r, em, books);
+      ++g_compared;
+      if (em.n != 4 || em.parent_time != real_t(5000)) { fail("emit_interaction_result left the emitter's clock changed"); }
+      for (int i = 0; i < 4; ++i) {
+        if (em.clock[i] != want[i]) { fail("product " + std::to_string(i) + " of a reaction is born at " + std::to_string(em.clock[i]) + " ns, not " + std::to_string(want[i])); }
       }
     }
     std::printf("  six cascade baryons, the eta and the eta_prime emitted as themselves; a D+ "

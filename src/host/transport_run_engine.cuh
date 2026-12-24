@@ -18,6 +18,7 @@
 #include "host/transport_run_impl.cuh"
 #include "host/bertini_rounds.cuh"
 #include "host/flat_drain.cuh"
+#include "host/neutron_repair.cuh"
 #include "host/run_notices.cuh"
 
 namespace g4gpu::host {
@@ -1113,6 +1114,10 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     // combined tables for `kFinal`. The combined ones are per SCENE, not per element, because
     // `BuildPhysicsTable` sums MACROSCOPIC cross sections and so needs the atom densities.
     neutron_tables_ = upload_neutron_tables<real_t>(h_mats_.data(), n_materials_);
+    // The two faults of 11.1.1's general process, repaired unless G4GPU_NEUTRONS=11.1.1 (docs/RISK.md V977). The order is set here
+    // and not in the class, whose header every kernel's unit includes; `SetNeutronGeneralOrder` after Upload still changes it.
+    if (host::neutrons_choice() == host::Neutrons::kRepaired) { host::repair_neutron_tables<real_t>(neutron_tables_, h_mats_.data(), n_materials_); }
+    neutron_order_ = host::neutron_order_of(host::neutrons_choice());
     d_neutron_xs_ = neutron_tables_.d_general;
 
     // P15: the five G4ParticleInelasticXS data sets and G4BGGPionInelasticXS. Beside the
@@ -1457,8 +1462,6 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
                                 sizeof(int) * static_cast<int>(ParticleType::kNumTypes)));
     G4GPU_CUDA_CHECK(cudaMalloc(&d_refused_e_,
                                 sizeof(double) * static_cast<int>(ParticleType::kNumTypes)));
-    missing_radiative_ = host::make_missing_radiative<real_t>(h_mats_.data(), n_materials_);
-    G4GPU_CUDA_CHECK(cudaMalloc(&d_missing_radiative_, sizeof(MissingRadiative)));
     {
       const int nr = static_cast<int>(had::HadronicRefusal::kNumHadronicRefusals);
       G4GPU_CUDA_CHECK(cudaMalloc(&d_had_refused_n_, sizeof(int) * nr));
@@ -2038,10 +2041,6 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
       G4GPU_CUDA_CHECK(cudaMemset(d_carried_n_, 0, kTypeBytes));
     }
     if (d_refused_ != nullptr) { G4GPU_CUDA_CHECK(cudaMemset(d_refused_, 0, kTypeBytes)); }
-    if (d_missing_radiative_ != nullptr) {
-      G4GPU_CUDA_CHECK(cudaMemcpy(d_missing_radiative_, &missing_radiative_, sizeof(MissingRadiative),
-                                  cudaMemcpyHostToDevice));
-    }
     if (d_refused_e_ != nullptr) {
       G4GPU_CUDA_CHECK(cudaMemset(d_refused_e_, 0,
                                   sizeof(double) * static_cast<size_t>(ParticleType::kNumTypes)));
@@ -3138,7 +3137,6 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
         // makes a missing species a compile error in the switch rather than a track that is
         // counted and never stepped.
         EmitterBooks books{d_win_carried, d_carried_n_, d_refused_, d_refused_e_};
-        books.missing_radiative = d_missing_radiative_;
         // P23a's study knob: `G4GPU_STRANGE_TRACKS=0` refuses the sixteen strange species at
         // emission as the port did before they had kernels - see `EmitterBooks::refuse_strange`.
         if (const char* env = std::getenv("G4GPU_STRANGE_TRACKS")) {
@@ -3178,9 +3176,10 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
         // P22: the neutron general process's order, overridden per launch by
         // `G4GPU_NEUTRON_GP_ORDER` for the stage variable's reason. `reordered` (or anything
         // starting with `r`) is the order every neutron row before P22 was measured in; `11.1.1`
-        // (or `g4`/`geant4`) is the default. Anything else is NOT ignored quietly - a misspelled
+        // (or `g4`/`geant4`) is the release's. Anything else is NOT ignored quietly - a misspelled
         // override that left the default on would be a run labelled with the wrong physics -
-        // so it is reported, and the report line names what ran.
+        // so it is reported, and the report line names what ran. Since V977 the default belongs to
+        // `G4GPU_NEUTRONS`, which names both faults; this one is left for the tools that part them.
         had::NeutronGeneralOrder neutron_order = neutron_order_;
         if (const char* env = std::getenv("G4GPU_NEUTRON_GP_ORDER")) {
           if (env[0] == 'r' || env[0] == 'R') {
@@ -3888,10 +3887,8 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
     }
 
     host::print_loss_tables<real_t>(st.peak_live);
-    if (d_missing_radiative_ != nullptr) {
-      MissingRadiative mr{};
-      G4GPU_CUDA_CHECK(cudaMemcpy(&mr, d_missing_radiative_, sizeof mr, cudaMemcpyDeviceToHost));
-      host::print_missing_radiative<real_t>(mr, h_mats_.data(), n_materials_);
+    if (had_stage_used_ == had::HadronicStage::kFinal && d_neutron_xs_ != nullptr) {
+      host::print_neutrons(neutron_order_used_, neutron_tables_.n_low, neutron_iterations_ > 0);
     }
 
     // ---- P8's per-process refusals.
@@ -4149,8 +4146,6 @@ void TransportEngine<real_t, StepHook>::Free() {
     cudaFree(d_carried_n_);
     cudaFree(d_refused_);
     cudaFree(d_refused_e_);
-    cudaFree(d_missing_radiative_);
-    d_missing_radiative_ = nullptr;
     cudaFree(d_had_refused_n_);
     cudaFree(d_had_refused_e_);
     cudaFree(d_killed_energy_);

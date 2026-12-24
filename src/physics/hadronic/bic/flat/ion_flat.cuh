@@ -251,10 +251,11 @@ enum IonEnd : int {
 /// spectators' de-excitation and the packing - line for line, the products being the ones
 /// `stage_tail` left in `store.cascade.products`. `run_arm_light_ion`'s mapping is applied: a
 /// refusal hands the record back, Geant4's own "primary alive" answers are final states.
-template <int N, int P, int C>
+template <int N, int P, int C, int kOut>
 __host__ __device__ inline int ion_pack(FlatIon<N, P, C>& r, BlirStorage& store,
                                         const data::LevelTable& lt, const deex::FermiPool& pool,
-                                        const preco::PrecoWorkspace& ws, BlirFinalState& result,
+                                        const preco::PrecoWorkspace& ws,
+                                        physics::hadronic::HadFinalState<double, kOut>& result,
                                         const TailFallback* fb = nullptr,
                                         BlirProduct* cascaders_save = nullptr) {
   FlatCascade<N, P, C>& c = r.c;

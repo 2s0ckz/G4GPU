@@ -634,10 +634,11 @@ int main(int argc, char** argv) {
 // ------------------------------------------------------------------------------------------------------------------ the host's side
 /// Other steps of the host against itself when it rounds otherwise (this file's host side built with /arch:AVX2 /fp:fast, `-to` there and
 /// `-from` here): by digits (a number differs by more than 1e-9 of itself) and by what happened (another process, volume or particle).
-struct Reference { int digits, branch; };
+/// `recount`: the kernel's physics has changed since it was counted. The rule stays, but a failure on the counts alone is named for what it is.
+struct Reference { int digits, branch; bool recount = false; };
 constexpr Reference kReference[kNumKernels] = {  // in the order of kKernels
     {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {1, 0}, {1, 0},
-    {0, 0}, {0, 0}, {0, 0}, {0, 0}, {6, 0}, {3, 0}, {11, 0}, {572, 0}, {0, 0}, {0, 0}};
+    {0, 0}, {0, 0}, {0, 0}, {0, 0}, {6, 0}, {3, 0}, {11, 0, true}, {572, 0}, {0, 0}, {0, 0}};
 int limit(int n) { return n == 0 ? 0 : n + int(3 * std::sqrt(2 * n * (1 - double(n) / kTracks))); }
 
 /// The card's memory at the card's addresses. Whole pages of 64 KB, which is what Windows gives out; blocks share them.
@@ -925,8 +926,10 @@ int main(int argc, char** argv) {
     if (outside != 0) { bad += " an energy balance outside the host's;"; }
     if (count_differs > 50 * n[3]) { bad += " the counters;"; }
     if (n[3] == 0 && !(cells <= 1e-6)) { bad += " the score by cells;"; }
-    if (other > limit(ref.digits)) { bad += " too many by digits;"; }
-    if (n[3] > limit(ref.branch)) { bad += " too many by what happened;"; }
+    std::string by_count;
+    if (other > limit(ref.digits)) { by_count += " too many by digits;"; }
+    if (n[3] > limit(ref.branch)) { by_count += " too many by what happened;"; }
+    bad += by_count;
     if (made + queued == 0 || processes.size() + (queued != 0) < 2) { bad += " the steps do nothing;"; }
     std::printf("  %s %-15s same bits %5d, to 1e-9 %5d (worst %.1e), other by digits %4d (host itself %d, limit %d), by what happened %3d (%d, %d); "
                 "%d tracks, %d queued, %zu processes%s\n", bad.empty() ? "ok  " : "FAIL", kKernels[k].name, n[0], n[1], worst, other, ref.digits,
@@ -940,6 +943,10 @@ int main(int argc, char** argv) {
       std::printf("        steps by process:");
       for (const auto& p : processes) { std::printf(" %d: %d;", p.first, p.second); }
       std::printf(" largest difference of a cell %.1e\n", cells);
+    }
+    if (ref.recount && !bad.empty() && bad == by_count) {
+      std::printf("       RECOUNT: %s fails by its counts alone, and they were counted before its physics changed. Count the host against itself again:\n"
+                  "       tools/recount_step_replay.sh, then judge; until then this is neither a pass nor a wrong kernel.\n", kKernels[k].name);
     }
     failed += !bad.empty();
     ++compared;

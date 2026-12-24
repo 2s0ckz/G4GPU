@@ -30,8 +30,9 @@ class G4PVPlacement {
                 G4int pCopyNo, G4bool pSurfChk = false)
       : logical_(pLogical), mother_(pMotherLogical), name_(pName), translation_(tlate),
         copy_no_(pCopyNo), has_rot_(pRot != nullptr) {
-    (void)pMany;
-    (void)pSurfChk;
+    (void)pMany;     // Geant4 does not use it either
+    (void)pSurfChk;  // asks for a look for overlaps, which changes nothing in a run
+    if (pMotherLogical != nullptr) { pMotherLogical->AddDaughter(pLogical); }
     if (pRot != nullptr) {
       const G4double* m = pRot->data();
       for (int i = 0; i < 9; ++i) { rot_[i] = m[i]; }

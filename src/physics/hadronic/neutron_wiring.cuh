@@ -183,8 +183,7 @@ __host__ __device__ __noinline__ real_t neutron_sub_xs_per_volume(
 /// The same shape as `had::ElasticStepOutcome` minus the two fields that are about a charged
 /// hadron - there is no integral rejection for a neutral particle and no
 /// `G4ElasticHadrNucleusHE` fall-back, because the neutron's model is CHIPS - plus
-/// `stopped_but_alive`, which is the one place this port knowingly differs from Geant4 and so is
-/// reported rather than folded into `primary_survives`.
+/// `stopped_but_alive`.
 template <typename real_t>
 struct NeutronElasticOutcome {
   bool interacted = false;
@@ -193,7 +192,7 @@ struct NeutronElasticOutcome {
   bool primary_survives = true;
   /// `efinal == 0` and the neutron HAS an at-rest process (`G4Decay`), so
   /// `G4HadronElasticProcess::PostStepDoIt` proposes fStopButAlive and Geant4 keeps the track.
-  /// This transport kills it - see the note at `neutron_elastic_apply`.
+  /// Its next step is the decay at rest (V1076).
   bool stopped_but_alive = false;
   real_t edep = 0;               ///< local AND non-ionizing - see elastic_process.cuh note 5
   bool emit_recoil = false;
@@ -219,16 +218,9 @@ struct NeutronElasticOutcome {
 /// happen. `elastic_post_step_do_it` is handed `kNoIntegral` and the two cross sections it would
 /// have compared are passed equal, so the comparison cannot fire whatever the type.
 ///
-/// THE ONE KNOWN DIVERGENCE, stated where it happens. When the final energy is zero - which an
-/// elastic scatter off hydrogen at 180 degrees produces - Geant4 asks whether the particle has
-/// at-rest processes, and the neutron does (`G4Decay` is a G4VRestDiscreteProcess and sits on the
-/// neutron's at-rest vector), so it proposes `fStopButAlive` and the track survives at zero
-/// energy. This transport cannot step that track: `TrackState::advance` moves the clock by
-/// `L/(beta c)` and beta is zero, so a zero-energy neutron would either not age or age by an
-/// undefined amount, and the only at-rest process it has is a decay with an 880 s lifetime
-/// against this process's own 10 us cut. So the port kills it, with no deposit - which is where
-/// Geant4's track ends up as well, one step later and via the time cut. `stopped_but_alive`
-/// counts it so the size of the divergence is a number and not an argument.
+/// When the final energy is zero - the difference of two total energies, so anything below some 6e-8 eV - Geant4 asks whether
+/// the particle has at-rest processes, and the neutron does (`G4Decay`): it proposes `fStopButAlive`, and the next step decays
+/// it. The port killed it until V1076, on the word that the 10 us cut would end it: at rest nothing asks for that cut.
 ///
 /// @param mxs must have been filled by `neutron_sub_xs_per_volume` on the ELASTIC data set at
 ///        THIS energy and in THIS material, or element 0 is chosen by another energy's partial
@@ -283,8 +275,7 @@ __host__ __device__ __noinline__ NeutronElasticOutcome<real_t> neutron_elastic_a
   };
 
   // `has_at_rest_processes = true`: the neutron's at-rest vector holds `G4Decay`. The status
-  // that produces - fStopButAlive - is reported in `stopped_but_alive` and not honoured; see
-  // the note above.
+  // that produces - fStopButAlive - is reported in `stopped_but_alive`.
   const nel::ElasticStepResult<real_t> r = nel::elastic_post_step_do_it<real_t, 1>(
       neutron_projectile<real_t>(ekin), target, in_dir, real_t(1), true,
       /*has_at_rest_processes=*/true, nhp::HadXsType::kNoIntegral, real_t(1), real_t(1),
@@ -367,7 +358,7 @@ struct NeutronCaptureOutcome {
 template <typename real_t, typename Rng, typename Emitter>
 __host__ __device__ __noinline__ NeutronCaptureOutcome<real_t> neutron_capture_apply(
     const hadronic::xs::PxsDataSet<real_t>& cap, const data::Material<real_t>& mat, real_t ekin,
-    real_t loge, const Vec3<real_t>& in_dir, real_t global_time, real_t weight,
+    real_t loge, const Vec3<real_t>& in_dir, real_t weight,
     const data::LevelTable& levels, const hadronic::xs::MaterialXs<real_t>& mxs, Rng& rng,
     Emitter& em, int event) {
   NeutronCaptureOutcome<real_t> out;
@@ -390,7 +381,7 @@ __host__ __device__ __noinline__ NeutronCaptureOutcome<real_t> neutron_capture_a
   // `ApplyYourself`, and that branch wins first (note 6 of capture/capture_process.cuh). The
   // neutron's own answer is `true` (`G4Decay`), passed rather than assumed.
   const ncap::CaptureStepResult<real_t, kCap> r = ncap::capture_final_state<real_t, kCap, kCap>(
-      neutron_projectile<real_t>(ekin), target, in_dir, global_time, weight,
+      neutron_projectile<real_t>(ekin), target, in_dir, /*track_global_time=*/real_t(0), weight,
       /*has_at_rest_processes=*/true, levels, rng, &scratch);
 
   out.edep = r.change.local_energy_deposit;
@@ -401,8 +392,11 @@ __host__ __device__ __noinline__ NeutronCaptureOutcome<real_t> neutron_capture_a
   out.residual_z = r.info.residual_z;
   out.residual_a = r.info.residual_a;
 
+  // A photon leaves when its level decays, not when the neutron is caught: `s.time` is that delay (docs/RISK.md V954).
+  const real_t clock = em.parent_time;
   for (int i = 0; i < r.change.n_secondaries; ++i) {
     const nhp::HadSecondary<real_t>& s = r.change.secondaries[i];
+    em.parent_time = clock + s.time;
     if (s.a > 0) {
       // The residual, and any fragment the cascade split off. `push_nucleus` maps (Z, A) onto
       // the five light species that carry their own definition or onto `kGenericIon` with the
@@ -422,6 +416,7 @@ __host__ __device__ __noinline__ NeutronCaptureOutcome<real_t> neutron_capture_a
     em.push(t, s.direction, s.kin_energy, event);
     ++out.n_emitted;
   }
+  em.parent_time = clock;
   return out;
 }
 
