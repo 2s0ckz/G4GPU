@@ -468,7 +468,7 @@ static void parameters() {
       {"lateralDisplacementAlg96", "true", kUrban, "displacement"},
       {"useAngGeneratorForIonisation", "false", "physics/em/hadron_delta.cuh", "kMaxTries"},
       {"useMottCorrection", "false", "physics/em/wentzel_xs.cuh", "Mott corrections always added"},
-      {"integral", "true", "physics/em/hadron_lambda.cuh", "inline real_t integral_energy("},
+      {"integral", "true", "physics/em/lepton_lambda.cuh", "inline real_t integral_energy("},
       {"birks", "false", kStepper, "edep = loss"},
       {"fICRU90", "false", "data/materials.cuh", "icru90"},
       {"gener", "true", "physics/em/gamma_processes.cuh", "bool general_process"},

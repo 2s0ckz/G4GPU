@@ -20,6 +20,9 @@ rem `run.bat recorders [directory]`: only the block of that name below, into the
 set "REC=%~dp0."
 if /I "%~1"=="recorders" if not "%~2"=="" set "REC=%~f2"
 if /I "%~1"=="recorders" goto recorders
+rem ref\dumpbuild is not in git: a fresh clone has no dumper until this line. cd again, the dumper writes where it stands.
+call "%~dp0..\dump\build.bat" || exit /b 1
+cd /d "%~dp0"
 "%~dp0..\dumpbuild\Release\g4dump.exe" || exit /b 1
 
 rem P21: G4GammaGeneralProcess, asked rather than read - ref\gammagp\gammagp.cc against the same
