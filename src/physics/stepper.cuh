@@ -800,11 +800,15 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     // which is what Geant4 runs there.
     const real_t coul_xs =
         (s.processes.coulomb_scattering && p.ekin >= em::kMscEnergyLimit<real_t>())
-            ? em::coulomb_xs_per_volume(s.materials[mat],
-                                        is_positron ? ParticleType::kPositron
-                                                    : ParticleType::kElectron,
-                                        p.ekin, em::coulomb_secondary_cut(s.range_cut),
-                                        real_t(-1), real_t(-1))
+            // Geant4's table, seven nodes a decade and linear between them: off the model it is made of
+            // by several per cent between 100 and 139 MeV (P52, docs/RISK.md V1061).
+            ? ((llt != nullptr)
+                   ? llt->coul_at(mat, is_positron, p.ekin)
+                   : em::coulomb_xs_per_volume(s.materials[mat],
+                                               is_positron ? ParticleType::kPositron
+                                                           : ParticleType::kElectron,
+                                               p.ekin, em::coulomb_secondary_cut(s.range_cut),
+                                               real_t(-1), real_t(-1)))
             : real_t(0);
     const real_t d_coul = (coul_xs > real_t(0)) ? -log(rng.uniform()) / coul_xs
                                                 : geom::kInfinity<real_t>();
@@ -1143,14 +1147,6 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
       e_after = real_t(0);
     }
 
-    // The collision and restricted-radiative halves of the continuous stopping power. Urban's
-    // scattering energy needs their SUM (below); nothing else here does, and the reason is the
-    // whole of docs/RISK.md V82.
-    const real_t col = em::collision_dedx(s.materials[mat], p.ekin, is_positron);
-    const real_t rad = (s.brems != nullptr && s.processes.bremsstrahlung)
-                           ? s.brems->dedx_at(mat, is_positron, p.ekin)
-                                            : em::radiative_dedx(s.materials[mat], p.ekin);
-
     // THE WHOLE CONTINUOUS LOSS IS DEPOSITED, AND IT USED TO BE `loss * col/(col + rad)`.
     //
     // `G4VEnergyLossProcess::AlongStepDoIt` ends `fParticleChange.SetProposedKineticEnergy
@@ -1199,7 +1195,9 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     Vec3<real_t> msc_disp{real_t(0), real_t(0), real_t(0)};
     if (!wv_msc) {
       const real_t e_scat =
-          em::urban_scatter_energy(e_before, step_len, range, e_after_mean, col + rad);
+          // G4VMscModel::GetDEDX: the summed table of the loss process (V1059), not the formulas it was made from.
+          em::urban_scatter_energy(e_before, step_len, range, e_after_mean,
+                                   s.range_table->dedx_at(mat, is_positron, e_before));
       const auto msc_out = em::urban_sample_scattering(
           s.materials[mat], uc, lambda0, p.dir, step_len, geom_step, e_scat, e_before, lat_disp,
           is_positron, rng,
@@ -1383,10 +1381,14 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     // Geant4 runs them in: every AlongStepDoIt, `G4Step::UpdateTrack`, then the one PostStepDoIt
     // that won. So `p.ekin` here is `track.GetKineticEnergy()`, which is the energy
     // `G4VEmProcess::PostStepDoIt` reads and passes to SampleSecondaries.
-    if (coulomb_scatters && p.ekin > real_t(0)) {
+    // Not below 100 MeV: `G4VEmProcess::PostStepDoIt` returns where the model is not active.
+    if (coulomb_scatters && p.ekin >= em::kMscEnergyLimit<real_t>()) {
       const ParticleType lt =
           is_positron ? ParticleType::kPositron : ParticleType::kElectron;
-      coulomb_apply(s, p, lt, mat, coul_xs, rng, em, edep, rep);
+      coulomb_apply(s, p, lt, mat, coul_xs, rng, em, edep, rep,
+                    (s.lepton_lambda != nullptr)
+                        ? s.lepton_lambda->coul_at(mat, is_positron, p.ekin)
+                        : real_t(-1));
     }
 
     if (p.ekin >= em::kElectronTrackingCut<real_t>() && p.volume != geom::kOutsideWorld) {

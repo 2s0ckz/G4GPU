@@ -109,7 +109,7 @@ table below is marked with whether the class is in QBBC's chain at all.
 |---|:--:|:--:|---|
 | G4hBremsstrahlungModel | y | **V** | `em/muon_radiative.cuh` (`tests/test_hadron_radiative.cu`) |
 | G4hPairProductionModel | y | **V** | `em/muon_radiative.cuh` |
-| G4hBremsstrahlung, G4hPairProduction | y | **P** | process wrappers |
+| G4hBremsstrahlung, G4hPairProduction | y | **P** | process wrappers; not in the transport, and a run with tracks for which that passes 0.1% of the energy loss says so (RISK V1058) |
 | G4AnnihiToMuPair, G4GammaConversionToMuons, G4eeToHadrons + G4eeCrossSections + 6 `G4ee*Model` + G4Vee2hadrons | y | - | registered by `G4EmExtraPhysics`; 11 classes, none ported |
 | G4BetheBlochNoDeltaModel, G4BraggNoDeltaModel, G4ICRU73NoDeltaModel | opt | - | |
 | G4hhIonisation, G4mplIonisation + 2 models | n | - | monopoles |
@@ -525,7 +525,7 @@ what is left.
 | `G4VCrossSectionDataSet::SelectIsotope` (the base, abundance-weighted) through `G4CrossSectionDataStore::SampleZandA` | y | **V** | `hadronic/xs/sample_za.cuh`, now with `store_sample_za_rng` so the DRAW COUNT is Geant4's: no element uniform for a one-element material, no isotope uniform for a one-isotope element |
 | `G4HadronElasticProcess` in the transport, for p, pi+-, K+-, d, t, He3, alpha | y | **T** | `physics/stepper.cuh` (`step_hadron`) through `hadronic/elastic_wiring.cuh`. The (cross section, model) pair per species is `had::elastic_channel`, transcribed from `G4HadronElasticPhysics::ConstructProcess` |
 | `G4CoulombScattering` in the transport, for e+- above 100 MeV and every singly-charged hadron | y | **T** | `physics/stepper.cuh` (`step_lepton`, `step_hadron`) through `em::coulomb_fire`. P14's model, unchanged |
-| `G4VEmProcess`'s integral-approach rejection for `CoulombScat` (`fEmIncreasing`) | y | **V** | `coulomb_apply`. Since P52 a muon, a hadron and its antiparticle read the process's lambda table and carry the kept energy (`em/hadron_lambda.cuh`, V1041), so what follows is true of an e+- above 100 MeV only. The rejection is there and consumes its uniform; Geant4's CACHING of `preStepLambda` across steps (`ComputeIntegralLambda`'s 20%-of-energy window) is not, because this transport re-draws every interaction length every step. Both give the same net rate |
+| `G4VEmProcess`'s integral-approach rejection for `CoulombScat` (`fEmIncreasing`) | y | **V** | `coulomb_apply`. Since P52 a muon, a hadron and its antiparticle read the process's lambda table and carry the kept energy (`em/hadron_lambda.cuh`, V1041); e+- read theirs since V1061 (`em/lepton_lambda.cuh`), so what follows is true of an e+- above 100 MeV only. The rejection is there and consumes its uniform; Geant4's CACHING of `preStepLambda` across steps (`ComputeIntegralLambda`'s 20%-of-energy window) is not, because this transport re-draws every interaction length every step. Both give the same net rate |
 | `G4HadronicProcess`'s integral rejection for `hadElastic` (`fHadTwoPeaks` for p and pi+-, `fHadOnePeak` for K+) | y | **V** | `had::elastic_apply`, through P5's `integral_xs_rejects`. 27 of 132 direct calls rejected in `tests/test_step_hadron.cu` |
 | `G4ElasticHadrNucleusHE`'s `G4ElasticData` tables, built and uploaded | y | **V** | `host/hadronic_upload.cuh`. Per (pion, Z) for the Z the scene contains - 18 tables and 0.35 MB for B1's elements - because the model reads one only for Z > 1 |
 | `G4BGGNucleonElasticXS` / `G4BGGPionElasticXS` `BuildPhysicsTable` output, uploaded | y | **V** | same file, 3352 B and 4600 B |

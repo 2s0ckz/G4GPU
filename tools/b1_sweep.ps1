@@ -257,9 +257,11 @@ foreach ($b in $beams) {
   # Geant4 whose can. `kFinal` is `G4NeutronGeneralProcess` as QBBC actually builds it, and P15
   # is what made it reachable: nothing in this repository selected it before. docs/RISK.md V194.
   $env:G4GPU_HADRONIC_STAGE = "final"
+  # Loss tables of 11.1.1 as released, the version of the other column (RISK V1057).
+  $env:G4GPU_LOSS_TABLES = "11.1.1"
   $mac = New-Macro $b "port" $n
   $r = Invoke-Run { & $portExe $mac 2>&1 | ForEach-Object { "$_" } }
-  Remove-Item Env:\G4GPU_HADRONIC_STAGE -ErrorAction SilentlyContinue
+  Remove-Item Env:\G4GPU_HADRONIC_STAGE, Env:\G4GPU_LOSS_TABLES -ErrorAction SilentlyContinue
   Remove-Item Env:\G4GPU_ION_INELASTIC -ErrorAction SilentlyContinue
   Remove-Item Env:\G4GPU_LIVE_PER_EVENT -ErrorAction SilentlyContinue
   $d = Get-Dose $r.Out

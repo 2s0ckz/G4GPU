@@ -334,7 +334,9 @@ __host__ inline void brems_dedx_xs(const Material<real_t>& mat, const SBTableSet
                                    real_t& dedx_out, real_t& xs_out) {
   dedx_out = real_t(0);
   xs_out = real_t(0);
-  if (!(T > real_t(0))) { return; }
+  // `if (kineticEnergy < LowEnergyLimit()) { return 0.0; }`, G4SeltzerBergerModel's 1 keV. The table node
+  // there is a rounding below it and has no radiative loss in Geant4 (P52, docs/RISK.md V1062).
+  if (!(T >= real_t(1e-3))) { return; }
   const real_t cut = mat.cut_gamma;  // photon production cut, for both species
   const real_t total = T + units::electron_mass_c2<real_t>();
   const real_t density_corr = migdal_constant<real_t>() * mat.electron_density * total * total;

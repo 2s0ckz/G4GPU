@@ -746,12 +746,14 @@ int main() {
                   had::has_at_rest_arm(q.species), slot.pdg_mass);
               CountingEmitter ie;
               ie.books = had.books;
-              // P23a: the three rows a secondary with no track is booked under, counted around
+              // P23a: the rows a secondary with no track is booked under, counted around
               // THIS interaction's emission - see the balance below.
               auto unrowed = [&]() {
                 return ref_n[static_cast<int>(had::HadronicRefusal::kInelasticSecondarySpecies)]
                        + ref_n[static_cast<int>(had::HadronicRefusal::kBcHadronSecondary)]
-                       + ref_n[static_cast<int>(had::HadronicRefusal::kAntiNeutronSecondary)];
+                       + ref_n[static_cast<int>(had::HadronicRefusal::kAntiNeutronSecondary)]
+                       + ref_n[static_cast<int>(had::HadronicRefusal::kTauSecondary)]
+                       + ref_n[static_cast<int>(had::HadronicRefusal::kHypernucleusSecondary)];
               };
               const int unrowed_before = unrowed();
               had::emit_interaction_result<real_t>(slot.filled, ie, had.books);

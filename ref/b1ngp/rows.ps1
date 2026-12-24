@@ -95,12 +95,13 @@ foreach ($r in $table) {
   $sw = [Diagnostics.Stopwatch]::StartNew()
   if ($Side -eq "port") {
     $env:G4GPU_HADRONIC_STAGE = "final"
+    $env:G4GPU_LOSS_TABLES = "11.1.1"  # Geant4 as released is the other side (RISK V1057)
     $env:G4GPU_LIVE_PER_EVENT = "32"
     Remove-Item Env:\G4GPU_ION_INELASTIC -ErrorAction SilentlyContinue
     if ($NeutronOrder -ne "") { $env:G4GPU_NEUTRON_GP_ORDER = $NeutronOrder }
     else { Remove-Item Env:\G4GPU_NEUTRON_GP_ORDER -ErrorAction SilentlyContinue }
     $lines = & $PortExe $mac 2>&1 | ForEach-Object { "$_" }
-    Remove-Item Env:\G4GPU_HADRONIC_STAGE, Env:\G4GPU_LIVE_PER_EVENT -ErrorAction SilentlyContinue
+    Remove-Item Env:\G4GPU_HADRONIC_STAGE, Env:\G4GPU_LOSS_TABLES, Env:\G4GPU_LIVE_PER_EVENT -ErrorAction SilentlyContinue
     Remove-Item Env:\G4GPU_NEUTRON_GP_ORDER -ErrorAction SilentlyContinue
   } else {
     $lines = & cmd /c "`"$runG4`" `"$mac`" $Patch" 2>&1 | ForEach-Object { "$_" }

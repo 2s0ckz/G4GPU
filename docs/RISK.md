@@ -23051,7 +23051,7 @@ Still wider than the error, or not explained, largest first. Nothing below was c
 | `test_emextra_wiring`: 1 - P9 at Geant4's nodes | 0.5% | 0.43% | yes: the port's EM sum there is the models', Geant4's its lambda tables |
 | `test_electron_hi`: Wentzel mean free path between nodes | 0.5% | 0.20% | yes: a spline against its own model |
 | `test_electron_hi`: range inverse; `test_hadron_range` the same | 0.2%; to 1.5% | 0.048%; 1.30% | yes: two independent splines, or V46's chord |
-| `test_electron_hi`: e+- dE/dx, range, 0.1-1 keV | 3%, 5% | 0.005% | stale limit |
+| `test_electron_hi`: e+- dE/dx, range, 0.1-1 keV | 3%, 5%, now 1e-8 | 0.005% | V1062 |
 | `test_electron_hi`: Urban's mean free path at 100 MeV | 1% | under 0.0001% | V80, being fixed by P61 |
 | `test_electron_hi`: delta and brems rates against Geant4's lambda tables | NONE | 43-100% near threshold | yes, but stale: the stepper has read those tables since V351 (`test_lepton_lambda`) |
 | `test_electron`: ESTAR 10%, Bhabha 15%, range 5% | as said | 0.8%, -, under 0.01% | stale limits; `test_electron_hi` holds the same tables |
@@ -23652,6 +23652,14 @@ water). L = 5 and 15 agree (e+ 100 MeV: +0.187 +- 0.005, +0.191 +- 0.003%), so t
 | e+ 100 MeV, water | 15 | +0.191 +- 0.003% | |
 | e- 1 GeV, water | 15 | -0.075 +- 0.001% | +0.37% (+2.9) |
 | e+ 1 GeV, water | 15 | -0.078 +- 0.002% | |
+| gamma 100 MeV, bone | 4 | +0.098 +- 0.004% | -0.03% (-0.2) |
+| e- 1 GeV, bone | 4 | -0.091 +- 0.003% | +0.11% (+0.7) |
+| gamma 1 GeV, bone | 4 | -0.052 +- 0.004% | +0.07% (+0.4) |
+| gamma 6 MeV, polyethylene | 8 | +0.0098 +- 0.0009% | |
+| e- 100 MeV, polyethylene | 8 | +0.217 +- 0.004% | |
+| gamma 100 MeV, polyethylene | 8 | +0.095 +- 0.004% | |
+| e- 1 GeV, polyethylene | 8 | -0.073 +- 0.002% | +0.30% (+2.4) |
+| gamma 1 GeV, polyethylene | 8 | -0.038 +- 0.003% | +0.33% (+2.0) |
 
 So 6 MeV photons gain ten times too little to explain that they are low, and at 1 GeV a fifth of the electron's
 difference goes. P49's block (this same geometry, nuclear reactions off, port / Geant4 before the fix) should
@@ -23892,6 +23900,26 @@ different seeds: stopping depth 158.6273 and 158.6279 +- 0.0014 mm; lateral widt
 +0.06 +- 0.13%, +0.19 +- 0.16%. Steps per track 25.99 and 26.02: the 0.03 are all below 0.1 MeV, at the end of the
 range, where a proton's largest angle was wrong. 16% more tracks a second on the host.
 
+**Low energies, where the largest angle was up to a factor of 2 wrong.** The same host program with a slab in air, no
+nuclear reactions, a million tracks before and after each, SAME random numbers, so that the differences are far below
+the errors of the single values:
+
+| beam | place where tracks stop | lateral width there | back out of the block |
+|---|---|---|---|
+| proton 1 MeV, water | +0.001 um of 24.8 um | same | 1 in a million, both |
+| proton 5 MeV, water | +0.001 um of 364 um | -0.02% (+- 0.25%) | 1 in a million, both |
+| proton 10 MeV, water | +0.004 um of 1,236 um | -0.03% (+- 0.20%) | 1 in a million, both |
+| pi+ 5 MeV, lead | +0.006 um of 305 um | -0.003% (+- 0.10%) | 6.47e-4, both; their mean energy 3.092 to 3.100 MeV |
+
+pi+ through sheets of lead that cut the steps (5 MeV: 0.05, 0.15, 0.25 mm; 10 MeV: 0.5 mm): energy, angle and width behind
+the sheet the same within 0.02%. So nothing to be seen at low energies either. Hydrogen's limit only closed
+the angles beyond 90 degrees, which are rare, and in its last 0.1 mm of range a proton makes one or two steps.
+
+e+- and ions never had either fault: hydrogen's limit is asked for protons only (`particle == theProton`), e+- above
+100 MeV do not reach a tenth of the mean free path in a step, and Urban's model turns a cut step back into a true
+length from three constants of the whole step (`par1` to `par3`), without an energy. Geant4 11.5.0 has the same lines
+in both places: the two faults were the port's, not Geant4's.
+
 ### V1057: the loss tables of mu-, pi-, K- and the antiproton are those of Geant4 11.1.2 by default; `G4GPU_LOSS_TABLES=11.1.1` brings the released ones back (P52)
 
 Geant4's problem 2531 (V46; docs/G4_FINDINGS.md, entry 6) is a fault of 11.0 to 11.1.1: an antiproton of 50 MeV scored
@@ -23917,7 +23945,135 @@ the loss by hBrems and hPairProd is not in the port (P53). `test_settings` and `
 values. Broken: K- left linear (4 of 6 columns), the rates left linear (2). The tests whose reference is plain 11.1.1
 (chargeodd, hadron_lambda, hadron_range, strange_tracks) set the old tables.
 
-**Comparisons with plain 11.1.1 need the variable:** every beam of mu-, pi-, K-, pbar, sigma-, xi-, omega-, anti_sigma+
-and the anti-nuclei, and mu+ above 100 MeV. build_all's dose gates have no such beam. In the sweep: 108 rows of
-mu-, pi-, K- and pbar, 16 of the strange and anti-nuclear ones, and mu+ (22 rows) above 100 MeV. Showers of other beams
-contain negative pions; their range tables count there too, by how much is not measured.
+**How the port is compared.** With Geant4 11.1.1 as released on the other side the port runs with
+`G4GPU_LOSS_TABLES=11.1.1`, whatever the beam, because any hadron beam makes negative pions. build_all sets it before
+its dose gates (its tests run at the default), and so do p27_sweep, b1_sweep, compare_b1_beams, ref/b1ngp/rows and
+stage1_compare. The default is held against the repaired 11.1.1 in a few rows:
+
+| beam | Geant4's side |
+|---|---|
+| antiproton 50 MeV, 30 mm of water in slices of 0.2 mm | ref/version_diff, case pbar50_w, `-Switch repair2531` |
+| pi-, mu-, K- 100 MeV in B1's water | `tools\p27_sweep.ps1 -LossTables repaired`, which runs `b1mat <macro> repair2531` |
+| proton 1 GeV in B1's water, for the size of the secondary pions | the same |
+
+No such row has been run on the card yet. The rows the change can reach in a sweep at the wrong setting: 108 of mu-, pi-,
+K- and pbar, 16 strange and anti-nuclear ones, the 22 of mu+ where above 100 MeV.
+
+### V1058: a run says what it leaves out of a fast hadron's energy loss, which loss tables it used, and names taus and hypernuclei (P52)
+
+QBBC gives pions, kaons, protons and antiprotons hBrems and hPairProd. The port has their cross sections and losses,
+tested, but not the processes (P53). Until now a run said nothing about it. The share of the energy loss that is
+missing, in bone, the worst of B1's materials:
+
+| | passes 0.1% at | at 100 GeV | at 1 TeV |
+|---|--:|--:|--:|
+| pions | 4.9 GeV | 4.9% | 40% |
+| kaons | 22.6 GeV | 0.83% | 12% |
+| protons, antiprotons | 44.6 GeV | 0.33% | 5.9% |
+
+The run now ends with a line for each species that had tracks which began above that energy, taken for the worst
+material of its own scene:
+
+    missing energy loss: 2 pi- began above 5 GeV, the highest at 100 GeV: the energy loss of these tracks is up to 4.9% too small, because this port has no bremsstrahlung or pair production of hadrons
+
+A track is counted on its first step, where its energy is the highest it will have (`note_missing_radiative` in
+`run_step_hadron`): one comparison a step, an atomic only for such a track.
+
+A run in which a muon or a negative hadron was alive also says which loss tables it used (V1057); mu+ is among them for
+the rates of its two radiative processes. The strange baryons are counted as a group, so a sigma+ brings the line too.
+
+46 particles of QBBC have no species here. Charm and bottom hadrons were booked by name when a reaction or a decay made
+one; the two taus and six anti-hypernuclei fell into the general row and now have rows of their own. A hypernucleus
+with a positive code would have been pushed as the ordinary nucleus of its Z and A, the lambda lost without a word.
+No model of the port makes one (FTF refuses them), so nothing was wrong in a run; it is refused by name now.
+
+**Proof:** `test_run_notices`. The share against `G4EmCalculator::ComputeDEDX` of the three processes without a cut, six
+species, three materials, 3 GeV to 10 TeV: within 0.11%. The tables' line comes for exactly the species whose tables
+differ between the two settings, compared as tables. Broken: counted at every step (2 failures), no name for hypernuclei
+(13), no pair production in the share (1); its first version found that photons brought the tables' line. The counting
+kernel itself has passed nvcc's front end only; it has not run on the card.
+
+### V1059: Urban's multiple scattering took the electron's dE/dx from the formulas; Geant4 reads its table (P52)
+
+For a step between 1% and 5% of the range `G4UrbanMscModel::SampleScattering` scatters at the energy before the step
+less length times dE/dx, and that dE/dx is `G4VMscModel::GetDEDX`: the summed table of the loss process, 85 nodes,
+splined. The port has that table and takes the loss itself from it; for the scattering it added the closed collision
+formula and its own bremsstrahlung table. The two differ by up to 0.39% above 0.1 MeV (A-150, 0.6 MeV; 0.20% in water)
+and 0.53% below (air, 2 keV).
+
+One step in eight of a 100 MeV electron in water is of that kind; its scattering energy moves by at most 0.015%.
+**Prediction**, host showers in B1 with the same random numbers, 60,000 each: dose in Shape2 -0.00001 +- 0.00001% for e- and
++0.00008 +- 0.00008% for e+ of 100 MeV in water. So nothing: what is open on e+ is not here. Two evaluations of a formula
+per step are gone.
+
+`test_mfp_energy`: with a bremsstrahlung dE/dx that is half as large again, 43,356 steps of 50 MeV electrons are the same
+to the last bit, 7,913 of them where the model asks. Broken: the formulas back, 1,945 of 2,000 tracks move.
+
+### V1060: the single scatters inside a step were set up at the energy before it; Geant4 takes the step's mean energy (found by P62, taken over by P52)
+
+P62 compared the sampling itself: `ref/version_diff/dump_em.cc` on 11.1.1, 14,040 steps of mu+-, pi+-, K+-, p and pbar in
+water, bone and lead, scattered by `G4WentzelVIModel::SampleScattering` and by `wv_sample_scattering` with the same random
+numbers. 603 came out differently, for two reasons:
+
+1. The port set a single scatter up at the energy before the step. Geant4 does it at the energy of the last
+   `SetupKinematic`, which for a step longer than a tenth of the mean free path is the mean of the step. e+- above 100 MeV
+   go through the same function; their steps stay under a tenth, so nothing changes for them.
+2. The 90 degrees that end a proton's scatter on hydrogen are what `SetupTarget` returns when it sets the element up.
+   Asked for the same element twice in a row it returns the material's angle.
+
+Both are in 11.5.0 as well. The third difference P62 found there, one stage of scattering from 60 transport lengths on,
+is new in 11.4 and does not belong here.
+
+After: 0 of 14,040 differ (direction 1e-6, displacement 1e-7 of the step, count of random numbers).
+`test_wentzel_sampling`, which is part 7 of P62's `test_em_1150`. Broken: the first undone 589 differ, the second 39.
+
+Host runs without nuclear reactions, before and after with the same random numbers, a million tracks each: protons of 5 and 10
+MeV in water the same in every digit printed (place where they stop to 0.001 um, width 0.001 um), as are 300,000 of 150
+MeV. pi+ of 5 MeV in lead stop 0.035 um earlier of 305 um, width -0.03% (the single run's error is 0.10%), backscatter
+the same 647 tracks; behind 0.15 mm of lead energy and angle the same.
+
+### V1061: an electron's single scattering above 100 MeV was drawn from the model; Geant4 reads a coarse table, 8% lower at 115 MeV in water (P52)
+
+`CoulombScat` of e- and e+ has a lambda table in Geant4: seven nodes a decade from 100 MeV and straight lines between
+them. P44 gave the port the tables of eIoni and eBrem and left this one on `coulomb_xs_per_volume`; P52 did the same table
+for muons and hadrons and did not come back to the electron. Found by going through the list of V1062.
+
+Geant4's table against its own model, e-:
+
+| MeV | air | water | A-150 | bone |
+|--:|--:|--:|--:|--:|
+| 105 | -0.59% | -5.68% | -4.61% | -3.79% |
+| 115 | -1.07% | -8.34% | -7.06% | -5.99% |
+| 130 | -0.66% | -4.29% | -3.74% | -3.26% |
+| 165 | -0.53% | -2.81% | -2.52% | -2.25% |
+| 320 | -0.13% | -0.60% | -0.55% | -0.50% |
+| 1200 | -0.01% | -0.04% | -0.04% | -0.03% |
+
+Now `LeptonLambdaTables::coul`, read before the step and for the rejection after it. In pure hydrogen the table starts at 203
+MeV (`MinPrimaryEnergy`), where the port had the process from 100. And an electron that the step brings below 100 MeV no
+longer scatters at its end: `G4VEmProcess::PostStepDoIt` returns where the model is not active.
+
+It moves no dose that can be seen: the process happens once in half a kilometre of water. The rate is computed afresh each
+step, where Geant4 keeps the last one until 20% of the energy is gone; the table rises with energy up to 1 TeV, so both
+are upper bounds and give the same scatters.
+
+**Tests.** The nodes against 11.1.1's own table, 5e-12. New: `ref/settings/loss_tables.cc` with "lambda" writes `GetLambda` of
+the running QBBC between the nodes, and `test_lepton_lambda` (18 tables) and `test_hadron_lambda` (60) hold the port's
+values against it to 3e-7. Until now only the nodes were compared. Broken: a spline instead of the straight lines, 15
+FAIL lines; the table begun at 0.1 keV, the number of nodes.
+
+`build_lepton_lambda_tables` and `upload_lepton_lambda` take the range cut as a new argument.
+
+### V1062: Geant4's electron tables have no bremsstrahlung in the node at 1 keV; the port's had it there and below, 3 to 7e-5 of dE/dx (P52)
+
+`G4SeltzerBergerModel` returns zero below 1 keV, and the node of the 85-node table at 1 keV is, in its last bit, below 1
+keV (`edgeMin*G4Exp(i/invdBin)`). The port had no such limit and made its nodes with `pow(10, i/7)`. Both are Geant4's now.
+The dE/dx of e- at 1 keV was 6.8e-5 too large, the range 3.7e-5 off, from 10 keV on 2e-6; e+ less. No dose moves.
+
+It was found by asking the running QBBC between the nodes, as for V1061: `GetDEDX`, `GetRange`, `GetKineticEnergy` at half
+the range, and the transport mean free path above 100 MeV, 177 energies from 1 keV to 60 TeV, e- and e+ in water, bone and air.
+All now agree to 3e-7 (`test_lepton_lambda`, 42 tables with those of V1061). Urban's mean free path below 100 MeV
+is up to 1.2% (e-) and 3.4% (e+) off there on this branch: V80, which P61 has fixed on its own.
+
+`test_electron_hi` allowed 3% and 5% between 0.1 and 1 keV (on the list of V1045) and nothing at all to say between 1 keV and 1 MeV;
+now 1e-8 at every node. Broken: without the limit, and with the old nodes, 4 FAIL lines each.

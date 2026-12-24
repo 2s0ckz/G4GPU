@@ -30,6 +30,7 @@
 #include "data/g4spline.hh"
 #include "data/materials.cuh"
 #include "physics/em/brems_rel.cuh"
+#include "physics/em/em_lambda_table.cuh"
 
 namespace g4gpu::em {
 
@@ -502,9 +503,11 @@ __host__ inline void build_range_table(const data::Material<real_t>* mats, Range
   t.e_max = real_t(kRangeEMax);
   t.n_materials = n_materials;
 
+  // G4PhysicsLogVector's own arithmetic: which side of a model's limit a node falls on is its last bit.
+  LogVecHost grid;
+  grid.make(kRangeEMin, kRangeEMax, kRangeBins - 1, true);
   for (int b = 0; b < kRangeBins; ++b) {
-    t.energy[b] =
-        static_cast<real_t>(kRangeEMin * std::pow(10.0, double(b) / kRangeBinsPerDecade));
+    t.energy[b] = static_cast<real_t>(grid.e[static_cast<std::size_t>(b)]);
   }
   // The grid's top node IS `e_max`, and `above_table` promises that nothing past it is
   // transported. See the static_assert on the constants: this is its run-time half, for the

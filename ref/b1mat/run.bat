@@ -1,5 +1,5 @@
 @echo off
-rem Runs ref/b1mat on a macro:  ref\b1mat\run.bat <absolute macro path>
+rem Runs ref/b1mat on a macro:  ref\b1mat\run.bat <absolute macro path> [repair2531]
 rem
 rem The Geant4 11.1.1 side of P27's acceptance sweep (docs/RISK.md V336): Geant4's own example B1
 rem on QBBC as it ships, plus /B1/det/material. The environment is ref/run/runb1.bat's, data sets
@@ -24,4 +24,4 @@ set G4ABLADATA=%G4DATA%\G4ABLA3.1
 set G4INCLDATA=%G4DATA%\G4INCL1.0
 set G4ENSDFSTATEDATA=%G4DATA%\G4ENSDFSTATE2.3
 set G4NEUTRONHPDATA=%G4DATA%\G4NDL4.7
-"%~dp0..\b1matbuild\Release\b1mat.exe" %1
+"%~dp0..\b1matbuild\Release\b1mat.exe" %1 %2

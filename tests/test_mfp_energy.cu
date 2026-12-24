@@ -20,6 +20,7 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <vector>
 
@@ -147,7 +148,7 @@ void count_leptons(const data::Material<real_t>* mats) {
   auto wv = std::make_unique<em::WentzelLeptonTable<real_t>>();
   auto lt = std::make_unique<em::LeptonLambdaTables<real_t>>();
   if (!data::load_sb_tables<real_t>(host::default_sb_dir(), zs, nz, sb)
-      || !em::build_lepton_lambda_tables<real_t>(mats, data::kNumMaterials, sb, *lt)) {
+      || !em::build_lepton_lambda_tables<real_t>(mats, data::kNumMaterials, sb, real_t(0.7), *lt)) {
     std::printf("  FAIL: the e+- tables\n");
     ++g_fails;
     return;
@@ -210,6 +211,53 @@ void count_leptons(const data::Material<real_t>* mats) {
       }
     }
     for (int c = 0; c < 3; ++c) { report_count(w.name, pn[c], got[c], cand[c], want[c]); }
+  }
+  // Urban's model takes dE/dx from the summed table that also makes the loss (V1059), so the bremsstrahlung table's own
+  // dE/dx has no say in a step: with one that is half as large again every step is the same to the last bit.
+  {
+    static data::BremsTable<real_t> wrong;
+    wrong = bt;
+    for (auto& m : wrong.dedx) { for (auto& c : m) { for (real_t& v : c) { v *= real_t(1.5); } } }
+    geom::Volume<real_t> vol[1] = {{{geom::SolidType::kBox, {1e6, 1e6, 1e6}},
+                                    geom::make_translation<real_t>({0, 0, 0}), 0, data::kWater, 0}};
+    Scene<real_t> scene{};
+    scene.geometry = geom::Geometry<real_t>{vol, 1, 0};
+    scene.materials = mats;
+    scene.elements = &g_elements;
+    scene.range_table = &rt;
+    scene.sb = &sb;
+    scene.msc = urban.get();
+    scene.wv_lepton = wv.get();
+    scene.lepton_lambda = lt.get();
+    scene.range_cut = real_t(0.7);
+    int steps = 0, in_band = 0, moved = 0;
+    for (int i = 0; i < 2000; ++i) {
+      TrackState<real_t> p[2];
+      for (auto& t : p) { t = new_track(Beam{ParticleType::kElectron, "e-", 50, 0}, i); }
+      for (int s = 0; s < 40; ++s) {
+        const real_t range = rt.lookup(data::kWater, false, p[0].ekin);
+        bool alive = true;
+        real_t length = 0;
+        for (int o = 0; o < 2; ++o) {
+          scene.brems = o == 0 ? &bt : &wrong;
+          StepReport<real_t> r;
+          CountingEmitter em_;
+          real_t d = 0;
+          Philox<real_t> g(p[o].rng_key, p[o].step, 0xB19Du);
+          alive = step_lepton(scene, p[o], false, g, em_, d, r) && alive;
+          ++p[o].step;
+          length = r.true_length;
+        }
+        ++steps;
+        in_band += length > real_t(0.01) * range && length <= real_t(0.05) * range;
+        if (std::memcmp(&p[0].dir, &p[1].dir, sizeof p[0].dir) != 0 || p[0].ekin != p[1].ekin) { ++moved; break; }
+        if (!alive) { break; }
+      }
+    }
+    const bool ok = moved == 0 && in_band > 1000;
+    if (!ok) { ++g_fails; }
+    std::printf("  %s Urban's dE/dx: %d steps, %d of them where the model asks for it, %d tracks moved by a wrong brems dE/dx\n",
+                ok ? "pass" : "FAIL", steps, in_band, moved);
   }
   // step_lepton takes the element from the selector (V1050). With the table saying "always hydrogen" and
   // then "always oxygen", the photons must be of the two mean energies the cross sections of the two give.

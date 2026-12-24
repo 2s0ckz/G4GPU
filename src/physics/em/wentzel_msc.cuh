@@ -623,6 +623,7 @@ __host__ __device__ inline WentzelScatterResult<real_t> wv_sample_scattering(
   out.displacement = Vec3<real_t>{real_t(0), real_t(0), -st.z_path};
   const real_t mscfac = st.z_path / st.t_path;
   real_t x2 = x0;
+  int last_z = static_cast<int>(m.z[m.n_elements - 1] + real_t(0.5));  // the one the sums ended with
 
   for (int guard = 0; guard < 10000; ++guard) {
     if (st.single_scattering_mode && x1 > x2) {
@@ -650,9 +651,14 @@ __host__ __device__ inline WentzelScatterResult<real_t> wv_sample_scattering(
         if (i >= els.n) { i = els.n - 1; }
       }
       const int z = static_cast<int>(m.z[i] + real_t(0.5));
+      // At the energy of the last SetupKinematic, the mean over a long step (G4WentzelVIModel.cc:381 and :436).
       const WentzelState<real_t> s =
-          wentzel_setup(pd, type, st.pre_kin_energy, m.inv_a23, z, cut, cos_theta_lim);
-      const Vec3<real_t> t = wv_sample_single(s, z, st.cos_theta_min, s.cos_tet_max_nuc,
+          wentzel_setup(pd, type, st.eff_kin_energy, m.inv_a23, z, cut, cos_theta_lim);
+      // SetupTarget returns the 90 degrees of a proton on hydrogen only when it sets the element up. Asked for the
+      // same one again it returns the material's angle (G4WentzelOKandVIxSection.cc:200).
+      const real_t cos_max = (z == last_z) ? st.cos_tet_max_nuc : s.cos_tet_max_nuc;
+      last_z = z;
+      const Vec3<real_t> t = wv_sample_single(s, z, st.cos_theta_min, cos_max,
                                               els.electron_fraction[i], rng);
       dir = normalize(rotate_uz(t, dir));
       x2 -= step;

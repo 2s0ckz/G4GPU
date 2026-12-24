@@ -12,6 +12,7 @@
 #pragma once
 #include <cuda_runtime.h>
 
+#include "core/missing_radiative.cuh"
 #include "core/particle.cuh"
 #include "core/step_report.cuh"
 #include "core/units.cuh"
@@ -1106,6 +1107,8 @@ struct EmitterBooks {
   /// which is what lets ONE engine measure both the refusal counts the strange tracks retire
   /// and the share of the dose they carry (docs/RISK.md V240, V244). `G4GPU_STRANGE_TRACKS=0`.
   bool refuse_strange = false;
+  /// Hadrons above the energy where what they lose by radiation, which this port leaves out, passes 0.1% (V1058).
+  MissingRadiative* missing_radiative = nullptr;
 };
 
 /// Adapter giving the physics models the push() signature they already expect.

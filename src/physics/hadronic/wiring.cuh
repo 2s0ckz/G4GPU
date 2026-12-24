@@ -541,6 +541,10 @@ enum class HadronicRefusal : int {
   /// Booked with its KINETIC energy; its rest mass is the 939.565 MeV `kDecayChannel` used to
   /// lose silently inside a "channel P4 refused".
   kAntiNeutronSecondary,
+  /// P52, BY NAME: a tau. In a run only a charm or bottom hadron decays to one, and those are refused before.
+  kTauSecondary,
+  /// P52, BY NAME: a hypernucleus or an anti-hypernucleus, one that carries a lambda (docs/RISK.md V1058).
+  kHypernucleusSecondary,
 
   kNumHadronicRefusals,
 };
@@ -658,6 +662,11 @@ __host__ __device__ inline const char* hadronic_refusal_name(HadronicRefusal r) 
              "(G4HadronicAbsorptionFritiof) not run - rest mass plus a nucleon's";
     case HadronicRefusal::kAntiNeutronSecondary:
       return "BY NAME: an anti-neutron from a decay or a model - no ParticleType (P23c's), "
+             "booked with its kinetic energy";
+    case HadronicRefusal::kTauSecondary:
+      return "BY NAME: a tau from a decay or a model - no ParticleType, booked with its kinetic energy";
+    case HadronicRefusal::kHypernucleusSecondary:
+      return "BY NAME: a hypernucleus or an anti-hypernucleus from a decay or a model - no ParticleType, "
              "booked with its kinetic energy";
     case HadronicRefusal::kNumHadronicRefusals: break;
   }
@@ -1088,14 +1097,16 @@ __host__ __device__ inline real_t neutron_general_length(real_t& n_left, real_t 
 // Emitting what a decay made
 // =============================================================================================
 
-/// P23a: the refusal a secondary with NO `ParticleType` row is booked under. Two such species are
-/// named - the charm and bottom hadrons (`is_bc_hadron_pdg`) and the anti-neutron - because
-/// they are the two QBBC transports that P23a leaves without a track; anything else keeps the
+/// P23a: the refusal a secondary with NO `ParticleType` row is booked under. Named are
+/// the charm and bottom hadrons (`is_bc_hadron_pdg`), the anti-neutron, and since P52 the tau and
+/// the hypernuclei, which is every particle of QBBC's without a species; anything else keeps the
 /// caller's generic row (`kDecayChannel` for a decay, `kInelasticSecondarySpecies` for a model).
 __host__ __device__ inline HadronicRefusal unrowed_secondary_refusal(int pdg,
                                                                     HadronicRefusal fallback) {
   if (is_bc_hadron_pdg(pdg)) { return HadronicRefusal::kBcHadronSecondary; }
   if (pdg == -2112) { return HadronicRefusal::kAntiNeutronSecondary; }
+  if (pdg == 15 || pdg == -15) { return HadronicRefusal::kTauSecondary; }
+  if (is_hypernucleus_pdg(pdg)) { return HadronicRefusal::kHypernucleusSecondary; }
   return fallback;
 }
 
