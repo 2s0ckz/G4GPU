@@ -23261,11 +23261,16 @@ check fails). The old key in the same count: seeds 1 and 2 share 100.0%, 61453 a
 `tests/test_seed_runs.cu`, through the engine, event by event: seeds 1 to 101, two beamOns against one long
 run, a run across 2^32, the second number. On the engine of before, of 74,218 showers told apart seeds 1 to
 101 share 3,707,285 pairs; seeds 7 and 8, positions past 2^32 and (1, 5) and (1, 6) share all of theirs;
-two beamOns pass, as they should. **On this engine it has not been run yet.**
+two beamOns pass, as they should. With the fix (tree 8fa5d53, Titan V, 2026-12-23) everything passed but the first
+line: 28 pairs of 76,278 showers equal in the front and the back half. **Not a shared stream; the fingerprint was
+too weak.** The 28 are ten events of a million: a pair whose electron and positron stop in one half leaves 6 - 2 m =
+4.978 MeV there, one annihilation photon absorbed in the other half leaves 0.511, and neither number is random. The
+fingerprint is the deposit in twenty slices of 5 mm since then. With it seeds 1 to 101 share
+**0 of 183,046**, and the control, seed 1 begun 5,000 events later, shares all 886 it should; every other line passes too.
 `tests/test_seed_spread.cu`, through the engine: a gun that draws nothing, seeds 1 to 20 at 100,000
 events. On the engine of before P64 it FAILS as it should: all twenty seeds give 0.934095694 MeV per
-event, chi2 0.00 on 19 (-9.1 sigma), where one run's own error is 0.005958. **On this engine it has not
-been run yet.**
+event, chi2 0.00 on 19 (-9.1 sigma), where one run's own error is 0.005958. With the fix (8fa5d53) it passes: chi2 12.86 on 19, and a second
+beamOn has new showers.
 
 **What is left: two tracks of ONE run can share a key.** A secondary's key is a 32-bit hash of its
 parent's key, step and child index. Primaries never share one. Counted on 2e7 keys (4e6 primaries, four
@@ -23302,7 +23307,14 @@ counted in B1:
 **Done in V1123**: the event's global number is a counter word of its own, and a key is shared only inside
 one event. The two tables above are for every run made before it.
 
-**The B1 gate on independent seeds.** Not run yet.
+**The B1 gate on independent seeds** (tree 8fa5d53, Titan V, 2026-12-23; the seeds chosen before the runs, all counted).
+Ten seeds, /random/setSeeds 1 0 to 10 0, 2,000,000 photons of 6 MeV each, pGy per 10,000 events:
+
+| 427.723 | 427.119 | 426.563 | 428.115 | 428.761 | 427.168 | 426.718 | 426.480 | 427.578 | 428.948 |
+|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+
+Mean 427.517 +- 0.277. Their scatter is 0.876, the error each run prints 0.870 (chi2 9.1 on 9): the printed error is the
+true one. Geant4 11.1.1 has 427.385 +- 0.87: +0.13 pGy, 0.14 sigma, ratio 1.0003.
 
 **The record.** Places that read a spread or a mean over `/random/setSeeds 1..4` beside the default as
 independent runs: README, V66, V96, V223, V225, P26's gate, docs/B1_SWEEP.md, docs/PORTED.md 2.x (the

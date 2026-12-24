@@ -1,9 +1,12 @@
 // P64: which runs share showers, asked of the engine event by event (docs/RISK.md V1122).
 //
 // Every event of every run starts at one point with one energy, so two events with one random stream
-// deposit the same energy in the front and in the back half of a slab, and nothing else makes two
-// photons of 6 MeV do that: the pair of deposits is the shower's fingerprint. Compared to 1e-11 of
-// itself, because the order in which a shower's deposits are summed on the card is not fixed.
+// deposit the same energy in each of twenty 5 mm slices of a slab: these twenty numbers are the shower's
+// fingerprint. Compared to 1e-11, because the order in which a shower's deposits are summed on the
+// card is not fixed. Only a shower with energy in three slices or more has one. The front and the back half
+// alone were not enough (the first run on a card): a pair that stops in one half leaves 6 - 2 m = 4.978
+// MeV there, one annihilation photon absorbed in the other leaves 0.511, and no random number is in either.
+// Ten events of a million were like that and made 28 pairs. Through 5 mm the pair's track is cut at a random place.
 //
 //   1. 101 seeds, 1 to 101, 10,000 events each: no fingerprint of one seed in another - the hundred
 //      consecutive pairs and all the others.  PASS: 0 shared. Control: the same seed 5,000 events
@@ -21,6 +24,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <string>
 #include <vector>
 
 #include "g4/G4NistManager.hh"
@@ -39,7 +44,9 @@ void Check(bool ok, const char* what) {
   if (!ok) { ++g_fails; }
 }
 
-class Halves : public G4VUserDetectorConstruction {
+constexpr int kSlices = 20;
+
+class Slices : public G4VUserDetectorConstruction {
  public:
   G4VPhysicalVolume* Construct() override {
     auto* nist = G4NistManager::Instance();
@@ -47,24 +54,23 @@ class Halves : public G4VUserDetectorConstruction {
     auto* world_l = new G4LogicalVolume(new G4Box("World", 200, 200, 200),
                                         nist->FindOrBuildMaterial("G4_AIR"), "World");
     auto* world = new G4PVPlacement(nullptr, G4ThreeVector(), world_l, "World", nullptr, false, 0);
-    for (int h = 0; h < 2; ++h) {
-      const char* name = (h == 0) ? "Front" : "Back";
-      half_[h] = new G4LogicalVolume(new G4Box(name, 100, 100, 25), water, name);
-      new G4PVPlacement(nullptr, G4ThreeVector(0, 0, h == 0 ? -25 : 25), half_[h], name, world_l,
-                        false, 0);
+    for (int h = 0; h < kSlices; ++h) {
+      const std::string name = "Slice" + std::to_string(h);
+      slice_[h] = new G4LogicalVolume(new G4Box(name, 100, 100, 2.5), water, name);
+      new G4PVPlacement(nullptr, G4ThreeVector(0, 0, -47.5 + 5.0 * h), slice_[h], name, world_l, false, 0);
     }
     return world;
   }
   void ConstructSDandField() override {
-    for (int h = 0; h < 2; ++h) {
-      auto* det = new G4MultiFunctionalDetector(h == 0 ? "FrontSD" : "BackSD");
-      det->RegisterPrimitive(new G4PSEnergyDeposit(h == 0 ? "front" : "back"));
-      SetSensitiveDetector(half_[h], det);
+    for (int h = 0; h < kSlices; ++h) {
+      auto* det = new G4MultiFunctionalDetector("SD" + std::to_string(h));
+      det->RegisterPrimitive(new G4PSEnergyDeposit("edep"));
+      SetSensitiveDetector(slice_[h], det);
     }
   }
 
  private:
-  G4LogicalVolume* half_[2] = {};
+  G4LogicalVolume* slice_[kSlices] = {};
 };
 
 class FixedGun : public G4VUserPrimaryGeneratorAction {
@@ -85,14 +91,26 @@ class FixedGun : public G4VUserPrimaryGeneratorAction {
 };
 
 struct Shower {
-  double front, back;
+  double e[kSlices];
+  int hit() const { return static_cast<int>(std::count_if(e, e + kSlices, [](double x) { return x > 0; })); }
+  bool usable() const { return hit() >= 3; }
+  double key() const { return *std::find_if(e, e + kSlices - 1, [](double x) { return x > 0; }); }
 };
 bool same(double a, double b) { return std::fabs(a - b) <= 1e-11 * (std::fabs(a) + std::fabs(b)); }
-bool same(const Shower& a, const Shower& b) { return same(a.front, b.front) && same(a.back, b.back); }
+bool same(const Shower& a, const Shower& b) {
+  for (int h = 0; h < kSlices; ++h) {
+    if (!same(a.e[h], b.e[h])) { return false; }
+  }
+  return true;
+}
 
 struct Keep : host::EventSink {
   std::vector<Shower> v;
-  void Event(int, const double* s, int) override { v.push_back(Shower{s[0], s[1]}); }
+  void Event(int, const double* s, int n) override {
+    if (n != kSlices) { std::printf("FAIL: %d scores an event, not %d\n", n, kSlices); std::exit(1); }
+    v.emplace_back();
+    std::copy(s, s + kSlices, v.back().e);
+  }
 };
 
 /// The runs, through the engine itself, so that a stream position of 4e9 costs nothing.
@@ -109,9 +127,9 @@ std::vector<Shower> run(G4RunManager* rm, unsigned long long seed, long long pos
   return keep.v;
 }
 
-/// Showers with energy in both halves: the ones a fingerprint tells apart.
+/// Showers with energy in three slices: the ones a fingerprint tells apart.
 long long usable(const std::vector<Shower>& v) {
-  return std::count_if(v.begin(), v.end(), [](const Shower& s) { return s.front > 0 && s.back > 0; });
+  return std::count_if(v.begin(), v.end(), [](const Shower& s) { return s.usable(); });
 }
 
 /// How many usable showers of any run are also in another run, over all pairs of runs.
@@ -120,13 +138,13 @@ long long shared(const std::vector<std::vector<Shower>>& runs) {
   std::vector<Tag> all;
   for (std::size_t r = 0; r < runs.size(); ++r) {
     for (const Shower& s : runs[r]) {
-      if (s.front > 0 && s.back > 0) { all.push_back(Tag{s, static_cast<int>(r)}); }
+      if (s.usable()) { all.push_back(Tag{s, static_cast<int>(r)}); }
     }
   }
-  std::sort(all.begin(), all.end(), [](const Tag& a, const Tag& b) { return a.s.front < b.s.front; });
+  std::sort(all.begin(), all.end(), [](const Tag& a, const Tag& b) { return a.s.key() < b.s.key(); });
   long long n = 0;
   for (std::size_t i = 0; i < all.size(); ++i) {
-    for (std::size_t j = i + 1; j < all.size() && same(all[i].s.front, all[j].s.front); ++j) {
+    for (std::size_t j = i + 1; j < all.size() && same(all[i].s.key(), all[j].s.key()); ++j) {
       if (all[i].run != all[j].run && same(all[i].s, all[j].s)) { ++n; }
     }
   }
@@ -144,7 +162,7 @@ long long equal_events(const std::vector<Shower>& a, std::size_t from, const std
 int main() {
   std::printf("== which runs share showers ==\n");
   auto* rm = new G4RunManager;
-  rm->SetUserInitialization(new Halves);
+  rm->SetUserInitialization(new Slices);
   rm->SetUserAction(new FixedGun);
   rm->Initialize();
   constexpr int kN = 10000;
