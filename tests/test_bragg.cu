@@ -170,12 +170,12 @@ int main() {
            "        PSTAR or ASTAR index, so the tables were not tested\n");
     ++fails;
   }
-  if (ziegler.worst > 0.001) {
-    printf("\n  FAIL: G4BraggModel Ziegler branch exceeds 0.1%%\n");
+  if (ziegler.worst > 1e-6) {
+    printf("\n  FAIL: G4BraggModel Ziegler branch exceeds 1e-6\n");
     ++fails;
   }
-  if (ziegler_ion.worst > 0.001) {
-    printf("\n  FAIL: G4BraggIonModel Ziegler branch exceeds 0.1%%\n");
+  if (ziegler_ion.worst > 1e-6) {
+    printf("\n  FAIL: G4BraggIonModel Ziegler branch exceeds 1e-6\n");
     ++fails;
   }
   // These two were a *reported gap* of 29% and 19% until the tables were extracted from
@@ -186,17 +186,14 @@ int main() {
     printf("\n  FAIL: the tabulated PSTAR branch no longer reproduces Geant4\n");
     ++fails;
   }
-  // The alpha path reads the ASTAR table at the alpha's own energy and is asserted tight.
-  // The non-alpha path reaches the same answer by a different route than Geant4 - see the
-  // comment on bragg_ion_dedx_unrestricted - and agrees to about one part in a hundred
-  // thousand, which is asserted separately so that the looser claim cannot hide behind the
-  // tighter one.
+  // One limit for both. The non-alpha path was allowed 5e-5 until P52, as "a different route to the same
+  // answer"; it was the alpha's mass where the model has its own (docs/RISK.md V1046).
   if (astar_alpha.worst > 1e-6) {
     printf("\n  FAIL: the tabulated ASTAR branch no longer reproduces Geant4 for alphas\n");
     ++fails;
   }
-  if (astar_other.worst > 5e-5) {
-    printf("\n  FAIL: the ion model's non-alpha path drifted from Geant4 by more than 5e-5\n");
+  if (astar_other.worst > 1e-6) {
+    printf("\n  FAIL: the ion model's non-alpha path drifted from Geant4 by more than 1e-6\n");
     ++fails;
   }
   printf("\n%s (%d failures)\n", fails ? "FAILED" : "PASSED", fails);

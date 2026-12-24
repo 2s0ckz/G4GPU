@@ -647,7 +647,7 @@ __device__ inline bool step_gamma(const Scene<real_t>& s, TrackState<real_t>& p,
 /// @param queued set true when the step ended in a lepto-nuclear interaction; see
 ///        `step_gamma`'s and `step_hadron`'s, which are the same contract.
 template <typename real_t, typename Rng, typename Emitter>
-__device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<real_t>& p, bool is_positron,
+__host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<real_t>& p, bool is_positron,
                                    Rng& rng, Emitter& em, real_t& edep, StepReport<real_t>& rep,
                                    vis::TrajectoryBuffer traj = vis::no_capture(),
                                    const had::HadronicWiring<real_t>* had = nullptr,
@@ -678,6 +678,7 @@ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<real_t>& p
   // `step_hadron` cannot transport. A number in a ledger is a hole in the answer with a size
   // attached; a clamp is a hole with a plausible number in front of it.
   if (s.range_table->above_table(p.ekin)) {
+#ifdef __CUDA_ARCH__   // the host copy is tests/test_mfp_energy.cu's (P52), which stays inside the table
     if (em.books.refused_by_type != nullptr) {
       atomicAdd(&em.books.refused_by_type[static_cast<int>(lepton_type)], 1);
     }
@@ -685,6 +686,7 @@ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<real_t>& p
       atomicAdd(&em.books.refused_energy[static_cast<int>(lepton_type)],
                 static_cast<double>(p.ekin));
     }
+#endif
     rep.status = StepStatus::fStopAndKill;
     rep.process = ProcessId::fNotDefined;
     return false;

@@ -22972,7 +22972,7 @@ error falling exactly as 1/e.
 | | dE/dx at the first node above | range at 100 MeV | after the join, dE/dx and range |
 |---|--:|--:|--:|
 | alpha, water | +1.1% | -0.22% | 7e-10 |
-| GenericIon, water | -1.6% | +0.09% | 9e-6 (at a few keV; not traced) |
+| GenericIon, water | -1.6% | +0.09% | 9e-6 (at a few keV; V1046), then 7e-10 |
 | proton, water (d, t, sigma+ read it) | +0.14% | -0.008% | 6e-10 |
 | mu-, bone | +0.6% | -0.004% | 5e-9 |
 
@@ -23041,9 +23041,9 @@ Still wider than the error, or not explained, largest first. Nothing below was c
 
 | test, quantity | limit | seen | cause written down? |
 |---|--:|--:|---|
-| `test_bic_apply`: cascade energy balance against Geant4's mean | 0.5 MeV | 0.16 MeV | HALF: the port balances to 1e-11 and Geant4's own mean does not, on C12 at 800 MeV; why is not known |
-| `test_bic_apply`: one event's balance (n 800 MeV on Al27, event 1290) | 0.05 MeV | 0.047 MeV | NO: a de-excitation 47 keV light, no electron emitted |
-| `test_ion_delta`: mean transfer against Geant4's draws | 5% | not printed | NO: a fixed 5% where a standard error belongs |
+| `test_bic_apply`: cascade energy balance against Geant4's mean | 0.5 MeV | 0.16 MeV | yes, since V1049: 3 events in 10,000 that destroy the nucleus, on both sides |
+| `test_bic_apply`: one event's balance (n 800 MeV on Al27, event 1290) | 0.05 MeV | 0.047 MeV | yes, since V1049: Geant4's forced decay of an unbound residual |
+| `test_ion_delta`: mean transfer against Geant4's draws | 5%, now 4.5 standard errors | 3.0 of them, chi2 756 for 782 | yes: noise. 1% too much gives 150 |
 | `test_hadron_delta`: alpha's delta energy budget | 2% | 1.39% | yes, and checked here: Geant4 scales the rate by the effective charge and the loss not |
 | `test_fluctuation`: walked path against the range | 1% | 0.72% | yes: a fluctuating walk overshoots a CSDA range, Geant4's too |
 | `test_fluctuation`: Gaussian variance | 3% | 0.60% | yes: noise (0.07% with 100 times the draws) |
@@ -23518,3 +23518,64 @@ of zero, on new seeds.
 and a 3.5 sigma difference in the neutron's went away on new seeds with 60,000 events a side), omega- in
 bone and kaon+ in water.
 `G4GPU_TEST_P58=kaon|levels|both` switches the faults back on in the port, for attribution only.
+
+### V1046: `G4BraggIonModel` has its own helium mass, 3.727417 GeV, and the port used the alpha's, 3.727379 - 9e-6 of GenericIon's dE/dx, explained away in a comment (P52)
+
+What V1043 left. The model scales an ion that is not an alpha by `rateMassHe2p = HeMass/proton_mass_c2` and
+reads its effective charge at `massFactor*E`, both with `HeMass(3.727417*CLHEP::GeV)`; the alpha's PDG mass is
+3.727379. The port had the second in both, and its comment put the 1e-5 that `test_bragg` saw down to the
+ASTAR and PSTAR tabulations, with a limit of 5e-5 for it. After: all 40 dE/dx and range tables within 4e-9 of
+Geant4's nodes (the alpha's 4e-8 in air was this too), one limit of 1e-8; `test_bragg` 1e-6 in every row.
+With the alpha's mass back both tests fail. No dose can show it.
+
+### V1047: a candidate turned down draws a new length and forgets its bound, in every stepper - and now a test counts what was accepted (P52)
+
+P60 found the fault in its own code: an interaction the integral approach turns down kept its length and its
+bound, was proposed again at once, and the particle reacted at the upper bound (+0.33% dose for 200 MeV pi+).
+Not here. No charged process keeps a length at all, and each bound is cleared before the acceptance test. The
+neutron does keep one, and `step_neutral` clears it before it chooses the sub-process.
+
+No test would have seen it, so `test_mfp_energy` section 3 counts accepted interactions against sigma
+integrated along the path: eight hadrons and the mu-, e- and e+ at two energies each, 37 rows, limit 4.5 sigma,
+worst 2.2. 200 MeV pi+ in water: ionisation +0.01%, elastic +0.7% (1.3 sigma), inelastic +0.15% (0.3 sigma).
+muBremsstrahlung: 1,032 against 1,001, so the limit catches 15% and not 10%. With pieces taken out, one at a time:
+
+| taken out | what fails |
+|---|---|
+| the rejection: ionisation; elastic; inelastic | +1.2 to +2.4%, 5 to 18 sigma; +7%, 10 to 14 sigma; +3 and +8%, 5 and 14 sigma |
+| the rejection: CoulombScat | a third wanted, all accepted |
+| the rejection, e- and e+: ionisation; brems; annihilation | +7 and +9% at 2 and 3 MeV, 5 and 9 sigma; +1.6 and +5.6%, all four rows, 5 to 7 sigma; +11% at 20 MeV, 6 sigma |
+| the forgetting: ionisation; elastic; inelastic | 26; 16; 9 lines (section 2) |
+| the forgetting: CoulombScat | its own line: 1,359 steps, the energy kept on all |
+
+`step_lepton` and four `wv_lepton_*` functions became `__host__ __device__` for it; no arithmetic changed.
+
+### V1048: the energy a photon's pair shares was drawn with an exact cube root where Geant4 has G4Pow's table - 4e-6 (P52)
+
+V1044 left one thing open: above 100 GeV nothing compared `sample_pair_production` with Geant4.
+`ref/dump/dump_pair_rel.cc` drives `G4PairProductionRelModel::SampleSecondaries` with a fixed stream of
+uniforms, and `test_pair_tape` gives the port the same ones: 33,600 photons, 1.5 MeV to 90 TeV and two
+energies above for the LPM functions. 13% of the pairs above 2 MeV had energies up to 4e-6 of the photon's
+off. `eps = 0.5 - epsRange*A13(r)`, and `G4Pow::A13` is a Taylor expansion about a table, not the cube root;
+the port's comment said it was. With `data::g4pow_a13` every pair is Geant4's to 2e-16, energies and
+directions, LPM included. Without the LPM branch 2,395 pairs differ.
+
+No dose can show it, but EVERY beam in which a photon converts moves in its last digits, the B1 gate's too.
+
+### V1049: two energy imbalances in `test_bic_apply` are Geant4's own (P52)
+
+**n 800 MeV on Al27, event 1290: +0.0472 MeV.** (V1045 called it light; it is heavy.) After two photons the
+residual is Al22 in its ground state, unbound to p + Mg21 by the wrong sign: 0.34 keV short.
+`G4UnstableFragmentBreakUp::BreakUpChain` forces a decay that is less than 5 keV short: it raises the mass to
+the threshold, raises the energy to 10 eV above it, and rebuilds the momentum from those two. The residual
+was recoiling from the photons with 2.003 MeV/c and leaves with 0.640. Boosted by the cascade's
+(0.0400, -0.0030, 0.0243) the lost momentum is 0.0469 MeV and the raised energy 0.0003: the event's 0.0472.
+The port does what Geant4 does.
+
+**Carbon at 800 MeV: Geant4's mean total energy 0.07 to 0.16 MeV above beam and target.** Measured one
+interaction at a time with QBBC's own process: all of it is in 3 events in 10,000, each 110 to 280 MeV heavy;
+every other event balances to 1 eV. They are the events whose target has no proton left, which
+`FillVoidNucleusProducts` finishes. The port has the branch and its rate. Unbalanced events in 300,000,
+port against Geant4: p 115 and 87, n 69 and 63, pi+ 113 and 111, pi- 157 and 153; together 454 and 414, 1.4 sigma.
+The 0.16 MeV between the two means was the noise of about ten such events in each 20,000.
+Both are in `docs/G4_FINDINGS.md` with a program that shows them in 11.1.1 and in 11.5.0.

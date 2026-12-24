@@ -686,7 +686,7 @@ constexpr bool kWentzelLeptonMscWired = true;
 ///        `em::WentzelLeptonTable` at the pre-step energy - the table and not the model, for
 ///        the reason docs/PORTED.md 4.4 gives. Passed in because the table lives on `Scene`.
 template <typename real_t>
-__device__ __noinline__ real_t wv_lepton_limit(const data::Material<real_t>& m,
+__host__ __device__ __noinline__ real_t wv_lepton_limit(const data::Material<real_t>& m,
                                                const ParticleDef<real_t>& pd, ParticleType type,
                                                real_t kinetic, real_t range, real_t cut,
                                                real_t cos_theta_lim, real_t safety,
@@ -724,7 +724,7 @@ __device__ __noinline__ real_t wv_lepton_limit(const data::Material<real_t>& m,
 ///        length is then the true one and the state is left alone, which is what the Urban
 ///        branch does with the same flag.
 template <typename real_t>
-__device__ __noinline__ real_t wv_lepton_geom(const data::Material<real_t>& m,
+__host__ __device__ __noinline__ real_t wv_lepton_geom(const data::Material<real_t>& m,
                                               const ParticleDef<real_t>& pd, ParticleType type,
                                               WentzelMscState<real_t>& st, real_t t_step,
                                               real_t e_end, real_t e_mid,
@@ -746,7 +746,7 @@ __device__ __noinline__ real_t wv_lepton_geom(const data::Material<real_t>& m,
 
 /// `G4WentzelVIModel::ComputeTrueStepLength` for a lepton, carrying its own `recompute`.
 template <typename real_t>
-__device__ __noinline__ real_t wv_lepton_true(const data::Material<real_t>& m,
+__host__ __device__ __noinline__ real_t wv_lepton_true(const data::Material<real_t>& m,
                                               const ParticleDef<real_t>& pd, ParticleType type,
                                               WentzelMscState<real_t>& st,
                                               WentzelElementXs<real_t>& els, real_t geom_step,
@@ -762,7 +762,7 @@ __device__ __noinline__ real_t wv_lepton_true(const data::Material<real_t>& m,
 
 /// `G4WentzelVIModel::SampleScattering` for a lepton.
 template <typename real_t, typename Rng>
-__device__ __noinline__ WentzelScatterResult<real_t> wv_lepton_scatter(
+__host__ __device__ __noinline__ WentzelScatterResult<real_t> wv_lepton_scatter(
     const data::Material<real_t>& m, const ParticleDef<real_t>& pd, ParticleType type,
     const WentzelMscState<real_t>& st, const WentzelElementXs<real_t>& els, real_t cut,
     real_t cos_theta_lim, const Vec3<real_t>& old_dir, bool lat_displacement, Rng& rng) {
