@@ -765,6 +765,10 @@ class TransportEngine {
   /// not written down here; see the function for why that is the right number and the only one
   /// that cannot go stale when a model's frame grows.
   void RaiseStackForInteractions();
+  /// The stack a thread the interaction kernels need, read off them; `frame` takes the largest frame.
+  std::size_t InteractionStackBytes(std::size_t* frame);
+  /// Device bytes the raise will take, 0 once it is done.
+  std::size_t StackRaiseBytes();
 
   /// How many interactions the run queued, and the largest number any one launch produced.
   /// The second is what a slot count is chosen against; see the report.
