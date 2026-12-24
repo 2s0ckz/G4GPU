@@ -145,6 +145,13 @@ int main() {
     Check(a.shrunk(), "protons of 5 MeV and the last of 200: pools");
   }
   if (room) {
+    Engine a;
+    a.run(2000, [](int i) { return Shot{i % 2 == 0 ? "pi+" : "pi-", 10.0}; });
+    Check(!a.shrunk(), "pions of 10 MeV: no pools");
+    a.run(2000, [](int i) { return Shot{i % 2 == 0 ? "pi+" : "pi-", 11.0}; });
+    Check(a.shrunk(), "pions of 11 MeV: pools");
+  }
+  if (room) {
     Engine b;
     b.run(1000, [](int i) { return i == 999 ? proton(i) : photon(i); });
     Check(b.shrunk(), "999 photons and one proton: pools");

@@ -183,9 +183,11 @@ inline bool primary_wants_flat_pools_(ParticleType p, double ekin) {
     // captured, which is Bertini's.
     case ParticleType::kNeutron:
     case ParticleType::kProton:
+      return ekin > 30.0;
+    // At 10 MeV a pi+ beam is 3% slower with them, at 20 it is 1.8 times as fast (V1008).
     case ParticleType::kPionPlus:
     case ParticleType::kPionMinus:
-      return ekin > 30.0;
+      return ekin > 10.0;
     default:
       return true;
   }
