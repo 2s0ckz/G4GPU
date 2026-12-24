@@ -25607,3 +25607,37 @@ PreCompound hands back an outgoing nucleus, so step 3 is in order there and 20 i
 **What a user sees.** Beams of kaons of a few MeV, and antiprotons, whose annihilations make kaons, run slower than before: antiprotons of 150 MeV in water spend 58% of the card's
 time on 151 such reactions, 2.4 times slower for it. Doses and spectra are Geant4's. **Open**, for the next build: the rounds on random streams of their own, so that idle threads
 can take them (V1183).
+
+### V1009: the end of every event cost four calls to the driver, one after the other and with the lock held (P60, P49, 2026-12-24, REPAIRED)
+
+The loop's thread copied an ended event's sums from the card, then what its neutrinos carried away, and cleared both when the event was
+closed. Meanwhile no thread could open, fill or close an event. P60 read it in the code. Measured on the Titan V: 101 to 129 us an
+event with 1 to 1,000 scored volumes, so 8,000 to 10,000 events a second at most whatever else happens. And every open, close and wait
+searched all open events.
+
+**Now** one kernel packs the sums of all that ended in a beat and sets their rows to 0, one copy brings them (`src/host/seat_closing.cuh`), and
+the lock is held only while lists change hands. Microseconds for all events together, the best of 5:
+
+| scored volumes | 1 event | 100 events | 1,000 events | 10,000 events |
+|---|---|---|---|---|
+| 1 | 72 | 83 | 84 | 147 |
+| 40 | 69 | 80 | 162 | 1,250 |
+| 1,000 | 83 | 290 | 3,053 | 29,426 |
+
+These times were taken with compiles running beside them. A caller's own part is 0.7 to 0.8 us an event with 30 to 10,000 events open
+(one thread, host test). What a whole run gains has NOT been measured. A program with one event open per thread gains almost nothing, since
+an event lives for tens of beats of about a millisecond.
+
+Checked: `test_seat_closing` on the Titan V, every sum bit for bit and every other row untouched; without the clearing all 7 cases fail.
+`test_seats` with 6,000 events of two tracks, 300 open; it fails when the table is asked for one event at a time. No digit of a dose can move by it.
+Without a name a thread now gets the host tracks of its own events alone (P60's rule and test, `src/host/seat_owners.hh`).
+
+### V1010: for a program that sends its own events the engine set aside the sums of a whole batch (P49, 2026-12-24, half repaired)
+
+`Upload` takes 8 bytes for each scored volume and each event of the batch, and its automatic batch was 1.7 to 2.4 million events in the hybrid's logs,
+where ten threads with one event each use ten. By arithmetic 540 MB with 40 volumes and 13 GB with 1,000, more than a Titan V has. No run has shown it.
+
+**Now** `score_events()` (`src/host/score_room.hh`), set before `Upload`, keeps the sums of that many events and no more; `BeamOn` then refuses by
+name. `events_with_room` gives the number of open events whose sums fit in a tenth of the free memory: 10,000 events take 80 MB with
+1,000 volumes. OPEN: the hybrid's engine has to call them, and the plugin has to hold no more events open than that; until then nothing changes.
+Compiled as far as the front end and MSVC; not run.
