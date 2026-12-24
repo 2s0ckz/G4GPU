@@ -24379,6 +24379,23 @@ has no random limit, so its step is the shorter of the two (`ComputeTruePathLeng
 by the step as it became. The energies the integral approach keeps (V1066, V1068) follow the energy and the interactions that
 happened, not a distance. V1065 is of that kind too. So the two calls of Urban's limit are the only place.
 
+### V969: a used slot gives what a fresh one gives, for every model; no brother of V968's flag (P62)
+
+A slot of the interaction pool, and a lane of the flat cascade, serve one reaction after another of any kind. V968 was a member that one kind set and
+another did not clear. No comparison of averages had shown it; equal digits do at once.
+
+**The slots:** `tests/test_used_slot.cu` gives one slot a random series of FTFP (nucleons, mesons, hyperons, antibaryons, ions, antinuclei), Bertini, Binary,
+light-ion, at-rest and photonuclear reactions, and a slot constructed anew the same reaction on the same random numbers. Draws, species and every digit of the
+momenta must agree. **60,000 reactions, 1,117,943 secondaries, none differ.** With V968's line removed 366 of 1,132 FTFP reactions differ in the test's 4,000, and
+no other. It needs no Geant4 file and runs in build_all.
+
+**The flat lanes, by reading:** `flat_start` does not set every member. The rest is set by `stage_model` or `stage_ion_model`, by the set-up of each try, or at
+the stage that uses it, each before it is read; the two arms that end before, precompound and hydrogen, read none of them. `loop_max` and `n_preco` are read
+nowhere. An entry of the tail pool is written before it is read in every arm. test_bic_flat, test_blir_flat and test_tail_flat hold it on the card: the same
+calls at two numbers of lanes, so on lanes with another past, agree to the bit.
+
+**Not covered:** lanes whose past is another model cannot occur (each unit has its own lanes).
+
 ### V968: after an antinucleus every ion of FTFP in the same workspace slot began as antinucleons (P62)
 
 `FtfModelWorkspace::projectile_is_anti` tells the string model that the projectile nucleus consists of antinucleons. `ftf_model_init` set it for a beam of baryon
