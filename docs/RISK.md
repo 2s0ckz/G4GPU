@@ -24918,6 +24918,54 @@ A window that shrinks when the raise fails is not possible: the raise comes in t
 when less than 16 MB of the 160 are left; `build_all.bat` runs it. With 130 in place of 160 it ends so. The 64 for the flat pools' code
 has no such check, only the mark at the end of a run.
 
+### V1007: The seats on the merged tree, and the rule by which they become the default loop, written before any of its numbers exists (P49)
+
+**State.** `perf/p49_seats_p65` is the seat scheduler (V1000-V1005) merged with integ/p65. It is checked by the front end and MSVC and
+by the toy table of tests/test_seats.cu. NOTHING of it has run on the card yet, and the seats have never run a beam in the final
+stage with nuclear reactions on, only the tests. The old loop is the default and stays so until everything below has passed.
+
+**What the merge had to add.** The random numbers go by the event's number (V1123), and a seat's event is a slot that is used again; so
+the number stands on the card by slot (`Scene::event_number`), written before the event's first track. With the writing left out the toy
+table faults in every run. The search for numbers that are not finite (V1121) follows a step; a reaction that leaves nothing is followed
+by none, so the card is asked again when a window or an event closes, and an event's sums are looked at before they are handed out. With
+that look left out, an event whose dose is not a number is handed out.
+
+**The speed.** One program, the full build of the merged tree, runs both loops (`G4GPU_SCHED`), as a user gets it: final stage, the flat
+pools by the engine's own choice. The seats refuse hadrons by name until `G4GPU_SEATS_HADRONS=1` is set; it is set in every run here. An earlier plan compared two older programs. It was dropped because the old loop there carried the flat
+pools in photon runs, worth 5% (V1126), in favour of the seats.
+
+| beam | in | events | old loop takes, s |
+|---|---|--:|--:|
+| gamma 6 MeV | water | 40,000,000 | 10 |
+| e- 10 MeV | water | 16,000,000 | 8 |
+| e+ 100 MeV | water | 4,000,000 | 10 |
+| proton 200 MeV | bone | 1,600,000 | 10 |
+| proton 1 GeV | bone | 800,000 | 15 |
+| pi+ 10 GeV | bone | 400,000 | 26 |
+| C12 1 GeV/n | bone | 50,000 | 22 |
+| Fe56 1 GeV/n | bone | 20,000 | 38 |
+
+(The seconds are estimates from the sweep's rows, docs/sweep/p27/rerun/runs.csv, some at a neighbouring energy or count. The positron is in
+the list because it was the worst beam: 0.66 of the old loop before its cure, about 0.93 after.)
+
+* Eight processes a beam in the order old new new old old new new old, one lock without a gap, no other program on the card. What counts is
+  the loop's events/s; the ratio is the mean over the four neighbouring pairs, its error from their scatter. The whole process is given
+  beside it and decides nothing.
+* A beam PASSES when ratio - 2 errors is 0.90 or more, and FAILS when ratio + 2 errors is below 0.85. Otherwise one more block of eight is
+  run, and the ratio over all eight pairs decides: 0.90 or more passes. There is no third block.
+* A block is repeated only for a cause seen outside its numbers (a compile or another program on more than one core, taken from the line
+  printed before each half) or when a loop differs from itself by more than 2% in neighbouring runs. Both blocks are reported.
+* A run that stops, or gives up tracks, is a failure of its loop. It is not repeated away.
+* The seats become the default when all eight beams pass and the proofs below hold. One beam between 0.85 and 0.90: the old loop stays,
+  and the profile of a launch goes to whoever decides. One beam that fails: the old loop stays.
+
+**The proofs, what decides most first.** (1) test_seat_ledger -nuclear and test_seat_energy: nothing is lost, and a planted loss
+stops the run. (2) Old against seats event by event, reactions on, twelve kinds of primary: no event beyond 1e-9. (3) The same at 40,000
+and at 2,000 seats. (4) The 79 rows of engine_refusals.csv that a full pool, the paging guard or the drain bound ended, at their counts.
+(5) The user's mixed beam, at the default and at 1% of the table. (6) The gate's beams. (7) README's seventeen rates. (8) Doses against
+Geant4. Whether a cascade leaves the flat path depends on that reaction alone (host/flat_drain.cuh), so (2) and (3) keep the
+pools on; a difference there would be a finding about that sentence too.
+
 ### V1126: a program without any setting did not run QBBC: no inelastic reaction of neutrons, and stopped pi-, K- and mu- decayed instead of being captured; it does now, and photon beams pay nothing for it (P64, found by P49)
 
 **Who was affected: everybody who did not set `G4GPU_HADRONIC_STAGE=final`,** in every version until now. The engine started in

@@ -62,6 +62,8 @@
 // STABLE. After the first commit this header is only added to (new enumerators before the
 // `kNum...`, new fields at the end with a default, new virtuals with a default body), so a
 // file written against it keeps compiling. `kInterfaceVersion` counts the additions.
+// Version 5 adds Config::run and nothing else: a caller that draws a new seed for each run changes nothing. An event
+// number of 2^32 or more now stops the run by name, because the random numbers go by the event's number.
 #pragma once
 #include <cstddef>
 #include <cstdint>
