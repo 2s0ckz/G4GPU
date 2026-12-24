@@ -517,7 +517,6 @@ int main(int argc, char** argv) {
   a->killed_e = engine->d_killed_energy_;
   a->killed_n = engine->d_killed_n_;
   a->books = EmitterBooks{engine->d_carried_away_, engine->d_carried_n_, engine->d_refused_, engine->d_refused_e_};
-  a->books.missing_radiative = engine->d_missing_radiative_;
   a->tap.records = zeros<StepRecord<R>>(kTracks);
   a->tap.count = zeros<int>(1);
   a->tap.overflow = zeros<int>(1);
@@ -572,8 +571,6 @@ int main(int argc, char** argv) {
   clear(w.emx_queue.cursor, sizeof(int));
   clear(w.emx_stats, sizeof(unsigned long long) * int(had::kNumEmxStats));
   clear(engine->d_nonfinite_, sizeof(NonFiniteTrack));
-  MissingRadiative none = engine->missing_radiative_;
-  G4GPU_CUDA_CHECK(cudaMemcpy(a->books.missing_radiative, &none, sizeof none, cudaMemcpyHostToDevice));
 
   Reach reach;
   const std::vector<Block> base = reach.all(*a);
@@ -711,7 +708,6 @@ Result read(const Args& a) {
   for (int i = 0; i < types; ++i) { r.counts.push_back(a.books.carried_by_type[i]); r.counts.push_back(a.books.refused_by_type[i]); }
   for (int i = 0; i < refusals; ++i) { r.counts.push_back(a.had.books.count[i]); }
   for (int i = 0; i < int(had::kNumEmxStats); ++i) { r.counts.push_back((long long)a.had.emx_stats[i]); }
-  for (int i = 0; i < kMissingRadiativeRows; ++i) { r.counts.push_back(a.books.missing_radiative->count[i]); }
   r.voxels.assign(a.voxel_score, a.voxel_score + a.voxel_cells);
   r.counts.push_back(*a.killed_n);
   r.counts.push_back(*a.status_warn);
