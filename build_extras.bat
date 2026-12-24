@@ -97,11 +97,13 @@ echo --- example B1 (Geant4-shaped API) ---
 call "%~dp0examples\B1\build.bat" || exit /b 1
 
 echo --- tests ---
+set COMPILES=6
+if not "%G4GPU_COMPILES%"=="" set COMPILES=%G4GPU_COMPILES%
 rem The host-only tests through tools\build_tests.ps1, as build_all.bat compiles its own (docs/RISK.md
 rem V221): only the stale ones, six at a time. The projects and the scene tests below keep their own
 rem recipes - each links something a plain test does not.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\build_tests.ps1" -Root "%~dp0." ^
-  -Plain "%TESTS%" -Mode build -Jobs 6 || exit /b 1
+  -Plain "%TESTS%" -Mode build -Jobs %COMPILES% || exit /b 1
 rem THE TWO CUSTOM-HOOK PROJECTS ARE BUILT WITHOUT A `for` LOOP, and that is not an oversight.
 rem Each one needs its own hook header, its own type name, its own archive and its own -I, so a
 rem loop over a list of names could never have served two of them; the list existed because the

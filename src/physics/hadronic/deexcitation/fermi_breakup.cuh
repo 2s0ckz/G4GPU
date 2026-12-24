@@ -218,13 +218,19 @@ __host__ __device__ inline int fermi_sample_pair(const FermiPool& pool, int k, d
 // G4FermiBreakUpVI
 // ---------------------------------------------------------------------------------------------
 
-/// The work list BreakFragment grows. Kept on the caller's stack rather than in a vector,
-/// because a kernel cannot allocate and because Geant4's own is capped at 100 iterations
-/// anyway.
+/// The work list BreakFragment grows, in the caller's memory: a kernel cannot allocate, and as a local array this list
+/// and the products took 6 kB of device stack in every function that de-excites, twice in some, which the card
+/// reserves for each of its 163,840 threads (docs/RISK.md V945). An item is a Fragment of which only `momentum` and
+/// `floating_level`, here the index into the pool, are used, so that the products can take the items' places.
 struct FermiWork {
-  int frag_index[kFermiMaxWork];
-  LorentzVector lvect[kFermiMaxWork];
+  Fragment* list = nullptr;
+  int capacity = 0;
   int n = 0;
+  __host__ __device__ void push(int frag_index, const LorentzVector& lv) {
+    list[n].floating_level = frag_index;
+    list[n].momentum = lv;
+    ++n;
+  }
 };
 
 /// One state of G4FermiBreakUpVI::SampleDecay. The class keeps these as members and
@@ -246,7 +252,7 @@ __host__ __device__ inline bool fermi_sample_decay(const FermiPool& pool, FermiD
   if (k < 0) { return false; }
   const int nn = pool.ch_count[k];
   if (nn == 0) { return false; }
-  if (w.n + 2 > kFermiMaxWork) { return false; }
+  if (w.n + 2 > w.capacity) { return false; }
 
   int pair = -1;
   if (nn == 1) {
@@ -300,20 +306,15 @@ __host__ __device__ inline bool fermi_sample_decay(const FermiPool& pool, FermiD
   // discards the momentum with it, which is Geant4's own `lv0.set(0,0,0,mass2)`.
   if (rest.e < mass2) { rest = LorentzVector(0.0, 0.0, 0.0, mass2); }
 
-  w.frag_index[w.n] = p.f1;
-  w.lvect[w.n] = lv1;
-  ++w.n;
-  w.frag_index[w.n] = p.f2;
-  w.lvect[w.n] = rest;
-  ++w.n;
+  w.push(p.f1, lv1);
+  w.push(p.f2, rest);
   return true;
 }
 
-/// What one BreakFragment produced.
+/// What one BreakFragment produced: `n` fragments in the list it was given.
 struct FermiResult {
   bool consumed_input = false;   ///< whether the input fragment decayed (Geant4 deletes it)
   int n = 0;
-  Fragment out[kFermiMaxWork];
   bool refused_work_overflow = false;
 };
 
@@ -323,11 +324,20 @@ struct FermiResult {
 /// the work list can hold items that are never visited; they are silently dropped, and with
 /// them their energy. The port keeps the cap and reports the overflow of its own fixed work
 /// array separately, because that one is the port's limit and not Geant4's.
+///
+/// `list` holds the work items and, at the end, the `n` products from its start on. Both fit because item i is copied before
+/// its product is written, and a product never goes behind the item it comes from. `nucleus` must not lie in it.
 template <typename Rng>
-__host__ __device__ inline FermiResult fermi_break_fragment(const FermiPool& pool,
-                                                             const Fragment& nucleus, Rng& rng) {
+__host__ __device__ inline FermiResult fermi_break_fragment(const FermiPool& pool, const Fragment& nucleus,
+                                                             Fragment* list, int capacity, Rng& rng) {
   FermiResult res;
   FermiWork w;
+  w.list = list;
+  w.capacity = capacity < kFermiMaxWork ? capacity : kFermiMaxWork;
+  if (w.capacity < 2) {
+    res.refused_work_overflow = true;
+    return res;
+  }
   FermiDecayState s;
   s.z = nucleus.z;
   s.a = nucleus.a;
@@ -341,19 +351,17 @@ __host__ __device__ inline FermiResult fermi_break_fragment(const FermiPool& poo
 
   const int imax = 100;
   for (int i = 0; i < w.n; ++i) {
-    const FermiFragment& f = pool.frag[w.frag_index[i]];
+    const FermiFragment& f = pool.frag[list[i].floating_level];
     s.z = f.z;
     s.a = f.a;
     s.spin = f.spin;
     s.mass = f.total_energy();
-    s.lv0 = w.lvect[i];
+    s.lv0 = list[i].momentum;
     const int before = w.n;
     if (!fermi_sample_decay(pool, s, w, rng)) {
-      if (before == w.n && w.n + 2 > kFermiMaxWork) { res.refused_work_overflow = true; }
-      if (res.n < kFermiMaxWork) {
-        res.out[res.n] = make_fragment(f.a, f.z, w.lvect[i]);
-        ++res.n;
-      }
+      if (before == w.n && w.n + 2 > w.capacity) { res.refused_work_overflow = true; }
+      list[res.n] = make_fragment(f.a, f.z, s.lv0);  // res.n <= i
+      ++res.n;
     }
     if (i == imax) { break; }
   }

@@ -18,6 +18,10 @@ hand when its input changes, and each writes something that is committed.
 | `extract_fermi.sh` | `G4IonisParamElm.cc`'s `vFermi[92]` and `lFactor[92]` -> `src/data/fermi_velocity.hh` |
 | `extract_mott.sh` | `G4MottData.hh`'s `fMottCoef[93][5][6]` -> `mott_raw.hh`, 2790 coefficients, count asserted |
 | `gen_mott.cc` | those plus the 92 target nuclear masses from `ref/oracle/mott_target.csv` -> `src/data/mott.hh` |
+| `unit_form.bat` | how each unit is compiled, a fixed list: plain nvcc, or function by function for those that carry the hadronic models; `docs/RISK.md` V942 |
+| `unit_check.ps1` | is a unit made function by function safe to run? finished code for every card asked for, and no function with constants of its own; `-Tables` reads the jump tables of any sm_70 object without `nvdisasm` |
+| `unit_in_parts.ps1` | nvcc's own steps with `ptxas -c` and `nvlink`, the second way to the same end; only by hand, `G4GPU_UNIT_FORM=parts` |
+| `jump_tables.pl` | every jump table in the finished code against the compiler's own list of targets; a stage of `build_all.bat`, needs `nvdisasm` |
 | `freshness.ps1` | is a build product older than anything the compiler read to make it? The product's own nvcc dependency file (`-MD -MF`) and the recipe it was built with decide, and every doubt is "stale"; the older form (`-Obj -Unit -SrcDir`: newest header under a directory) is still answered for `build_vis.bat` and `build_hook_engine.bat`. Asked per unit by `build_engine.bat` and per test by `build_tests.ps1` (docs/RISK.md V221) |
 | `build_tests.ps1` | builds the pipeline's test lists incrementally and in parallel - six host-only tests at a time, the kernel-launching ones one at a time - and runs them the same way, printing the tally `build_all.bat` always printed and the tail of any failing test. Called by `build_all.bat` and `build_extras.bat` |
 

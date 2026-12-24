@@ -105,7 +105,7 @@ __host__ __device__ inline int deex_fixed_pdg(int Z, int A, int pdg_if_not_nucle
 /// `step` holds what ONE call of G4Evaporation::BreakFragment emitted. Its loop runs at most A
 /// times and pushes at most one fragment per pass, plus the gammas of a BreakUpChain, so it is
 /// bounded by A plus the length of the longest gamma cascade. It is a caller buffer rather than
-/// a local array because a device function's stack is not the place for it.
+/// a local array because a device function's stack is not the place for it. Fermi break-up works in it too (V945).
 struct DeexWorkspace {
   Fragment* evap_list = nullptr;
   int evap_capacity = 0;
@@ -115,6 +115,42 @@ struct DeexWorkspace {
   int step_capacity = 0;
   DeexProduct* products = nullptr;
   int products_capacity = 0;
+};
+
+/// WHO USES `DeexWorkspace::step` HOLDS ONE OF THESE, and there can be one at a time: Fermi break-up of one fragment, then the
+/// evaporation of it (docs/RISK.md V945). On the host a second holder of the same buffer is counted, and what a holder leaves behind
+/// is made useless, so that a reader who thinks it is still there gets NaN and not the right number by luck. Every host test of a
+/// model runs that way; tests/test_deex_breakup.cu asks for the count and makes two holders meet. On the card it is nothing.
+struct StepLease {
+#ifndef __CUDA_ARCH__
+  struct Book {
+    const Fragment* held[4] = {};
+    int n = 0;
+    long clashes = 0;
+  };
+  static Book& book() {
+    static thread_local Book b;
+    return b;
+  }
+  const DeexWorkspace& ws;
+  explicit StepLease(const DeexWorkspace& w) : ws(w) {
+    Book& b = book();
+    for (int i = 0; i < b.n; ++i) { b.clashes += (b.held[i] == ws.step); }
+    if (b.n < 4) { b.held[b.n] = ws.step; }
+    ++b.n;
+  }
+  ~StepLease() {
+    --book().n;
+    const double nan = std::nan("");
+    for (int i = 0; i < ws.step_capacity && i < 40; ++i) {
+      ws.step[i].momentum = LorentzVector(nan, nan, nan, nan);
+      ws.step[i].z = ws.step[i].a = -1000;
+    }
+  }
+#else
+  __device__ explicit StepLease(const DeexWorkspace&) {}
+#endif
+  StepLease(const StepLease&) = delete;
 };
 
 /// CLHEP's `Hep3Vector::unit()`, which returns the ZERO VECTOR for a zero vector - not a
@@ -592,13 +628,13 @@ __host__ __device__ inline DeexStatus deexcite(const Fragment& initial,
     // Fermi break-up, and it is all-or-nothing: more than one product and that IS the answer
     // for this fragment, one or none and evaporation is applied to it instead.
     if (fermi_is_applicable(pool, frag.z, frag.a, frag.excitation)) {
-      const FermiResult fr = fermi_break_fragment(pool, frag, rng);
+      const StepLease lease(ws);
+      const FermiResult fr = fermi_break_fragment(pool, frag, ws.step, ws.step_capacity, rng);
       if (fr.refused_work_overflow) { st.refused_capacity = true; }
       if (fr.n > 1) {
         for (int i = 0; i < fr.n; ++i) {
-          Fragment part = fr.out[i];
-          part.creation_time = frag.creation_time;  // G4FermiBreakUpVI::BreakFragment
-          sort_secondary_fragment(part, results, evap_list, st);
+          ws.step[i].creation_time = frag.creation_time;  // G4FermiBreakUpVI::BreakFragment
+          sort_secondary_fragment(ws.step[i], results, evap_list, st);
         }
         if (st.refused_capacity) { break; }
         continue;
@@ -608,6 +644,7 @@ __host__ __device__ inline DeexStatus deexcite(const Fragment& initial,
       // evaporation is applied to it exactly as Geant4 applies it to the surviving pointer.
     }
 
+    const StepLease lease(ws);
     FragmentList step{ws.step, ws.step_capacity, 0};
     evaporation_break_fragment(frag, step, lt, pool, ps, st, rng);
     if (step.n == 0) {

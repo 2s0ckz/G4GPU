@@ -76,7 +76,11 @@ rem AND AGAINST THE RECIPE - the arch flags and which nvcc - kept beside the arc
 rem V239: an archive compiled for one card is not the one a different G4GPU_ARCH asks for, and the
 rem timestamps cannot say so. Gate ba62, the first with two -gencode pairs, found both archives "up
 rem to date" at one. The engine's units have carried a recipe since V221; this is the same file.
-for /f "usebackq delims=" %%R in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\freshness.ps1" -Obj "%G4GPU_HOOK_LIB%" -Unit "%HOOK_HDR%" -SrcDir "%~dp0src" -Recipe "%G4GPU_HOOK_LIB%.recipe" -RecipeNow "%G4GPU_ARCH%"`) do set FRESH=%%R
+rem And against the form of the units that carry the hadronic models (tools\unit_form.bat); the at-rest one stands for all of them.
+call "%~dp0tools\unit_form.bat" hook_int_interaction_kAtRest
+rem build_extras.bat calls this twice: without an answer the first project's "fresh" would still stand here.
+set FRESH=stale
+for /f "usebackq delims=" %%R in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\freshness.ps1" -Obj "%G4GPU_HOOK_LIB%" -Unit "%HOOK_HDR%" -SrcDir "%~dp0src" -Recipe "%G4GPU_HOOK_LIB%.recipe" -RecipeNow "%G4GPU_RECIPE%"`) do set FRESH=%%R
 if /i "%FRESH%"=="fresh" (
   popd
   echo hook_%HOOK_TAG%.lib is up to date
@@ -116,13 +120,15 @@ rem Measured on the two projects in this repository, each of these units compile
 rem the engine's own unit of the same kernel has, to the byte or 16 under it (V222).
 set NHEAVY=0
 for %%U in ("%HOOK_DIR%\hook_int_*.cu") do set /a NHEAVY+=1
-echo compiling %NUNITS% kernels for %HOOK_TYPE%: the %NHEAVY% interaction units one at a time, then the rest 6 at a time
+echo compiling %NUNITS% kernels for %HOOK_TYPE%: the %NHEAVY% interaction units one at a time, then the rest side by side
 for %%U in ("%HOOK_DIR%\hook_int_*.cu") do (
   echo   %%~nU
   call "%~dp0build_engine_unit.bat" "%%~fU" "%HOOK_DIR%"
 )
 
 set CAP=6
+if not "%G4GPU_COMPILES%"=="" set CAP=%G4GPU_COMPILES%
+if %CAP% LSS 1 set CAP=1
 call :launch_units
 
 rem The same bounded wait build_engine.bat uses, and bounded for the same reason: a unit that
@@ -178,7 +184,8 @@ if errorlevel 1 (
   popd
   exit /b 1
 )
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\freshness.ps1" -Recipe "%G4GPU_HOOK_LIB%.recipe" -RecipeNow "%G4GPU_ARCH%" -Stamp
+call "%~dp0tools\unit_form.bat" hook_int_interaction_kAtRest
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\freshness.ps1" -Recipe "%G4GPU_HOOK_LIB%.recipe" -RecipeNow "%G4GPU_RECIPE%" -Stamp
 popd
 echo built hook_%HOOK_TAG%.lib
 exit /b 0
