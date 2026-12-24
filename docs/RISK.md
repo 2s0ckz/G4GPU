@@ -22957,3 +22957,27 @@ taken in until the test gives up.
 
 **The mark.** The engine keeps 32 bits of `Track::user`; everything made of a track carries them, with
 `kBornInEngine`. In the 240 random runs 89,764 tracks came to the host, none with a wrong mark.
+
+### V1005: Three ways the loop could stand still or turn for ever with nothing broken, and one voice for what no rule can end (P49, P61)
+
+Found by going through every place where a thread of the seat service may sleep. The loop's own thread sleeps when a beat has
+moved nothing; it notes the number of calls before the beat and sleeps only if that is still the same, so a call made
+during a beat is not lost. `tests/test_seats.cu`, 300 random runs each:
+
+| what | runs without the rule | with it |
+|---|--:|--:|
+| a full table wants a captain, who is elected in the next beat; the beat said it had moved nothing (P61) | 286 stand still | 0 |
+| no place for a hit: the captain is elected, may not step, resigns for the room there is, is elected again | 20 turn for ever | 0 |
+| a stop reported after work that nobody may take any more (P61) | threads stay in 4 to 5 of 6 | 0 of 44 |
+
+The second was there before P61's rule, which alone would have added a third: a captain wanted where nobody can be one (a wide step
+refused for want of a queue or hit place, nothing ready) would have counted as movement in every beat. A look that finds
+nobody is now no reason for another beat, and none is looked for where his step could not be scored. In both only the
+outside helps, and `drain_hits`, `give` and the rest wake the loop.
+
+Hits that came with `give` and `give_branch` did not wake a caller asleep on hits: a delay up to its own time-out.
+
+**What has no rule.** A caller that takes a request and never gives it back, and a CUDA call that does not return. A reaction
+may be slow, so neither ends the run. After 60 s, and every 60 s after, a thread of the service prints which caller holds
+which kind of request of which event and for how long, or that the running beat has not ended. The standalone engine has no
+such thread: there a CUDA call that does not return is silent.
