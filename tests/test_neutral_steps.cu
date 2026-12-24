@@ -141,7 +141,6 @@ int neutral_replay(const std::string& path, bool metals) {
   Scene<real_t> scene{};
   scene.geometry = geom::Geometry<real_t>{blocks->vol, 4, 0};
   scene.materials = blocks->table.m;
-  scene.range_cut = real_t(0.7);
 
   std::ifstream in(path);
   std::string line;

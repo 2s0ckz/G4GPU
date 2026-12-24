@@ -370,13 +370,12 @@ int main() {
   Scene<real_t> scene{};
   scene.geometry = geom::Geometry<real_t>{d_vols, 1, 0};
   scene.materials = d_mats;
-  scene.elements = host::upload_element_selectors<real_t>(mats, data::kNumMaterials, real_t(0.7));
+  scene.elements = host::upload_element_selectors<real_t>(mats, data::kNumMaterials);
   scene.range_table = d_rt;
   scene.brems = d_bt;
   scene.sb = d_sb;
   scene.msc = d_urban;
   scene.wv_lepton = d_wv;
-  scene.range_cut = real_t(0.7);
   scene.scoring_volume = 0;
 
   // The refusal ledger, one slot per ParticleType, as the engine allocates it.
@@ -657,7 +656,7 @@ int main() {
 
     Scene<real_t> vscene = scene;
     vscene.materials = d_vmats;
-    vscene.elements = host::upload_element_selectors<real_t>(vmats, data::kNumMaterials, real_t(0.7));
+    vscene.elements = host::upload_element_selectors<real_t>(vmats, data::kNumMaterials);
     vscene.range_table = d_vrt;
     vscene.brems = d_vbt;
     vscene.msc = d_vurban;
@@ -752,8 +751,7 @@ int main() {
       slab.msc = up(*set.urban);
       slab.wv_lepton = up(*set.wv);
       slab.lepton_lambda = up(*set.lambda);
-      slab.elements = host::upload_element_selectors<real_t>(set.mats, 2, real_t(0.7));
-      slab.range_cut = real_t(0.7);
+      slab.elements = host::upload_element_selectors<real_t>(set.mats, 2);
       constexpr int kBatch = 1 << 17, kBatches = 8;
       le::Exit* d_exit = nullptr;
       cudaMalloc(&d_exit, sizeof(le::Exit) * kBatch);

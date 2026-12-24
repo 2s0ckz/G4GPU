@@ -164,7 +164,7 @@ int main() {
   static data::Material<real_t> mats[data::kNumMaterials];
   data::build_b1_materials<real_t>(mats);
   static em::EmElementSelectors<real_t> elements;
-  if (!host::make_element_selectors<real_t>(mats, data::kNumMaterials, real_t(0.7), elements)) { return 1; }
+  if (!host::make_element_selectors<real_t>(mats, data::kNumMaterials, elements)) { return 1; }
 
   // ============================================================================ 1. structure
   std::printf("== 1. the discrete processes of each strange species, against QBBC's managers ==\n");
@@ -358,7 +358,6 @@ int main() {
     scene.elements = &elements;
     scene.hadron_range = &hrt;
     scene.wv_lepton = &wv;
-    scene.range_cut = real_t(0.7);
     static std::vector<had::PendingInteraction<real_t>> qbuf(4);
     static int qcursor = 0;
     had::HadronicWiring<real_t> had{};
@@ -443,7 +442,6 @@ int main() {
       scene.elements = &elements;
       scene.hadron_range = &hrt;
       scene.wv_lepton = &wv;
-      scene.range_cut = real_t(0.7);
       had::HadronicWiring<real_t> had{};
       had.stage = had::HadronicStage::kFinal;
       had.queue.items = qbuf.data();
@@ -549,7 +547,6 @@ int main() {
       scene.elements = &elements;
       scene.hadron_range = &hrt;
       scene.wv_lepton = &wv;
-      scene.range_cut = real_t(0.7);
       had::HadronicWiring<real_t> had{};
       had.stage = had::HadronicStage::kFinal;
       had.queue.items = qbuf.data();

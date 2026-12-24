@@ -113,7 +113,7 @@ int replay(const std::string& path, bool metals) {
   std::vector<real_t> rte, rtv;
   if (!data::load_photoelectric<real_t>(host::g4emlow_subdir("epics2017/phot", "pe-cs-1.dat"), zs, nz, pe, pte, ptv)
       || !data::load_rayleigh<real_t>(host::g4emlow_subdir("epics2017/rayl", "re-cs-1.dat"), zs, nz, rt, rte, rtv)
-      || !host::make_element_selectors<real_t>(mats, n_mats, real_t(0.7), elements)) {
+      || !host::make_element_selectors<real_t>(mats, n_mats, elements)) {
     std::printf("FAIL: no Geant4 data\n");
     return 1;
   }
@@ -139,7 +139,6 @@ int replay(const std::string& path, bool metals) {
   scene.elements = &elements;
   scene.photoelectric = &pe;
   scene.rayleigh = &rt;
-  scene.range_cut = real_t(0.7);
 
   std::ifstream in(path);
   std::string line;

@@ -362,7 +362,7 @@ int main() {
   cudaMalloc(&d_mats, sizeof(mats));
   cudaMemcpy(d_mats, mats, sizeof(mats), cudaMemcpyHostToDevice);
   em::EmElementSelectors<real_t>* d_elements =
-      host::upload_element_selectors<real_t>(mats, data::kNumMaterials, real_t(0.7));
+      host::upload_element_selectors<real_t>(mats, data::kNumMaterials);
 
   // The photoelectric and Rayleigh tables on the HOST: the four EM cross sections exactly as
   // `step_gamma` computes them, for the replays, and - since P21 - what table 9 is built from.
@@ -435,7 +435,6 @@ int main() {
     s.msc = d_msc;
     s.wv_lepton = d_wv;
     s.hadron_range = d_hrt;
-    s.range_cut = real_t(0.7);
     s.scoring_volume = 0;
     return s;
   };

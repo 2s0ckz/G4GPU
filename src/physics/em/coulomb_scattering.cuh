@@ -442,9 +442,9 @@ __host__ __device__ __noinline__ real_t coulomb_xs_per_volume(const data::Materi
 /// The element selector of a `G4eCoulombScatteringModel` whose range starts at @p elow.
 template <typename real_t>
 __host__ inline bool build_coulomb_selector(const data::Material<real_t>& m, ParticleType type, double elow,
-                                            real_t range_cut, EmElementSelector<real_t>& out) {
+                                            EmElementSelector<real_t>& out) {
   const ParticleDef<real_t> pd = particle_def<real_t>(type);
-  const real_t cut = coulomb_secondary_cut(range_cut);
+  const real_t cut = coulomb_secondary_cut(m.range_cut_proton);
   int z_min = 300;
   for (int i = 0; i < m.n_elements; ++i) {
     const int z = static_cast<int>(m.z[i] + real_t(0.5));

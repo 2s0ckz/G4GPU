@@ -421,16 +421,15 @@ int main() {
   }
 
   static em::EmElementSelectors<real_t> elements;
-  if (!host::make_element_selectors<real_t>(mats, data::kNumMaterials, real_t(0.7), elements)) { return 1; }
+  if (!host::make_element_selectors<real_t>(mats, data::kNumMaterials, elements)) { return 1; }
   em::EmElementSelectors<real_t>* d_elements =
-      host::upload_element_selectors<real_t>(mats, data::kNumMaterials, real_t(0.7));
+      host::upload_element_selectors<real_t>(mats, data::kNumMaterials);
   Scene<real_t> dscene{};
   dscene.geometry = geom::Geometry<real_t>{d_vols, 1, 0};
   dscene.materials = d_mats;
   dscene.elements = d_elements;
   dscene.hadron_range = d_hrt;
   dscene.wv_lepton = d_wv;
-  dscene.range_cut = real_t(0.7);
   dscene.scoring_volume = 0;
   Scene<real_t> hscene = dscene;
   hscene.geometry = geom::Geometry<real_t>{vols, 1, 0};

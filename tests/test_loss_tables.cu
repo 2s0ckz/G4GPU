@@ -78,7 +78,7 @@ int main() {
     auto t = std::make_unique<em::HadronRangeTable<R>>();
     em::build_hadron_range_table<R>(mats, cuts.data(), *t, shell.get(), data::kNumMaterials);
     auto lam = std::make_unique<em::HadronLambdaTables<R>>();
-    if (!em::build_hadron_lambda_tables<R>(mats, data::kNumMaterials, R(0.7), *lam)) { return 1; }
+    if (!em::build_hadron_lambda_tables<R>(mats, data::kNumMaterials, *lam)) { return 1; }
     double worst[6] = {}, other[6] = {};
     std::string at[6];
     long n = 0, bad = 0, unknown = 0;

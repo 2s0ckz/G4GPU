@@ -68,8 +68,9 @@ function New-Item2([string]$name, [bool]$isGpu) {
   # A plain test gets PTX and no machine code (RISK V946). Its kernels are probes that show the code compiles for the device; the
   # test calls the same functions on the host. nvcc's default turned them into sm_52 code, which no card this project supports can
   # run - up to 12 GB and 10 minutes of ptxas for one test. The two that do launch a kernel get it from the driver, as before.
+  # compute_70 is the oldest card the project supports; below compute_60 there is no atomicAdd(double*), which the steppers' books use.
   $flags = "-std=c++17 -O2"
-  if ($isGpu) { $flags = "$flags $Arch" } else { $flags = "$flags -gencode arch=compute_52,code=compute_52" }
+  if ($isGpu) { $flags = "$flags $Arch" } else { $flags = "$flags -gencode arch=compute_70,code=compute_70" }
   $cmd = "$flags -I `"$Root\src`" -MD -MF `"$d`" -o `"$exe`" `"$src`""
   if ($isGpu) { $cmd = "$cmd -Xlinker /IMPLIB:out/$name.lib" }
   return [pscustomobject]@{ Name = $name; Gpu = $isGpu; Exe = $exe; Src = $src; Deps = $d

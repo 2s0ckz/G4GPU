@@ -69,11 +69,6 @@ struct Scene {
   /// Range table for protons and alphas. Null when no hadron can appear in the run, which is
   /// every gamma- or electron-driven run; step_hadron is then never reached.
   const em::HadronRangeTable<real_t>* hadron_range;
-  /// The electron production cut expressed as a *range* in mm, not an energy.
-  /// G4WentzelVIModel::ComputeTruePathLengthLimit reads it straight off the couple and uses it
-  /// to soften its step limit; it is the one place in the transport that wants the cut in the
-  /// units it was set in rather than the energy it converts to.
-  real_t range_cut;
   /// Retained so existing drivers still construct a Scene the same way; scoring itself is a
   /// per-volume flag now, so that any number of volumes can be scored.
   int scoring_volume;

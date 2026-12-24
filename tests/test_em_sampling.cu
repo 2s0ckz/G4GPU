@@ -100,7 +100,7 @@ int main(int argc, char** argv) {
   mt.count = data::kNumMaterials;
   const int lead = add_lead(mt);
   auto sel = std::make_unique<em::EmElementSelectors<real_t>>();
-  if (lead < 0 || !host::make_element_selectors<real_t>(mt.m, mt.count, 0.7, *sel)) {
+  if (lead < 0 || !host::make_element_selectors<real_t>(mt.m, mt.count, *sel)) {
     std::printf("FAIL: lead or the element selectors\n");
     return 1;
   }

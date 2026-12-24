@@ -270,7 +270,6 @@ int main() {
   scene.geometry = geom::Geometry<real_t>{d_vols, 1, 0};
   scene.materials = d_mats;
   scene.hadron_range = nullptr;  // the state every run is in until P8; step_neutral never reads it
-  scene.range_cut = real_t(0.7);
   scene.scoring_volume = 0;
 
   // ---------------------------------------------------------------- the tracks
