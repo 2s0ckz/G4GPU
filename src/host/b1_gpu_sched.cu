@@ -280,7 +280,7 @@ int main(int argc, char** argv) {
                      brem.table, brem.sb,  d_ray, d_msc,
                      d_wv,       nullptr,  real_t(0.7),
                      kShape2};
-  scene.elements = host::upload_element_selectors<real_t>(h_mats, data::kNumMaterials, real_t(0.7));
+  scene.elements = host::upload_element_selectors<real_t>(h_mats, data::kNumMaterials);
 
   // Capacities are multiples of the batch; peak occupancy is reported so they can be tuned.
   DeviceBuffer gamma[2], electron[2], positron[2];

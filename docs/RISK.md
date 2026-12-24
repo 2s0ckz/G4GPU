@@ -25585,6 +25585,22 @@ from the file.
 What stays: an element with its own molar mass has the natural isotopes for the nuclear reactions, as in Geant4 (G4Element::AddNaturalIsotopes). Deuterium made in this way reacts as
 hydrogen in both.
 
+### V1136: the production cut that recoils and WentzelVI's step limit read stands in the material's row, not in the scene, so that a G4Region needs no other kernel (P64)
+
+Geant4 keeps four cuts for each couple of a material and a region. Here the three energies (photon, e-, e+) stood in the material's row and one range, `Scene::range_cut`, was the scene's. It is
+the proton's cut wherever a nucleus recoils (hadElastic, CoulombScat: 100 keV a mm) and the electron's in `wv_step_limit`. The row has both now, `range_cut_proton` and `range_cut_electron`, in
+mm; a material in a second region is a second row. The table builders take the cut from the row and have lost the argument. A row without a cut (-1) is refused by the engine; more than 32 rows
+are refused by name as before (`G4Flatten`). `Material` is 16 bytes longer, `Scene` 8 shorter: both are in the layout tag. **A track needs no word for it.**
+
+**With one cut for all nothing moved.** Base efd0493: the 20 host tests that read a cut print the same text; the tables of the elements, hadrons, leptons and ranges for water and lead, and
+63,496 steps of e-, e+, mu-, pi+ and p in them, are the same in every bit.
+
+`tests/test_cut_rows.cu`: water of 0.7 and of 0.05 mm in one scene give each the tables and the steps that it has in a scene of its own. With the cut of the first row for all it fails in four
+checks. It takes the cuts from the port's converter, which test_cuts holds against Geant4; regions themselves have not been compared with Geant4 yet, that comes with `G4Region`.
+
+**Found on the way**: the electron's range has no effect, in 11.1.1 neither. G4WentzelVIModel::ComputeTruePathLengthLimit takes min(r, c sqrt(r / c)) when c > r, and then the second is
+the larger. Kept as it stands there. The total cross section of CoulombScat does not depend on the cut either at the energies where its tables begin.
+
 ### V946: the host tests were assembled for a card nobody has, up to 12 GB and ten minutes for one test
 
 On 2026-12-24 at 12:38 the PC had 1.1 GB of memory left. The full build compiled three host tests at once: `ptxas` took 11.9 GB for

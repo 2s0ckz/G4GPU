@@ -395,11 +395,10 @@ __host__ inline bool fill_peaks_structure(const LepLamVec<real_t>* vecs, int n,
 }
 
 /// The four processes' tables for every material of the scene. `sb` must hold the
-/// Seltzer-Berger tables of every element of `mats` (the brems model needs them); @p range_cut, in mm,
-/// is the proton's production cut, which CoulombScat takes for its recoils.
+/// Seltzer-Berger tables of every element of `mats` (the brems model needs them).
 template <typename real_t>
 __host__ inline bool build_lepton_lambda_tables(const data::Material<real_t>* mats, int n,
-                                                const data::SBTableSet<real_t>& sb, real_t range_cut,
+                                                const data::SBTableSet<real_t>& sb,
                                                 LeptonLambdaTables<real_t>& out) {
   out.n_materials = n;
   for (int p = 0; p < 2; ++p) {
@@ -439,7 +438,7 @@ __host__ inline bool build_lepton_lambda_tables(const data::Material<real_t>* ma
               [&](double e) {
                 return static_cast<double>(
                     coulomb_xs_per_volume<real_t>(mat, t, static_cast<real_t>(e),
-                                                  coulomb_secondary_cut(range_cut), real_t(-1),
+                                                  coulomb_secondary_cut(mat.range_cut_proton), real_t(-1),
                                                   real_t(-1)));
               },
               out.coul[p][m], /*spline=*/false,

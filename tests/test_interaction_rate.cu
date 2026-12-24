@@ -216,9 +216,9 @@ int main() {
     em::build_wentzel_lepton_table<real_t>(mats, kMats, *wv);
     em::build_shell_tables(*shell);
     em::build_hadron_range_table<real_t>(mats, cuts, *hrt, shell.get(), kMats);
-    ok = em::build_lepton_lambda_tables<real_t>(mats, kMats, *sb, real_t(0.7), *llt)
-         && host::make_element_selectors<real_t>(mats, kMats, real_t(0.7), *elements)
-         && em::build_hadron_lambda_tables<real_t>(mats, kMats, real_t(0.7), *hlt)
+    ok = em::build_lepton_lambda_tables<real_t>(mats, kMats, *sb, *llt)
+         && host::make_element_selectors<real_t>(mats, kMats, *elements)
+         && em::build_hadron_lambda_tables<real_t>(mats, kMats, *hlt)
          && host::build_hadronic_peaks<real_t>(mats, kMats, *hlt) && had_->build(mats, kMats);
   }
   if (!ok) {
@@ -245,7 +245,6 @@ int main() {
     s.lepton_lambda = llt.get();
     s.hadron_range = hrt.get();
     s.hadron_lambda = hlt.get();
-    s.range_cut = real_t(0.7);
 
     auto start = [&](ParticleType type, double e, unsigned int key) {
       TrackState<real_t> p{};

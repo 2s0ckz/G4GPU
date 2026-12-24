@@ -60,7 +60,6 @@ static int wiring(const data::Material<real_t>* mats, real_t range_cut, em::EmEl
   em::build_mu_pair_sampling_table<real_t>(*pair_table, mu);
   Scene<real_t> scene{};
   scene.materials = mats;
-  scene.range_cut = range_cut;
   scene.elements = &t;
   int bad[4] = {};
   const ParticleType ct[4] = {ParticleType::kElectron, ParticleType::kPositron, ParticleType::kMuonMinus,
@@ -138,7 +137,6 @@ static int interact_without(const std::string& how, const data::Material<real_t>
   static em::EmElementSelectors<real_t> empty{};
   Scene<real_t> scene{};
   scene.materials = mats;
-  scene.range_cut = real_t(0.7);
   scene.elements = (how == "null") ? nullptr : &empty;
   return gamma_element(scene, data::kWater, real_t(20), true, real_t(0.5)) > 0 ? 0 : 1;
 }
@@ -161,7 +159,7 @@ int main(int argc, char** argv) {
       {"G4_AIR", 0}, {"G4_WATER", 1}, {"G4_A-150_TISSUE", 2}, {"G4_BONE_COMPACT_ICRU", 3}};
   auto t = std::make_unique<em::EmElementSelectors<real_t>>();
   const real_t range_cut = real_t(0.7);
-  if (!host::make_element_selectors<real_t>(mats, data::kNumMaterials, range_cut, *t)) {
+  if (!host::make_element_selectors<real_t>(mats, data::kNumMaterials, *t)) {
     std::printf("FAIL: the tables could not be built\n");
     return 1;
   }

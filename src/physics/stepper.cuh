@@ -73,7 +73,7 @@ __host__ __device__ __noinline__ void coulomb_apply(const Scene<real_t>& s, Trac
   // One value, used as `cutEnergy` in SetupTarget and as the recoil threshold: in 11.1.1 they
   // are literally the same cuts vector, the PROTON's, because the process declares
   // SetSecondaryParticle(G4Proton::Proton()). See em/coulomb_scattering.cuh's file header.
-  const real_t cut = em::coulomb_secondary_cut(s.range_cut);
+  const real_t cut = em::coulomb_secondary_cut(mm.range_cut_proton);
 
   const real_t xs_now =
       (xs_post >= real_t(0))
@@ -823,7 +823,7 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
                    : em::coulomb_xs_per_volume(s.materials[mat],
                                                is_positron ? ParticleType::kPositron
                                                            : ParticleType::kElectron,
-                                               p.ekin, em::coulomb_secondary_cut(s.range_cut),
+                                               p.ekin, em::coulomb_secondary_cut(s.materials[mat].range_cut_proton),
                                                real_t(-1), real_t(-1)))
             : real_t(0);
     const real_t d_coul = (coul_xs > real_t(0)) ? -log(rng.uniform()) / coul_xs
@@ -936,7 +936,7 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
       // rule and this is the case of it; evaluating the cross section here instead would be
       // 4.3's defect over again, in the quantity that sets the step length.
       t_msc = em::wv_lepton_limit(s.materials[mat], lpd, lepton_type, p.ekin, range, msc_cut,
-                                  kCosThetaLim, safety, s.range_cut, d_others,
+                                  kCosThetaLim, safety, s.materials[mat].range_cut_electron, d_others,
                                   s.wv_lepton->lambda_at(mat, is_positron, p.ekin), st, els);
     }
     // With MSC off, the step is not limited by scattering and no deflection is applied. The
@@ -1752,7 +1752,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
         (coul_on && em_int)
             ? hlt->coul_pre(em::hadron_coul_row(kt), mat, p.ekin, p.mfp_coulomb())
         : has_coul ? em::coulomb_xs_per_volume(mm, type, p.ekin,
-                                             em::coulomb_secondary_cut(s.range_cut),
+                                             em::coulomb_secondary_cut(mm.range_cut_proton),
                                              real_t(-1), real_t(-1))
                  : real_t(0);
     const real_t d_coul = (coul_xs > real_t(0)) ? -log(rng.uniform()) / coul_xs
@@ -1999,7 +1999,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
         if (s.wv_lepton == nullptr) { em::wentzel_table_missing(); }
         st.lambda_eff = s.wv_lepton->hadron.lambda_at(type, mat, p.ekin);
         t_msc = em::wv_step_limit(mm, pd, type, p.ekin, range, st.lambda_eff,
-                                  st.cos_tet_max_nuc, kCosThetaLim, safety, s.range_cut,
+                                  st.cos_tet_max_nuc, kCosThetaLim, safety, mm.range_cut_electron,
                                   t_other, em::kHadronFacRange<real_t>());
       }
     }
@@ -2379,7 +2379,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
       // C, N, O, Ar, Ca or P a GenericIon one - `G4HadronElastic::ApplyYourself`'s species
       // switch (theProton, theDeuteron, triton, He3, theAlpha, else GetIon(Z, A, 0)).
       const auto er = had::elastic_apply<real_t>(had.elastic, mm, type, p.ekin, p.dir,
-                                                 s.range_cut, el_xs, el_mxs, rng, h.z, h.a);
+                                                 mm.range_cut_proton, el_xs, el_mxs, rng, h.z, h.a);
       if (er.interacted) {
         p.dir = er.dir;
         p.ekin = er.energy;
@@ -3084,7 +3084,7 @@ __host__ __device__ inline bool step_neutral(const Scene<real_t>& s, TrackState<
                                                    p.ekin, loge, mxs_el);
     }
     const auto er = had::neutron_elastic_apply<real_t>(*had.neutron.elastic, s.materials[mat],
-                                                       p.ekin, loge, p.dir, s.range_cut,
+                                                       p.ekin, loge, p.dir, s.materials[mat].range_cut_proton,
                                                        mxs_el, rng);
     if (er.interacted) {
       p.dir = er.dir;
@@ -3281,7 +3281,7 @@ __host__ __device__ inline bool step_neutral_strange(const Scene<real_t>& s, Tra
       // elastic block, which this mirrors line for line.
       rep.process = ProcessId::fHadronElastic;
       const auto er = had::elastic_apply<real_t>(had.elastic, mm, type, p.ekin, p.dir,
-                                                 s.range_cut, el_xs, el_mxs, rng);
+                                                 mm.range_cut_proton, el_xs, el_mxs, rng);
       if (er.interacted) {
         p.dir = er.dir;
         p.ekin = er.energy;

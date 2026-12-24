@@ -134,7 +134,7 @@ struct Set {
     em::build_range_table<real_t>(mats, *rt, sb.get(), 2);
     em::build_urban_table<real_t>(mats, 2, *urban);
     em::build_wentzel_lepton_table<real_t>(mats, 2, *wv);
-    return em::build_lepton_lambda_tables<real_t>(mats, 2, *sb, real_t(0.7), *lambda);
+    return em::build_lepton_lambda_tables<real_t>(mats, 2, *sb, *lambda);
   }
 };
 

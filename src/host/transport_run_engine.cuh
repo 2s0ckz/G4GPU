@@ -940,6 +940,12 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
 
     n_volumes_ = static_cast<int>(scene.volumes.size());
     h_mats_.assign(scene.materials.m, scene.materials.m + scene.materials.count);
+    for (std::size_t m = 0; m < h_mats_.size(); ++m) {
+      if (!(h_mats_[m].range_cut_electron >= real_t(0) && h_mats_[m].range_cut_proton >= real_t(0))) {
+        std::printf("FATAL: row %zu of the materials has no production cuts\n", m);
+        std::exit(2);
+      }
+    }
     n_materials_ = scene.materials.count;
 
     // Solid pool, transforms and aux first: the volumes' boolean children index into them.
@@ -1078,17 +1084,14 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     // approach in `step_lepton`. On the scene's materials and elements, like the brems tables.
     cudaFree(d_lepton_lambda_);
     d_lepton_lambda_ =
-        upload_lepton_lambda<real_t>(default_sb_dir(), h_mats_.data(), n_materials_, zs,
-                                     static_cast<real_t>(scene.range_cut_mm));
+        upload_lepton_lambda<real_t>(default_sb_dir(), h_mats_.data(), n_materials_, zs);
     // ---- end P44
     // P52 (docs/RISK.md V1041): the same for muons, hadrons and ions, in `step_hadron`.
     cudaFree(d_hadron_lambda_);
-    d_hadron_lambda_ = upload_hadron_lambda<real_t>(h_mats_.data(), n_materials_,
-                                                    static_cast<real_t>(scene.range_cut_mm));
+    d_hadron_lambda_ = upload_hadron_lambda<real_t>(h_mats_.data(), n_materials_);
     // P52 (docs/RISK.md V1053): and which element they happen on, in every run.
     cudaFree(d_elements_);
-    d_elements_ = upload_element_selectors<real_t>(h_mats_.data(), n_materials_,
-                                                   static_cast<real_t>(scene.range_cut_mm));
+    d_elements_ = upload_element_selectors<real_t>(h_mats_.data(), n_materials_);
 
     // hadElastic's device tables, beside the hadron range table and for the same reason: a run
     // that will carry a charged hadron needs them before the first primary is seeded. The
@@ -1176,7 +1179,6 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     scene_ = Scene<real_t>{geom_,      d_mats_,  d_rt_,  d_pe,
                            brem.table, brem.sb,  d_ray,  d_msc,
                            d_wv_,      d_hrt_,
-                           static_cast<real_t>(scene.range_cut_mm),
                            -1,         processes_};
     scene_.lepton_lambda = d_lepton_lambda_;  // P44: null is the pre-P44 arithmetic
     scene_.hadron_lambda = d_hadron_lambda_;  // P52

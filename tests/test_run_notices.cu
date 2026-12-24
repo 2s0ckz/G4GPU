@@ -60,7 +60,7 @@ int main() {
   auto rates = std::make_unique<em::HadronLambdaTables<real_t>[]>(2);
   for (int k = 0; k < 2; ++k) {
     em::loss_tables_choice() = k == 0 ? em::LossTables::k11_1_1 : em::LossTables::kRepaired;
-    check(em::build_hadron_lambda_tables<real_t>(mats, data::kNumMaterials, real_t(0.7), rates[k]), "the tables of the rates");
+    check(em::build_hadron_lambda_tables<real_t>(mats, data::kNumMaterials, rates[k]), "the tables of the rates");
   }
   const auto rates_differ = [&](ParticleType q) {
     const int r = em::radiative_row(q);
