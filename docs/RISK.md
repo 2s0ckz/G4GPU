@@ -22266,7 +22266,7 @@ run-to-run spread (V352).
 - Geant4's cache of `preStepLambda`/`mfpKinEnergy` across steps is not carried (V351: the same
   distribution wherever Geant4's own scheme is exact).
 - eBrem's element is chosen by Z^2*n in `step_lepton` (not G4's SelectRandomAtom on the element cross
-  sections) - seen while reading, not touched, not measured.
+  sections) - seen while reading, not touched, not measured. Closed by V1050.
 - A secondary born on a surface is not relocated by its direction as `SetInitialStep` does; it
   crosses on a first step of 1e-7 mm (`kPushDistance`), the same dose.
 - The bone neutron rows (+1.07% at 10 MeV, +6.1 sigma) and the 10 GeV muons (-0.5%) are other
@@ -23122,3 +23122,31 @@ every other event balances to 1 eV. They are the events whose target has no prot
 port against Geant4: p 115 and 87, n 69 and 63, pi+ 113 and 111, pi- 157 and 153; together 454 and 414, 1.4 sigma.
 The 0.16 MeV between the two means was the noise of about ten such events in each 20,000.
 Both are in `docs/G4_FINDINGS.md` with a program that shows them in 11.1.1 and in 11.5.0.
+
+### V1050: bremsstrahlung in a compound took its element by Z^2, where Geant4 asks G4EmElementSelector - hydrogen got 3% of water's photons instead of 7 to 8, and the mean photon was 1.2% too hard (P52)
+
+`step_lepton` weighed the elements by Z^2 n. P44 had put it on its list as "not touched, not measured". The
+cross section per atom is not proportional to Z^2: the scatter on the atom's own electrons goes as Z, half of
+hydrogen's. Hydrogen's photons are the softest, so the photons were too hard; their number, which comes from the
+lambda table, was right. The port's own cross sections say, share of hydrogen by Z^2 and by cross section:
+
+| e- | water, share | mean photon | bone, share | mean photon |
+|--:|--:|--:|--:|--:|
+| 1 MeV | 3.0, 5.9% | +0.7% | 1.4, 2.7% | +0.6% |
+| 6 MeV | 3.0, 7.3% | +1.2% | 1.4, 3.5% | +1.0% |
+| 20 MeV | 3.0, 7.7% | +1.3% | 1.4, 3.8% | +1.1% |
+| 100 MeV | 3.0, 7.9% | +1.2% | 1.4, 3.9% | +1.0% |
+| 900 MeV | 3.0, 7.0% | +0.4% | 1.4, 3.4% | +0.3% |
+
+What is transcribed is Geant4's table and not the shares at the energy. A selector (`G4EmElementSelector`,
+`em/em_element_selector.cuh`) holds cumulative shares at the nodes of a log grid, linear in the energy between
+them. The grid has `lrint(7 ln(emax/emin)/(6 ln 10))` bins: seven in six decades. Each model has its own per
+couple, G4SeltzerBergerModel to 1 GeV and G4eBremsstrahlungRelModel above, for e- and e+ apart.
+
+`test_element_selector`: at 41 energies a model the uniform at which `SelectTargetAtom` of QBBC's own models
+passes to the next element, 2,624 thresholds, to 2.5e-11. Z^2 is off by up to 0.078. `test_mfp_energy` forces
+the table to hydrogen and then to oxygen and finds the two mean photon energies through `step_lepton`.
+Broken: twice the bins, the first node left at zero, e+ with the e- cross section - the first test fails each
+time; the table not read by `step_lepton` - the second, by 49 sigma.
+
+Z^2 remains under `G4GPU_EM_INTEGRAL=0`, which has no tables.

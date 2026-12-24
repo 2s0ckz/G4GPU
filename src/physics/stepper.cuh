@@ -1318,17 +1318,22 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
 
     if (do_brem && p.ekin > real_t(0) && s.sb != nullptr) {
       const data::Material<real_t>& mm = s.materials[mat];
-      // Element choice weighted by Z^2 * n, the scaling of the brems cross section.
-      real_t tot = real_t(0);
-      for (int i = 0; i < mm.n_elements; ++i) { tot += mm.z[i] * mm.z[i] * mm.n_atoms[i]; }
-      const real_t target = rng.uniform() * tot;
-      real_t acc = real_t(0);
-      int z = static_cast<int>(mm.z[0] + real_t(0.5));
-      for (int i = 0; i < mm.n_elements; ++i) {
-        z = static_cast<int>(mm.z[i] + real_t(0.5));
-        acc += mm.z[i] * mm.z[i] * mm.n_atoms[i];
-        if (acc >= target) { break; }
+      // The element comes from the model's G4EmElementSelector (V1050). Z^2 * n, which stood here, gave
+      // hydrogen 3% of water's photons where Geant4 gives it 7, and its photons are the softest. It is
+      // left for G4GPU_EM_INTEGRAL=0 alone, which has no tables at all.
+      const real_t u_elm = rng.uniform();
+      int ie = 0;
+      if (llt != nullptr) {
+        ie = llt->brem_element(mat, is_positron, p.ekin, u_elm);
+      } else {
+        real_t tot = real_t(0), acc = real_t(0);
+        for (int i = 0; i < mm.n_elements; ++i) { tot += mm.z[i] * mm.z[i] * mm.n_atoms[i]; }
+        for (ie = 0; ie < mm.n_elements - 1; ++ie) {
+          acc += mm.z[ie] * mm.z[ie] * mm.n_atoms[ie];
+          if (acc >= u_elm * tot) { break; }
+        }
       }
+      const int z = static_cast<int>(mm.z[ie] + real_t(0.5));
       const int zi = s.sb->z_to_index[z];
       // Above 1 GeV G4eBremsstrahlung samples from G4eBremsstrahlungRelModel instead of the
       // Seltzer-Berger tables, which is also where those tables run out of data.
