@@ -25032,6 +25032,57 @@ another charge, baryon number or balance:
 
 **That it can fail**: a kept result with one particle removed fails (2), with 60 MeV more in one event of 1,024 fails (2), with the results of 32 events exchanged for a neighbour's fails (2) and (3).
 
+### V1129: 204,800 steps of the twenty stepping kernels, as they are linked, against the same kernels on the host: not one happens otherwise (P64)
+
+**The need** (the lead's question after V1128). Geant4's recorded steps are held against `step_gamma`, `step_lepton` and `step_hadron` on the host.
+On the card test_step_hadron, test_neutron_general and test_emextra_transport compile a kernel of their own around those functions, and neutral kaons,
+hyperons and antinuclei were not compared there at all. No test read what the kernels write that a user runs.
+
+**The way**, tests/test_step_replay.cu, one source for two programs. nvcc's lets the engine upload a scene, launches each linked kernel once, and writes to a file
+every block of the card's memory that the arguments lead to, with its address, and afterwards the blocks that changed. cl's maps the blocks at those same addresses and calls
+the kernels as plain functions, thread by thread. So the tables, the tracks and the kernels' bodies are the same by construction, all of a step's
+outputs are compared (every field of the track, each secondary, each queued interaction, the hook's record, deposit, cell score, energy carried away, counters), and
+a store where the host has none is seen. No code of the engine changed for it.
+
+**The tracks**: 10,240 a kernel, shuffled, so that a warp of 32 has mixed energies, materials and faces (NVIDIA's fault 6111901, V1180, needs threads that part).
+Three quarters take energy, place and direction from Geant4 11.1.1's own recorded steps in air, water, bone, lead, aluminium and polyethylene: photons of 1 keV to 1 GeV, e- and e+ of
+16 eV to 1 GeV, muons, hadrons and ions of 0.1 keV to 16.8 GeV, from beams and the showers they made; a species without a recording takes the protons'. A quarter
+of all has an energy of its own instead, evenly in the logarithm from 1 keV (neutrons from 1e-11 MeV) to 100 GeV; a quarter keeps the energy and starts in a block of 24 volumes with every solid, three booleans, a mesh and a
+voxel grid with layers; one hadron in sixteen is at rest.
+
+**Half of the proof.** This test says that the card does what the host does. That the host does what Geant4 does is the other half, and other tests': Geant4 11.1.1's own
+recorded steps against the same `step_gamma`, `step_lepton` and `step_hadron` (test_gamma_steps, test_lepton_steps, test_hadron_steps, V1064 to V1068), from which half of the
+tracks here start. Neutrons, pi0 and the strange species have no recorded whole steps; their host side rests on the tests of their cross sections, models and decays.
+
+**Result**, Titan V, the units of 3a06024 (the build "lib83"), against the host, and the host against itself with fused arithmetic (V1128):
+
+| kernel | steps with a number off by more than 1e-9, card | host itself | largest difference below 1e-9 |
+|---|--:|--:|--:|
+| pi0 | 527 | 572 | |
+| neutron | 12 | 11 | |
+| pi- | 1 | 1 | |
+| K+ | 0 | 1 | |
+| alpha | 0 | 6 | 3.0e-14 |
+| GenericIon | 0 | 3 | 1.1e-12 |
+| the other fourteen | 0 | 0 | 3.1e-14 to 1.7e-10 |
+
+**No step ended with another process, volume, number or kind of particle, and no block was written that the host does not
+write.** That bounds such steps at 1.5e-5 of the ones drawn like these (95%). A fault that needs a scene or an energy not drawn here is not seen.
+
+**Where the digits go.** A pi0's photon comes out of `Set4Momentum` with the mass sqrt(E*E - p*p), which is rounding, some 1e-5 MeV at 1 GeV, and its energy is made less
+by that: 1e-8 of itself on average, 7e-8 at most. Geant4 11.1.1 has the same line (G4DynamicParticle.cc:410), so it is copied. Ten of the neutron's twelve are
+the proton of its decay at rest, some 1e-5 to 1e-4 MeV left when its mass is taken from 938 MeV: off by the last digit of that. Two are small recoils of elastic scattering.
+
+**The rule** is in the test's header: no step may happen otherwise, and by digits no more than the host against itself and three standard deviations, so none where the host has none. It was written
+after a first run on other objects, whose counts I had seen; its numbers come from the host alone. The first form allowed 4 steps to happen otherwise, and with it a result with one
+secondary removed passed in 16 of the 18 kernels that were right, so now none may.
+
+**That it can fail**, tried on the results of this run (`-spoil`): one secondary removed, 60 GeV more deposited in one step, 32 steps with their neighbour's result, one byte of a table
+overwritten, and one track written three places behind the end of its list fail in all twenty kernels each. One number of one step off by 1e-6 fails in the fourteen whose
+limit is 0; in the other six it is one more of the few allowed.
+
+**Not covered**: a launch with fewer tracks than asked, the throttle's pass-through, trajectories, other hooks, other cards.
+
 ### V945: Fermi break-up kept its lists on the device stack, 6 KB in every function that de-excites, twice in one chain, and they are in the slot now (P61)
 
 **Found** by the price of V942's form: `transport_run_int_lightion` came to 25,064 B of stack a thread, the reserve went from 28,672 to 32,768 B, and
