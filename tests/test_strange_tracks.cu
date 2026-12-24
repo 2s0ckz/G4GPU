@@ -163,7 +163,8 @@ int main() {
   const std::string dir = oracle_dir();
   static data::Material<real_t> mats[data::kNumMaterials];
   data::build_b1_materials<real_t>(mats);
-  static em::EmElementSelectors<real_t> elements;
+  static data::HostTable<em::EmElementSelectors<real_t>> elements_rows(data::kNumMaterials);
+  em::EmElementSelectors<real_t>& elements = *elements_rows;
   if (!host::make_element_selectors<real_t>(mats, data::kNumMaterials, elements)) { return 1; }
 
   // ============================================================================ 1. structure
@@ -341,8 +342,10 @@ int main() {
     // is left is the inelastic draw, then - for a K0 - Bertini's IsApplicable, then the model
     // choice, which draws only in the FTFP/Bertini overlap. At 4.5 GeV both models match, the
     // windows are not nested, and the choice draws once.
-    static em::HadronRangeTable<real_t> hrt;
-    static em::WentzelLeptonTable<real_t> wv;
+    static data::HostTable<em::HadronRangeTable<real_t>> hrt_rows(data::kNumMaterials);
+    em::HadronRangeTable<real_t>& hrt = *hrt_rows;
+    static data::HostTable<em::WentzelLeptonTable<real_t>> wv_rows(data::kNumMaterials);
+    em::WentzelLeptonTable<real_t>& wv = *wv_rows;
     {
       std::vector<real_t> cuts(data::kNumMaterials);
       for (int i = 0; i < data::kNumMaterials; ++i) { cuts[i] = mats[i].cut_electron; }
@@ -415,8 +418,10 @@ int main() {
   std::printf("\n== 6. every strange species stepped: charge, baryon number and energy of "
               "every decay ==\n");
   {
-    static em::HadronRangeTable<real_t> hrt;
-    static em::WentzelLeptonTable<real_t> wv;
+    static data::HostTable<em::HadronRangeTable<real_t>> hrt_rows(data::kNumMaterials);
+    em::HadronRangeTable<real_t>& hrt = *hrt_rows;
+    static data::HostTable<em::WentzelLeptonTable<real_t>> wv_rows(data::kNumMaterials);
+    em::WentzelLeptonTable<real_t>& wv = *wv_rows;
     static em::ShellTables<real_t> shell;
     em::build_shell_tables(shell);
     {

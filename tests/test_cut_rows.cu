@@ -2,7 +2,8 @@
 // other cuts is another row. Host only.
 //
 //  1. THE TABLES. Water with a cut of 0.7 mm and water with 0.05 mm in one scene get, each, the tables it has in a scene of its own, to the last bit; and
-//     the two differ, or the first half would say nothing. Where the cut is in no table: Coulomb scattering above the energies its tables begin at. It counts
+//     the two differ, or the first half would say nothing. Sixty other materials stand before them, so that the rows are past the 32 that a scene could
+//     have until V1139. Where the cut is in no table: Coulomb scattering above the energies its tables begin at. It counts
 //     only angles past the limit of multiple scattering, and there no electron of the atom gives such a kick, whatever the cut.
 //  2. THE STEPS. The same of whole steps in the row with 0.05 mm: leptons, a muon, a pion and a proton, with elastic scattering.
 //  3. WHICH CUT GOES WHERE. Rows of 0.7 mm in which only the electron's or only the proton's range is 0.05 mm. The recoiling nuclei below 70 keV appear with the
@@ -24,6 +25,7 @@
 #include "physics/em/lepton_lambda.cuh"
 #include "physics/scene.cuh"
 #include "physics/stepper.cuh"
+#include "step_blocks.cuh"
 
 using R = double;
 using namespace g4gpu;
@@ -47,22 +49,25 @@ int add_water(data::MaterialTable<R>& t, R cut_mm) {
 
 /// Everything a scene needs, made for the materials of @p t.
 struct World {
+  explicit World(int rows) : kRows(rows) {}
+  const int kRows;
   data::MaterialTable<R> t{};
-  em::EmElementSelectors<R> elements{};
-  em::HadronRangeTable<R> hrt{};
-  em::HadronLambdaTables<R> hadron{};
-  em::LeptonLambdaTables<R> lepton{};
-  em::WentzelLeptonTable<R> wv{};
-  em::UrbanTable<R> urban{};
-  em::RangeTable<R> range{};
-  data::BremsTable<R> brems{};
+  data::HostTable<em::EmElementSelectors<R>> elements{kRows};
+  data::HostTable<em::HadronRangeTable<R>> hrt{kRows};
+  data::HostTable<em::HadronLambdaTables<R>> hadron{kRows};
+  data::HostTable<em::LeptonLambdaTables<R>> lepton{kRows};
+  data::HostTable<em::WentzelLeptonTable<R>> wv{kRows};
+  data::HostTable<em::UrbanTable<R>> urban{kRows};
+  data::HostTable<em::RangeTable<R>> range{kRows};
+  data::HostTable<data::BremsTable<R>> brems{kRows};
   data::SBTableSet<R> sb{};
 
   bool build(const em::ShellTables<R>& shell) {
-    const int zs[2] = {1, 8};
+    int zs[100];
+    const int nz = t.elements(zs, 100);
     std::vector<R> cuts;
     for (int i = 0; i < t.count; ++i) { cuts.push_back(t.m[i].cut_electron); }
-    if (!data::load_sb_tables<R>(host::default_sb_dir(), zs, 2, sb) || !host::make_element_selectors<R>(t.m, t.count, elements)
+    if (!data::load_sb_tables<R>(host::default_sb_dir(), zs, nz, sb) || !host::make_element_selectors<R>(t.m, t.count, elements)
         || !em::build_lepton_lambda_tables<R>(t.m, t.count, sb, lepton) || !em::build_hadron_lambda_tables<R>(t.m, t.count, hadron)
         || !host::build_hadronic_peaks<R>(t.m, t.count, hadron)) {
       return false;
@@ -79,14 +84,14 @@ struct World {
     Scene<R> s{};
     s.geometry = geom::Geometry<R>{vol, 1, 0};
     s.materials = t.m;
-    s.elements = &elements;
-    s.hadron_range = &hrt;
-    s.hadron_lambda = &hadron;
-    s.lepton_lambda = &lepton;
-    s.wv_lepton = &wv;
-    s.msc = &urban;
-    s.range_table = &range;
-    s.brems = &brems;
+    s.elements = elements.get();
+    s.hadron_range = hrt.get();
+    s.hadron_lambda = hadron.get();
+    s.lepton_lambda = lepton.get();
+    s.wv_lepton = wv.get();
+    s.msc = urban.get();
+    s.range_table = range.get();
+    s.brems = brems.get();
     s.sb = &sb;
     s.scoring_volume = 0;
     return s;
@@ -161,7 +166,9 @@ bool same(const Sum& a, const Sum& b) { return a.all.size() == b.all.size() && s
 int main() {
   static em::ShellTables<R> shell;
   em::build_shell_tables(shell);
-  auto both = std::make_unique<World>(), alone = std::make_unique<World>();
+  constexpr int kOthers = 60;
+  auto both = std::make_unique<World>(kOthers + 4), alone = std::make_unique<World>(1);
+  for (int i = 0; both->t.count < kOthers; ++i) { step_blocks::add_nist(both->t, g4::nist::kNistMaterials[i].name); }
   const int wide = add_water(both->t, kWide), narrow = add_water(both->t, kNarrow);
   const int only_e = add_water(both->t, kWide), only_p = add_water(both->t, kWide);
   both->t.m[only_e].range_cut_electron = kNarrow;
@@ -171,26 +178,37 @@ int main() {
 
   std::printf("1. the tables of a row\n");
   int equal = 0, differ = 0, n = 0, without = 0;
-  const auto rows = [&](const auto& joint, const auto& own, bool has_cut) {
+  const auto rows = [&](const auto& mine, const auto& own, const auto& at_wide, bool has_cut) {
     ++n;
-    equal += std::memcmp(&joint[narrow], &own[0], sizeof own[0]) == 0;
-    differ += (std::memcmp(&joint[narrow], &joint[wide], sizeof own[0]) != 0) == has_cut;
+    equal += std::memcmp(&mine, &own, sizeof own) == 0;
+    differ += (std::memcmp(&mine, &at_wide, sizeof own) != 0) == has_cut;
     without += !has_cut;
   };
   for (int p = 0; p < 2; ++p) {
-    rows(both->lepton.ioni[p], alone->lepton.ioni[p], true);
-    rows(both->lepton.brem[p], alone->lepton.brem[p], true);
-    rows(both->lepton.coul[p], alone->lepton.coul[p], false);
-    rows(both->elements.coul_lepton[p], alone->elements.coul_lepton[p], false);
+    rows(both->lepton->row(narrow).ioni[p], alone->lepton->row(0).ioni[p], both->lepton->row(wide).ioni[p], true);
+    rows(both->lepton->row(narrow).brem[p], alone->lepton->row(0).brem[p], both->lepton->row(wide).brem[p], true);
+    rows(both->lepton->row(narrow).coul[p], alone->lepton->row(0).coul[p], both->lepton->row(wide).coul[p], false);
+    rows(both->elements->row(narrow).coul_lepton[p], alone->elements->row(0).coul_lepton[p], both->elements->row(wide).coul_lepton[p], false);
   }
   for (int r = 0; r < em::kNumHadCoulRows; ++r) {
-    rows(both->hadron.coul[r], alone->hadron.coul[r], false);
-    rows(both->elements.coul_hadron[r], alone->elements.coul_hadron[r], true);
+    rows(both->hadron->row(narrow).coul[r], alone->hadron->row(0).coul[r], both->hadron->row(wide).coul[r], false);
+    rows(both->elements->row(narrow).coul_hadron[r], alone->elements->row(0).coul_hadron[r], both->elements->row(wide).coul_hadron[r], true);
   }
-  for (int r = 0; r < em::kNumHadIoniRows; ++r) { rows(both->hadron.ioni[r], alone->hadron.ioni[r], true); }
+  // And the whole rows of the tables without bytes that pad them: ranges, multiple scattering, radiative loss.
+  rows(both->hrt->row(narrow), alone->hrt->row(0), both->hrt->row(wide), true);
+  rows(both->range->row(narrow), alone->range->row(0), both->range->row(wide), true);
+  rows(both->brems->row(narrow), alone->brems->row(0), both->brems->row(wide), true);
+  rows(both->wv->row(narrow), alone->wv->row(0), both->wv->row(wide), false);
+  rows(both->urban->row(narrow), alone->urban->row(0), both->urban->row(wide), false);
+  for (int r = 0; r < em::kNumHadIoniRows; ++r) { rows(both->hadron->row(narrow).ioni[r], alone->hadron->row(0).ioni[r], both->hadron->row(wide).ioni[r], true); }
   std::printf("  %d tables, %d of them without the cut\n", n, without);
   check(equal == n, "a row's tables do not depend on the rows beside it");
   check(differ == n, "and those with the cut in them differ from the ones of 0.7 mm, the others do not");
+
+  std::printf("  %d materials, %.0f kB a row\n", both->t.count,
+              (both->elements.bytes() + both->hrt.bytes() + both->hadron.bytes() + both->lepton.bytes() + both->wv.bytes() + both->urban.bytes() + both->range.bytes()
+               + both->brems.bytes() - alone->elements.bytes() - alone->hrt.bytes() - alone->hadron.bytes() - alone->lepton.bytes() - alone->wv.bytes()
+               - alone->urban.bytes() - alone->range.bytes() - alone->brems.bytes()) / 1024.0 / (both->kRows - 1));
 
   namespace hxs = g4gpu::hadronic::xs;
   auto bn = std::make_unique<hxs::BggNucleonTable<R>>();

@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cmath>
+#include <vector>
 #include "core/units.cuh"
 #include "data/nist_stopping_names.hh"
 #include "data/atomic_masses.cuh"
@@ -123,9 +124,9 @@ __host__ __device__ inline real_t density_correction(const Material<real_t>& m, 
          + m.a_density * exp(log(m.x1_density - x) * m.m_density);
 }
 
-/// Compile-time ceiling on distinct materials in a scene. The actual count is a runtime
-/// value carried by MaterialTable, so a user scene is not limited to B1s four.
-constexpr int kMaxMaterials = 32;
+/// The materials a scene can have: a voxel's cell names its material in a `short`. Every table is as long as the scene has materials
+/// (data/material_rows.cuh). Until V1139 the limit was 32, and every table was as long as that.
+constexpr int kMaxMaterials = 32767;
 
 /// Convenience ids for the B1 test scene only. User scenes index by their own order.
 enum B1MaterialId : int { kAir = 0, kWater = 1, kA150Tissue = 2, kBoneCompact = 3 };
@@ -359,14 +360,20 @@ __host__ inline void set_cuts(Material<real_t>& m, real_t g, real_t e, real_t p,
   m.range_cut_electron = m.range_cut_proton = range_mm;
 }
 
-/// A scene's materials. `count` is a runtime value; `kMaxMaterials` only bounds storage.
+/// A scene's materials, on the host. `m` is their storage, longer than `count`; it is used as an array and grows in `add_material`,
+/// after which a pointer into it is no longer good.
 template <typename real_t>
 struct MaterialTable {
-  Material<real_t> m[kMaxMaterials];
+  struct Storage {
+    std::vector<Material<real_t>> rows = std::vector<Material<real_t>>(32);
+    operator const Material<real_t>*() const { return rows.data(); }
+    operator Material<real_t>*() { return rows.data(); }
+  };
+  Storage m;
   int count = 0;
 
-  __host__ __device__ const Material<real_t>& operator[](int i) const { return m[i]; }
-  __host__ __device__ Material<real_t>& operator[](int i) { return m[i]; }
+  const Material<real_t>& operator[](int i) const { return m[i]; }
+  Material<real_t>& operator[](int i) { return m[i]; }
 
   /// Distinct atomic numbers across every material, which is what the data loaders need.
   /// Replaces the hardcoded B1 element list.
@@ -442,6 +449,7 @@ __host__ inline int add_material(MaterialTable<real_t>& t, real_t density_g_cm3,
                                  const real_t* own_a = nullptr) {
   if (t.count >= kMaxMaterials) { return -1; }
   const int idx = t.count;
+  if (idx >= static_cast<int>(t.m.rows.size())) { t.m.rows.resize(t.m.rows.size() * 2); }
   Material<real_t>& m = t.m[idx];
   m = from_weight_fractions<real_t>(density_g_cm3, n, zs, w, mean_excitation_eV, own_a);
 

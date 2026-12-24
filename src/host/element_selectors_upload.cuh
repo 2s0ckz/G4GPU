@@ -49,15 +49,9 @@ inline bool make_element_selectors(const data::Material<real_t>* mats, int n,
 template <typename real_t>
 inline em::EmElementSelectors<real_t>* upload_element_selectors(const data::Material<real_t>* h_mats,
                                                                 int n_materials) {
-  auto h = std::make_unique<em::EmElementSelectors<real_t>>();
-  if (!make_element_selectors<real_t>(h_mats, n_materials, *h)) { std::exit(1); }
-  em::EmElementSelectors<real_t>* d = nullptr;
-  if (cudaMalloc(&d, sizeof(*h)) != cudaSuccess
-      || cudaMemcpy(d, h.get(), sizeof(*h), cudaMemcpyHostToDevice) != cudaSuccess) {
-    std::printf("FATAL: element selectors: device upload of %zu bytes failed\n", sizeof(*h));
-    std::exit(1);
-  }
-  return d;
+  data::HostTable<em::EmElementSelectors<real_t>> h(n_materials);
+  if (!make_element_selectors<real_t>(h_mats, n_materials, h)) { std::exit(1); }
+  return upload_rows(h, "element selectors");
 }
 #endif
 

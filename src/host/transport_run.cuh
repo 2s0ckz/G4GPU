@@ -588,7 +588,6 @@ class TransportEngine {
   Primary<real_t>* d_primaries_ = nullptr;
   double* d_voxel_score_ = nullptr;
   int n_voxel_cells_ = 0;
-  em::RangeTable<real_t> h_rt_{};
   /// `G4VMscModel::xSectionTable` for the e+- WentzelVI model - the transport mean free path
   /// above `em::kMscEnergyLimit()`. Always built, because any run that makes a lepton can make
   /// one above 100 MeV: a 1 GeV photon beam's first pair does. See em/wentzel_msc.cuh.

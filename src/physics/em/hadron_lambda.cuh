@@ -125,30 +125,37 @@ __host__ __device__ inline int hadron_peak_row(ParticleType t) {
   }
 }
 
-/// One hadronic process's shape and peaks for one of the four species that have them.
+/// One hadronic process's peaks in one material for one of the four species that have them.
 template <typename real_t>
 struct HadXsPeaks {
-  XsShape shape = XsShape::kNone;
-  real_t epeak[data::kMaxMaterials];
-  LepTwoPeaks<real_t> peaks[data::kMaxMaterials];
+  real_t epeak;
+  LepTwoPeaks<real_t> peaks;
 };
 
+/// The tables of one material.
 template <typename real_t>
-struct HadronLambdaTables {
+struct HadronLambdaRow {
+  LepLamVec<real_t> ioni[kNumHadIoniRows];
+  real_t ioni_epeak[kNumHadIoniRows];
+  LepLamVec<real_t> coul[kNumHadCoulRows];
+  LepLamVec<real_t> rad_brem[kNumRadiativeRows];  ///< `radiative_row`: muBrems, hBrems
+  LepLamVec<real_t> rad_pair[kNumRadiativeRows];
+  HadXsPeaks<real_t> elastic[kNumHadPeakRows];
+  HadXsPeaks<real_t> inelastic[kNumHadPeakRows];
+};
+
+/// The rows, and the shapes, which Geant4 decides from all materials together.
+template <typename real_t>
+struct HadronLambdaTables : data::MaterialRows<HadronLambdaTables<real_t>, HadronLambdaRow<real_t>> {
   int n_materials = 0;
   bool em_on = true;        ///< the study switch of host/hadron_lambda_upload.cuh
   bool hadronic_on = true;
-  LepLamVec<real_t> ioni[kNumHadIoniRows][data::kMaxMaterials];
   XsShape ioni_shape[kNumHadIoniRows];
-  real_t ioni_epeak[kNumHadIoniRows][data::kMaxMaterials];
-  LepLamVec<real_t> coul[kNumHadCoulRows][data::kMaxMaterials];
-  LepLamVec<real_t> rad_brem[kNumRadiativeRows][data::kMaxMaterials];  ///< `radiative_row`: muBrems, hBrems
-  LepLamVec<real_t> rad_pair[kNumRadiativeRows][data::kMaxMaterials];
   /// The two radiative processes keep G4VEnergyLossProcess's default type, one peak; in every
   /// material tried neither peaks and `SetLambdaTable` makes them `fEmIncreasing`. There the cache
   /// is a true majorant and is not carried; `build` refuses a scene in which one of them peaks.
-  HadXsPeaks<real_t> elastic[kNumHadPeakRows];
-  HadXsPeaks<real_t> inelastic[kNumHadPeakRows];
+  XsShape elastic_shape[kNumHadPeakRows];
+  XsShape inelastic_shape[kNumHadPeakRows];
 
   __host__ __device__ static real_t lam(const LepLamVec<real_t>& vec, real_t e) {
     return (e > real_t(0)) ? fmax(vec.value(e, log(e)), real_t(0)) : real_t(0);
@@ -160,7 +167,7 @@ struct HadronLambdaTables {
   /// `mfpKinEnergy` of the ionisation, where the table was read, of the energy the track carries (`ioni_pre`): above the
   /// peak max(epeak, 0.8*e), below it e. 0 stays 0, none.
   __host__ __device__ real_t ioni_read_at(int row, int mat, real_t computed) const {
-    const real_t epeak = ioni_epeak[row][mat];
+    const real_t epeak = this->row(mat).ioni_epeak[row];
     return (ioni_shape[row] == XsShape::kOnePeak && computed > epeak) ? fmax(epeak, computed * kLambdaFactor<real_t>())
                                                                       : computed;
   }
@@ -173,13 +180,13 @@ struct HadronLambdaTables {
                                       real_t& cached) const {
     const real_t ratio = hadron_mass_ratio(h);
     const real_t es = e * ratio;
-    const real_t epeak = ioni_epeak[row][mat];
+    const real_t epeak = this->row(mat).ioni_epeak[row];
     const real_t was = ioni_read_at(row, mat, cached);
     real_t at = was;
     integral_energy(ioni_shape[row], epeak, LepTwoPeaks<real_t>{}, es, real_t(0), at);
     const bool anew = at != was;
     if (anew) { cached = es; }
-    const real_t x = lam(ioni[row][mat], at);
+    const real_t x = lam(this->row(mat).ioni[row], at);
     if (!(x > real_t(0))) { return real_t(0); }
     return x * hadron_charge_sq_ratio(m, h, anew ? e : cached / ratio);
   }
@@ -188,29 +195,28 @@ struct HadronLambdaTables {
   __host__ __device__ __noinline__ real_t ioni_post(const data::Material<real_t>& m,
                                        const SteppedHadron<real_t>& h, int row, int mat, real_t e,
                                        real_t e_pre) const {
-    const real_t x = lam(ioni[row][mat], e * hadron_mass_ratio(h));
+    const real_t x = lam(this->row(mat).ioni[row], e * hadron_mass_ratio(h));
     return (x > real_t(0)) ? x * hadron_charge_sq_ratio(m, h, e_pre) : real_t(0);
   }
   /// CoulombScat, `fEmIncreasing` (G4CoulombScattering::InitialiseProcess at MscThetaLimit = pi).
   __host__ __device__ __noinline__ real_t coul_pre(int row, int mat, real_t e, real_t& cached) const {
-    return lam(coul[row][mat], integral_energy(XsShape::kIncreasing, real_t(0),
-                                               LepTwoPeaks<real_t>{}, e, real_t(0), cached));
+    return lam(this->row(mat).coul[row],
+               integral_energy(XsShape::kIncreasing, real_t(0), LepTwoPeaks<real_t>{}, e, real_t(0), cached));
   }
   __host__ __device__ __noinline__ real_t coul_post(int row, int mat, real_t e) const {
-    return lam(coul[row][mat], e);
+    return lam(this->row(mat).coul[row], e);
   }
 };
 
 /// The energy a hadronic process's cross section is evaluated at this step. @p shape is
 /// `hadronic_xs_type`'s answer for the species; for the four with peaks the table's own shape
 /// replaces it, because Geant4 falls back when no material shows the structure.
+/// @param shapes  `elastic_shape` or `inelastic_shape` of the table, @param peaks  the same process's peaks in the row of the material
 template <typename real_t>
-__host__ __device__ __noinline__ real_t hadronic_integral_energy(const HadXsPeaks<real_t>* peaks,
-                                                           XsShape shape, int peak_row, int mat,
-                                                           real_t e, real_t& cached) {
+__host__ __device__ __noinline__ real_t hadronic_integral_energy(const XsShape* shapes, const HadXsPeaks<real_t>* peaks,
+                                                           XsShape shape, int peak_row, real_t e, real_t& cached) {
   if (peak_row >= 0) {
-    const HadXsPeaks<real_t>& p = peaks[peak_row];
-    return integral_energy(p.shape, p.epeak[mat], p.peaks[mat], e, real_t(0), cached);
+    return integral_energy(shapes[peak_row], peaks[peak_row].epeak, peaks[peak_row].peaks, e, real_t(0), cached);
   }
   return integral_energy(shape, real_t(0), LepTwoPeaks<real_t>{}, e,
                          kHadIntegralMinEnergy<real_t>(), cached);
@@ -328,16 +334,20 @@ __host__ inline double ion_ioni_min_primary(double cut, double mass, double me) 
 template <typename real_t>
 __host__ inline bool build_hadron_lambda_tables(const data::Material<real_t>* mats, int n,
                                                 HadronLambdaTables<real_t>& out) {
+  out.need(n, "the hadron lambda tables");
   out.n_materials = n;
   const double me = units::electron_mass_c2<double>();
   auto none = [](double) { return 0.0; };
-  for (int r = 0; r < kNumHadIoniRows; ++r) {
-    const ParticleType t = hadron_ioni_row_species(r);
-    const ParticleDef<real_t> pd = particle_def<real_t>(t);
-    const bool ion = uses_ion_ionisation(t);
-    const double split = static_cast<double>(ioni_model_boundary<real_t>(t, pd));
-    for (int m = 0; m < n; ++m) {
-      const data::Material<real_t>& mat = mats[m];
+  // Linear in 11.1.1, the other half of problem 2531 (`LossTables`, em/hadron_range.cuh).
+  const bool rad_spline = loss_tables_choice() == LossTables::kRepaired;
+  const bool made = data::for_each_material(n, [&](int m) {
+    const data::Material<real_t>& mat = mats[m];
+    HadronLambdaRow<real_t>& row = out.row(m);
+    for (int r = 0; r < kNumHadIoniRows; ++r) {
+      const ParticleType t = hadron_ioni_row_species(r);
+      const ParticleDef<real_t> pd = particle_def<real_t>(t);
+      const bool ion = uses_ion_ionisation(t);
+      const double split = static_cast<double>(ioni_model_boundary<real_t>(t, pd));
       const double cut = static_cast<double>(mat.cut_electron);
       const double mass = static_cast<double>(pd.mass);
       auto xs = [&](double e, bool low) {
@@ -347,19 +357,13 @@ __host__ inline bool build_hadron_lambda_tables(const data::Material<real_t>* ma
       if (!build_heavy_lambda_vec<real_t>(
               ion ? ion_ioni_min_primary(cut, mass, me) : heavy_ioni_min_primary(cut, mass, me),
               /*spline=*/true, split, [&](double e) { return xs(e, true); },
-              [&](double e) { return xs(e, false); }, out.ioni[r][m])) {
+              [&](double e) { return xs(e, false); }, row.ioni[r])) {
         return false;
       }
     }
-    out.ioni_shape[r] = find_cross_section_max<real_t>(out.ioni[r], n, out.ioni_epeak[r])
-                            ? XsShape::kOnePeak
-                            : XsShape::kIncreasing;
-  }
-  for (int r = 0; r < kNumHadCoulRows; ++r) {
-    const ParticleType t = hadron_coul_row_species(r);
-    const real_t mass = particle_def<real_t>(t).mass;
-    for (int m = 0; m < n; ++m) {
-      const data::Material<real_t>& mat = mats[m];
+    for (int r = 0; r < kNumHadCoulRows; ++r) {
+      const ParticleType t = hadron_coul_row_species(r);
+      const real_t mass = particle_def<real_t>(t).mass;
       auto xs = [&](double e) {
         return static_cast<double>(
             coulomb_xs_per_volume<real_t>(mat, t, static_cast<real_t>(e),
@@ -367,34 +371,41 @@ __host__ inline bool build_hadron_lambda_tables(const data::Material<real_t>* ma
       };
       if (!build_heavy_lambda_vec<real_t>(
               static_cast<double>(coulomb_table_min_energy<real_t>(t, mass, mat.inv_a23)),
-              /*spline=*/false, 0.0, none, xs, out.coul[r][m])) {
+              /*spline=*/false, 0.0, none, xs, row.coul[r])) {
         return false;
       }
     }
-  }
-  // Linear in 11.1.1, the other half of problem 2531 (`LossTables`, em/hadron_range.cuh).
-  const bool rad_spline = loss_tables_choice() == LossTables::kRepaired;
-  for (int r = 0; r < kNumRadiativeRows; ++r) {
-    for (int m = 0; m < n; ++m) {
-      const data::Material<real_t>& mat = mats[m];
+    for (int r = 0; r < kNumRadiativeRows; ++r) {
       // `MinPrimaryEnergy` of the PROCESS, 100 MeV and 850 MeV for a hadron too: `G4hPairProduction` hands its base class
       // a finished model, and the line that raises the process's limit to 8 m is the one that makes one. The model's own
       // limit is 8 m, so a kaon's and a proton's table begins with several zeros.
       if (!build_heavy_lambda_vec<real_t>(
               100.0, rad_spline, 0.0, none,
               [&](double e) { return static_cast<double>(radiative_brem_xs<real_t>(mat, r, static_cast<real_t>(e), mat.cut_gamma)); },
-              out.rad_brem[r][m])
+              row.rad_brem[r])
           || !build_heavy_lambda_vec<real_t>(
                  850.0, rad_spline, 0.0, none,
                  [&](double e) {
                    return static_cast<double>(mu_pair_xs<real_t>(mat, radiative_row_species(r), static_cast<real_t>(e), mat.cut_positron));
                  },
-                 out.rad_pair[r][m])) {
+                 row.rad_pair[r])) {
         return false;
       }
     }
-    real_t peak[data::kMaxMaterials];
-    if (find_cross_section_max<real_t>(out.rad_brem[r], n, peak) || find_cross_section_max<real_t>(out.rad_pair[r], n, peak)) {
+    return true;
+  });
+  if (!made) { return false; }
+  for (int r = 0; r < kNumHadIoniRows; ++r) {
+    out.ioni_shape[r] = find_cross_section_max<real_t>([&](int m) -> const LepLamVec<real_t>& { return out.row(m).ioni[r]; }, n,
+                                                       [&](int m) -> real_t& { return out.row(m).ioni_epeak[r]; })
+                            ? XsShape::kOnePeak
+                            : XsShape::kIncreasing;
+  }
+  for (int r = 0; r < kNumRadiativeRows; ++r) {
+    real_t unused;
+    const auto peak = [&](int) -> real_t& { return unused; };
+    if (find_cross_section_max<real_t>([&](int m) -> const LepLamVec<real_t>& { return out.row(m).rad_brem[r]; }, n, peak)
+        || find_cross_section_max<real_t>([&](int m) -> const LepLamVec<real_t>& { return out.row(m).rad_pair[r]; }, n, peak)) {
       std::printf("FATAL: the bremsstrahlung or pair production of species %d has a peak in one of this scene's materials; "
                   "their integral approach is transcribed for a rising cross section only (em/hadron_lambda.cuh)\n",
                   static_cast<int>(radiative_row_species(r)));
@@ -406,9 +417,10 @@ __host__ inline bool build_hadron_lambda_tables(const data::Material<real_t>* ma
 
 /// `G4HadronicProcess::BuildPhysicsTable`'s peaks for one species and process, from
 /// `G4HadXSHelper`: ten bins a decade from `minKinEnergy` = 1 MeV to 100 TeV, per material.
-/// @p xs(m, e) is `ComputeCrossSection` in material m; @p want the shape before the fall-backs.
-template <typename real_t, typename XsFn>
-__host__ inline void find_hadronic_peaks(int n, XsShape want, XsFn xs, HadXsPeaks<real_t>& out) {
+/// @p xs(m, e) is `ComputeCrossSection` in material m; @p want the shape before the fall-backs. Returns the shape after them;
+/// @p out(m) is the place for a material's peaks.
+template <typename real_t, typename XsFn, typename Out>
+__host__ inline XsShape find_hadronic_peaks(int n, XsShape want, XsFn xs, Out out) {
   const double emin = 1.0, emax = kEmParamMaxKinEnergy;
   const double ee0 = std::log(emax / emin);
   int nbin = g4_lrint(ee0 * (10. / std::log(10.)));
@@ -421,7 +433,7 @@ __host__ inline void find_hadronic_peaks(int n, XsShape want, XsFn xs, HadXsPeak
     std::printf("FATAL: hadronic peak grid of %d nodes\n", nbin + 1);
     std::exit(1);
   }
-  for (int m = 0; m < n; ++m) {
+  data::for_each_material(n, [&](int m) {
     LepLamVec<double>& a = v1[static_cast<std::size_t>(m)];
     LepLamVec<double>& b = v2[static_cast<std::size_t>(m)];
     a.n = b.n = nbin + 1;
@@ -434,24 +446,23 @@ __host__ inline void find_hadronic_peaks(int n, XsShape want, XsFn xs, HadXsPeak
       b.v[j] = xs(m, e2);
       e1 = (j + 1 < nbin) ? e1 * x : emax;  // FindCrossSectionMax
     }
-  }
-  out.shape = want;
+    return true;
+  });
+  XsShape shape = want;
   std::vector<LepTwoPeaks<double>> pk(static_cast<std::size_t>(n));
   std::vector<double> ep(static_cast<std::size_t>(n), DBL_MAX);
-  if (out.shape == XsShape::kTwoPeaks && !fill_peaks_structure<double>(v2.data(), n, pk.data())) {
-    out.shape = XsShape::kOnePeak;
-  }
-  if (out.shape == XsShape::kOnePeak && !find_cross_section_max<double>(v1.data(), n, ep.data())) {
-    out.shape = XsShape::kIncreasing;
-  }
+  const auto at = [](auto& v) { return [&v](int m) -> auto& { return v[static_cast<std::size_t>(m)]; }; };
+  if (shape == XsShape::kTwoPeaks && !fill_peaks_structure<double>(at(v2), n, at(pk))) { shape = XsShape::kOnePeak; }
+  if (shape == XsShape::kOnePeak && !find_cross_section_max<double>(at(v1), n, at(ep))) { shape = XsShape::kIncreasing; }
   for (int m = 0; m < n; ++m) {
     const auto k = static_cast<std::size_t>(m);
-    out.epeak[m] = static_cast<real_t>(ep[k]);
-    out.peaks[m] = LepTwoPeaks<real_t>{
+    out(m).epeak = static_cast<real_t>(ep[k]);
+    out(m).peaks = LepTwoPeaks<real_t>{
         static_cast<real_t>(pk[k].e1peak), static_cast<real_t>(pk[k].e1deep),
         static_cast<real_t>(pk[k].e2peak), static_cast<real_t>(pk[k].e2deep),
         static_cast<real_t>(pk[k].e3peak)};
   }
+  return shape;
 }
 
 }  // namespace g4gpu::em

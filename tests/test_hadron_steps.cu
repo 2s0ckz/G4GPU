@@ -395,13 +395,13 @@ int replay(const std::string& path, bool metals, bool strange = false) {
   if (!blocks->build(metals)) { std::printf("FAIL: the materials\n"); return 1; }
   const data::Material<real_t>* mats = blocks->table.m;
   const int n_mats = blocks->table.count;
-  auto elements_ = std::make_unique<em::EmElementSelectors<real_t>>();
+  data::HostTable<em::EmElementSelectors<real_t>> elements_(n_mats);
   auto& elements = *elements_;
   auto shell_ = std::make_unique<em::ShellTables<real_t>>();
   auto& shell = *shell_;
-  auto hrt = std::make_unique<em::HadronRangeTable<real_t>>();
-  auto wv = std::make_unique<em::WentzelLeptonTable<real_t>>();
-  auto lt = std::make_unique<em::HadronLambdaTables<real_t>>();
+  data::HostTable<em::HadronRangeTable<real_t>> hrt(n_mats);
+  data::HostTable<em::WentzelLeptonTable<real_t>> wv(n_mats);
+  data::HostTable<em::HadronLambdaTables<real_t>> lt(n_mats);
   auto had_ = std::make_unique<Hadronic>();
   std::vector<real_t> cuts;
   for (int j = 0; j < n_mats; ++j) { const auto& m = mats[j]; cuts.push_back(m.cut_electron); }

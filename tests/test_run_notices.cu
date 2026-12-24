@@ -47,8 +47,7 @@ int main() {
   data::build_b1_materials<real_t>(mats);
 
   // 1: against the tables themselves, not against the function's own rule
-  auto old_t = std::make_unique<em::HadronRangeTable<real_t>>();
-  auto new_t = std::make_unique<em::HadronRangeTable<real_t>>();
+  data::HostTable<em::HadronRangeTable<real_t>> old_t(data::kNumMaterials), new_t(data::kNumMaterials);
   static em::ShellTables<real_t> shell;
   em::build_shell_tables(shell);
   std::vector<real_t> cuts;
@@ -57,14 +56,28 @@ int main() {
   em::build_hadron_range_table<real_t>(mats, cuts.data(), *old_t, &shell, data::kNumMaterials);
   em::loss_tables_choice() = em::LossTables::kRepaired;
   em::build_hadron_range_table<real_t>(mats, cuts.data(), *new_t, &shell, data::kNumMaterials);
-  auto rates = std::make_unique<em::HadronLambdaTables<real_t>[]>(2);
+  data::HostTable<em::HadronLambdaTables<real_t>> rates[2] = {data::HostTable<em::HadronLambdaTables<real_t>>(data::kNumMaterials),
+                                                              data::HostTable<em::HadronLambdaTables<real_t>>(data::kNumMaterials)};
   for (int k = 0; k < 2; ++k) {
     em::loss_tables_choice() = k == 0 ? em::LossTables::k11_1_1 : em::LossTables::kRepaired;
     check(em::build_hadron_lambda_tables<real_t>(mats, data::kNumMaterials, rates[k]), "the tables of the rates");
   }
   const auto rates_differ = [&](ParticleType q) {
     const int r = em::radiative_row(q);
-    return r >= 0 && std::memcmp(rates[0].rad_pair[r], rates[1].rad_pair[r], sizeof rates[0].rad_pair[r]) != 0;
+    bool differ = false;
+    for (int m = 0; r >= 0 && m < data::kNumMaterials; ++m) {
+      const auto &a = rates[0]->row(m).rad_pair[r], &b = rates[1]->row(m).rad_pair[r];
+      differ = differ || std::memcmp(&a, &b, sizeof a) != 0;
+    }
+    return differ;
+  };
+  const auto ranges_differ = [&](int h) {
+    bool differ = false;
+    for (int m = 0; m < data::kNumMaterials; ++m) {
+      const auto &a = old_t->row(m).range_d2[h], &b = new_t->row(m).range_d2[h];
+      differ = differ || std::memcmp(a, b, sizeof a) != 0;
+    }
+    return differ;
   };
   std::string named;
   for (int i = 0; i < static_cast<int>(ParticleType::kNumTypes); ++i) {
@@ -80,8 +93,7 @@ int main() {
       const ParticleType q = static_cast<ParticleType>(j);
       if (species_index(q) != sp || particle_def<real_t>(q).charge == 0 || q == ParticleType::kElectron || q == ParticleType::kPositron) { continue; }
       const int h = static_cast<int>(em::hadron_species_of<real_t>(q));
-      differ = differ || rates_differ(q)
-               || std::memcmp(old_t->range_d2[h], new_t->range_d2[h], sizeof old_t->range_d2[h]) != 0;
+      differ = differ || rates_differ(q) || ranges_differ(h);
     }
     check(s.empty() == !differ, std::string("loss tables' line for ") + particle_name(p));
     if (!s.empty()) {

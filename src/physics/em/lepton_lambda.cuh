@@ -65,6 +65,7 @@
 
 #include "data/brems_data.cuh"
 #include "data/g4spline.hh"
+#include "data/material_rows.cuh"
 #include "data/materials.cuh"
 #include "data/rayleigh_data.cuh"
 #include "physics/em/annihilation.cuh"
@@ -187,18 +188,23 @@ __host__ __device__ inline real_t integral_energy(XsShape shape, real_t epeak,
   return e;  // no integral approach: the cross section at the step's own energy, nothing carried
 }
 
-/// eIoni, eBrem and CoulombScat of e- [0] and e+ [1], per material, and their cross-section types.
+/// eIoni, eBrem and CoulombScat of e- [0] and e+ [1] in one material.
 template <typename real_t>
-struct LeptonLambdaTables {
+struct LeptonLambdaRow {
+  LepLamVec<real_t> ioni[2];
+  LepLamVec<real_t> brem[2];
+  LepLamVec<real_t> coul[2];
+  real_t ioni_epeak[2];  ///< `theEnergyOfCrossSectionMax`, DBL_MAX: none
+  real_t brem_epeak[2];  ///< the same, when eBrem fell back to one peak
+  LepTwoPeaks<real_t> brem_peaks[2];
+};
+
+/// The rows, and the processes' cross-section types, which Geant4 decides from all materials together.
+template <typename real_t>
+struct LeptonLambdaTables : data::MaterialRows<LeptonLambdaTables<real_t>, LeptonLambdaRow<real_t>> {
   int n_materials = 0;
-  LepLamVec<real_t> ioni[2][data::kMaxMaterials];
-  LepLamVec<real_t> brem[2][data::kMaxMaterials];
-  LepLamVec<real_t> coul[2][data::kMaxMaterials];
   XsShape ioni_type[2];
   XsShape brem_type[2];
-  real_t ioni_epeak[2][data::kMaxMaterials];  ///< `theEnergyOfCrossSectionMax`, DBL_MAX: none
-  real_t brem_epeak[2][data::kMaxMaterials];  ///< the same, when eBrem fell back to one peak
-  LepTwoPeaks<real_t> brem_peaks[2][data::kMaxMaterials];
 
   /// `GetLambdaForScaledEnergy`: the vector's value (`fFactor` is 1 without biasing; the mass
   /// ratio of an e+- is 1, so the scaled energy is the kinetic energy).
@@ -210,27 +216,29 @@ struct LeptonLambdaTables {
   /// one of the step before on entry, <= 0 for none.
   __host__ __device__ real_t ioni_majorant(int mat, bool pos, real_t e, real_t& cached) const {
     const int p = pos ? 1 : 0;
-    return lam(ioni[p][mat], integral_energy(ioni_type[p], ioni_epeak[p][mat], brem_peaks[p][mat], e, real_t(0), cached));
+    const LeptonLambdaRow<real_t>& t = this->row(mat);
+    return lam(t.ioni[p], integral_energy(ioni_type[p], t.ioni_epeak[p], t.brem_peaks[p], e, real_t(0), cached));
   }
   __host__ __device__ real_t brem_majorant(int mat, bool pos, real_t e, real_t& cached) const {
     const int p = pos ? 1 : 0;
-    return lam(brem[p][mat], integral_energy(brem_type[p], brem_epeak[p][mat], brem_peaks[p][mat], e, real_t(0), cached));
+    const LeptonLambdaRow<real_t>& t = this->row(mat);
+    return lam(t.brem[p], integral_energy(brem_type[p], t.brem_epeak[p], t.brem_peaks[p], e, real_t(0), cached));
   }
   __host__ __device__ real_t coul_majorant(int mat, bool pos, real_t e, real_t& cached) const {
-    return lam(coul[pos ? 1 : 0][mat],
+    return lam(this->row(mat).coul[pos ? 1 : 0],
                integral_energy(XsShape::kIncreasing, real_t(0), LepTwoPeaks<real_t>{}, e, real_t(0), cached));
   }
 
   /// CoulombScat after the step. This and `coul_majorant` only from the model's activation limit, 100 MeV, up - the caller's.
   __host__ __device__ real_t coul_at(int mat, bool pos, real_t e) const {
-    return lam(coul[pos ? 1 : 0][mat], e);
+    return lam(this->row(mat).coul[pos ? 1 : 0], e);
   }
   /// `lx` of the rejection: the table at the POST-step energy.
   __host__ __device__ real_t ioni_post(int mat, bool pos, real_t e) const {
-    return (e > real_t(0)) ? fmax(lam(ioni[pos ? 1 : 0][mat], e), real_t(0)) : real_t(0);
+    return (e > real_t(0)) ? fmax(lam(this->row(mat).ioni[pos ? 1 : 0], e), real_t(0)) : real_t(0);
   }
   __host__ __device__ real_t brem_post(int mat, bool pos, real_t e) const {
-    return (e > real_t(0)) ? fmax(lam(brem[pos ? 1 : 0][mat], e), real_t(0)) : real_t(0);
+    return (e > real_t(0)) ? fmax(lam(this->row(mat).brem[pos ? 1 : 0], e), real_t(0)) : real_t(0);
   }
 };
 
@@ -299,14 +307,14 @@ __host__ inline bool build_eloss_lambda_vec(double min_primary_energy, XsFn xs,
 }
 
 /// `G4EmUtility::FindCrossSectionMax` over one process's vectors (one per couple). Returns
-/// false - Geant4's null pointer - when no vector has a peak.
-template <typename real_t>
-__host__ inline bool find_cross_section_max(const LepLamVec<real_t>* vecs, int n,
-                                            real_t* epeak) {
+/// false - Geant4's null pointer - when no vector has a peak. @p vec(m) and @p epeak(m) are the vector of a material and the place
+/// for its answer.
+template <typename real_t, typename Vec, typename Peak>
+__host__ inline bool find_cross_section_max(Vec vec, int n, Peak epeak) {
   bool is_peak = false;
   for (int i = 0; i < n; ++i) {
-    epeak[i] = static_cast<real_t>(DBL_MAX);
-    const LepLamVec<real_t>& pv = vecs[i];
+    epeak(i) = static_cast<real_t>(DBL_MAX);
+    const auto& pv = vec(i);
     double xs = 0.0, ee = 0.0;
     for (int j = 0; j < pv.n; ++j) {
       const double e = pv.e[j];
@@ -317,7 +325,7 @@ __host__ inline bool find_cross_section_max(const LepLamVec<real_t>* vecs, int n
         continue;
       }
       is_peak = true;
-      epeak[i] = static_cast<real_t>(ee);
+      epeak(i) = static_cast<real_t>(ee);
       break;
     }
   }
@@ -326,13 +334,12 @@ __host__ inline bool find_cross_section_max(const LepLamVec<real_t>* vecs, int n
 
 /// `G4EmUtility::FillPeaksStructure`, without the base-material loop (B1 and every scene this
 /// engine builds has no base materials: `GetBaseMaterialFlag()` is false). Returns false - the
-/// null pointer - when no vector has a deep.
-template <typename real_t>
-__host__ inline bool fill_peaks_structure(const LepLamVec<real_t>* vecs, int n,
-                                          LepTwoPeaks<real_t>* out) {
+/// null pointer - when no vector has a deep. @p out(m) is the place for a material's peaks.
+template <typename real_t, typename Vec, typename Peaks>
+__host__ inline bool fill_peaks_structure(Vec vec, int n, Peaks out) {
   bool is_deep = false;
   for (int i = 0; i < n; ++i) {
-    const LepLamVec<real_t>& pv = vecs[i];
+    const auto& pv = vec(i);
     double ee = 0.0, xs = 0.0;
     double e1peak = DBL_MAX, e1deep = DBL_MAX, e2peak = DBL_MAX, e2deep = DBL_MAX,
            e3peak = DBL_MAX;
@@ -387,7 +394,7 @@ __host__ inline bool fill_peaks_structure(const LepLamVec<real_t>* vecs, int n,
         }
       }
     }
-    out[i] = LepTwoPeaks<real_t>{static_cast<real_t>(e1peak), static_cast<real_t>(e1deep),
+    out(i) = LepTwoPeaks<real_t>{static_cast<real_t>(e1peak), static_cast<real_t>(e1deep),
                                  static_cast<real_t>(e2peak), static_cast<real_t>(e2deep),
                                  static_cast<real_t>(e3peak)};
   }
@@ -400,11 +407,13 @@ template <typename real_t>
 __host__ inline bool build_lepton_lambda_tables(const data::Material<real_t>* mats, int n,
                                                 const data::SBTableSet<real_t>& sb,
                                                 LeptonLambdaTables<real_t>& out) {
+  out.need(n, "the e+- lambda tables");
   out.n_materials = n;
-  for (int p = 0; p < 2; ++p) {
-    const bool pos = (p == 1);
-    for (int m = 0; m < n; ++m) {
-      const data::Material<real_t>& mat = mats[m];
+  const bool made = data::for_each_material(n, [&](int m) {
+    const data::Material<real_t>& mat = mats[m];
+    LeptonLambdaRow<real_t>& row = out.row(m);
+    for (int p = 0; p < 2; ++p) {
+      const bool pos = (p == 1);
       // eIoni: the secondary is an electron for both species, so the electron cut.
       const double ecut = static_cast<double>(mat.cut_electron);
       const double ioni_min = pos ? ecut : 2.0 * ecut;  // G4eIonisation::MinPrimaryEnergy
@@ -414,7 +423,7 @@ __host__ inline bool build_lepton_lambda_tables(const data::Material<real_t>* ma
                 return static_cast<double>(
                     delta_ray_xs<real_t>(mat, static_cast<real_t>(e), pos, mat.cut_electron));
               },
-              out.ioni[p][m])) {
+              row.ioni[p])) {
         return false;
       }
       // eBrem: G4VEnergyLossProcess::MinPrimaryEnergy, the gamma cut.
@@ -426,7 +435,7 @@ __host__ inline bool build_lepton_lambda_tables(const data::Material<real_t>* ma
                 data::brems_dedx_xs<real_t>(mat, sb, bnd, static_cast<real_t>(e), pos, dedx, xs);
                 return static_cast<double>(xs);
               },
-              out.brem[p][m])) {
+              row.brem[p])) {
         return false;
       }
       // CoulombScat: `SetMinKinEnergy(100 MeV)`, and its MinPrimaryEnergy, which is above that only
@@ -441,21 +450,27 @@ __host__ inline bool build_lepton_lambda_tables(const data::Material<real_t>* ma
                                                   coulomb_secondary_cut(mat.range_cut_proton), real_t(-1),
                                                   real_t(-1)));
               },
-              out.coul[p][m], /*spline=*/false,
+              row.coul[p], /*spline=*/false,
               static_cast<double>(kMscEnergyLimit<real_t>()))) {
         return false;
       }
     }
+    return true;
+  });
+  if (!made) { return false; }
+  for (int p = 0; p < 2; ++p) {
+    const auto ioni = [&](int m) -> const LepLamVec<real_t>& { return out.row(m).ioni[p]; };
+    const auto brem = [&](int m) -> const LepLamVec<real_t>& { return out.row(m).brem[p]; };
     // eIoni: fEmOnePeak (G4VEnergyLossProcess's default), and fEmIncreasing if no couple peaks.
-    out.ioni_type[p] = find_cross_section_max<real_t>(out.ioni[p], n, out.ioni_epeak[p])
+    out.ioni_type[p] = find_cross_section_max<real_t>(ioni, n, [&](int m) -> real_t& { return out.row(m).ioni_epeak[p]; })
                            ? XsShape::kOnePeak
                            : XsShape::kIncreasing;
     // eBrem: fEmTwoPeaks; SetLambdaTable falls back to one peak, then to increasing.
-    if (fill_peaks_structure<real_t>(out.brem[p], n, out.brem_peaks[p])) {
+    if (fill_peaks_structure<real_t>(brem, n, [&](int m) -> LepTwoPeaks<real_t>& { return out.row(m).brem_peaks[p]; })) {
       out.brem_type[p] = XsShape::kTwoPeaks;
-      for (int m = 0; m < n; ++m) { out.brem_epeak[p][m] = static_cast<real_t>(DBL_MAX); }
+      for (int m = 0; m < n; ++m) { out.row(m).brem_epeak[p] = static_cast<real_t>(DBL_MAX); }
     } else {
-      out.brem_type[p] = find_cross_section_max<real_t>(out.brem[p], n, out.brem_epeak[p])
+      out.brem_type[p] = find_cross_section_max<real_t>(brem, n, [&](int m) -> real_t& { return out.row(m).brem_epeak[p]; })
                              ? XsShape::kOnePeak
                              : XsShape::kIncreasing;
     }

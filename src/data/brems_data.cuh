@@ -21,6 +21,7 @@
 #include "core/units.cuh"
 #include "physics/em/brems_rel.cuh"
 #include "core/vec3.cuh"
+#include "data/material_rows.cuh"
 #include "data/materials.cuh"
 
 namespace g4gpu::data {
@@ -277,29 +278,31 @@ template <typename real_t> __host__ __device__ constexpr real_t kSeltzerBergerLi
 }
 
 /// Per-material restricted radiative dE/dx (MeV/mm) and photon-production cross section
-/// (1/mm), on a shared log energy grid. Built on the host, read on the device.
+/// (1/mm), on a shared log energy grid. Built on the host, read on the device. This is the row of one material.
 template <typename real_t>
-struct BremsTable {
-  real_t e_min, e_max, log_e_min, inv_dlog;
-  real_t dedx[kMaxMaterials][2][kBremsBins];  ///< [material][is_positron][bin]
-  real_t xs[kMaxMaterials][2][kBremsBins];
-  int n_materials = kNumMaterials;
+struct BremsRow {
+  real_t dedx[2][kBremsBins];  ///< [is_positron][bin]
+  real_t xs[2][kBremsBins];
+};
 
-  __host__ __device__ real_t lookup(const real_t (*tab)[2][kBremsBins], int mat, bool pos,
-                                    real_t e) const {
-    const int p = pos ? 1 : 0;
-    if (e <= e_min) { return tab[mat][p][0] * e / e_min; }
-    if (e >= e_max) { return tab[mat][p][kBremsBins - 1]; }
+template <typename real_t>
+struct BremsTable : MaterialRows<BremsTable<real_t>, BremsRow<real_t>> {
+  real_t e_min, e_max, log_e_min, inv_dlog;
+  int n_materials = 0;
+
+  __host__ __device__ real_t lookup(const real_t* tab, real_t e) const {
+    if (e <= e_min) { return tab[0] * e / e_min; }
+    if (e >= e_max) { return tab[kBremsBins - 1]; }
     const real_t f = (log(e) - log_e_min) * inv_dlog;
     const int i = static_cast<int>(f);
     const real_t frac = f - real_t(i);
-    return tab[mat][p][i] * (real_t(1) - frac) + tab[mat][p][i + 1] * frac;
+    return tab[i] * (real_t(1) - frac) + tab[i + 1] * frac;
   }
   __host__ __device__ real_t dedx_at(int mat, bool pos, real_t e) const {
-    return lookup(dedx, mat, pos, e);
+    return lookup(this->row(mat).dedx[pos ? 1 : 0], e);
   }
   __host__ __device__ real_t xs_at(int mat, bool pos, real_t e) const {
-    return lookup(xs, mat, pos, e);
+    return lookup(this->row(mat).xs[pos ? 1 : 0], e);
   }
 };
 
@@ -412,8 +415,9 @@ __host__ inline void build_brems_tables(const Material<real_t>* mats,
   const real_t dlog = (std::log(e_max) - out.log_e_min) / real_t(kBremsBins - 1);
   out.inv_dlog = real_t(1) / dlog;
 
+  out.need(n_materials, "the bremsstrahlung tables");
   out.n_materials = n_materials;
-  for (int m = 0; m < n_materials; ++m) {
+  for_each_material(n_materials, [&](int m) {
     for (int p = 0; p < 2; ++p) {
       const bool pos = (p == 1);
       const BremsBoundary<real_t> bnd = brems_boundary(mats[m], sb, pos);
@@ -421,11 +425,12 @@ __host__ inline void build_brems_tables(const Material<real_t>* mats,
         const real_t T = std::exp(out.log_e_min + dlog * real_t(b));
         real_t dedx = real_t(0), xs = real_t(0);
         brems_dedx_xs(mats[m], sb, bnd, T, pos, dedx, xs);
-        out.dedx[m][p][b] = dedx;
-        out.xs[m][p][b] = xs;
+        out.row(m).dedx[p][b] = dedx;
+        out.row(m).xs[p][b] = xs;
       }
     }
-  }
+    return true;
+  });
 }
 
 // ---------------------------------------------------------------- photon sampling

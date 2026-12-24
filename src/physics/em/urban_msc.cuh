@@ -50,6 +50,7 @@
 #include "core/units.cuh"
 #include "core/vec3.cuh"
 #include "data/g4spline.hh"
+#include "data/material_rows.cuh"
 #include "data/materials.cuh"
 #include "data/urban_msc_tables.cuh"
 
@@ -57,7 +58,7 @@ namespace g4gpu::em {
 
 /// Per-material Urban coefficients, derived from Zeff exactly as InitialiseModelCache does.
 ///
-/// **DO NOT COPY ONE OUT OF `UrbanTable::coeffs` ON THE DEVICE.** The field list is
+/// **DO NOT COPY ONE OUT OF `UrbanRow::coeffs` ON THE DEVICE.** The field list is
 /// `G4UrbanMscModel::mscData`'s - seventeen doubles, 136 bytes, which is not a multiple of 16 -
 /// so every odd-indexed entry of that array starts 8 bytes off a 16-byte boundary, and nvcc
 /// reads a struct copy of this size with `ld.global.v2.f64`. A kernel that copies one out
@@ -560,21 +561,25 @@ constexpr double kMscEMax = 1e2;   ///< MeV - G4EmParameters::MscEnergyLimit
 constexpr int kMscBinsPerDecade = 7;
 
 template <typename real_t>
-struct UrbanTable {
+struct UrbanRow {
+  UrbanCoeffs<real_t> coeffs;
+  /// [is_positron][node], MeV^2/mm, and its second derivatives.
+  real_t e2xs[2][kMscBins];
+  real_t e2xs_d2[2][kMscBins];
+};
+
+template <typename real_t>
+struct UrbanTable : data::MaterialRows<UrbanTable<real_t>, UrbanRow<real_t>> {
   real_t e_min, e_max;  ///< MeV
-  UrbanCoeffs<real_t> coeffs[data::kMaxMaterials];
   real_t energy[kMscBins];
-  /// [is_positron][material][node], MeV^2/mm, and its second derivatives.
-  real_t e2xs[2][data::kMaxMaterials][kMscBins];
-  real_t e2xs_d2[2][data::kMaxMaterials][kMscBins];
-  int n_materials;
+  int n_materials = 0;
 
   /// Transport mean free path, mm: `G4VMscModel::GetTransportMeanFreePath`. A huge length where the
   /// cross section is zero, which is Geant4's `DBL_MAX`.
   __host__ __device__ real_t lambda_at(int mat, bool pos, real_t e) const {
     const int p = pos ? 1 : 0;
-    const real_t x =
-        data::spline_value<real_t>(energy, e2xs[p][mat], e2xs_d2[p][mat], kMscBins, e) / (e * e);
+    const UrbanRow<real_t>& u = this->row(mat);
+    const real_t x = data::spline_value<real_t>(energy, u.e2xs[p], u.e2xs_d2[p], kMscBins, e) / (e * e);
     return (x > real_t(0)) ? real_t(1) / x : real_t(1e30);
   }
 };
@@ -584,14 +589,17 @@ __host__ inline void build_urban_table(const data::Material<real_t>* mats, int n
                                        UrbanTable<real_t>& out) {
   out.e_min = real_t(kMscEMin);
   out.e_max = real_t(kMscEMax);
+  out.need(n_materials, "the Urban tables");
   out.n_materials = n_materials;
-  std::vector<double> x(kMscBins), y(kMscBins), d2(kMscBins);
+  std::vector<double> x(kMscBins);
   for (int i = 0; i < kMscBins; ++i) {
     x[i] = kMscEMin * std::pow(10.0, double(i) / kMscBinsPerDecade);
     out.energy[i] = static_cast<real_t>(x[i]);
   }
-  for (int m = 0; m < n_materials; ++m) {
-    out.coeffs[m] = urban_coeffs(mats[m]);
+  data::for_each_material(n_materials, [&](int m) {
+    std::vector<double> y(kMscBins), d2(kMscBins);
+    UrbanRow<real_t>& u = out.row(m);
+    u.coeffs = urban_coeffs(mats[m]);
     for (int p = 0; p < 2; ++p) {
       for (int i = 0; i < kMscBins; ++i) {
         y[i] = x[i] * x[i]
@@ -599,11 +607,12 @@ __host__ inline void build_urban_table(const data::Material<real_t>* mats, int n
       }
       data::fill_second_derivatives(x.data(), y.data(), kMscBins, d2.data());
       for (int i = 0; i < kMscBins; ++i) {
-        out.e2xs[p][m][i] = static_cast<real_t>(y[i]);
-        out.e2xs_d2[p][m][i] = static_cast<real_t>(d2[i]);
+        u.e2xs[p][i] = static_cast<real_t>(y[i]);
+        u.e2xs_d2[p][i] = static_cast<real_t>(d2[i]);
       }
     }
-  }
+    return true;
+  });
 }
 
 // Model constants, from the G4UrbanMscModel constructor and the G4VMscModel /

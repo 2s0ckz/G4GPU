@@ -25601,6 +25601,28 @@ checks. It takes the cuts from the port's converter, which test_cuts holds again
 **Found on the way**: the electron's range has no effect, in 11.1.1 neither. G4WentzelVIModel::ComputeTruePathLengthLimit takes min(r, c sqrt(r / c)) when c > r, and then the second is
 the larger. Kept as it stands there. The total cross section of CoulombScat does not depend on the cut either at the energies where its tables begin.
 
+### V1139: a scene had 32 materials at most, and one with a single material kept tables for 32 on the card (P64)
+
+Eight tables of the electromagnetic physics were arrays `[species][32][...]` inside their structs. A CT with a material for each density, or a region's second row of a material
+(V1136), was refused at the 33rd. Now a table is a head (what does not depend on the material: energy grids, shapes, the pair sampling of the muon) and behind it, in the same
+memory, one row for each material the scene has (`src/data/material_rows.cuh`). The material is the outermost index, so that what one step reads lies closer together. The kernels
+find a row with one multiplication, as before. A head cannot be made or copied without its rows: that does not compile. The limit is 32,767, because a voxel names its material in a
+`short`. **What the card's time says to it is not measured yet**: that needs the next build of all units.
+
+**Nothing moved.** Against e8be111e, on the host: 5,306 hashes of the eight tables for 19 materials, and 213,211 steps of e-, e+, mu-, pi+ and protons in 24 materials, are the same in
+every bit. The rows are filled by all threads of the PC now; one thread gives the same bits.
+
+**Cost.** 208 KB for a row, with the rows that the general processes of photon and neutron had already: 6.5 MB for 32 materials, 52 MB for 256. (3.7 MB more stand in a head, whatever the
+scene.) On a PC that was at work with other things, 20 threads: 32 materials 9.8 s on one thread, 1.9 s on all; 256 materials 5.9 s on all.
+
+**Also here.** `Free()` gives back the tables that only the scene pointed to (photoelectric, Rayleigh, bremsstrahlung twice, Urban, hadron ranges, voxel classes): a program that changes its
+geometry lost 10 to 20 MB of the card with each change (V1138). To be shown on the card with the next library. And `b1_gpu_sched.cu` did not compile since V1136, whose cut it still
+handed to the scene; no test of that change had compiled it.
+
+**Tests.** `test_cut_rows` puts 60 materials before its rows: they are 61 and 62, and each table and step is that of a scene with this one material. `test_own_materials` makes 300 materials.
+`test_step_replay` has 41 in its solids and cells, for the card. With the limit of 32 back the second finds 268 materials missing and the first stops. A builder that gets more materials than
+the table has rows ends the program with the two numbers; it did in test_electron_hi and test_msc, whose tables were 4 rows long for 7 materials.
+
 ### V946: the host tests were assembled for a card nobody has, up to 12 GB and ten minutes for one test
 
 On 2026-12-24 at 12:38 the PC had 1.1 GB of memory left. The full build compiled three host tests at once: `ptxas` took 11.9 GB for

@@ -725,12 +725,13 @@ int main() {
   // the tabulated ones are the same numbers, bit for bit, on every material. If they ever stop
   // being, the ion and the electron are scattering in two different materials of the same name.
   {
-    em::UrbanTable<real_t> tab{};
+    data::HostTable<em::UrbanTable<real_t>> tab_rows(data::kNumMaterials);
+    em::UrbanTable<real_t>& tab = *tab_rows;
     em::build_urban_table<real_t>(mats, data::kNumMaterials, tab);
     int bad = 0;
     for (int m = 0; m < data::kNumMaterials; ++m) {
       const auto a = em::urban_coeffs(mats[m]);
-      const auto& b = tab.coeffs[m];
+      const auto& b = tab.row(m).coeffs;
       const real_t* pa = reinterpret_cast<const real_t*>(&a);
       const real_t* pb = reinterpret_cast<const real_t*>(&b);
       for (std::size_t k = 0; k < sizeof(a) / sizeof(real_t); ++k) {

@@ -247,6 +247,8 @@ struct Recorded {
     step_blocks::Blocks b[2];
     if (!b[0].build(false) || !b[1].build(true)) { return false; }
     scene.materials = b[1].table;  // the first three are the first recording's
+    // Past 32, which was the limit until V1139: the solids and the cells below stand in all of them.
+    for (int i = 0; scene.materials.count < 41; i += 7) { step_blocks::add_nist(scene.materials, g4::nist::kNistMaterials[i].name); }
     for (int m = 0; m < 2; ++m) {
       for (int i = m; i < 4; ++i) {
         geom::Volume<R> v = b[m].vol[i];
@@ -309,7 +311,7 @@ struct Recorded {
       v.solid = scene.pool.solids[s->Build(scene.pool)];
       v.xform = geom::make_placement<R>({-200. + 100 * (cell % 5) + (lid ? 20 : 0), -500, 50. + 100 * (cell / 5)}, core ? 0 : 0.3 * i, voxels ? 0 : 0.2 * i, 0.1 * i);
       v.layer = core ? 2 : lid ? 3 : 1;
-      v.material = i % scene.materials.count;
+      v.material = i * 17 % scene.materials.count;
       v.score_index = 0;
       if (voxels) {
         v.layer_lo = 1;

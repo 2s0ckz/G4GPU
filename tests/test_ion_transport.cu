@@ -149,11 +149,14 @@ int main() {
 
   data::Material<real_t> mats[data::kNumMaterials];
   data::build_b1_materials<real_t>(mats);
-  static em::EmElementSelectors<real_t> elements;
+  static data::HostTable<em::EmElementSelectors<real_t>> elements_rows(data::kNumMaterials);
+  em::EmElementSelectors<real_t>& elements = *elements_rows;
   if (!host::make_element_selectors<real_t>(mats, data::kNumMaterials, elements)) { return 1; }
 
-  auto* hrt = new em::HadronRangeTable<real_t>();
-  auto* wv = new em::WentzelLeptonTable<real_t>();
+  static data::HostTable<em::HadronRangeTable<real_t>> hrt_rows(data::kNumMaterials);
+  em::HadronRangeTable<real_t>* hrt = hrt_rows.get();
+  static data::HostTable<em::WentzelLeptonTable<real_t>> wv_rows(data::kNumMaterials);
+  em::WentzelLeptonTable<real_t>* wv = wv_rows.get();
   {
     std::vector<real_t> cuts(data::kNumMaterials);
     for (int i = 0; i < data::kNumMaterials; ++i) { cuts[i] = mats[i].cut_electron; }

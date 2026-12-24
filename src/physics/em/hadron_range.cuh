@@ -19,6 +19,7 @@
 
 #include "core/particle.cuh"
 #include "core/units.cuh"
+#include "data/material_rows.cuh"
 #include "data/materials.cuh"
 #include "data/nuclei_mass_ame12.hh"
 #include "data/ensdf_ground_states.hh"
@@ -662,17 +663,10 @@ __host__ __device__ __noinline__ real_t ion_corrections_along_step(
 /// is the inverse lookup. Doing either from dE/dx directly would mean integrating inside the
 /// stepper, per track, per step.
 template <typename real_t>
-struct HadronRangeTable {
-  real_t e_min, e_max;  ///< MeV, Geant4's MinKinEnergy and MaxKinEnergy
-  int n_materials = data::kNumMaterials;
-
-  /// The shared log grid. Held rather than recomputed because the spline needs the abscissae
-  /// as an array, and because the inverse lookup uses it as the *ordinate*.
-  real_t energy[kHadronRangeBins];
-
+struct HadronRangeRow {
   /// Restricted ionisation dE/dx, MeV/mm, and its spline second derivatives.
-  real_t dedx[static_cast<int>(HadronSpecies::kCount)][data::kMaxMaterials][kHadronRangeBins];
-  real_t dedx_d2[static_cast<int>(HadronSpecies::kCount)][data::kMaxMaterials][kHadronRangeBins];
+  real_t dedx[static_cast<int>(HadronSpecies::kCount)][kHadronRangeBins];
+  real_t dedx_d2[static_cast<int>(HadronSpecies::kCount)][kHadronRangeBins];
   /// The same `dedx` row splined ALWAYS - the base particle's `IonisationTable()`, which is what
   /// a species with a base particle reads instead of the base's own DEDX table.
   ///
@@ -691,17 +685,27 @@ struct HadronRangeTable {
   ///
   /// P53: `dedx` is the SUM with the two radiative processes where the species has them, and the `IonisationTable` is not:
   /// `ioni` holds it. A deuteron, a triton and a hyperon read the proton's or antiproton's here and never its radiation.
-  real_t ioni[static_cast<int>(HadronSpecies::kCount)][data::kMaxMaterials][kHadronRangeBins];
-  real_t ioni_d2[static_cast<int>(HadronSpecies::kCount)][data::kMaxMaterials][kHadronRangeBins];
+  real_t ioni[static_cast<int>(HadronSpecies::kCount)][kHadronRangeBins];
+  real_t ioni_d2[static_cast<int>(HadronSpecies::kCount)][kHadronRangeBins];
 
   /// Range, mm, and its spline second derivatives.
-  real_t range[static_cast<int>(HadronSpecies::kCount)][data::kMaxMaterials][kHadronRangeBins];
-  real_t range_d2[static_cast<int>(HadronSpecies::kCount)][data::kMaxMaterials][kHadronRangeBins];
+  real_t range[static_cast<int>(HadronSpecies::kCount)][kHadronRangeBins];
+  real_t range_d2[static_cast<int>(HadronSpecies::kCount)][kHadronRangeBins];
 
   /// Second derivatives of the *inverse* range table: G4LossTableBuilder::BuildInverseRangeTable
   /// stores the same points with range as the abscissa and energy as the ordinate, and splines
   /// that. The abscissae are the range row itself, so only the derivatives need their own array.
-  real_t inv_d2[static_cast<int>(HadronSpecies::kCount)][data::kMaxMaterials][kHadronRangeBins];
+  real_t inv_d2[static_cast<int>(HadronSpecies::kCount)][kHadronRangeBins];
+};
+
+template <typename real_t>
+struct HadronRangeTable : data::MaterialRows<HadronRangeTable<real_t>, HadronRangeRow<real_t>> {
+  real_t e_min, e_max;  ///< MeV, Geant4's MinKinEnergy and MaxKinEnergy
+  int n_materials = 0;
+
+  /// The shared log grid. Held rather than recomputed because the spline needs the abscissae
+  /// as an array, and because the inverse lookup uses it as the *ordinate*.
+  real_t energy[kHadronRangeBins];
 
   /// P46: `G4MuPairProductionModel`'s sampling tables, for mu+ and mu- alike - QBBC registers ONE
   /// `G4MuPairProduction` on both (G4EmBuilder::ConstructCharged), so one model and one table,
@@ -718,8 +722,8 @@ struct HadronRangeTable {
   /// G4VEnergyLossProcess::GetDEDXForScaledEnergy: the spline, then a sqrt taper below
   /// MinKinEnergy. The taper is Geant4's and is why nothing clamps to the first bin.
   __host__ __device__ real_t dedx_at(HadronSpecies sp, int material, real_t kinetic) const {
-    const real_t* row = dedx[static_cast<int>(sp)][material];
-    const real_t* d2 = dedx_d2[static_cast<int>(sp)][material];
+    const real_t* row = this->row(material).dedx[static_cast<int>(sp)];
+    const real_t* d2 = this->row(material).dedx_d2[static_cast<int>(sp)];
     real_t x = data::spline_value<real_t>(energy, row, d2, kHadronRangeBins, kinetic);
     if (kinetic < e_min) { x *= sqrt(kinetic / e_min); }
     return fmax(x, real_t(0));
@@ -728,8 +732,8 @@ struct HadronRangeTable {
   /// `dedx_at` through the base's `IonisationTable()` - the always-splined `ioni_d2` - which is
   /// what a species with a base particle reads. See `ioni_d2`.
   __host__ __device__ real_t ioni_dedx_at(HadronSpecies sp, int material, real_t kinetic) const {
-    const real_t* row = ioni[static_cast<int>(sp)][material];
-    const real_t* d2 = ioni_d2[static_cast<int>(sp)][material];
+    const real_t* row = this->row(material).ioni[static_cast<int>(sp)];
+    const real_t* d2 = this->row(material).ioni_d2[static_cast<int>(sp)];
     real_t x = data::spline_value<real_t>(energy, row, d2, kHadronRangeBins, kinetic);
     if (kinetic < e_min) { x *= sqrt(kinetic / e_min); }
     return fmax(x, real_t(0));
@@ -737,8 +741,8 @@ struct HadronRangeTable {
 
   /// Range, mm. G4VEnergyLossProcess::GetScaledRangeForScaledEnergy, same taper.
   __host__ __device__ real_t lookup(HadronSpecies sp, int material, real_t kinetic) const {
-    const real_t* row = range[static_cast<int>(sp)][material];
-    const real_t* d2 = range_d2[static_cast<int>(sp)][material];
+    const real_t* row = this->row(material).range[static_cast<int>(sp)];
+    const real_t* d2 = this->row(material).range_d2[static_cast<int>(sp)];
     real_t r = data::spline_value<real_t>(energy, row, d2, kHadronRangeBins, kinetic);
     if (kinetic < e_min) { r *= sqrt(kinetic / e_min); }
     return fmax(r, real_t(0));
@@ -750,8 +754,8 @@ struct HadronRangeTable {
   /// point, and `minKinEnergy * (r/rmin)^2` below it - the exact inverse of the sqrt taper the
   /// two lookups above apply, which is why they have to be the same taper.
   __host__ __device__ real_t energy_from_range(HadronSpecies sp, int material, real_t r) const {
-    const real_t* row = range[static_cast<int>(sp)][material];
-    const real_t* d2 = inv_d2[static_cast<int>(sp)][material];
+    const real_t* row = this->row(material).range[static_cast<int>(sp)];
+    const real_t* d2 = this->row(material).inv_d2[static_cast<int>(sp)];
     const real_t rmin = row[0];
     if (r < rmin) {
       if (r <= real_t(0)) { return real_t(0); }
@@ -859,6 +863,7 @@ __host__ inline void build_hadron_range_table(const data::Material<real_t>* mats
                                               int n_materials = data::kNumMaterials) {
   t.e_min = real_t(kHadronRangeEMin);
   t.e_max = real_t(kHadronRangeEMax);
+  t.need(n_materials, "the hadron range tables");
   t.n_materials = n_materials;
   for (int r = 0; r < kNumRadiativeRows; ++r) {
     build_mu_pair_sampling_table<real_t>(t.pair_sampling[r],
@@ -870,13 +875,15 @@ __host__ inline void build_hadron_range_table(const data::Material<real_t>* mats
         kHadronRangeEMin * std::pow(10.0, double(b) / kHadronRangeBinsPerDecade));
   }
 
-  std::vector<double> x(kHadronRangeBins), y(kHadronRangeBins), d2(kHadronRangeBins);
+  std::vector<double> x(kHadronRangeBins);
   for (int b = 0; b < kHadronRangeBins; ++b) { x[b] = static_cast<double>(t.energy[b]); }
 
-  for (int s = 0; s < static_cast<int>(HadronSpecies::kCount); ++s) {
-    const ParticleType pt = hadron_species_particle(static_cast<HadronSpecies>(s));
-    for (int m = 0; m < n_materials; ++m) {
-      const real_t cut = (cuts != nullptr) ? cuts[m] : real_t(0.99e-3);
+  const bool ok = data::for_each_material(n_materials, [&](int m) {
+    HadronRangeRow<real_t>& row = t.row(m);
+    const real_t cut = (cuts != nullptr) ? cuts[m] : real_t(0.99e-3);
+    std::vector<double> y(kHadronRangeBins), d2(kHadronRangeBins);
+    for (int s = 0; s < static_cast<int>(HadronSpecies::kCount); ++s) {
+      const ParticleType pt = hadron_species_particle(static_cast<HadronSpecies>(s));
 
       // ---- dE/dx on Geant4's grid, and its spline.
       //
@@ -911,16 +918,16 @@ __host__ inline void build_hadron_range_table(const data::Material<real_t>* mats
                     "  the range on a shorter grid; this table has a fixed grid and would\n"
                     "  silently be a different table. See build_hadron_range_table.\n",
                     kHadronRangeEMin, s, m);
-        std::exit(2);
+        return false;
       }
       // `G4LossTableBuilder::BuildDEDXTable` (P53): the sum, at each node, of the ionisation's, the bremsstrahlung's and the
       // pair production's restricted losses, the last two below the photon and the POSITRON cut. A pair has at least
       // 4 electron masses: with a positron cut below 2.04 MeV, 7 mm in water, all pairs are secondaries, and the photons
       // below a keV are 1e-9 of the loss. With cuts of 50 mm the pairs are 0.2% of it at 100 TeV.
       const std::vector<double> yi = y;
-      if (const int row = radiative_row(pt); row >= 0) {
+      if (const int rad = radiative_row(pt); rad >= 0) {
         for (int b = 0; b < kHadronRangeBins; ++b) {
-          y[b] += static_cast<double>(radiative_brem_dedx<real_t>(mats[m], row, t.energy[b], mats[m].cut_gamma))
+          y[b] += static_cast<double>(radiative_brem_dedx<real_t>(mats[m], rad, t.energy[b], mats[m].cut_gamma))
                   + static_cast<double>(mu_pair_dedx<real_t>(mats[m], pt, t.energy[b], mats[m].cut_positron));
         }
       }
@@ -937,16 +944,16 @@ __host__ inline void build_hadron_range_table(const data::Material<real_t>* mats
         std::fill(d2.begin(), d2.end(), 0.0);
       }
       for (int b = 0; b < kHadronRangeBins; ++b) {
-        t.dedx[s][m][b] = static_cast<real_t>(y[b]);
-        t.dedx_d2[s][m][b] = static_cast<real_t>(d2[b]);
+        row.dedx[s][b] = static_cast<real_t>(y[b]);
+        row.dedx_d2[s][b] = static_cast<real_t>(d2[b]);
       }
       // The IonisationTable and its spline, which a derived species reads (`ioni_d2`).
       {
         std::vector<double> id2(kHadronRangeBins);
         data::fill_second_derivatives(x.data(), yi.data(), kHadronRangeBins, id2.data());
         for (int b = 0; b < kHadronRangeBins; ++b) {
-          t.ioni[s][m][b] = static_cast<real_t>(yi[b]);
-          t.ioni_d2[s][m][b] = static_cast<real_t>(id2[b]);
+          row.ioni[s][b] = static_cast<real_t>(yi[b]);
+          row.ioni_d2[s][b] = static_cast<real_t>(id2[b]);
         }
       }
 
@@ -992,12 +999,14 @@ __host__ inline void build_hadron_range_table(const data::Material<real_t>* mats
       data::fill_second_derivatives(r.data(), x.data(), kHadronRangeBins, id2.data());
 
       for (int b = 0; b < kHadronRangeBins; ++b) {
-        t.range[s][m][b] = static_cast<real_t>(r[b]);
-        t.range_d2[s][m][b] = static_cast<real_t>(rd2[b]);
-        t.inv_d2[s][m][b] = static_cast<real_t>(id2[b]);
+        row.range[s][b] = static_cast<real_t>(r[b]);
+        row.range_d2[s][b] = static_cast<real_t>(rd2[b]);
+        row.inv_d2[s][b] = static_cast<real_t>(id2[b]);
       }
     }
-  }
+    return true;
+  });
+  if (!ok) { std::exit(2); }
 }
 
 }  // namespace g4gpu::em

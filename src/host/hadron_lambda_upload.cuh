@@ -55,17 +55,17 @@ inline bool build_hadronic_peaks(const data::Material<real_t>* mats, int n,
     const ParticleType t = species[r];
     const auto shape = static_cast<em::XsShape>(static_cast<int>(
         had::inelastic_xs_type<real_t>(had::inelastic_projectile<real_t>(t, 0, 0))));
-    em::find_hadronic_peaks<real_t>(n, shape, [&](int m, double e) {
+    out.elastic_shape[r] = em::find_hadronic_peaks<real_t>(n, shape, [&](int m, double e) {
       hxs::MaterialXs<real_t> mxs{};
       return static_cast<double>(had::elastic_xs_per_volume<real_t>(
           et, mats[m], t, static_cast<real_t>(e), mxs, 0, 0));
-    }, out.elastic[r]);
+    }, [&](int m) -> em::HadXsPeaks<real_t>& { return out.row(m).elastic[r]; });
     if (!ok) { continue; }
-    em::find_hadronic_peaks<real_t>(n, shape, [&](int m, double e) {
+    out.inelastic_shape[r] = em::find_hadronic_peaks<real_t>(n, shape, [&](int m, double e) {
       hxs::MaterialXs<real_t> mxs{};
       return static_cast<double>(had::inelastic_xs_per_volume<real_t>(
           it, mats[m], t, static_cast<real_t>(e), 0, 0, mxs));
-    }, out.inelastic[r]);
+    }, [&](int m) -> em::HadXsPeaks<real_t>& { return out.row(m).inelastic[r]; });
   }
   return ok;
 }
@@ -84,7 +84,7 @@ inline em::HadronLambdaTables<real_t>* upload_hadron_lambda(const data::Material
     std::printf("FATAL: G4GPU_HADRON_INTEGRAL=%s; it takes 0, 1, em or had\n", mode.c_str());
     std::exit(1);
   }
-  auto h = std::make_unique<em::HadronLambdaTables<real_t>>();
+  data::HostTable<em::HadronLambdaTables<real_t>> h(n_materials);
   h->em_on = (mode != "had");
   h->hadronic_on = (mode != "em");
   if (!em::build_hadron_lambda_tables<real_t>(h_mats, n_materials, *h)) {
@@ -92,16 +92,10 @@ inline em::HadronLambdaTables<real_t>* upload_hadron_lambda(const data::Material
     std::exit(1);
   }
   build_hadronic_peaks<real_t>(h_mats, n_materials, *h);
-  em::HadronLambdaTables<real_t>* d = nullptr;
-  if (cudaMalloc(&d, sizeof(*h)) != cudaSuccess
-      || cudaMemcpy(d, h.get(), sizeof(*h), cudaMemcpyHostToDevice) != cudaSuccess) {
-    std::printf("FATAL: mu/hadron/ion lambda tables: device upload of %zu bytes failed\n",
-                sizeof(*h));
-    std::exit(1);
-  }
+  em::HadronLambdaTables<real_t>* d = upload_rows(h, "mu/hadron/ion lambda");
   std::printf("mu/hadron/ion integral approach: %d ionisation, %d CoulombScat and 2 muon radiative "
               "tables for %d materials (%zu kB)%s\n",
-              em::kNumHadIoniRows, em::kNumHadCoulRows, n_materials, sizeof(*h) / 1024,
+              em::kNumHadIoniRows, em::kNumHadCoulRows, n_materials, h.bytes() / 1024,
               h->em_on && h->hadronic_on ? ""
               : h->em_on                 ? " - G4GPU_HADRON_INTEGRAL=em: hadronic part OFF"
                                          : " - G4GPU_HADRON_INTEGRAL=had: electromagnetic part OFF");

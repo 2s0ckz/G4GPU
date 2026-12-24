@@ -64,6 +64,7 @@ Commands that are not in the last table are refused by name, and a macro stops t
 | an own material under a NIST name | refused: Geant4 would mix the two | test_surface |
 | the units and constants of `G4SystemOfUnits.hh`, `G4PhysicalConstants.hh` | the same numbers | test_own_materials |
 | `ncomponents` of a material | no effect: the list is as long as what was added | - |
+| more than 32 materials in a scene | work, up to 32,767 (V1139). 256 take 6 s before the run, and 52 MB of the card | test_own_materials, test_cut_rows |
 | the solids of `G4Solids.hh`, the booleans, `G4TessellatedSolid` | work | the solids' tests |
 | `G4PVPlacement(..., pMany, copy, pSurfChk)` | `pMany` is not used in Geant4 either; `pSurfChk` only looks for overlaps there, here the builder does it | - |
 | `G4LogicalVolume::GetMass(forced, propagate)` | works, with the daughters | test_own_materials |

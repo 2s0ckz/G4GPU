@@ -482,7 +482,8 @@ int main() {
   };
   const int nb = kNBands;
 
-  static em::HadronRangeTable<real_t> table;
+  static data::HostTable<em::HadronRangeTable<real_t>> table_rows(data::kNumMaterials);
+  em::HadronRangeTable<real_t>& table = *table_rows;
   real_t cuts[data::kNumMaterials];
   for (int m = 0; m < data::kNumMaterials; ++m) { cuts[m] = mats[m].cut_electron; }
   em::build_hadron_range_table<real_t>(mats, cuts, table, &shell);

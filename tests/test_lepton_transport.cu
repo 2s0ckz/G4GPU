@@ -64,6 +64,7 @@
 // double; the only rounding is the accumulation order, so the limit is 1e-12 of the primary
 // energy and not a per cent. A balance test with a per-cent tolerance would have passed with
 // V64 in place for every energy under 101 MeV.
+#include <array>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -321,13 +322,17 @@ int main() {
       return 1;
     }
   }
-  static data::BremsTable<real_t> bt;
+  static data::HostTable<data::BremsTable<real_t>> bt_rows(data::kNumMaterials);
+  data::BremsTable<real_t>& bt = *bt_rows;
   data::build_brems_tables<real_t>(mats, sb, bt);
-  static em::RangeTable<real_t> rt;
+  static data::HostTable<em::RangeTable<real_t>> rt_rows(data::kNumMaterials);
+  em::RangeTable<real_t>& rt = *rt_rows;
   em::build_range_table<real_t>(mats, rt, &sb);
-  auto* h_urban = new em::UrbanTable<real_t>();
+  static data::HostTable<em::UrbanTable<real_t>> h_urban_rows(data::kNumMaterials);
+  em::UrbanTable<real_t>* h_urban = h_urban_rows.get();
   em::build_urban_table<real_t>(mats, data::kNumMaterials, *h_urban);
-  auto* h_wv = new em::WentzelLeptonTable<real_t>();
+  static data::HostTable<em::WentzelLeptonTable<real_t>> h_wv_rows(data::kNumMaterials);
+  em::WentzelLeptonTable<real_t>* h_wv = h_wv_rows.get();
   em::build_wentzel_lepton_table<real_t>(mats, data::kNumMaterials, *h_wv);
 
   // ---------------------------------------------------------------- the world
@@ -344,28 +349,20 @@ int main() {
 
   geom::Volume<real_t>* d_vols = nullptr;
   data::Material<real_t>* d_mats = nullptr;
-  em::RangeTable<real_t>* d_rt = nullptr;
-  data::BremsTable<real_t>* d_bt = nullptr;
   data::SBTableSet<real_t>* d_sb = nullptr;
-  em::UrbanTable<real_t>* d_urban = nullptr;
-  em::WentzelLeptonTable<real_t>* d_wv = nullptr;
   if (cudaMalloc(&d_vols, sizeof(vols)) != cudaSuccess
       || cudaMalloc(&d_mats, sizeof(mats)) != cudaSuccess
-      || cudaMalloc(&d_rt, sizeof(rt)) != cudaSuccess
-      || cudaMalloc(&d_bt, sizeof(bt)) != cudaSuccess
-      || cudaMalloc(&d_sb, sizeof(sb)) != cudaSuccess
-      || cudaMalloc(&d_urban, sizeof(*h_urban)) != cudaSuccess
-      || cudaMalloc(&d_wv, sizeof(*h_wv)) != cudaSuccess) {
+      || cudaMalloc(&d_sb, sizeof(sb)) != cudaSuccess) {
     std::printf("  FAIL: cudaMalloc\n");
     return 1;
   }
   cudaMemcpy(d_vols, vols, sizeof(vols), cudaMemcpyHostToDevice);
   cudaMemcpy(d_mats, mats, sizeof(mats), cudaMemcpyHostToDevice);
-  cudaMemcpy(d_rt, &rt, sizeof(rt), cudaMemcpyHostToDevice);
-  cudaMemcpy(d_bt, &bt, sizeof(bt), cudaMemcpyHostToDevice);
   cudaMemcpy(d_sb, &sb, sizeof(sb), cudaMemcpyHostToDevice);
-  cudaMemcpy(d_urban, h_urban, sizeof(*h_urban), cudaMemcpyHostToDevice);
-  cudaMemcpy(d_wv, h_wv, sizeof(*h_wv), cudaMemcpyHostToDevice);
+  em::RangeTable<real_t>* d_rt = host::upload_rows(rt_rows, "e+- range");
+  data::BremsTable<real_t>* d_bt = host::upload_rows(bt_rows, "bremsstrahlung");
+  em::UrbanTable<real_t>* d_urban = host::upload_rows(h_urban_rows, "Urban");
+  em::WentzelLeptonTable<real_t>* d_wv = host::upload_rows(h_wv_rows, "WentzelVI");
 
   Scene<real_t> scene{};
   scene.geometry = geom::Geometry<real_t>{d_vols, 1, 0};
@@ -629,30 +626,26 @@ int main() {
       data::set_cuts<real_t>(vmats[data::kWater], real_t(0.00099), real_t(0.00099),
                              real_t(0.00099));
     }
-    static em::RangeTable<real_t> vrt;
+    static data::HostTable<em::RangeTable<real_t>> vrt_rows(data::kNumMaterials);
+    em::RangeTable<real_t>& vrt = *vrt_rows;
     em::build_range_table<real_t>(vmats, vrt, &sb);
-    static data::BremsTable<real_t> vbt;
+    static data::HostTable<data::BremsTable<real_t>> vbt_rows(data::kNumMaterials);
+    data::BremsTable<real_t>& vbt = *vbt_rows;
     data::build_brems_tables<real_t>(vmats, sb, vbt);
-    auto* h_vurban = new em::UrbanTable<real_t>();
+    static data::HostTable<em::UrbanTable<real_t>> h_vurban_rows(data::kNumMaterials);
+    em::UrbanTable<real_t>* h_vurban = h_vurban_rows.get();
     em::build_urban_table<real_t>(vmats, data::kNumMaterials, *h_vurban);
-    auto* h_vwv = new em::WentzelLeptonTable<real_t>();
+    static data::HostTable<em::WentzelLeptonTable<real_t>> h_vwv_rows(data::kNumMaterials);
+    em::WentzelLeptonTable<real_t>* h_vwv = h_vwv_rows.get();
     em::build_wentzel_lepton_table<real_t>(vmats, data::kNumMaterials, *h_vwv);
 
     data::Material<real_t>* d_vmats = nullptr;
-    em::RangeTable<real_t>* d_vrt = nullptr;
-    data::BremsTable<real_t>* d_vbt = nullptr;
-    em::UrbanTable<real_t>* d_vurban = nullptr;
-    em::WentzelLeptonTable<real_t>* d_vwv = nullptr;
     cudaMalloc(&d_vmats, sizeof(vmats));
-    cudaMalloc(&d_vrt, sizeof(vrt));
-    cudaMalloc(&d_vbt, sizeof(vbt));
-    cudaMalloc(&d_vurban, sizeof(*h_vurban));
-    cudaMalloc(&d_vwv, sizeof(*h_vwv));
     cudaMemcpy(d_vmats, vmats, sizeof(vmats), cudaMemcpyHostToDevice);
-    cudaMemcpy(d_vrt, &vrt, sizeof(vrt), cudaMemcpyHostToDevice);
-    cudaMemcpy(d_vbt, &vbt, sizeof(vbt), cudaMemcpyHostToDevice);
-    cudaMemcpy(d_vurban, h_vurban, sizeof(*h_vurban), cudaMemcpyHostToDevice);
-    cudaMemcpy(d_vwv, h_vwv, sizeof(*h_vwv), cudaMemcpyHostToDevice);
+    em::RangeTable<real_t>* d_vrt = host::upload_rows(vrt_rows, "e+- range");
+    data::BremsTable<real_t>* d_vbt = host::upload_rows(vbt_rows, "bremsstrahlung");
+    em::UrbanTable<real_t>* d_vurban = host::upload_rows(h_vurban_rows, "Urban");
+    em::WentzelLeptonTable<real_t>* d_vwv = host::upload_rows(h_vwv_rows, "WentzelVI");
 
     Scene<real_t> vscene = scene;
     vscene.materials = d_vmats;
@@ -736,21 +729,22 @@ int main() {
                                               "Geant4/data/G4EMLOW8.2/brem_SB")) {
       fail("the tables of lead were not built");
     } else {
-      const auto up = [](const auto& host) {
-        std::remove_cv_t<std::remove_reference_t<decltype(host)>>* d = nullptr;
-        if (cudaMalloc(&d, sizeof host) != cudaSuccess) { std::exit(1); }
-        cudaMemcpy(d, &host, sizeof host, cudaMemcpyHostToDevice);
+      const auto up = [](const auto& object) {
+        std::remove_cv_t<std::remove_reference_t<decltype(object)>>* d = nullptr;
+        if (cudaMalloc(&d, sizeof object) != cudaSuccess) { std::exit(1); }
+        cudaMemcpy(d, &object, sizeof object, cudaMemcpyHostToDevice);
         return d;
       };
       Scene<real_t> slab{};
       slab.geometry = geom::Geometry<real_t>{&(*up(set.vols))[0], 2, 0};
-      slab.materials = up(*set.table)->m;
-      slab.range_table = up(*set.rt);
-      slab.brems = up(*set.bt);
+      const std::array<data::Material<real_t>, 2> two = {set.mats[0], set.mats[1]};
+      slab.materials = up(two)->data();
+      slab.range_table = host::upload_rows(set.rt, "e+- range");
+      slab.brems = host::upload_rows(set.bt, "bremsstrahlung");
       slab.sb = up(*set.sb);
-      slab.msc = up(*set.urban);
-      slab.wv_lepton = up(*set.wv);
-      slab.lepton_lambda = up(*set.lambda);
+      slab.msc = host::upload_rows(set.urban, "Urban");
+      slab.wv_lepton = host::upload_rows(set.wv, "WentzelVI");
+      slab.lepton_lambda = host::upload_rows(set.lambda, "e+- lambda");
       slab.elements = host::upload_element_selectors<real_t>(set.mats, 2);
       constexpr int kBatch = 1 << 17, kBatches = 8;
       le::Exit* d_exit = nullptr;

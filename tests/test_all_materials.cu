@@ -45,7 +45,7 @@ int main() {
   int max_elements = 0;
   std::string widest;
 
-  // Every material, one at a time into its own table: kMaxMaterials is a storage bound and the
+  // Every material, one at a time into its own table: a table keeps what it is given, and the
   // database is far larger than it, so this is a loop over builds rather than one big table.
   for (int i = 0; i < g4::nist::kNumNistMaterials; ++i) {
     const g4::nist::NistMaterial& e = g4::nist::kNistMaterials[i];

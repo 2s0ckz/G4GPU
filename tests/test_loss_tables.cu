@@ -75,9 +75,9 @@ int main() {
     const int twin_of = k == 0 ? 1 : 0;
     em::loss_tables_choice() = k == 0 ? em::LossTables::kRepaired : em::LossTables::k11_1_1;
     std::printf("== %s\n", k == 0 ? "repaired, the default" : k == 1 ? "11.1.1" : "11.1.1 with cuts of 50 mm, where pairs are a continuous loss too");
-    auto t = std::make_unique<em::HadronRangeTable<R>>();
+    data::HostTable<em::HadronRangeTable<R>> t(data::kNumMaterials);
     em::build_hadron_range_table<R>(mats, cuts.data(), *t, shell.get(), data::kNumMaterials);
-    auto lam = std::make_unique<em::HadronLambdaTables<R>>();
+    data::HostTable<em::HadronLambdaTables<R>> lam(data::kNumMaterials);
     if (!em::build_hadron_lambda_tables<R>(mats, data::kNumMaterials, *lam)) { return 1; }
     double worst[6] = {}, other[6] = {};
     std::string at[6];
@@ -101,8 +101,8 @@ int main() {
                               t->range_for(mats[m], h, m, e),
                               t->energy_from_range_for(mats[m], h, m, R(0.9 * r), e),
                               t->energy_from_range_for(mats[m], h, m, R(0.5 * r), e),
-                              rad >= 0 ? lam->lam(lam->rad_brem[rad][m], e) : 0,
-                              rad >= 0 ? lam->lam(lam->rad_pair[rad][m], e) : 0};
+                              rad >= 0 ? lam->lam(lam->row(m).rad_brem[rad], e) : 0,
+                              rad >= 0 ? lam->lam(lam->row(m).rad_pair[rad], e) : 0};
       ++n;
       const auto twin = g4[twin_of].find(row.first);
       for (int c = 0; c < 6; ++c) {

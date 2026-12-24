@@ -42,7 +42,8 @@ using namespace g4gpu;
 namespace {
 
 int g_fails = 0;
-em::EmElementSelectors<real_t> g_elements;
+data::HostTable<em::EmElementSelectors<real_t>> g_elements_rows(data::kNumMaterials);
+em::EmElementSelectors<real_t>& g_elements = *g_elements_rows;
 
 struct CountingEmitter {
   EmitterBooks books{};  // nvcc compiles the device half of step_lepton too, which books what it refuses
@@ -144,11 +145,13 @@ void count_leptons(const data::Material<real_t>* mats) {
   static data::SBTableSet<real_t> sb{};
   int nz = 0;
   const int* zs = host::b1_elements(nz);
-  static data::BremsTable<real_t> bt;
-  static em::RangeTable<real_t> rt;
-  auto urban = std::make_unique<em::UrbanTable<real_t>>();
-  auto wv = std::make_unique<em::WentzelLeptonTable<real_t>>();
-  auto lt = std::make_unique<em::LeptonLambdaTables<real_t>>();
+  static data::HostTable<data::BremsTable<real_t>> bt_rows(data::kNumMaterials);
+  data::BremsTable<real_t>& bt = *bt_rows;
+  static data::HostTable<em::RangeTable<real_t>> rt_rows(data::kNumMaterials);
+  em::RangeTable<real_t>& rt = *rt_rows;
+  data::HostTable<em::UrbanTable<real_t>> urban(data::kNumMaterials);
+  data::HostTable<em::WentzelLeptonTable<real_t>> wv(data::kNumMaterials);
+  data::HostTable<em::LeptonLambdaTables<real_t>> lt(data::kNumMaterials);
   if (!data::load_sb_tables<real_t>(host::default_sb_dir(), zs, nz, sb)
       || !em::build_lepton_lambda_tables<real_t>(mats, data::kNumMaterials, sb, *lt)) {
     std::printf("  FAIL: the e+- tables\n");
@@ -217,9 +220,10 @@ void count_leptons(const data::Material<real_t>* mats) {
   // Urban's model takes dE/dx from the summed table that also makes the loss (V1059), so the bremsstrahlung table's own
   // dE/dx has no say in a step: with one that is half as large again every step is the same to the last bit.
   {
-    static data::BremsTable<real_t> wrong;
-    wrong = bt;
-    for (auto& m : wrong.dedx) { for (auto& c : m) { for (real_t& v : c) { v *= real_t(1.5); } } }
+    static data::HostTable<data::BremsTable<real_t>> wrong_rows(data::kNumMaterials);
+    data::BremsTable<real_t>& wrong = *wrong_rows;
+    std::memcpy(static_cast<void*>(&wrong), &bt, bt_rows.bytes());
+    for (int m = 0; m < data::kNumMaterials; ++m) { for (auto& c : wrong.row(m).dedx) { for (real_t& v : c) { v *= real_t(1.5); } } }
     geom::Volume<real_t> vol[1] = {{{geom::SolidType::kBox, {1e6, 1e6, 1e6}},
                                     geom::make_translation<real_t>({0, 0, 0}), 0, data::kWater, 0}};
     Scene<real_t> scene{};
@@ -267,7 +271,7 @@ void count_leptons(const data::Material<real_t>* mats) {
   const data::Material<real_t>& water = mats[data::kWater];
   const real_t e0 = 20;
   for (int o = 0; o < 2; ++o) {
-    auto& sel = g_elements.brem[0][0][data::kWater];
+    auto& sel = g_elements.row(data::kWater).brem[0][0];
     for (real_t& s : sel.share[0]) { s = (o == 0) ? real_t(1) : real_t(-1); }
     geom::Volume<real_t> vol[1] = {{{geom::SolidType::kBox, {1e6, 1e6, 1e6}},
                                     geom::make_translation<real_t>({0, 0, 0}), 0, data::kWater, 0}};
@@ -381,8 +385,9 @@ void count_against_sigma(const data::Material<real_t>* mats, const em::HadronRan
         hadronic::xs::MaterialXs<real_t> mxs{};
         if (!mu) {
           for (int j = 0; j < 2; ++j) {
-            const em::HadXsPeaks<real_t>* t = (j == 0) ? lt.elastic : lt.inelastic;
-            kept[j] = (pk >= 0) ? g4_update(t[pk].shape, t[pk].epeak[w.mat], t[pk].peaks[w.mat], e0, kept[j])
+            const em::HadXsPeaks<real_t>* t = (j == 0) ? lt.row(w.mat).elastic : lt.row(w.mat).inelastic;
+            const em::XsShape* shapes = (j == 0) ? lt.elastic_shape : lt.inelastic_shape;
+            kept[j] = (pk >= 0) ? g4_update(shapes[pk], t[pk].epeak, t[pk].peaks, e0, kept[j])
                                 : g4_update(sh, 0, no, e0, kept[j]);
             const real_t ek = real_t(kept[j]);
             bound[j] = (j == 0) ? had::elastic_xs_per_volume<real_t>(had.elastic, mm, b.type, ek, mxs, z, a)
@@ -405,8 +410,8 @@ void count_against_sigma(const data::Material<real_t>* mats, const em::HadronRan
           const double dl = double(r.true_length) / nk;
           want[0] += dl * lt.ioni_post(mm, h, row, w.mat, e, e0);
           if (mu) {
-            want[4] += dl * lt.lam(lt.rad_brem[0][w.mat], e);
-            want[5] += dl * lt.lam(lt.rad_pair[0][w.mat], e);
+            want[4] += dl * lt.lam(lt.row(w.mat).rad_brem[0], e);
+            want[5] += dl * lt.lam(lt.row(w.mat).rad_pair[0], e);
           } else {
             want[2] += dl * std::min(bound[0], double(had::elastic_xs_per_volume<real_t>(
                                                    had.elastic, mm, b.type, e, mxs, z, a)));
@@ -486,8 +491,10 @@ void count_behind_a_face(const em::ShellTables<real_t>& shell, had::HadronicWiri
   mats[kVacuum] = data::from_weight_fractions<real_t>(real_t(1e-25), 1, zs, w, real_t(21.8));
   data::set_state<real_t>(mats[kVacuum], data::MaterialState::kGas);
   data::set_cuts<real_t>(mats[kVacuum], real_t(0.00099), real_t(0.00099), real_t(0.00099));
-  static em::HadronRangeTable<real_t> hrt;
-  static em::HadronLambdaTables<real_t> lt;
+  static data::HostTable<em::HadronRangeTable<real_t>> hrt_rows(data::kNumMaterials);
+  em::HadronRangeTable<real_t>& hrt = *hrt_rows;
+  static data::HostTable<em::HadronLambdaTables<real_t>> lt_rows(data::kNumMaterials);
+  em::HadronLambdaTables<real_t>& lt = *lt_rows;
   std::vector<real_t> cuts(data::kNumMaterials);
   for (int i = 0; i < data::kNumMaterials; ++i) { cuts[i] = mats[i].cut_electron; }
   em::build_hadron_range_table<real_t>(mats, cuts.data(), hrt, &shell, data::kNumMaterials);
@@ -580,13 +587,13 @@ int main() {
   data::Material<real_t> mats[data::kNumMaterials];
   data::build_b1_materials<real_t>(mats);
   if (!host::make_element_selectors<real_t>(mats, data::kNumMaterials, g_elements)) { return 1; }
-  auto hrt = std::make_unique<em::HadronRangeTable<real_t>>();
+  data::HostTable<em::HadronRangeTable<real_t>> hrt(data::kNumMaterials);
   std::vector<real_t> cuts(data::kNumMaterials);
   for (int i = 0; i < data::kNumMaterials; ++i) { cuts[i] = mats[i].cut_electron; }
   static em::ShellTables<real_t> shell;
   em::build_shell_tables(shell);
   em::build_hadron_range_table<real_t>(mats, cuts.data(), *hrt, &shell, data::kNumMaterials);
-  auto wv = std::make_unique<em::WentzelLeptonTable<real_t>>();
+  data::HostTable<em::WentzelLeptonTable<real_t>> wv(data::kNumMaterials);
   em::build_wentzel_lepton_table<real_t>(mats, data::kNumMaterials, *wv);
 
   // The water world, a water box at z = -100 +- 20 and a bone box at z = -20 +- 40.
@@ -605,7 +612,7 @@ int main() {
   scene.hadron_range = hrt.get();
   scene.wv_lepton = wv.get();
 
-  auto lt = std::make_unique<em::HadronLambdaTables<real_t>>();
+  data::HostTable<em::HadronLambdaTables<real_t>> lt(data::kNumMaterials);
   if (!em::build_hadron_lambda_tables<real_t>(mats, data::kNumMaterials, *lt)
       || !host::build_hadronic_peaks<real_t>(mats, data::kNumMaterials, *lt)) {
     std::printf("FAIL: tables\n");
@@ -711,16 +718,16 @@ int main() {
         const int m0 = geom::material_at(scene.geometry, p.volume, p.pos);
         const double e = p.ekin, io0 = io;
         const int v0 = p.volume;
-        io = g4_update(lt->ioni_shape[row], lt->ioni_epeak[row][m0], no, e * ratio, io);
+        io = g4_update(lt->ioni_shape[row], lt->row(m0).ioni_epeak[row], no, e * ratio, io);
         if (coul) { co = g4_update(em::XsShape::kIncreasing, 0, no, e, co); }
         if (has_el && sh != em::XsShape::kNone) {
-          el = (pk >= 0) ? g4_update(lt->elastic[pk].shape, lt->elastic[pk].epeak[m0],
-                                     lt->elastic[pk].peaks[m0], e, el)
+          el = (pk >= 0) ? g4_update(lt->elastic_shape[pk], lt->row(m0).elastic[pk].epeak,
+                                     lt->row(m0).elastic[pk].peaks, e, el)
                          : g4_update(sh, 0, no, e, el);
         }
         if (has_in) {
-          in = (pk >= 0) ? g4_update(lt->inelastic[pk].shape, lt->inelastic[pk].epeak[m0],
-                                     lt->inelastic[pk].peaks[m0], e, in)
+          in = (pk >= 0) ? g4_update(lt->inelastic_shape[pk], lt->row(m0).inelastic[pk].epeak,
+                                     lt->row(m0).inelastic[pk].peaks, e, in)
                          : g4_update(sh, 0, no, e, in);
         }
         if (mu) {

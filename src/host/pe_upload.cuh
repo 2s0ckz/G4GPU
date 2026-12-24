@@ -48,17 +48,37 @@ inline void copy_table(void* card, const void* host, std::size_t bytes, const ch
   if (cudaMemcpy(card, host, bytes, cudaMemcpyHostToDevice) != cudaSuccess) { fatal_upload(what); }
 }
 
+/// Frees a photoelectric or a Rayleigh table with the two arrays of points it names, which nothing on the host remembers.
+template <typename Table>
+inline void free_points_table(const Table* d) {
+  if (d == nullptr) { return; }
+  const auto h = std::make_unique<Table>();
+  if (cudaMemcpy(h.get(), d, sizeof(Table), cudaMemcpyDeviceToHost) == cudaSuccess) {
+    cudaFree(const_cast<void*>(static_cast<const void*>(h->table_e)));
+    cudaFree(const_cast<void*>(static_cast<const void*>(h->table_v)));
+  }
+  cudaFree(const_cast<Table*>(d));
+}
+
+/// A table with one row a material, head and rows, onto the card.
+template <typename Table>
+inline Table* upload_rows(const data::HostTable<Table>& h, const char* what) {
+  void* d = nullptr;
+  if (cudaMalloc(&d, h.bytes()) != cudaSuccess) { fatal_upload(what); }
+  copy_table(d, h.get(), h.bytes(), what);
+  return static_cast<Table*>(d);
+}
+
 /// What the e+- energy-loss tables cost, reported like every other table's line.
 ///
 /// Worth a line of its own because the object grew by a factor of eight when the ceiling came
 /// off: it was one species on 128 bins to 100 MeV and is now two species on Geant4's 85-node
 /// grid to 100 TeV with five arrays each (dE/dx, range, and three sets of spline second
 /// derivatives). docs/RISK.md V64.
-template <typename real_t>
-inline void print_electron_table_cost(int n_materials) {
+inline void print_electron_table_cost(int n_materials, std::size_t bytes) {
   std::printf("e+- tables: dE/dx, range and inverse range for e- and e+, %d materials,\n"
               "  %d bins (100 eV to 100 TeV, 7 per decade, cubic spline), %.1f KiB\n",
-              n_materials, em::kRangeBins, sizeof(em::RangeTable<real_t>) / 1024.0);
+              n_materials, em::kRangeBins, static_cast<double>(bytes) / 1024.0);
 }
 
 /// EPICS2017 photoelectric cross sections, inside whichever G4EMLOW g4data.cuh located.
@@ -132,51 +152,9 @@ template <typename real_t>
 struct BremsUpload {
   data::BremsTable<real_t>* table = nullptr;
   data::SBTableSet<real_t>* sb = nullptr;
+  em::RangeTable<real_t>* range = nullptr;  ///< the e+- dE/dx, range and inverse range
 };
 
-/// Loads the Seltzer-Berger DCS tables, integrates them into per-material dE/dx and
-/// cross-section tables on the host, uploads both, and **rebuilds the range table** so it
-/// integrates the real restricted radiative stopping power instead of the yield scaling.
-template <typename real_t>
-inline BremsUpload<real_t> upload_brems(const std::string& dir,
-                                        const data::Material<real_t>* h_mats,
-                                        em::RangeTable<real_t>& h_rt) {
-  BremsUpload<real_t> out;
-  int n_z = 0;
-  const int* zs = b1_elements(n_z);
-
-  static data::SBTableSet<real_t> h_sb{};
-  if (!data::load_sb_tables<real_t>(dir, zs, n_z, h_sb)) {
-    fatal_missing_data("Seltzer-Berger bremsstrahlung (G4EMLOW brem_SB)", dir);
-    return out;
-  }
-  static data::BremsTable<real_t> h_bt;
-  data::build_brems_tables<real_t>(h_mats, h_sb, h_bt);
-
-  // The e+- dE/dx table is the sum over G4eIonisation AND G4eBremsstrahlung, so it can only
-  // be built once the Seltzer-Berger tables are loaded - which is why it is built here and
-  // not beside the materials. It takes the SB tables and not `h_bt`: see
-  // `em::brems_restricted_dedx`, which evaluates the models at this table's own 85 nodes
-  // because 6 of every 7 of them fall between `h_bt`'s.
-  em::build_range_table<real_t>(h_mats, h_rt, &h_sb);
-  print_electron_table_cost<real_t>(data::kNumMaterials);
-
-  if (cudaMalloc(&out.table, sizeof(h_bt)) != cudaSuccess
-      || cudaMalloc(&out.sb, sizeof(h_sb)) != cudaSuccess) {
-    fatal_upload("bremsstrahlung");
-    out.table = nullptr;
-    out.sb = nullptr;
-    return out;
-  }
-  copy_table(out.table, &h_bt, sizeof(h_bt), "bremsstrahlung");
-  copy_table(out.sb, &h_sb, sizeof(h_sb), "bremsstrahlung");
-  std::printf("bremsstrahlung: %d Seltzer-Berger element tables, %d energy bins\n",
-              h_sb.n_elements, data::kBremsBins);
-  return out;
-}
-#endif
-
-#ifdef __CUDACC__
 /// Uploads the Livermore Rayleigh tables; nullptr disables coherent scattering.
 template <typename real_t>
 inline data::RayleighTable<real_t>* upload_rayleigh(const std::string& dir, const int* zs,
@@ -211,14 +189,11 @@ inline data::RayleighTable<real_t>* upload_rayleigh(const std::string& dir, cons
 /// table, so it works for any user-supplied materials.
 template <typename real_t>
 inline em::UrbanTable<real_t>* upload_msc(const data::Material<real_t>* mats, int n_materials) {
-  auto* h = new em::UrbanTable<real_t>();
-  em::build_urban_table<real_t>(mats, n_materials, *h);
-  em::UrbanTable<real_t>* d = nullptr;
-  if (cudaMalloc(&d, sizeof(em::UrbanTable<real_t>)) != cudaSuccess) { fatal_upload("Urban multiple scattering"); }
-  copy_table(d, h, sizeof(em::UrbanTable<real_t>), "Urban multiple scattering");
+  data::HostTable<em::UrbanTable<real_t>> h(n_materials);
+  em::build_urban_table<real_t>(mats, n_materials, h);
+  em::UrbanTable<real_t>* d = upload_rows(h, "Urban multiple scattering");
   std::printf("msc: Urban transport mfp for %d materials, %d energy bins, %.1f KiB\n",
-              n_materials, em::kMscBins, sizeof(em::UrbanTable<real_t>) / 1024.0);
-  delete h;
+              n_materials, em::kMscBins, static_cast<double>(h.bytes()) / 1024.0);
   return d;
 }
 
@@ -231,19 +206,13 @@ inline em::UrbanTable<real_t>* upload_msc(const data::Material<real_t>* mats, in
 template <typename real_t>
 inline em::WentzelLeptonTable<real_t>* upload_wv_lepton(const data::Material<real_t>* mats,
                                                         int n_materials) {
-  auto* h = new em::WentzelLeptonTable<real_t>();
-  em::build_wentzel_lepton_table<real_t>(mats, n_materials, *h);
-  em::WentzelLeptonTable<real_t>* d = nullptr;
-  if (cudaMalloc(&d, sizeof(em::WentzelLeptonTable<real_t>)) != cudaSuccess) {
-    delete h;
-    fatal_upload("e+- WentzelVI transport mfp");
-  }
-  copy_table(d, h, sizeof(em::WentzelLeptonTable<real_t>), "e+- WentzelVI transport mfp");
+  data::HostTable<em::WentzelLeptonTable<real_t>> h(n_materials);
+  em::build_wentzel_lepton_table<real_t>(mats, n_materials, h);
+  em::WentzelLeptonTable<real_t>* d = upload_rows(h, "e+- WentzelVI transport mfp");
   std::printf("msc: WentzelVI transport mfp for e+- above %g MeV, %d materials, %d bins, "
               "and for hadrons and muons, %d bins, %.1f KiB\n",
               em::kWvLeptonEMin, n_materials, em::kWvLeptonBins, em::kWvHadronBins,
-              sizeof(em::WentzelLeptonTable<real_t>) / 1024.0);
-  delete h;
+              static_cast<double>(h.bytes()) / 1024.0);
   return d;
 }
 
@@ -286,32 +255,29 @@ inline data::PhotoElectricTable<real_t>* upload_photoelectric_for(const std::str
   return d_table;
 }
 
+/// Loads the Seltzer-Berger tables, integrates them into dE/dx and cross-section tables of each material on the host, and uploads
+/// both. And the e+- range table, because its dE/dx is the sum over G4eIonisation AND G4eBremsstrahlung.
 template <typename real_t>
 inline BremsUpload<real_t> upload_brems_for(const std::string& dir,
                                             const data::Material<real_t>* h_mats,
-                                            int n_materials, em::RangeTable<real_t>& h_rt,
-                                            const std::vector<int>& zs) {
+                                            int n_materials, const std::vector<int>& zs) {
   BremsUpload<real_t> out;
   static data::SBTableSet<real_t> h_sb{};
   if (!data::load_sb_tables<real_t>(dir, zs.data(), static_cast<int>(zs.size()), h_sb)) {
     fatal_missing_data("Seltzer-Berger bremsstrahlung (G4EMLOW brem_SB)", dir);
     return out;
   }
-  static data::BremsTable<real_t> h_bt;
+  data::HostTable<data::BremsTable<real_t>> h_bt(n_materials);
   data::build_brems_tables<real_t>(h_mats, h_sb, h_bt, n_materials);
-  // See the note in `upload_brems`: the e+- dE/dx table needs the radiative term, and it
-  // takes the SB tables rather than `h_bt` so that it samples the models on its own grid.
+  // It takes the Seltzer-Berger tables and not `h_bt`: `em::brems_restricted_dedx` evaluates the models at this
+  // table's own 85 nodes, because 6 of every 7 of them fall between `h_bt`'s.
+  data::HostTable<em::RangeTable<real_t>> h_rt(n_materials);
   em::build_range_table<real_t>(h_mats, h_rt, &h_sb, n_materials);
-  print_electron_table_cost<real_t>(n_materials);
+  print_electron_table_cost(n_materials, h_rt.bytes());
+  out.range = upload_rows(h_rt, "e+- range");
+  out.table = upload_rows(h_bt, "bremsstrahlung");
 
-  if (cudaMalloc(&out.table, sizeof(h_bt)) != cudaSuccess
-      || cudaMalloc(&out.sb, sizeof(h_sb)) != cudaSuccess) {
-    fatal_upload("bremsstrahlung");
-    out.table = nullptr;
-    out.sb = nullptr;
-    return out;
-  }
-  copy_table(out.table, &h_bt, sizeof(h_bt), "bremsstrahlung");
+  if (cudaMalloc(&out.sb, sizeof(h_sb)) != cudaSuccess) { fatal_upload("bremsstrahlung"); }
   copy_table(out.sb, &h_sb, sizeof(h_sb), "bremsstrahlung");
   std::printf("bremsstrahlung: %d Seltzer-Berger element tables, %d energy bins\n",
               h_sb.n_elements, data::kBremsBins);

@@ -132,7 +132,7 @@ int main() {
     data::add_material<real_t>(*table, real_t(11.35), 1, z_pb, one, real_t(823));
     const char* const g4[7] = {"G4_AIR", "G4_WATER", "G4_A-150_TISSUE", "G4_BONE_COMPACT_ICRU",
                                "G4_POLYETHYLENE", "G4_Al", "G4_Pb"};
-    auto urban = std::make_unique<em::UrbanTable<real_t>>();
+    data::HostTable<em::UrbanTable<real_t>> urban(table->count);
     em::build_urban_table<real_t>(table->m, table->count, *urban);
 
     const char* env = std::getenv("G4GPU_ORACLE");

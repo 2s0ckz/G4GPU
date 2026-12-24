@@ -335,18 +335,16 @@ int main() {
   static data::Material<real_t> mats[data::kNumMaterials];
   data::build_b1_materials<real_t>(mats);
   const std::vector<int> zs = {1, 6, 7, 8, 9, 12, 15, 16, 18, 20};
-  static em::RangeTable<real_t> h_rt;
   const host::BremsUpload<real_t> brem = host::upload_brems_for<real_t>(
-      host::default_sb_dir(), mats, data::kNumMaterials, h_rt, zs);
-  em::RangeTable<real_t>* d_rt = nullptr;
-  cudaMalloc(&d_rt, sizeof(h_rt));
-  cudaMemcpy(d_rt, &h_rt, sizeof(h_rt), cudaMemcpyHostToDevice);
+      host::default_sb_dir(), mats, data::kNumMaterials, zs);
+  em::RangeTable<real_t>* d_rt = brem.range;
   auto* d_pe = host::upload_photoelectric_for<real_t>(host::default_phot_dir(), zs);
   auto* d_ray = host::upload_rayleigh<real_t>(host::default_rayl_dir(), zs.data(),
                                               static_cast<int>(zs.size()));
   auto* d_msc = host::upload_msc<real_t>(mats, data::kNumMaterials);
   auto* d_wv = host::upload_wv_lepton<real_t>(mats, data::kNumMaterials);
-  auto* h_hrt = new em::HadronRangeTable<real_t>();
+  static data::HostTable<em::HadronRangeTable<real_t>> h_hrt_rows(data::kNumMaterials);
+  em::HadronRangeTable<real_t>* h_hrt = h_hrt_rows.get();
   {
     std::vector<real_t> cuts(data::kNumMaterials);
     for (int i = 0; i < data::kNumMaterials; ++i) { cuts[i] = mats[i].cut_electron; }
@@ -355,9 +353,7 @@ int main() {
     em::build_hadron_range_table<real_t>(mats, cuts.data(), *h_hrt, &shell,
                                          data::kNumMaterials);
   }
-  em::HadronRangeTable<real_t>* d_hrt = nullptr;
-  cudaMalloc(&d_hrt, sizeof(*h_hrt));
-  cudaMemcpy(d_hrt, h_hrt, sizeof(*h_hrt), cudaMemcpyHostToDevice);
+  em::HadronRangeTable<real_t>* d_hrt = host::upload_rows(h_hrt_rows, "hadron range");
   data::Material<real_t>* d_mats = nullptr;
   cudaMalloc(&d_mats, sizeof(mats));
   cudaMemcpy(d_mats, mats, sizeof(mats), cudaMemcpyHostToDevice);

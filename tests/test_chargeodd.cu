@@ -185,7 +185,8 @@ int main() {
     return 1;
   }
 
-  static em::HadronRangeTable<real_t> table;
+  static data::HostTable<em::HadronRangeTable<real_t>> table_rows(data::kNumMaterials);
+  em::HadronRangeTable<real_t>& table = *table_rows;
   real_t cuts[data::kNumMaterials];
   for (int m = 0; m < data::kNumMaterials; ++m) { cuts[m] = mats[m].cut_electron; }
   em::build_hadron_range_table<real_t>(mats, cuts, table, &shell);
@@ -209,8 +210,8 @@ int main() {
     // the check above and change no number at all.
     double sum = 0;
     for (int b = 0; b < em::kHadronRangeBins; ++b) {
-      sum += std::fabs(table.dedx_d2[int(kSp[i].sp)][data::kWater][b])
-             + std::fabs(table.range_d2[int(kSp[i].sp)][data::kWater][b]);
+      sum += std::fabs(table.row(data::kWater).dedx_d2[int(kSp[i].sp)][b])
+             + std::fabs(table.row(data::kWater).range_d2[int(kSp[i].sp)][b]);
     }
     if (kSp[i].spline && !(sum > 0.0)) {
       std::printf("  FAIL: %s should be splined but every dedx_d2/range_d2 is zero\n",
@@ -226,7 +227,7 @@ int main() {
     // that asymmetry is the whole mechanism, so it is checked and not assumed.
     double isum = 0;
     for (int b = 0; b < em::kHadronRangeBins; ++b) {
-      isum += std::fabs(table.inv_d2[int(kSp[i].sp)][data::kWater][b]);
+      isum += std::fabs(table.row(data::kWater).inv_d2[int(kSp[i].sp)][b]);
     }
     if (!(isum > 0.0)) {
       std::printf("  FAIL: %s inverse range table is not splined\n", kSp[i].name);

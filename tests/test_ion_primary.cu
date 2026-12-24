@@ -302,12 +302,15 @@ int main() {
   data::Material<real_t>* d_mats = nullptr;
   cudaMalloc(&d_mats, sizeof(data::Material<real_t>) * kNMat);
   cudaMemcpy(d_mats, mats, sizeof(data::Material<real_t>) * kNMat, cudaMemcpyHostToDevice);
-  static em::EmElementSelectors<real_t> elements;
+  static data::HostTable<em::EmElementSelectors<real_t>> elements_rows(kNMat);
+  em::EmElementSelectors<real_t>& elements = *elements_rows;
   if (!host::make_element_selectors<real_t>(mats, kNMat, elements)) { return 1; }
   em::EmElementSelectors<real_t>* d_elements = host::upload_element_selectors<real_t>(mats, kNMat);
 
-  auto* h_hrt = new em::HadronRangeTable<real_t>();
-  auto* h_wv = new em::WentzelLeptonTable<real_t>();
+  static data::HostTable<em::HadronRangeTable<real_t>> h_hrt_rows(kNMat);
+  em::HadronRangeTable<real_t>* h_hrt = h_hrt_rows.get();
+  static data::HostTable<em::WentzelLeptonTable<real_t>> h_wv_rows(kNMat);
+  em::WentzelLeptonTable<real_t>* h_wv = h_wv_rows.get();
   {
     std::vector<real_t> cuts(kNMat);
     for (int i = 0; i < kNMat; ++i) { cuts[i] = mats[i].cut_electron; }
@@ -316,12 +319,8 @@ int main() {
     em::build_hadron_range_table<real_t>(mats, cuts.data(), *h_hrt, &shell, kNMat);
     em::build_wentzel_lepton_table<real_t>(mats, kNMat, *h_wv);
   }
-  em::HadronRangeTable<real_t>* d_hrt = nullptr;
-  cudaMalloc(&d_hrt, sizeof(*h_hrt));
-  cudaMemcpy(d_hrt, h_hrt, sizeof(*h_hrt), cudaMemcpyHostToDevice);
-  em::WentzelLeptonTable<real_t>* d_wv = nullptr;
-  cudaMalloc(&d_wv, sizeof(*h_wv));
-  cudaMemcpy(d_wv, h_wv, sizeof(*h_wv), cudaMemcpyHostToDevice);
+  em::HadronRangeTable<real_t>* d_hrt = host::upload_rows(h_hrt_rows, "hadron range");
+  em::WentzelLeptonTable<real_t>* d_wv = host::upload_rows(h_wv_rows, "WentzelVI");
 
   // hadElastic's tables (ionElastic reads none of them; the pion and nucleon rows are there
   // because `elastic_xs_per_volume` takes the whole view) for every element of the four, and

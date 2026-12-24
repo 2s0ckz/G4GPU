@@ -69,7 +69,8 @@ int main() {
   // Build with the real Seltzer-Berger radiative term, as the drivers do.
   const int zs_sb[10] = {1, 6, 7, 8, 9, 12, 15, 16, 18, 20};
   static data::SBTableSet<real_t> sb{};
-  static data::BremsTable<real_t> bt;
+  static data::HostTable<data::BremsTable<real_t>> bt_rows(data::kNumMaterials);
+  data::BremsTable<real_t>& bt = *bt_rows;
   const bool sb_ok = data::load_sb_tables<real_t>(
       "D:\\Documents\\Geant4\\Windows\\geant4-v11.1.1-install\\share\\Geant4\\data"
       "\\G4EMLOW8.2\\brem_SB", zs_sb, 10, sb);
@@ -81,7 +82,8 @@ int main() {
   }
   // Static: 212 KiB of table is not a stack object. `false` is e-; the table now carries a
   // species dimension because Geant4 builds one per particle and Bhabha is not Moller.
-  static em::RangeTable<real_t> rt;
+  static data::HostTable<em::RangeTable<real_t>> rt_rows(data::kNumMaterials);
+  em::RangeTable<real_t>& rt = *rt_rows;
   em::build_range_table<real_t>(mats, rt, &sb);
   // The table now integrates the RESTRICTED stopping power, matching what Geant4 builds its
   // range table from, so the reference is Geant4's own range - not ESTAR's CSDA range.

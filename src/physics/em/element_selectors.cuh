@@ -25,26 +25,19 @@
 
 namespace g4gpu::em {
 
+/// The selectors of one material.
 template <typename real_t>
-struct EmElementSelectors {
-  using Row = EmElementSelector<real_t>[data::kMaxMaterials];
-  int n_materials = 0;
-  Row brem[2][2];                  ///< [e-, e+][G4SeltzerBergerModel, G4eBremsstrahlungRelModel]
-  Row conv;                        ///< G4PairProductionRelModel
-  Row rayl;                        ///< G4LivermoreRayleighModel
-  Row coul_lepton[2];              ///< G4eCoulombScatteringModel of e- and e+, from 100 MeV
-  Row coul_hadron[kNumHadCoulRows];  ///< the same of `hadron_coul_row`'s species
-  Row rad_brem[kNumRadiativeRows];  ///< G4MuBremsstrahlungModel, G4hBremsstrahlungModel of `radiative_row`'s species
-  Row rad_pair[kNumRadiativeRows];  ///< G4MuPairProductionModel, G4hPairProductionModel
+struct EmElementSelectorRow {
+  using Selector = EmElementSelector<real_t>;
+  Selector brem[2][2];                  ///< [e-, e+][G4SeltzerBergerModel, G4eBremsstrahlungRelModel]
+  Selector conv;                        ///< G4PairProductionRelModel
+  Selector rayl;                        ///< G4LivermoreRayleighModel
+  Selector coul_lepton[2];              ///< G4eCoulombScatteringModel of e- and e+, from 100 MeV
+  Selector coul_hadron[kNumHadCoulRows];  ///< the same of `hadron_coul_row`'s species
+  Selector rad_brem[kNumRadiativeRows];  ///< G4MuBremsstrahlungModel, G4hBremsstrahlungModel of `radiative_row`'s species
+  Selector rad_pair[kNumRadiativeRows];  ///< G4MuPairProductionModel, G4hPairProductionModel
 
-  /// `SelectTargetAtom` of the brems model that answers at @p e: the element's index in the material.
-  /// Geant4 draws no uniform for a one-element material; the selector returns 0 for any.
-  __host__ __device__ int brem_element(int mat, bool pos, real_t e, real_t x) const {
-    const int model = (e > data::kSeltzerBergerLimit<real_t>()) ? 1 : 0;
-    return brem[pos ? 1 : 0][model][mat].select(e, log(e), x);
-  }
-
-  /// Calls @p f(name, row) for every row; the one list of them, for the check and the tests.
+  /// Calls @p f(name, selector) for every selector; the one list of them, for the check and the tests.
   template <typename F>
   __host__ void each(F f) {
     f("eBrem of e-, G4SeltzerBergerModel", brem[0][0]);
@@ -70,7 +63,19 @@ struct EmElementSelectors {
     f("hPairProd of p and pbar", rad_pair[3]);
   }
 };
-static_assert(kNumHadCoulRows == 5 && kNumRadiativeRows == 4, "EmElementSelectors::each names the rows");
+static_assert(kNumHadCoulRows == 5 && kNumRadiativeRows == 4, "EmElementSelectorRow::each names the selectors");
+
+template <typename real_t>
+struct EmElementSelectors : data::MaterialRows<EmElementSelectors<real_t>, EmElementSelectorRow<real_t>> {
+  int n_materials = 0;
+
+  /// `SelectTargetAtom` of the brems model that answers at @p e: the element's index in the material.
+  /// Geant4 draws no uniform for a one-element material; the selector returns 0 for any.
+  __host__ __device__ int brem_element(int mat, bool pos, real_t e, real_t x) const {
+    const int model = (e > data::kSeltzerBergerLimit<real_t>()) ? 1 : 0;
+    return this->row(mat).brem[pos ? 1 : 0][model].select(e, log(e), x);
+  }
+};
 
 /// `G4EmUtility::InitialiseElementSelectors` for all of them. False, with a reason, if one cannot be made.
 template <typename real_t>
@@ -78,12 +83,13 @@ __host__ inline bool build_element_selectors(const data::Material<real_t>* mats,
                                              const data::SBTableSet<real_t>& sb,
                                              const data::RayleighTable<real_t>& ray,
                                              EmElementSelectors<real_t>& out) {
-  if (n > data::kMaxMaterials) { return false; }
+  out.need(n, "the element selectors");
   out.n_materials = n;
   const auto zi = [](const data::Material<real_t>& m, int i) { return static_cast<int>(m.z[i] + real_t(0.5)); };
   const double two_me = 2.0 * units::electron_mass_c2<double>();
-  for (int m = 0; m < n; ++m) {
+  return data::for_each_material(n, [&](int m) {
     const data::Material<real_t>& mat = mats[m];
+    EmElementSelectorRow<real_t>& row = out.row(m);
     const real_t lpm = mat.radiation_length * lpm_constant<real_t>();
     for (int i = 0; i < mat.n_elements; ++i) {
       if (sb.z_to_index[zi(mat, i)] < 0) {
@@ -96,25 +102,25 @@ __host__ inline bool build_element_selectors(const data::Material<real_t>* mats,
         [&](int i, double e) {
           return static_cast<double>(pair_xs_per_atom_rel<real_t>(static_cast<real_t>(e), mat.z[i], lpm));
         },
-        out.conv[m]);
+        row.conv);
     ok = ok && build_element_selector<real_t>(
         mat, kEmParamMinKinEnergy, kEmParamMaxKinEnergy, 0.0,
         [&](int i, double e) {
           return static_cast<double>(data::rayleigh_xs_per_atom<real_t>(ray, zi(mat, i), static_cast<real_t>(e)));
         },
-        out.rayl[m]);
+        row.rayl);
     for (int p = 0; ok && p < 2; ++p) {
       ok = build_coulomb_selector<real_t>(mat, p == 0 ? ParticleType::kElectron : ParticleType::kPositron,
                                           static_cast<double>(kMscEnergyLimit<real_t>()),
-                                          out.coul_lepton[p][m]);
+                                          row.coul_lepton[p]);
     }
     for (int r = 0; ok && r < kNumHadCoulRows; ++r) {
       ok = build_coulomb_selector<real_t>(mat, hadron_coul_row_species(r), kEmParamMinKinEnergy,
-                                          out.coul_hadron[r][m]);
+                                          row.coul_hadron[r]);
     }
     for (int r = 0; ok && r < kNumRadiativeRows; ++r) {
-      ok = build_radiative_selector<real_t>(mat, r, false, mat.cut_gamma, out.rad_brem[r][m])
-           && build_radiative_selector<real_t>(mat, r, true, mat.cut_positron, out.rad_pair[r][m]);
+      ok = build_radiative_selector<real_t>(mat, r, false, mat.cut_gamma, row.rad_brem[r])
+           && build_radiative_selector<real_t>(mat, r, true, mat.cut_positron, row.rad_pair[r]);
     }
     // eBrem: each model over its own range; MinPrimaryEnergy is the gamma cut for both, and the factor that
     // joins the two at 1 GeV is the same for every element.
@@ -133,12 +139,11 @@ __host__ inline bool build_element_selectors(const data::Material<real_t>* mats,
         const real_t t = static_cast<real_t>(e);
         return static_cast<double>(rel_brem_xs_per_atom(mat, zi(mat, i), t, mat.cut_gamma, t));
       };
-      ok = build_element_selector<real_t>(mat, 1e-3, split, gcut, sb_xs, out.brem[p][0][m])
-           && build_element_selector<real_t>(mat, split, kEmParamMaxKinEnergy, gcut, rel_xs, out.brem[p][1][m]);
+      ok = build_element_selector<real_t>(mat, 1e-3, split, gcut, sb_xs, row.brem[p][0])
+           && build_element_selector<real_t>(mat, split, kEmParamMaxKinEnergy, gcut, rel_xs, row.brem[p][1]);
     }
-    if (!ok) { return false; }
-  }
-  return true;
+    return ok;
+  });
 }
 
 /// Refuses, by name, a table in which a selector is missing or is not one for its material: no nodes, another
@@ -152,9 +157,8 @@ __host__ inline bool check_element_selectors(const data::Material<real_t>* mats,
     std::printf("FATAL: element selectors for %d materials in a scene of %d\n", t.n_materials, n);
     return false;
   }
-  t.each([&](const char* name, const EmElementSelector<real_t>* row) {
-    for (int m = 0; m < n; ++m) {
-      const EmElementSelector<real_t>& s = row[m];
+  for (int m = 0; m < n; ++m) {
+    t.row(m).each([&](const char* name, const EmElementSelector<real_t>& s) {
       const char* why = nullptr;
       if (s.n < 2 || s.n > kElmSelNodes) {
         why = "is missing";
@@ -172,8 +176,8 @@ __host__ inline bool check_element_selectors(const data::Material<real_t>* mats,
         std::printf("FATAL: the element selector of %s in material %d %s\n", name, m, why);
         ok = false;
       }
-    }
-  });
+    });
+  }
   return ok;
 }
 

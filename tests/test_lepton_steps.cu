@@ -189,17 +189,17 @@ int replay(const std::string& path, bool metals) {
   const data::Material<real_t>* mats = blocks->table.m;
   const int n_mats = blocks->table.count;
   auto sb_ = std::make_unique<data::SBTableSet<real_t>>();
-  auto bt_ = std::make_unique<data::BremsTable<real_t>>();
-  auto rt_ = std::make_unique<em::RangeTable<real_t>>();
-  auto elements_ = std::make_unique<em::EmElementSelectors<real_t>>();
+  data::HostTable<data::BremsTable<real_t>> bt_(n_mats);
+  data::HostTable<em::RangeTable<real_t>> rt_(n_mats);
+  data::HostTable<em::EmElementSelectors<real_t>> elements_(n_mats);
   auto &sb = *sb_;
   auto &bt = *bt_;
   auto &rt = *rt_;
   auto &elements = *elements_;
-  auto urban = std::make_unique<em::UrbanTable<real_t>>();
-  auto wv = std::make_unique<em::WentzelLeptonTable<real_t>>();
-  auto lt = std::make_unique<em::LeptonLambdaTables<real_t>>();
-  int zs[data::kMaxMaterials * data::kMaxElements], nz = 0;
+  data::HostTable<em::UrbanTable<real_t>> urban(n_mats);
+  data::HostTable<em::WentzelLeptonTable<real_t>> wv(n_mats);
+  data::HostTable<em::LeptonLambdaTables<real_t>> lt(n_mats);
+  int zs[16 * data::kMaxElements], nz = 0;
   for (int j = 0; j < n_mats; ++j) { const auto& m = mats[j]; for (int i = 0; i < m.n_elements; ++i) { zs[nz++] = static_cast<int>(m.z[i] + 0.5); } }
   if (!data::load_sb_tables<real_t>(host::default_sb_dir(), zs, nz, sb)
       || !host::make_element_selectors<real_t>(mats, n_mats, elements)
@@ -356,7 +356,7 @@ int replay(const std::string& path, bool metals) {
                   "      port %s t %.9g dep %.9g E %.9g at %.9g %.9g %.9g draws %d/%d/%d/%d tl %.6g\n",
                   what.c_str(), size, f[0].c_str(), f[1].c_str(), f[2].c_str(), e, face, f[27].c_str(), v(29), v(30), v(31), v(32),
                   v(33), v(34), f[38].c_str(), f[39].c_str(), f[40].c_str(), f[41].c_str(), v(19), v(22), v(21), v(24),
-                  urban->coeffs[r.material].doverra, mine.c_str(), r.true_length, deposit, p.ekin, p.pos.x, p.pos.y, p.pos.z,
+                  urban->row(r.material).coeffs.doverra, mine.c_str(), r.true_length, deposit, p.ekin, p.pos.x, p.pos.y, p.pos.z,
                   t.n[kLimit], t.n[kScatter], t.n[kLoss], t.n[kPost], p.msc_tlimit);
     }
   }
