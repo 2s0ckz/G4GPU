@@ -412,8 +412,9 @@ __global__ void RunOrderCase(Scene<real_t> scene, TrackState<real_t> p,
   }
 }
 
-/// `TrackBuffer::append`/`load` and `seed_track_slot` for the two fields: a neutron's survive
-/// the round trip, a proton's are neither stored nor read, a seeded primary starts with none.
+/// `TrackBuffer::append`/`load` and `seed_track_slot` for the two fields: a neutron's survive the
+/// round trip, a proton's too (the energies of `mfp_elastic` and `mfp_inelastic` ride there since
+/// P52, `carries_step_state`), a photon's are neither stored nor read, a seeded primary starts with none.
 __global__ void BufferRoundTrip(TrackBuffer<real_t> buf, real_t* out) {
   if (blockIdx.x != 0 || threadIdx.x != 0) { return; }
   TrackState<real_t> n{};
@@ -426,6 +427,11 @@ __global__ void BufferRoundTrip(TrackBuffer<real_t> buf, real_t* out) {
   pr.ngp_left = real_t(2.5);
   pr.ngp_prev_step = real_t(9.0);
   const int sp = buf.append(pr);
+  TrackState<real_t> ph{};
+  ph.species = ParticleType::kGamma;
+  ph.ngp_left = real_t(3.5);
+  ph.ngp_prev_step = real_t(6.0);
+  const int sg = buf.append(ph);
   TrackState<real_t> back{};
   buf.load(sn, back);
   out[0] = back.ngp_left;
@@ -433,15 +439,18 @@ __global__ void BufferRoundTrip(TrackBuffer<real_t> buf, real_t* out) {
   buf.load(sp, back);
   out[2] = back.ngp_left;
   out[3] = back.ngp_prev_step;
-  out[4] = buf.ngp_left[sp];       // what the proton's slot holds: the memset sentinel
-  out[5] = buf.ngp_prev_step[sp];
-  // A primary neutron, seeded into a third slot whose arrays were dirtied first.
-  buf.ngp_left[2] = real_t(4.0);
-  buf.ngp_prev_step[2] = real_t(11.0);
-  buf.species[2] = static_cast<int>(ParticleType::kNeutron);
-  seed_track_slot(buf, 2, Vec3<real_t>{0, 0, 0}, Vec3<real_t>{0, 0, 1}, real_t(100), 0,
+  buf.load(sg, back);
+  out[8] = back.ngp_left;
+  out[9] = back.ngp_prev_step;
+  out[4] = buf.ngp_left[sg];       // what the photon's slot holds: the memset sentinel
+  out[5] = buf.ngp_prev_step[sg];
+  // A primary neutron, seeded into a fourth slot whose arrays were dirtied first.
+  buf.ngp_left[3] = real_t(4.0);
+  buf.ngp_prev_step[3] = real_t(11.0);
+  buf.species[3] = static_cast<int>(ParticleType::kNeutron);
+  seed_track_slot(buf, 3, Vec3<real_t>{0, 0, 0}, Vec3<real_t>{0, 0, 1}, real_t(100), 0,
                   real_t(0));
-  buf.load(2, back);
+  buf.load(3, back);
   out[6] = back.ngp_left;
   out[7] = back.ngp_prev_step;
 }
@@ -1574,7 +1583,7 @@ int main() {
       }
     }
 
-    // THE BUFFER CARRIES IT FOR A NEUTRON AND ONLY A NEUTRON, and a seeded primary has none.
+    // THE BUFFER CARRIES THEM FOR A NEUTRON AND FOR A HADRON (P52), NOT FOR A PHOTON; a seeded primary has none.
     {
       TrackBuffer<real_t> buf{};
       if (allocate_track_buffer<real_t>(buf, 4) != cudaSuccess) {
@@ -1587,26 +1596,29 @@ int main() {
         real_t sentinel = 0;
         std::memset(&sentinel, 0x7F, sizeof(sentinel));
         real_t* d_rt = nullptr;
-        cudaMalloc(&d_rt, sizeof(real_t) * 8);
+        cudaMalloc(&d_rt, sizeof(real_t) * 10);
         BufferRoundTrip<<<1, 1>>>(buf, d_rt);
-        real_t rt[8] = {};
+        real_t rt[10] = {};
         if (cudaDeviceSynchronize() != cudaSuccess) {
           fail("the buffer round trip failed to launch");
         } else {
           cudaMemcpy(rt, d_rt, sizeof(rt), cudaMemcpyDeviceToHost);
-          std::printf("  buffer: neutron back as (%g, %g); proton back as (%g, %g) with its "
-                      "slot %s; a seeded primary (%g, %g)\n", double(rt[0]), double(rt[1]),
-                      double(rt[2]), double(rt[3]),
+          std::printf("  buffer: neutron back as (%g, %g); proton back as (%g, %g); photon back as "
+                      "(%g, %g) with its slot %s; a seeded primary (%g, %g)\n", double(rt[0]), double(rt[1]),
+                      double(rt[2]), double(rt[3]), double(rt[8]), double(rt[9]),
                       (rt[4] == sentinel && rt[5] == sentinel) ? "untouched" : "WRITTEN",
                       double(rt[6]), double(rt[7]));
           if (rt[0] != real_t(1.25) || rt[1] != real_t(7.5)) {
             fail("a neutron's count did not survive TrackBuffer::append and load");
           }
-          if (rt[2] != real_t(-1) || rt[3] != real_t(0)) {
-            fail("a proton loaded a count - load must give every other species a new track's");
+          if (rt[2] != real_t(2.5) || rt[3] != real_t(9.0)) {
+            fail("a proton's mean-free-path energies did not survive TrackBuffer::append and load");
+          }
+          if (rt[8] != real_t(-1) || rt[9] != real_t(0)) {
+            fail("a photon loaded a count - load must give a photon and a lepton a new track's");
           }
           if (rt[4] != sentinel || rt[5] != sentinel) {
-            fail("append wrote a proton's count into the buffer");
+            fail("append wrote a photon's count into the buffer");
           }
           if (rt[6] != real_t(-1) || rt[7] != real_t(0)) {
             fail("seed_track_slot left a primary neutron a stale count (StartTracking)");
