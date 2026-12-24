@@ -733,6 +733,26 @@ void TransportEngine<real_t, StepHook>::RaiseStackForInteractions() {
     r.resident_threads = threads;
     r.frame = need;
     r.per_thread = want;
+    // Said here and not by the guard: what helps depends on where the memory went (V1127).
+    if (host::paging_verdict(r.asked, f0, host::paging_allowed_by_env()) == host::PagingVerdict::kRefused) {
+      const double gb = 1073741824.0;
+      const double tracks = static_cast<double>(arena_half_ * 2);
+      std::printf("\nFATAL: %s asks %.3f GB of the device, and %.3f GB of %.2f GB are free on %s.\n"
+                  "       A nuclear reaction needs %zu bytes of stack a thread, and the card reserves them for all of\n"
+                  "       its %lld threads. The run is refused, because Windows would back what is missing with\n"
+                  "       system memory and the run would crawl.\n",
+                  r.what, double(r.asked) / gb, double(f0) / gb, double(t0) / gb, r.card, want, threads);
+      if (static_cast<double>(f0) + tracks > double(r.asked) + 0.1 * gb) {
+        std::printf("       A SMALLER BATCH HELPS: %d events hold %.2f GB of tracks. With no batch of your own\n"
+                    "       (SetBatchSize(0), the default) the program leaves this memory itself.\n",
+                    batch_, tracks / gb);
+      } else {
+        std::printf("       A smaller batch does not help here: only more free memory on this card, or another\n"
+                    "       card. A beam that makes no nuclear reaction runs.\n");
+      }
+      std::printf("       docs/RISK.md V239, V258, V1127.\n");
+      std::exit(2);
+    }
     host::refuse_if_paging(r);
   }
   const cudaError_t e = cudaDeviceSetLimit(cudaLimitStackSize, want);
@@ -1164,12 +1184,19 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
               need = beside_the_batch(first_slots);
             }
             if (fits(1024)) {
-              batch_ = static_cast<int>(largest(fits));
+              batch_ = std::min(by_share, static_cast<int>(largest(fits)));
               std::printf("batch: %d events and not %d, because a nuclear reaction needs %.2f GB beside the tracks, "
                           "%.2f GB of it device stack (docs/RISK.md V1127)\n",
                           batch_, by_share, double(need) / 1073741824.0, double(StackRaiseBytes()) / 1073741824.0);
             } else {
+              // The largest batch that leaves room for all but the stack, so that a beam without reactions runs.
               first_slots = 128;
+              need = beside_the_batch(first_slots) - StackRaiseBytes();
+              if (!fits(batch_)) {
+                first_slots = kFewSlots;
+                need = beside_the_batch(first_slots) - StackRaiseBytes();
+                batch_ = std::min(by_share, static_cast<int>(largest(fits)));
+              }
               std::printf("batch: THIS CARD HAS NO ROOM FOR A NUCLEAR REACTION: %.2f GB are free and it needs %.2f GB, "
                           "%.2f GB of it device stack for all %d processors. A beam that makes none runs; one that "
                           "makes one is refused there. More free memory on this card, or another card, is the only "
