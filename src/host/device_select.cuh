@@ -19,6 +19,8 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "core/fatal.hh"
+
 namespace g4gpu::host {
 
 struct SelectedDevice {
@@ -81,13 +83,13 @@ inline const SelectedDevice& select_device() {
             std::fprintf(stderr, "  %d: %s, CC %d.%d\n", i, p.name, p.major, p.minor);
           }
         }
-        std::exit(2);
+        ::g4gpu::seats::leave(2);
       }
     }
     if (cudaSetDevice(pick) != cudaSuccess) {
       std::fprintf(stderr, "FATAL: cudaSetDevice(%d) failed: %s\n", pick,
                    cudaGetErrorString(cudaGetLastError()));
-      std::exit(2);
+      ::g4gpu::seats::leave(2);
     }
     d.index = pick;
     d.ok = (cudaGetDeviceProperties(&d.prop, pick) == cudaSuccess);

@@ -27,6 +27,8 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "core/fatal.hh"
+
 namespace g4gpu::host {
 
 /// What one allocation asks, against what the card has.
@@ -88,7 +90,7 @@ inline PagingVerdict refuse_if_paging(const PagingRequest& r) {
               "       failing. Lower the batch or SetInteractionSlots, or set\n"
               "       G4GPU_ALLOW_PAGING=1 to measure the paging deliberately.\n"
               "       docs/RISK.md V239, V258.\n");
-  std::exit(2);
+  ::g4gpu::seats::leave(2);
 }
 
 }  // namespace g4gpu::host

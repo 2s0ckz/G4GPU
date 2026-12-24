@@ -40,6 +40,7 @@
 #include <string>
 #include <vector>
 
+#include "core/fatal.hh"
 #include "data/atomic_masses.cuh"
 #include "data/nuclei_mass_ame12.hh"
 #include "host/g4data.cuh"
@@ -89,11 +90,11 @@ inline ElasticTableOwner<real_t> upload_elastic_tables(const std::vector<int>& z
   auto up = [&](const void* src, std::size_t n, void** out) {
     if (cudaMalloc(out, n) != cudaSuccess) {
       std::printf("\nFATAL: could not allocate %zu bytes for an elastic table\n", n);
-      std::exit(1);
+      ::g4gpu::seats::leave(1);
     }
     if (cudaMemcpy(*out, src, n, cudaMemcpyHostToDevice) != cudaSuccess) {
       std::printf("\nFATAL: could not upload %zu bytes of an elastic table\n", n);
-      std::exit(1);
+      ::g4gpu::seats::leave(1);
     }
     own.bytes += n;
   };
@@ -282,7 +283,7 @@ inline InelasticTableOwner<real_t> upload_inelastic_tables(bool verbose = true) 
                   "  A missing dataset is fatal here as everywhere (src/host/g4data.cuh),\n"
                   "  because a hadron with a partial cross section is a transport that is\n"
                   "  quietly wrong in one element.\n", rows[i].dir);
-      std::exit(1);
+      ::g4gpu::seats::leave(1);
     }
     own.view.particle[i] = detail::upload_pxs<real_t>(*t, ds, own);
     ++own.n_pxs;
@@ -300,7 +301,7 @@ inline InelasticTableOwner<real_t> upload_inelastic_tables(bool verbose = true) 
     if (cudaMalloc(&p, sizeof(*h)) != cudaSuccess
         || cudaMemcpy(p, h, sizeof(*h), cudaMemcpyHostToDevice) != cudaSuccess) {
       std::printf("\nFATAL: could not upload %zu bytes of G4BGGPionInelasticXS\n", sizeof(*h));
-      std::exit(1);
+      ::g4gpu::seats::leave(1);
     }
     own.allocs.push_back(p);
     own.bytes += sizeof(*h);
@@ -677,7 +678,7 @@ inline void build_emextra_host_tables(EmExtraHostTables<real_t>& h,
                   "  A missing dataset is fatal here as everywhere (src/host/g4data.cuh): a\n"
                   "  photon with a partial photo-nuclear cross section is quietly wrong in one\n"
                   "  element.\n");
-      std::exit(1);
+      ::g4gpu::seats::leave(1);
     }
     h.gamma_ok = true;
   } else if (verbose) {
@@ -822,7 +823,7 @@ inline EmExtraTableOwner<real_t> upload_emextra_tables(
                                      ray_e, ray_v)) {
       std::printf("\nFATAL: the Rayleigh data (G4EMLOW epics2017/rayl) could not be read from "
                   "'%s' for the general process's tables\n", rdir.c_str());
-      std::exit(1);
+      ::g4gpu::seats::leave(1);
     }
     ray_host.table_e = ray_e.data();
     ray_host.table_v = ray_v.data();
@@ -836,7 +837,7 @@ inline EmExtraTableOwner<real_t> upload_emextra_tables(
     if (cudaMalloc(&p, n) != cudaSuccess || cudaMemcpy(p, src, n, cudaMemcpyHostToDevice)
                                                  != cudaSuccess) {
       std::printf("\nFATAL: could not upload %zu bytes of a G4EmExtraPhysics table\n", n);
-      std::exit(1);
+      ::g4gpu::seats::leave(1);
     }
     own.allocs.push_back(p);
     own.bytes += n;

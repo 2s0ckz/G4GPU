@@ -33,6 +33,7 @@
 #include <cstdio>
 #include <string>
 
+#include "core/fatal.hh"
 #include "data/level_data.cuh"
 #include "host/g4data.cuh"
 #include "physics/hadronic/deexcitation/corrections.cuh"
@@ -83,11 +84,11 @@ inline LevelTableOwner upload_level_data(data::LevelTableStorage& storage, int z
     if (n == 0) { return; }
     if (cudaMalloc(out, n) != cudaSuccess) {
       std::printf("\nFATAL: could not allocate %zu bytes for the nuclear level table\n", n);
-      std::exit(1);
+      ::g4gpu::seats::leave(1);
     }
     if (cudaMemcpy(*out, src, n, cudaMemcpyHostToDevice) != cudaSuccess) {
       std::printf("\nFATAL: could not upload %zu bytes of the nuclear level table\n", n);
-      std::exit(1);
+      ::g4gpu::seats::leave(1);
     }
     own.bytes += n;
   };

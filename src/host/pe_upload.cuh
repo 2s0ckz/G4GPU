@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 #include <cstdlib>
+#include "core/fatal.hh"
 #include "data/brems_data.cuh"
 #include "data/photoelectric_data.cuh"
 #include "data/rayleigh_data.cuh"
@@ -34,12 +35,12 @@ namespace g4gpu::host {
               dir.empty() ? "(no G4EMLOW directory located)" : dir.c_str());
   std::printf("  If a file does not open, set G4LEDATA to a G4EMLOW 8.x directory, or\n"
               "  GEANT4_DATA_DIR to the share/Geant4/data folder that contains it.\n");
-  std::exit(2);
+  ::g4gpu::seats::leave(2);
 }
 
 [[noreturn]] inline void fatal_upload(const char* what) {
   std::printf("\nFATAL: could not upload %s tables to the device.\n", what);
-  std::exit(2);
+  ::g4gpu::seats::leave(2);
 }
 
 /// What the e+- energy-loss tables cost, reported like every other table's line.

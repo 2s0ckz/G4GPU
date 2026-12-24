@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <vector>
 
+#include "core/fatal.hh"
 #include "data/level_data.cuh"
 #include "host/device_select.cuh"
 #include "host/paging_guard.cuh"
@@ -62,7 +63,7 @@ inline FermiPoolOwner upload_fermi_pool(const data::LevelTable& host_levels,
     if (cudaMalloc(&p, n) != cudaSuccess
         || cudaMemcpy(p, src, n, cudaMemcpyHostToDevice) != cudaSuccess) {
       std::printf("\nFATAL: could not upload %zu bytes of the Fermi break-up pool\n", n);
-      std::exit(1);
+      ::g4gpu::seats::leave(1);
     }
     own.allocs.push_back(p);
     own.bytes += n;
@@ -112,7 +113,7 @@ namespace g4gpu::had {
 inline void interaction_pool_fatal(const char* what, std::size_t bytes, cudaError_t e) {
   std::printf("\nFATAL: the interaction pool could not %s (%zu bytes): %s\n", what, bytes,
               cudaGetErrorString(e));
-  std::exit(1);
+  ::g4gpu::seats::leave(1);
 }
 
 template <typename real_t>
@@ -190,7 +191,7 @@ InteractionPoolOwner<real_t> build_interaction_pool(int n_slots,
     std::printf("\nFATAL: FTFP's workspace pool (%d slots) could not be built. The "
                 "inelastic\n       process cannot run without it; see "
                 "ftf/ftf_entry.cuh.\n", n_ftf);
-    std::exit(1);
+    ::g4gpu::seats::leave(1);
   }
   own.ftf_owner = ftf;
   own.ftf_bytes = ftf->bytes;
