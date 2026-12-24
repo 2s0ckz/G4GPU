@@ -16,6 +16,10 @@ set G4NEUTRONHPDATA=%G4DATA%\G4NDL4.7
 rem Relative to this file, so a package developed in a git worktree regenerates ITS OWN oracle
 rem from ITS OWN dump program rather than D:\g4gpu's. See docs/HADRONIC_PLAN.md section 6.
 cd /d "%~dp0"
+rem `run.bat recorders [directory]`: only the block of that name below, into the directory (this one without it).
+set "REC=%~dp0."
+if /I "%~1"=="recorders" if not "%~2"=="" set "REC=%~f2"
+if /I "%~1"=="recorders" goto recorders
 "%~dp0..\dumpbuild\Release\g4dump.exe" || exit /b 1
 
 rem P21: G4GammaGeneralProcess, asked rather than read - ref\gammagp\gammagp.cc against the same
@@ -58,6 +62,7 @@ rem tests\test_msc.cu holds the port's table to it.
 call "%~dp0..\urban\build.bat" || exit /b 1
 call "%~dp0..\urban\run.bat" "%~dp0urban_transport.csv" || exit /b 1
 
+:recorders
 rem Whole calls of the hadronic models on given random numbers (docs/RISK.md V957, V960, V961, V963, V970), 15 minutes, most of it dump_ftfp, which repeats
 rem 10,000 calls with the beam's last digits moved:
 rem   bic_calls       bic_calls_cases.csv, bic_calls_products.csv                    tests\test_bic_calls.cu
@@ -69,9 +74,37 @@ rem The programs take the directory without a backslash at its end, hence the do
 call "%~dp0..\settings\build.bat" || exit /b 1
 setlocal
 for %%P in (bic_calls nn_collisions dump_bert dump_ftfp) do (
-  call "%~dp0..\settings\run.bat" "%G4BASE%" "%~dp0..\..\out\settingsbuild\Release\%%P.exe" "%~dp0." || exit /b 1
+  call "%~dp0..\settings\run.bat" "%G4BASE%" "%~dp0..\..\out\settingsbuild\Release\%%P.exe" "%REC%" || exit /b 1
 )
 endlocal
+
+rem The electromagnetic side the same way (P52, docs/RISK.md V1055 to V1071), 4 minutes. The third word is the program's switch.
+rem   settings       settings_11.1.1.txt, _repaired.txt      V1055  tests\test_settings.cu, tests\test_run_notices.cu
+rem   msc_steps      wentzel_steps.csv, _repaired.csv        V1056  tests\test_wentzel_steps.cu
+rem   loss_tables    loss_tables.csv, _repaired.csv          V1057  tests\test_loss_tables.cu
+rem                  hadron_losses.csv                       V1058  tests\test_run_notices.cu
+rem                  lambda_between.csv                      V1061  tests\test_lepton_lambda.cu, tests\test_hadron_lambda.cu
+rem   em_sampling    em_sampling.csv                         V1063  tests\test_em_sampling.cu
+rem   lepton_steps   lepton_steps.csv, _metals.csv           V1064, V1071  tests\test_lepton_steps.cu
+rem   gamma_steps    gamma_steps.csv, _metals.csv            V1064, V1071  tests\test_gamma_steps.cu
+rem   hadron_steps   hadron_steps_kept.csv, hadron_steps_metals.csv        V1066, V1071  tests\test_hadron_steps.cu
+rem   dump_em        em1110_scatter.csv and seven more       V1060  tests\test_wentzel_sampling.cu (P62's program)
+for %%P in ("settings settings_11.1.1.txt" "settings settings_11.1.1_repaired.txt repair" "msc_steps wentzel_steps.csv" "msc_steps wentzel_steps_repaired.csv repair" "loss_tables loss_tables.csv" "loss_tables loss_tables_repaired.csv repair" "loss_tables hadron_losses.csv share" "loss_tables lambda_between.csv lambda" "em_sampling em_sampling.csv" "lepton_steps lepton_steps.csv" "lepton_steps lepton_steps_metals.csv metals" "gamma_steps gamma_steps.csv" "gamma_steps gamma_steps_metals.csv metals" "hadron_steps hadron_steps_kept.csv" "hadron_steps hadron_steps_metals.csv metals" "dump_em .") do (
+  call :record %%~P || exit /b 1
+)
+
+rem g4tables\*.asc, the tables Geant4 writes itself, and had_xs_peaks.csv, the peaks of its hadronic cross sections (V351, V1040): example B1.
+rem tests\test_lepton_lambda.cu and tests\test_hadron_lambda.cu.
+call "%~dp0..\b1mat\build.bat" || exit /b 1
+setlocal
+set G4FORCE_RUN_MANAGER_TYPE=Serial
+if not exist "%REC%\g4tables" mkdir "%REC%\g4tables"
+pushd "%REC%"
+call "%~dp0..\b1mat\run.bat" "%~dp0..\b1mat\store_lambda_tables.mac" > "%REC%\g4tables\run.log" || exit /b 1
+findstr /b "had_peaks," "%REC%\g4tables\run.log" > "%REC%\had_xs_peaks.csv" || exit /b 1
+popd
+endlocal
+if /I "%~1"=="recorders" exit /b 0
 
 rem `run.bat tables` stops here: every table dump above, none of the transport run below. The
 rem tables take minutes; the proton depth-dose run below takes much longer, builds under
@@ -113,3 +146,12 @@ rem uses - and the transverse half-width is 400 mm, which is 4.3 Moliere radii a
 rem 95% containment radius of 2 R_M with room. Both numbers are arguments and both are on the
 rem CSV's header line, so a curve can never be read against the wrong phantom.
 call "%~dp0..\proton\run.bat" 100000 1000 "%~dp0electron_depth.csv" 0.7 20 e- 4000 400 || exit /b 1
+exit /b 0
+
+:record
+rem <program> <file> [switch]. ref\settings\run.bat clears every G4 variable, so in a scope of its own.
+setlocal
+call "%~dp0..\settings\run.bat" "%G4BASE%" "%~dp0..\..\out\settingsbuild\Release\%1.exe" "%REC%\%2" %3 > nul || exit /b 1
+if "%2"=="." exit /b 0
+if not exist "%REC%\%2" exit /b 1
+exit /b 0

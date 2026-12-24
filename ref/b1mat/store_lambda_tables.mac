@@ -6,7 +6,10 @@
 #   ref\b1mat\run.bat <absolute path of this file>    (from the directory to hold g4tables\)
 #   tests\test_lepton_lambda.exe g4tables     (or move g4tables\ to ref\oracle\g4tables\, the test's
 #                                              default and what build_all's host-test list runs; gitignored)
+# ref/oracle/run.bat does all this. tests/test_hadron_lambda.cu reads the tables as well.
 /run/initialize
 /run/particle/setStoredInAscii 1
 /run/beamOn 1
 /run/particle/storePhysicsTable g4tables
+# The peaks of the hadronic cross sections, ref/oracle/had_xs_peaks.csv (V1040)
+/B1/had/peaks
