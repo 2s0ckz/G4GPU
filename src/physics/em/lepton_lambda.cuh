@@ -72,9 +72,14 @@
 #include "data/brems_data.cuh"
 #include "data/g4spline.hh"
 #include "data/materials.cuh"
+#include "data/rayleigh_data.cuh"
 #include "physics/em/annihilation.cuh"
+#include "physics/em/coulomb_scattering.cuh"
 #include "physics/em/electron_processes.cuh"
+#include "physics/em/em_element_selector.cuh"
 #include "physics/em/em_lambda_table.cuh"
+#include "physics/em/gamma_processes.cuh"
+#include "physics/em/pair_production.cuh"
 
 namespace g4gpu::em {
 
@@ -143,6 +148,13 @@ struct LeptonLambdaTables {
   real_t ioni_epeak[2][data::kMaxMaterials];  ///< `theEnergyOfCrossSectionMax`, DBL_MAX: none
   real_t brem_epeak[2][data::kMaxMaterials];  ///< the same, when eBrem fell back to one peak
   LepTwoPeaks<real_t> brem_peaks[2][data::kMaxMaterials];
+  /// eBrem's element selectors: [particle][G4SeltzerBergerModel, G4eBremsstrahlungRelModel][material].
+  EmElementSelector<real_t> brem_elm[2][2][data::kMaxMaterials];
+  /// The photon's: G4PairProductionRelModel and G4LivermoreRayleighModel. And G4eCoulombScatteringModel of
+  /// e- [0] and e+ [1], from 100 MeV. `n` = 0 where the builder was not given what they need.
+  EmElementSelector<real_t> conv_elm[data::kMaxMaterials];
+  EmElementSelector<real_t> rayl_elm[data::kMaxMaterials];
+  EmElementSelector<real_t> coul_elm[2][data::kMaxMaterials];
 
   /// `GetLambdaForScaledEnergy`: the vector's value (`fFactor` is 1 without biasing; the mass
   /// ratio of an e+- is 1, so the scaled energy is the kinetic energy).
@@ -177,6 +189,12 @@ struct LeptonLambdaTables {
   __host__ __device__ real_t brem_majorant(int mat, bool pos, real_t e, real_t loge) const {
     const int p = pos ? 1 : 0;
     return majorant(brem[p][mat], brem_type[p], brem_epeak[p][mat], brem_peaks[p][mat], e, loge);
+  }
+  /// `SelectTargetAtom` of the brems model that answers at @p e: the element's index in the material.
+  /// Geant4 draws no uniform for a one-element material; the selector returns 0 for any.
+  __host__ __device__ int brem_element(int mat, bool pos, real_t e, real_t x) const {
+    const int model = (e > data::kSeltzerBergerLimit<real_t>()) ? 1 : 0;
+    return brem_elm[pos ? 1 : 0][model][mat].select(e, log(e), x);
   }
   /// `lx` of the rejection: the table at the POST-step energy.
   __host__ __device__ real_t ioni_post(int mat, bool pos, real_t e) const {
@@ -392,6 +410,69 @@ __host__ inline bool build_lepton_lambda_tables(const data::Material<real_t>* ma
       out.brem_type[p] = find_cross_section_max<real_t>(out.brem[p], n, out.brem_epeak[p])
                              ? LepXsType::kOnePeak
                              : LepXsType::kIncreasing;
+    }
+  }
+  return true;
+}
+
+/// The element selectors of eBrem's two models, of the photon's two that have one and of the leptons'
+/// CoulombScat (docs/RISK.md V1050, V1051). Apart from the lambda tables because the hybrid fills those from
+/// the running Geant4 and must call this as well: without it eBrem falls back on Z^2 and the others on the
+/// cross sections at the energy. G4LivermorePhotoElectricModel asks the MATERIAL and not the couple, so it
+/// has no selector and `step_gamma` weighs its elements at the energy, as Geant4 does; Compton takes none.
+template <typename real_t>
+__host__ inline bool build_lepton_element_selectors(const data::Material<real_t>* mats, int n,
+                                                    const data::SBTableSet<real_t>& sb,
+                                                    const data::RayleighTable<real_t>& ray, real_t range_cut,
+                                                    LeptonLambdaTables<real_t>& out) {
+  const auto zi = [](const data::Material<real_t>& m, int i) { return static_cast<int>(m.z[i] + real_t(0.5)); };
+  const double two_me = 2.0 * units::electron_mass_c2<double>();
+  for (int m = 0; m < n; ++m) {
+    const data::Material<real_t>& mat = mats[m];
+    const real_t lpm = mat.radiation_length * lpm_constant<real_t>();
+    bool ok = build_element_selector<real_t>(
+        mat, two_me, kEmParamMaxKinEnergy, 0.0,
+        [&](int i, double e) {
+          return static_cast<double>(pair_xs_per_atom_rel<real_t>(static_cast<real_t>(e), mat.z[i], lpm));
+        },
+        out.conv_elm[m]);
+    ok = ok && build_element_selector<real_t>(
+        mat, kEmParamMinKinEnergy, kEmParamMaxKinEnergy, 0.0,
+        [&](int i, double e) {
+          return static_cast<double>(data::rayleigh_xs_per_atom<real_t>(ray, zi(mat, i), static_cast<real_t>(e)));
+        },
+        out.rayl_elm[m]);
+    for (int p = 0; ok && p < 2; ++p) {
+      ok = build_coulomb_selector<real_t>(mat, p == 0 ? ParticleType::kElectron : ParticleType::kPositron,
+                                          static_cast<double>(kMscEnergyLimit<real_t>()), range_cut,
+                                          out.coul_elm[p][m]);
+    }
+    if (!ok) { return false; }
+    for (int p = 0; p < 2; ++p) {
+      const bool pos = (p == 1);
+      // Each model's selectors over its own range; MinPrimaryEnergy is the gamma cut for both, and the
+      // factor that joins the two at 1 GeV is the same for every element.
+      const double gcut = static_cast<double>(mat.cut_gamma);
+      const double split = data::kSeltzerBergerLimit<double>();
+      const auto sb_xs = [&](int i, double e) {
+        const int z = static_cast<int>(mat.z[i] + real_t(0.5));
+        const int zi = sb.z_to_index[z];
+        if (zi < 0 || !(gcut < e)) { return 0.0; }
+        const real_t t = static_cast<real_t>(e), total = t + units::electron_mass_c2<real_t>();
+        const real_t dc = data::migdal_constant<real_t>() * mat.electron_density * total * total;
+        return static_cast<double>(real_t(z) * real_t(z)
+                                   * data::sb_xsection(sb.elements[zi], t, mat.cut_gamma, dc, pos));
+      };
+      const auto rel_xs = [&](int i, double e) {
+        const real_t t = static_cast<real_t>(e);
+        return static_cast<double>(
+            rel_brem_xs_per_atom(mat, static_cast<int>(mat.z[i] + real_t(0.5)), t, mat.cut_gamma, t));
+      };
+      if (!build_element_selector<real_t>(mat, 1e-3, split, gcut, sb_xs, out.brem_elm[p][0][m])
+          || !build_element_selector<real_t>(mat, split, kEmParamMaxKinEnergy, gcut, rel_xs,
+                                             out.brem_elm[p][1][m])) {
+        return false;
+      }
     }
   }
   return true;

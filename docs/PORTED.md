@@ -32,7 +32,7 @@ table below is marked with whether the class is in QBBC's chain at all.
 | Geant4 class | QBBC | | Where |
 |---|:--:|:--:|---|
 | G4KleinNishinaCompton | y | **T** | `em/gamma_processes.cuh`, `em/klein_nishina.cuh` |
-| G4PairProductionRelModel | y | **V** | `em/pair_production.cuh`. 33,600 pairs on Geant4's own uniforms, energies and directions to 2e-16, LPM included (`test_pair_tape`, V1048) |
+| G4PairProductionRelModel | y | **T** | `em/pair_production.cuh`. 33,600 pairs on Geant4's own uniforms, energies and directions to 2e-16, LPM included (`test_pair_tape`, V1048) |
 | G4MollerBhabhaModel | y | **T** | `em/electron_processes.cuh` |
 | G4SeltzerBergerModel | y | **T** | `em/electron_processes.cuh`, `data/brems_data.cuh` |
 | G4eBremsstrahlungRelModel | y | **T** | `em/brems_rel.cuh`. **Dispatched since P14c, and it was ported and unreachable before that.** `G4eBremsstrahlung::InitialiseEnergyLossProcess` splits at `min(SB high, 1 GeV)` and `G4RegionModels::SelectIndex` tests `e <= lowKineticEnergy[idx]`, so 1 GeV itself belongs to Seltzer-Berger and the split is a strict `>` everywhere in this port - the discrete cross section, the final-state sampling and the restricted radiative dE/dx of the e+- energy-loss table. What was missing beside the dispatch is that **the tabulated quantity is not the model**: `G4EmModelManager::FillDEDXVector`/`FillLambdaVector` fix `del = (xs_below/xs_above - 1)*elow` once per material from the ratio of the two models AT the boundary and carry `1 + del/E` above it (`em::model_boundary_del`). It is worth 2.0% of a 1 GeV electron's bremsstrahlung rate in water, 0.21% at 10 GeV, and exactly nothing at or below 1 GeV |
@@ -136,7 +136,8 @@ transport.
 
 Not ported: `G4VAtomicDeexcitation`, `G4EmBiasingManager`, `G4EmSaturation`, `G4ElectronIonPair`,
 `G4NIELCalculator`, `G4TransportationWithMsc`, `G4EmConfigurator`, `G4EmMultiModel`,
-`G4EmElementSelector` (the port sums over elements directly), all messengers.
+all messengers. `G4EmElementSelector` is `em/em_element_selector.cuh`, one per model that has one in Geant4
+(docs/RISK.md V1050, V1051).
 
 ### 1.7 polarisation/ (24), adjoint/ (24), pii/ (10), dna/ (212)
 
@@ -2194,9 +2195,9 @@ Gauss-Legendre, `ComputeRelDXSectionPerAtom` with LPM above 100 GeV, `gXSecFacto
 Z^(1/3) from `G4Pow::Z13`). Conversion's lambda vector and the general process's zone-3 tables
 are built from it, and `tests/test_gamma_general_tables.cu` holds them to the running Geant4's
 stored tables to 6e-16 at every node to 100 TeV, where the parameterisation was off by up to a
-factor 2.28 (docs/RISK.md V246). What stays: `step_gamma`'s per-element target choice still
-weighs elements by `pair_xs_per_atom`, and the models' path (`G4GPU_GAMMA_GENERAL_TABLES=0`)
-keeps the parameterised total.
+factor 2.28 (docs/RISK.md V246). `step_gamma`'s choice of the element
+is the model's own table since V1051; the models' path (`G4GPU_GAMMA_GENERAL_TABLES=0`) keeps the
+parameterised total.
 
 **And the sampler's LPM functions are the bremsstrahlung model's.** The final state above
 100 GeV calls `pair_lpm_functions`, which takes `lpm_gs_phis` - `G4eBremsstrahlungRelModel`'s

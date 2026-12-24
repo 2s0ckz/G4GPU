@@ -47,9 +47,11 @@ struct CountingEmitter {
   unsigned int child_count = 0u;
   int last_secondary = -1;
   double sum = 0;
+  double last_ekin = 0;
   __host__ __device__ int push(ParticleType, const Vec3<real_t>& d, real_t e, int,
                                unsigned short = 0) {
     ++child_count;
+    last_ekin = double(e);
     sum += double(e) * (1.0 + double(d.x));
     return 0;
   }
@@ -142,9 +144,19 @@ void count_leptons(const data::Material<real_t>* mats) {
   auto urban = std::make_unique<em::UrbanTable<real_t>>();
   auto wv = std::make_unique<em::WentzelLeptonTable<real_t>>();
   auto lt = std::make_unique<em::LeptonLambdaTables<real_t>>();
+  static data::RayleighTable<real_t> ray{};
+  std::vector<real_t> ray_e, ray_v;
   if (!data::load_sb_tables<real_t>(host::default_sb_dir(), zs, nz, sb)
-      || !em::build_lepton_lambda_tables<real_t>(mats, data::kNumMaterials, sb, *lt)) {
+      || !em::build_lepton_lambda_tables<real_t>(mats, data::kNumMaterials, sb, *lt)
+      || !data::load_rayleigh<real_t>(host::default_rayl_dir(), zs, nz, ray, ray_e, ray_v)) {
     std::printf("  FAIL: the e+- tables\n");
+    ++g_fails;
+    return;
+  }
+  ray.table_e = ray_e.data();
+  ray.table_v = ray_v.data();
+  if (!em::build_lepton_element_selectors<real_t>(mats, data::kNumMaterials, sb, ray, real_t(0.7), *lt)) {
+    std::printf("  FAIL: the e+- element selectors\n");
     ++g_fails;
     return;
   }
@@ -205,6 +217,57 @@ void count_leptons(const data::Material<real_t>* mats) {
       }
     }
     for (int c = 0; c < 3; ++c) { report_count(w.name, pn[c], got[c], cand[c], want[c]); }
+  }
+  // step_lepton takes the element from the selector (V1050). With the table saying "always hydrogen" and
+  // then "always oxygen", the photons must be of the two mean energies the cross sections of the two give.
+  real_t kbar[2] = {}, expect[2] = {};
+  double se[2] = {};
+  const data::Material<real_t>& water = mats[data::kWater];
+  const real_t e0 = 20;
+  for (int o = 0; o < 2; ++o) {
+    auto& sel = lt->brem_elm[0][0][data::kWater];
+    for (real_t& s : sel.share[0]) { s = (o == 0) ? real_t(1) : real_t(-1); }
+    geom::Volume<real_t> vol[1] = {{{geom::SolidType::kBox, {1e6, 1e6, 1e6}},
+                                    geom::make_translation<real_t>({0, 0, 0}), 0, data::kWater, 0}};
+    Scene<real_t> scene{};
+    scene.geometry = geom::Geometry<real_t>{vol, 1, 0};
+    scene.materials = mats;
+    scene.range_table = &rt;
+    scene.brems = &bt;
+    scene.sb = &sb;
+    scene.msc = urban.get();
+    scene.wv_lepton = wv.get();
+    scene.lepton_lambda = lt.get();
+    scene.range_cut = real_t(0.7);
+    const Beam b{ParticleType::kElectron, "e-", e0, 0};
+    double n = 0, sum = 0, sum2 = 0, at = 0;
+    for (int i = 0; i < 400000; ++i) {
+      TrackState<real_t> p = new_track(b, i);
+      StepReport<real_t> r;
+      CountingEmitter em_;
+      real_t d = 0;
+      Philox<real_t> g(0x52F00000u + static_cast<unsigned int>(i) * 7919u, 0u, 0xB19Du);
+      step_lepton(scene, p, false, g, em_, d, r);
+      if (r.process != ProcessId::fBremsstrahlung || em_.child_count == 0) { continue; }
+      n += 1;
+      at += p.ekin + em_.last_ekin;  // the energy the photon was drawn at
+      sum += em_.last_ekin;
+      sum2 += em_.last_ekin * em_.last_ekin;
+    }
+    kbar[o] = sum / n;
+    se[o] = std::sqrt((sum2 / n - kbar[o] * kbar[o]) / n);
+    const real_t e = at / n, etot = e + units::electron_mass_c2<real_t>();
+    const real_t dc = data::migdal_constant<real_t>() * water.electron_density * etot * etot;
+    const auto& el = sb.elements[sb.z_to_index[o == 0 ? 1 : 8]];
+    expect[o] = (data::sb_brem_loss(el, e, e, dc, false) - data::sb_brem_loss(el, e, water.cut_gamma, dc, false))
+                / data::sb_xsection(el, e, water.cut_gamma, dc, false);
+  }
+  for (int o = 0; o < 2; ++o) {
+    const double z = (kbar[o] - expect[o]) / se[o];
+    const bool ok = std::fabs(z) < 4.5;
+    if (!ok) { ++g_fails; }
+    std::printf("  %s e- 20 in water, every photon from %s: mean %.4f MeV, the cross sections say %.4f, %+.2f sigma\n",
+                ok ? "pass" : "FAIL", o == 0 ? "hydrogen" : "oxygen", kbar[o], expect[o], z);
   }
 }
 

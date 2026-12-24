@@ -82,7 +82,17 @@ __host__ __device__ __noinline__ void coulomb_apply(const Scene<real_t>& s, Trac
   // Geant4's own test, including its direction at equality.
   if (xs_at_step_start * rng.uniform() >= xs_now) { return; }
 
-  const auto r = em::coulomb_fire(mm, type, p.ekin, p.dir, cut, rng);
+  // The element from the model's selector (V1051), where the run has the tables.
+  const bool lep = (type == ParticleType::kElectron || type == ParticleType::kPositron);
+  const int row = lep ? 0 : em::hadron_coul_row(type);
+  const em::EmElementSelector<real_t>* sel = nullptr;
+  if (lep && s.lepton_lambda != nullptr) {
+    sel = &s.lepton_lambda->coul_elm[type == ParticleType::kPositron ? 1 : 0][mat];
+  } else if (!lep && row >= 0 && s.hadron_lambda != nullptr) {
+    sel = &s.hadron_lambda->coul_elm[row][mat];
+  }
+  if (sel != nullptr && sel->n == 0) { sel = nullptr; }
+  const auto r = em::coulomb_fire(mm, type, p.ekin, p.dir, cut, rng, sel);
   if (!r.fired) { return; }
 
   p.dir = r.dir;
@@ -105,6 +115,30 @@ __host__ __device__ __noinline__ void coulomb_apply(const Scene<real_t>& s, Trac
     // secondary.
     em.push_nucleus(r.ion_z, r.ion_a, r.ion_dir, r.ion_ekin, p.event);
   }
+}
+
+/// Z of the atom a photon converts on or scatters coherently from: `SelectTargetAtom` of
+/// G4PairProductionRelModel, `SelectRandomAtom` of G4LivermoreRayleighModel, both of them the model's
+/// G4EmElementSelector (docs/RISK.md V1051). Without the tables (`G4GPU_EM_INTEGRAL=0`) the cross sections at the
+/// energy, whose sum @p xs_sum is. `__noinline__` to keep the photon kernel's registers out of it (V210).
+template <typename real_t>
+__host__ __device__ __noinline__ int gamma_element(const Scene<real_t>& s, int mat, real_t e, bool pair,
+                                                   real_t xs_sum, real_t u) {
+  const data::Material<real_t>& m = s.materials[mat];
+  int ie = 0;
+  const em::LeptonLambdaTables<real_t>* const t = s.lepton_lambda;
+  if (t != nullptr && t->conv_elm[mat].n > 0) {
+    ie = (pair ? t->conv_elm[mat] : t->rayl_elm[mat]).select(e, log(e), u);
+  } else {
+    real_t acc = real_t(0);
+    for (ie = 0; ie < m.n_elements - 1; ++ie) {
+      acc += m.n_atoms[ie]
+             * (pair ? em::pair_xs_per_atom(e, m.z[ie])
+                     : data::rayleigh_xs_per_atom(*s.rayleigh, static_cast<int>(m.z[ie] + real_t(0.5)), e));
+      if (acc >= u * xs_sum) { break; }
+    }
+  }
+  return static_cast<int>(m.z[ie] + real_t(0.5));
 }
 
 /// THE ION'S URBAN MSC IS LIVE. It was written and oracled by P14b and then held off for a
@@ -562,24 +596,15 @@ __device__ inline bool step_gamma(const Scene<real_t>& s, TrackState<real_t>& p,
   if (proc == em::GammaProcess::kRayleigh && s.rayleigh != nullptr) {
     rep.process = ProcessId::fRayleigh;
     // Coherent: the photon is redirected, no energy transferred, nothing deposited.
-    // The scattering element is chosen by Rayleigh cross section, as SelectRandomAtom does.
-    const data::Material<real_t>& mm = s.materials[mat];
-    const real_t target = rng.uniform() * xs.rayleigh;
-    real_t acc = real_t(0);
-    int z = static_cast<int>(mm.z[0] + real_t(0.5));
-    for (int i = 0; i < mm.n_elements; ++i) {
-      z = static_cast<int>(mm.z[i] + real_t(0.5));
-      acc += mm.n_atoms[i] * data::rayleigh_xs_per_atom(*s.rayleigh, z, p.ekin);
-      if (acc >= target) { break; }
-    }
+    const int z = gamma_element(s, mat, p.ekin, false, xs.rayleigh, rng.uniform());
     p.dir = data::sample_rayleigh_direction(z, p.ekin, p.dir, rng);
     return true;
   }
 
   if (proc == em::GammaProcess::kPhotoelectric && s.photoelectric != nullptr) {
     rep.process = ProcessId::fPhotoelectric;
-    // Pick the absorbing element weighted by its photoelectric cross section, as
-    // G4VEmModel::SelectRandomAtom does.
+    // Weighted by the photoelectric cross sections at the energy: G4LivermorePhotoElectricModel asks the
+    // material and not the couple, so it is the one model here without a selector.
     const data::Material<real_t>& mm = s.materials[mat];
     const real_t target = rng.uniform() * xs.photoelectric;
     real_t acc = real_t(0);
@@ -597,18 +622,9 @@ __device__ inline bool step_gamma(const Scene<real_t>& s, TrackState<real_t>& p,
     return false;  // photon absorbed
   }
 
-  // Target atom chosen by pair cross section, as SelectTargetAtom does.
   {
     rep.process = ProcessId::fGammaConversion;
-    const data::Material<real_t>& mmp = s.materials[mat];
-    const real_t tgt = rng.uniform() * xs.pair;
-    real_t accp = real_t(0);
-    int zp = static_cast<int>(mmp.z[0] + real_t(0.5));
-    for (int i = 0; i < mmp.n_elements; ++i) {
-      zp = static_cast<int>(mmp.z[i] + real_t(0.5));
-      accp += mmp.n_atoms[i] * em::pair_xs_per_atom(p.ekin, mmp.z[i]);
-      if (accp >= tgt) { break; }
-    }
+    const int zp = gamma_element(s, mat, p.ekin, true, xs.pair, rng.uniform());
     const auto pr = em::sample_pair_production<real_t>(p.ekin, p.dir, zp, rng,
                                                       s.materials[mat].radiation_length);
     if (!pr.ok) {
@@ -1318,17 +1334,22 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
 
     if (do_brem && p.ekin > real_t(0) && s.sb != nullptr) {
       const data::Material<real_t>& mm = s.materials[mat];
-      // Element choice weighted by Z^2 * n, the scaling of the brems cross section.
-      real_t tot = real_t(0);
-      for (int i = 0; i < mm.n_elements; ++i) { tot += mm.z[i] * mm.z[i] * mm.n_atoms[i]; }
-      const real_t target = rng.uniform() * tot;
-      real_t acc = real_t(0);
-      int z = static_cast<int>(mm.z[0] + real_t(0.5));
-      for (int i = 0; i < mm.n_elements; ++i) {
-        z = static_cast<int>(mm.z[i] + real_t(0.5));
-        acc += mm.z[i] * mm.z[i] * mm.n_atoms[i];
-        if (acc >= target) { break; }
+      // The element comes from the model's G4EmElementSelector (V1050). Z^2 * n, which stood here, gave
+      // hydrogen 3% of water's photons where Geant4 gives it 7, and its photons are the softest. It is
+      // left for a run without the selectors: G4GPU_EM_INTEGRAL=0.
+      const real_t u_elm = rng.uniform();
+      int ie = 0;
+      if (llt != nullptr && llt->brem_elm[0][0][mat].n > 0) {
+        ie = llt->brem_element(mat, is_positron, p.ekin, u_elm);
+      } else {
+        real_t tot = real_t(0), acc = real_t(0);
+        for (int i = 0; i < mm.n_elements; ++i) { tot += mm.z[i] * mm.z[i] * mm.n_atoms[i]; }
+        for (ie = 0; ie < mm.n_elements - 1; ++ie) {
+          acc += mm.z[ie] * mm.z[ie] * mm.n_atoms[ie];
+          if (acc >= u_elm * tot) { break; }
+        }
       }
+      const int z = static_cast<int>(mm.z[ie] + real_t(0.5));
       const int zi = s.sb->z_to_index[z];
       // Above 1 GeV G4eBremsstrahlung samples from G4eBremsstrahlungRelModel instead of the
       // Seltzer-Berger tables, which is also where those tables run out of data.
@@ -2333,8 +2354,8 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     }
 
     // ---- P46: `muBrems` / `muPairProd` PostStepDoIt on the post-step state, as the delta ray
-    // above: the element by the partial cross sections at this energy (one uniform where the
-    // material has more than one element, as G4EmElementSelector draws), then the model's
+    // above: the element from the model's G4EmElementSelector (one uniform where the
+    // material has more than one element), then the model's
     // SampleSecondaries. Every secondary is pushed - G4VEnergyLossProcess applies no cut to them
     // (ApplyCuts is false), and a pair's electron or positron may be below the cut - in
     // Geant4's push order, the brem's photon, the pair's electron then positron.
@@ -2346,7 +2367,8 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
                                    rng))) {
       const em::MuRadFinalState<real_t> fs = em::mu_radiative_sample<real_t>(
           s.hadron_range->mu_pair, mm, emits_mu_pair, p.ekin, pd.mass, mm.cut_gamma,
-          mm.cut_positron, p.dir, rng);
+          mm.cut_positron, p.dir, rng,
+          (hlt == nullptr) ? nullptr : emits_mu_pair ? &hlt->mu_pair_elm[mat] : &hlt->mu_brem_elm[mat]);
       if (fs.n > 0) {
         em.pos = p.pos;
         em.volume = p.volume;

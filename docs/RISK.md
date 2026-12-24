@@ -22266,7 +22266,7 @@ run-to-run spread (V352).
 - Geant4's cache of `preStepLambda`/`mfpKinEnergy` across steps is not carried (V351: the same
   distribution wherever Geant4's own scheme is exact).
 - eBrem's element is chosen by Z^2*n in `step_lepton` (not G4's SelectRandomAtom on the element cross
-  sections) - seen while reading, not touched, not measured.
+  sections) - seen while reading, not touched, not measured. Closed by V1050.
 - A secondary born on a surface is not relocated by its direction as `SetInitialStep` does; it
   crosses on a first step of 1e-7 mm (`kPushDistance`), the same dose.
 - The bone neutron rows (+1.07% at 10 MeV, +6.1 sigma) and the 10 GeV muons (-0.5%) are other
@@ -22961,6 +22961,10 @@ the triton in water must repeat -1.19% within 0.3. Speed: mu- 1 GeV in bone was 
 muPairProd's cross section integrated every step (P46) and 480,533 before P46; the table replaces the
 integral, so between the two and nearer the second.
 
+The 44 muon rows of the sweep will be rerun, 8M events each on new seeds, against the stored Geant4 rows.
+Predicted, before any dose of the new build was seen: mu- and mu+ at 100 MeV in bone lower by 0.28 and at
+300 MeV in lead by 0.15 (Geant4's switch); the other 40 where they are, within 0.1.
+
 ### V1043: the port's dE/dx tables did not join the two ionisation models at their boundary and Geant4's do - one factor, `1 + del/e`, and the first node above every hand-over was up to several per cent off; it is also the "undiagnosed charge-odd anomaly in air" (P52)
 
 `G4EmModelManager::FillDEDXVector` walks the grid and, at each hand-over from one model to the next at
@@ -23601,3 +23605,132 @@ product counts; without the fix it gets two products where Geant4 has none.
 a collision gives nothing (G4NucleiModel.cc:935; `cascade_model.cuh`, `ep_out.n == 0`), and G4ChipsElasticModel falls back
 to the Gheisha formula at zero (:89; `elastic_wiring.cuh`). Both are in the port. FTFP asks no cross section twice; its
 quasi-elastic channel, which does, is not in QBBC. None is open.
+
+### V1050: bremsstrahlung in a compound took its element by Z^2, where Geant4 asks G4EmElementSelector - hydrogen got 3% of water's photons instead of 7 to 8, and the mean photon was 1.2% too hard (P52)
+
+`step_lepton` weighed the elements by Z^2 n. P44 had put it on its list as "not touched, not measured". The
+cross section per atom is not proportional to Z^2: the scatter on the atom's own electrons goes as Z, half of
+hydrogen's. Hydrogen's photons are the softest, so the photons were too hard; their number, which comes from the
+lambda table, was right. The port's own cross sections say, share of hydrogen by Z^2 and by cross section:
+
+| e- | water, share | mean photon | bone, share | mean photon |
+|--:|--:|--:|--:|--:|
+| 1 MeV | 3.0, 5.9% | +0.7% | 1.4, 2.7% | +0.6% |
+| 6 MeV | 3.0, 7.3% | +1.2% | 1.4, 3.5% | +1.0% |
+| 20 MeV | 3.0, 7.7% | +1.3% | 1.4, 3.8% | +1.1% |
+| 100 MeV | 3.0, 7.9% | +1.2% | 1.4, 3.9% | +1.0% |
+| 900 MeV | 3.0, 7.0% | +0.4% | 1.4, 3.4% | +0.3% |
+
+What is transcribed is Geant4's table and not the shares at the energy. A selector (`G4EmElementSelector`,
+`em/em_element_selector.cuh`) holds cumulative shares at the nodes of a log grid, linear in the energy between
+them. The grid has `lrint(7 ln(emax/emin)/(6 ln 10))` bins: seven in six decades. Each model has its own per
+couple, G4SeltzerBergerModel to 1 GeV and G4eBremsstrahlungRelModel above, for e- and e+ apart.
+
+`test_element_selector`: at 41 energies a model the uniform at which `SelectTargetAtom` of QBBC's own models
+passes to the next element, 2,624 thresholds, to 2.5e-11. Z^2 is off by up to 0.078. `test_mfp_energy` forces
+the table to hydrogen and then to oxygen and finds the two mean photon energies through `step_lepton`.
+Broken: twice the bins, the first node left at zero, e+ with the e- cross section - the first test fails each
+time; the table not read by `step_lepton` - the second, by 49 sigma.
+
+Z^2 remains under `G4GPU_EM_INTEGRAL=0`, which has no tables.
+
+**Predicted before any run with the fix.** B1's showers on the host with the port's own steppers, electromagnetic
+only: each event twice with the same seeds, once by Z^2 and once with the change of the shares enlarged L times;
+the dose difference divided by L. The program's Z^2 doses are the GPU's to -0.14 +- 0.11% (e- and e+ 100 MeV in
+water). L = 5 and 15 agree (e+ 100 MeV: +0.187 +- 0.005, +0.191 +- 0.003%), so the change is linear.
+
+| beam, Shape2 | L | dose change by the fix | sweep, port against Geant4 before it |
+|---|--:|--:|--:|
+| gamma 6 MeV, water | 15 | +0.011 +- 0.001% | 0.1 to 0.25% low |
+| gamma 6 MeV, bone | 4 | +0.009 +- 0.001% | |
+| gamma 100 MeV, water | 15 | +0.091 +- 0.002% | +0.06% (+0.4 sigma) |
+| gamma 1 GeV, water | 15 | -0.039 +- 0.002% | +0.17% (+1.1) |
+| e- 100 MeV, water | 15 | +0.208 +- 0.003% | -0.05% (-0.5) |
+| e- 100 MeV, bone | 4 | +0.274 +- 0.006% | -0.02% (-0.2) |
+| e+ 100 MeV, water | 15 | +0.191 +- 0.003% | |
+| e- 1 GeV, water | 15 | -0.075 +- 0.001% | +0.37% (+2.9) |
+
+So 6 MeV photons gain ten times too little to explain that they are low, and at 1 GeV a fifth of the electron's
+difference goes. P49's block (this same geometry, nuclear reactions off, port / Geant4 before the fix) should
+become: e- 100 MeV 0.9989 -> 1.0010 +- 0.0006, e+ 100 MeV 0.9973 -> 0.9992 +- 0.0007, e- 1 GeV 1.0009 -> 1.0001
++- 0.0008. The fix does not treat e+ and e- differently.
+
+### V1051: every place where the port picks an element or an isotope, against Geant4 - six more G4EmElementSelector tables were missing, none of them worth a dose; conversion on hydrogen above 80 GeV was up to five times too frequent (P52)
+
+G4EmElementSelector is so coarse that its shares are not the cross sections at the energy: 14 bins from 0.1 keV
+to 100 TeV for Rayleigh, linear between them. The port weighed the elements at the energy for every model.
+Hydrogen's share in percent, port before / Geant4:
+
+| process | port did | Geant4 does | water | bone |
+|---|---|---|---|---|
+| eBrem e-, e+ | Z^2 | table | 3.0/7.3 at 6 MeV (V1050) | 1.4/3.5 |
+| conversion | cross section at the energy | table | 6 MeV 3.9/4.0; 100 MeV 5.4/5.3; 10 GeV 6.7/6.6; 1 TeV 10/6.2; 100 TeV 34/6.2 | 1.8/1.9; 2.6/2.5; 3.2/3.2; 100 TeV 21/3.0 |
+| Rayleigh | the same | table | 24 keV 0.78/1.03; 7 MeV 0.55/0.55 | 0.28/0.42; 0.18/0.18 |
+| photoelectric | the same | the same: the model asks the material, not the couple | equal | equal |
+| Compton | none | none | - | - |
+| CoulombScat e-, e+, mu, pi, K | the same | table | 3.0/3.0 | 1.4/1.4 |
+| CoulombScat p | the same | table | 13 MeV 1.9/0.5; 89 MeV 2.9/2.8 | 13 MeV 1.0/0.2; 1.3/1.3 |
+| muBrems | the same | table | 1 GeV 5.7/5.6; 7.5 GeV 5.9/5.9 | 2.7/2.7; 2.8/2.8 |
+| muPairProd | the same | table | 1.1 GeV 3.1/4.0; 7.5 GeV 4.3/4.0 | 1.4/1.8; 2.0/1.9 |
+| hBrems, hPairProd of pi, K, p | not transported (PORTED 1.4) | table | - | - |
+| hadronic: elastic, inelastic, capture, photo-, electro- and muon-nuclear | the data store's partial sums | the same (`SampleZandA`) | same code | same code |
+| isotope, inelastic of n, p, d, t, He3, alpha | above 20 MeV by abundance | by abundance times cross section at any energy | WRONG here at first, see V1052 | V1052 |
+| isotope, the other hadronic processes | `SelectIsotope` | the same | V1052 for G4PARTICLEXS, else same code | same |
+| isotope, CoulombScat | by abundance | the same (`SelectIsotopeNumber`) | same code | same code |
+| capture at rest | `G4ElementSelector` | the same | same code | same code |
+
+The rows "same code" were read against the source and are held by older tests (`test_hadronic_process`,
+`test_particlexs`, `test_isotopes`, `test_stopping`); no shares were measured for them here. One difference in the reading: a hyperon has no
+integral approach, and Geant4 then draws the element from the partial sums at the step's START, the port at its
+end.
+
+Conversion above 80 GeV was wrong and not merely another rounding: the choice still used the parameterisation
+Geant4 leaves at 30 GeV (V246 had fixed the rate). A pair's energies hardly depend on the element, so even this
+moves no dose of the sweep.
+
+All of them are tables now, built from the models' own cross sections. `test_element_selector`: 13 models, 656
+thresholds each against QBBC's own models, 2.5e-11 for e+ bremsstrahlung, 1e-12 or better for the rest. Then
+the interactions are told one element and must make that element's final state. Broken: the Coulomb scatter or the
+muon's radiation without its table, Rayleigh with conversion's, conversion with the parameterisation: it fails
+each time. That `step_hadron` hands the muon's table on is read, not tested; `step_gamma` runs on the device only,
+so its call is tested up to `gamma_element`.
+
+**Geant4 11.5.0** has the same selector, grid and calls, reformatted. **The hybrid** steps leptons with this
+`step_lepton` but fills `LeptonLambdaTables` from the running Geant4 (hybrid/src/em_tables.cu), so it must also
+call `build_lepton_element_selectors`; without it a table says "no selectors" and eBrem falls back on Z^2.
+
+**None of this explains an open row.** kaon+ in water and omega- in bone lose energy by ionisation and by the
+strong interaction, whose elements were Geant4's already.
+
+### V1052: above 20 MeV the port drew the isotope of an inelastic interaction by abundance, where Geant4 weighs it by its cross section too - the heavy isotopes were too rare, by a fifth for Ca-48; V1051 had called this "same code" (P61 found it, P52)
+
+`G4NeutronInelasticXS::SelectIsotope` and `G4ParticleInelasticXS::SelectIsotope` fall back to the abundance only if
+the element has no range of isotopes or Z is past the table. There is no condition on the energy: above the 20 MeV
+where the isotope files end, `IsoCrossSection` is the element's cross section times A/aeff.
+`InelasticXsFn::abundance_only` returned true there and its comment claimed that this was the classes' shape. V1051
+listed the row as the same code on a reading that did not open this function. `store_abundance_only`, which has had
+the right test all along, is asked now. One uniform either way.
+
+Share of the isotope above 20 MeV, before / Geant4, in percent, and the change of the mean mass number:
+
+| | isotope | before | Geant4 | mean A |
+|---|---|--:|--:|--:|
+| O | O-18 | 0.205 | 0.231 | +0.0005 |
+| Cl | Cl-35 | 75.78 | 74.75 | +0.02 |
+| Ca | Ca-48 | 0.187 | 0.224 | +0.01 |
+| Pb | Pb-208 | 52.40 | 52.59 | +0.004 |
+
+The largest shift of a threshold in any natural element is 0.015 (boron). The cross section itself does not
+depend on this, only the nucleus the model is given, so no dose of the sweep is expected to move visibly; that is
+an estimate and not a run.
+
+`test_isotope_selector`: the running data sets of QBBC, all natural elements with more than one isotope and two
+enriched ones without isotope files, ten energies from 1 MeV to 100 GeV; the uniform where `SelectIsotope` passes
+to the next isotope and the number of uniforms. 9 data sets, all thresholds equal to the last bit, through
+the interaction kernels' own `inelastic_sample_target`. So neutron elastic (abundance always), capture and
+G4GammaNuclearXS (abundance above 150 MeV) were right. Broken: the old condition (8,552 thresholds off), no A/aeff
+(7,341), the files ending at 10 MeV (3,670), no test for the missing range (134), the photon without its 150 MeV
+(6), one uniform more (14,280 counts); a weight off by 1e-13 A shows as 1e-13.
+
+**Geant4 11.5.0** also has no energy condition, but its weights differ: the neutron's have no A/aeff, the others'
+only above the table. P61 has them behind `G4GPU_G4_PHYSICS`; its `#if` in `abundance_only` is not needed any more.
