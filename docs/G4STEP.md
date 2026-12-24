@@ -23,14 +23,9 @@ transport is stepping, exactly as they would in Geant4 where `GetTrack()` hands 
 `G4Track*`. Const on the step does not propagate through the pointer, deliberately: Geant4's
 `UserSteppingAction` receives a `const G4Step*` and can still call
 `step->GetTrack()->SetTrackStatus(fStopAndKill)`, which is the single most common reason to
-write a stepping action at all. That line needs one change here, because the step comes as a
-reference:
-
-```cpp
-step.GetTrack()->SetTrackStatus(fStopAndKill);
-```
-
-`g4gpu::TrackStatus::fStopAndKill` is the same name written out and compiles as well.
+write a stepping action at all. That line
+compiles here as it stands. The step comes as a reference, so `step.GetTrack()` is as good, and
+`g4gpu::TrackStatus::fStopAndKill` is the same name written out.
 
 ---
 

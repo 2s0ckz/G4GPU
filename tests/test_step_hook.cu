@@ -59,8 +59,7 @@ class EndsStopped : public G4VUserDeviceSteppingAction<EndsStopped> {
     if (step.GetPostStepPoint()->GetStepStatus() == fAtRestDoItProc) { atomicAdd(&seen_[0], 1); }
     if (step.GetTrack()->GetTrackStatus() != fStopButAlive) { return; }
     atomicAdd(&seen_[1], 1);
-    step.GetTrack()->SetTrackStatus(fStopAndKill);
-    step.GetTrack()->SetTrackStatus(g4gpu::TrackStatus::fStopAndKill);  // the name written out means the same
+    step->GetTrack()->SetTrackStatus(fStopAndKill);  // as it stands in a Geant4 action
   }
 
  private:
@@ -644,6 +643,17 @@ int main() {
     }
     cudaFree(d_tracks);
     cudaFree(d_int);
+    // The arrow of a Geant4 action, on a step that is const and on one that is not, and the track status in each of its spellings.
+    auto a = MakeStep(0.25, 0.5, 3, 1);
+    const auto& c = a;
+    Check(a.operator->() == &a && c.operator->() == &a, "step-> is the step itself, const or not");
+    CheckClose(c->GetTotalEnergyDeposit(), 0.25, 0, "step->GetTotalEnergyDeposit()");
+    c->GetTrack()->SetTrackStatus(fStopAndKill);
+    Check(a->GetTrack()->GetTrackStatus() == fStopAndKill, "step->GetTrack()->SetTrackStatus(fStopAndKill), const");
+    a->GetTrack()->SetTrackStatus(fStopButAlive);
+    Check(c.GetTrack()->GetTrackStatus() == g4gpu::TrackStatus::fStopButAlive, "and not const");
+    c.GetTrack()->SetTrackStatus(g4gpu::TrackStatus::fStopAndKill);
+    Check(c->GetTrack()->GetTrackStatus() == fStopAndKill, "with the prefix, and with a point");
     auto r = MakeStep(0, 0, 0, 0, ParticleType::kMuonPlus, /*ekin_pre=*/0.0);
     r.rest_time = 2197;
     CheckClose(r.GetDeltaTime(), 2197, 0, "the time of a step at rest is the wait");

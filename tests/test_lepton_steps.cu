@@ -175,6 +175,8 @@ struct Tally { int n = 0, bad = 0; double worst = 0; int shown = 0; };
 
 /// One recording: the first file, or with @p metals the second.
 int replay(const std::string& path, bool metals) {
+  const bool cold = path.find("cold") != std::string::npos;  // below 1 keV (docs/RISK.md V1078)
+  int low = 0, low_crossed = 0;
   const int show = std::getenv("STEPS_SHOW") != nullptr ? std::atoi(std::getenv("STEPS_SHOW")) : 2;
   auto blocks = std::make_unique<step_blocks::Blocks>();
   if (!blocks->build(metals)) { std::printf("FAIL: the materials\n"); return 1; }
@@ -290,17 +292,14 @@ int replay(const std::string& path, bool metals) {
     }
     ++steps;
 
-    // What is left below 1 keV after an interaction is deposited at once, where Geant4 takes one more step for it.
-    // An electron of 1 keV or less leaves all it has in the volume it is in: with or without that last step of nanometres.
-    double e_post = v(31), dep = v(30);
+    double e_post = v(31);
+    low += e < em::kElectronTrackingCut<real_t>();
+    low_crossed += e < em::kElectronTrackingCut<real_t>() && f[27] == "Transportation";
+    const double dep = v(30);
     const int n_sec = std::atoi(f[42].c_str());
-    const bool left_over = e_post > 0 && e_post < em::kElectronTrackingCut<real_t>();
     // An annihilation with no products did not happen: it was rejected, or the loss had taken all the energy.
-    const bool ends = f[27] == "annihil" && n_sec > 0, lives = !ends && v(31) >= em::kElectronTrackingCut<real_t>(), still = !ends && v(31) == 0;
-    if (left_over) { dep += e_post; e_post = 0; }
+    const bool ends = f[27] == "annihil" && n_sec > 0, lives = !ends && v(31) > 0, still = !ends && v(31) == 0;
     if (ends) { p.ekin = 0; e_post = 0; }  // the track ends there
-    const bool below = e <= em::kElectronTrackingCut<real_t>();
-    if (below || p.ekin < em::kElectronTrackingCut<real_t>()) { p.ekin = 0; }
 
     std::string what;
     double size = 0;
@@ -313,13 +312,11 @@ int replay(const std::string& path, bool metals) {
     };
     // Stopping, the port names what it did last; Geant4 names what limited the step.
     const std::string mine = name_of(r.process);
-    if (below) {
-      check("energy lost", relative(deposit, dep), 1e-12);
-      continue;
-    }
     // Geant4 asks for the safety only as far as the step could go (G4VoxelSafety, maxLength), and a volume further away may be
     // left out of it. In a gas that can decide whether the electron is far from any face, and so whether it is displaced.
-    if (v(21) > r.safety * (1 + 1e-6) && t.n[kScatter] != std::atoi(f[39].c_str())) { ++beyond; continue; }
+    // The other way round too: with daughters in its volume Geant4's safety is no more than the distance to the edge of the voxel
+    // (G4VoxelNavigation::ComputeVoxelSafety), here the plane x = -1000 of the world.
+    if (relative(v(21), r.safety) > 1e-6 && t.n[kScatter] != std::atoi(f[39].c_str())) { ++beyond; continue; }
     check("process", mine == f[27] ? 0 : 1, 0);
     check(v(28) == 0 ? "status, left the world" : "status", step_ends::same_status(r.status, p.volume, std::atoi(f[28].c_str())) ? 0 : 1, 0);
     // The recording has no track status: of stops.csv, a positron without energy is fStopButAlive and an electron is fStopAndKill.
@@ -376,7 +373,8 @@ int replay(const std::string& path, bool metals) {
                 kv.second.n, kv.second.bad, kv.second.worst);
   }
   if (carried > 0) { std::printf("%d energies of a majorant carried into a step\n", carried); }
-  const bool ok = steps > 10000 && wrong == 0 && kept_wrong == 0 && beyond < 20;
+  if (cold) { std::printf("begun below 1 keV: %d, and %d of them crossed a face\n", low, low_crossed); }
+  const bool ok = (!cold || (low > 1000 && low_crossed > 50)) && steps > (cold ? 5000 : 10000) && wrong == 0 && kept_wrong == 0 && beyond < 20;
   if (beyond > 0) { std::printf("left out: %d steps with a displacement that the reach of Geant4's safety decides\n", beyond); }
   std::printf("%s: %d steps, %d not Geant4's\n", ok ? "PASS" : "FAIL", steps, wrong);
   return ok ? 0 : 1;
@@ -392,6 +390,8 @@ int main(int argc, char** argv) {
     std::printf("with the energies and lengths that Geant4 keeps\n");
     bad += replay(metals ? "ref/oracle/lepton_steps_metals_kept.csv" : "ref/oracle/lepton_steps_kept.csv", metals);
   }
+  std::printf("below 1 keV\n");
+  bad += replay("ref/oracle/lepton_steps_cold.csv", false);
   std::printf("%s\n", bad == 0 ? "PASS" : "FAIL");
   return bad == 0 ? 0 : 1;
 }

@@ -279,6 +279,17 @@ const Beam kStrangeBeams[] = {
 const Beam kSlowBeams[] = {
     {"xi-", 0.2, 3000, 1, 0.5}, {"omega-", 0.2, 3000, 1, 0.5}, {"sigma-", 0.2, 3000, 1, 0.5}, {"sigma+", 0.2, 3000, 1, 0.5},
     {"anti_sigma-", 0.2, 3000, 1, 0.5}, {"anti_sigma+", 0.2, 3000, 1, 0.5}, {"xi-", 0.5, 2000, -5, 1}, {"omega-", 0.5, 2000, -5, 1}};
+/// Below 1 keV, where Geant4 takes one more step over the range that is left (V1075): begun there, 1 nm before a face, and scattered to it
+/// by an elastic scattering, whose recoil may be as light as the hadron. These begin in the air 1e-5 mm before the water, for the lengths that
+/// are shortened are drawn in a track's first step.
+const Beam kColdBeams[] = {
+    {"proton", 0.0009, 40, 1, 0.5}, {"proton", 0.00005, 40, 1, 0.5}, {"proton", 0.0009, 80, 99.999999, 1}, {"proton", 0.0009, 40, -1e-6, 1},
+    {"proton", 0.002, 1500, -1e-5, 1, 0.3, 0, 0, 1e-6}, {"proton", 0.005, 1000, -1e-5, 1, 0.3, 0, 0, 1e-6}, {"deuteron", 0.0009, 40, 1, 0.5},
+    {"deuteron", 0.002, 1000, -1e-5, 1, 0.3, 0, 0, 1e-6}, {"triton", 0.0009, 40, 1, 0.5}, {"triton", 0.002, 600, -1e-5, 1, 0.3, 0, 0, 1e-6},
+    {"He3", 0.0009, 40, 1, 0.5}, {"alpha", 0.0009, 40, 1, 0.5}, {"alpha", 0.003, 1000, -1e-5, 1, 0.3, 0, 0, 1e-6}, {"ion", 0.0009, 40, 1, 0.5, 0.3, 6, 12},
+    {"ion", 0.005, 600, -1e-5, 1, 0.3, 6, 12, 1e-6}, {"mu-", 0.0009, 60, 1, 0.5}, {"mu+", 0.0009, 60, 99.999999, 1}, {"pi+", 0.0009, 60, 1, 0.5},
+    {"pi-", 0.0009, 60, 1, 0.5}, {"pi-", 0.0015, 1500, -1e-5, 1, 0.3, 0, 0, 1e-6}, {"kaon+", 0.0009, 60, 1, 0.5}, {"kaon-", 0.0009, 60, 1, 0.5},
+    {"kaon-", 0.002, 600, -1e-5, 1, 0.3, 0, 0, 1e-6}, {"anti_proton", 0.0009, 60, 1, 0.5}};
 const Beam* g_beam = &kBeams[0];
 
 class Gun : public G4VUserPrimaryGeneratorAction {
@@ -408,6 +419,7 @@ int main(int argc, char** argv) {
   if (metals) { beams.assign(std::begin(kMetalBeams), std::end(kMetalBeams)); }
   if (strange) { beams.assign(std::begin(kStrangeBeams), std::end(kStrangeBeams)); }
   if (slow) { beams.assign(std::begin(kSlowBeams), std::end(kSlowBeams)); }
+  if (mode == "cold") { beams.assign(std::begin(kColdBeams), std::end(kColdBeams)); }
   for (const Beam& b : beams) {
     g_beam = &b;
     g_kind.clear();

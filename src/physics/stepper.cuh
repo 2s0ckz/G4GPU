@@ -766,9 +766,9 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
   const int mat0 = geom::material_at(s.geometry, p.volume, p.pos);
   rep.material = mat0;
 
-  const bool below_cut = (p.ekin < em::kElectronTrackingCut<real_t>());
+  // P52 (V1078): what starts below 1 keV, or was left there by an interaction, takes that last step too, as in Geant4.
   // ---- end P44
-  if (!below_cut) {
+  if (p.ekin > real_t(0)) {
     const int mat = mat0;
     const real_t range = s.range_table->lookup(mat, is_positron, p.ekin);
 
@@ -919,6 +919,7 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
         fmin(fmin(fmin(fmin(d_delta, d_brem), fmin(d_annih, d_coul)), d_enuc), max_step);
 
     const ParticleDef<real_t> lpd = particle_def<real_t>(lepton_type);
+    const bool msc_active = em::msc_is_active(p.ekin, lpd.mass, fmin(d_others, range));
     // `[[maybe_unused]]` on this and the six below, and it is KEPT with
     // `em::kWentzelLeptonMscWired` now true: the attribute says these may be unused in some
     // instantiation, not that they are unused in this one, and building the port with the flag
@@ -937,7 +938,9 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     real_t t_msc = geom::kInfinity<real_t>();
     [[maybe_unused]] em::WentzelMscState<real_t> st{};
     [[maybe_unused]] em::WentzelElementXs<real_t> els{};
-    if (!wv_msc) {
+    if (!msc_active) {
+      // nothing is asked, and nothing below is used
+    } else if (!wv_msc) {
       lambda0 = s.msc->lambda_at(mat, is_positron, p.ekin);
       t_msc = em::urban_step_limit(uc, lambda0, p.ekin, range, safety, max_step, is_positron, rng,
                                    p.msc_tlimit, p.msc_tlimitmin);
@@ -972,7 +975,9 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     [[maybe_unused]] real_t wv_lambda_end = real_t(0);
     [[maybe_unused]] real_t wv_cos_max_end = real_t(0);
     real_t z_step = t_step;
-    if (!wv_msc) {
+    if (!msc_active) {
+      // the true path is the straight one
+    } else if (!wv_msc) {
       real_t lambda1 = real_t(-1);
       const real_t rfin = fmax(range - t_step, real_t(0.01) * range);
       const real_t e_rfin = s.range_table->energy_from_range(mat, is_positron, rfin);
@@ -996,7 +1001,9 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
 
     // ...and the energy loss and scattering act on the true length that corresponds to it.
     real_t step_len = geom_step;
-    if (!wv_msc) {
+    if (!msc_active) {
+      // as it is
+    } else if (!wv_msc) {
       step_len = em::urban_true_path(geom_step, t_step, msc_state);
     } else if constexpr (em::kWentzelLeptonMscWired) {
       if (s.processes.multiple_scattering) {
@@ -1226,12 +1233,14 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     // `AlongStepDoIt`'s guard on calling SampleScattering at all. Written out for the
     // WentzelVI branch and folded into `lat_disp` for the Urban one, which is where it has
     // always been - `urban_sample_scattering` carries the rest of Geant4's guards inside it.
-    const bool do_scatter = (step_len < range) && (step_len > em::kGeomMin<real_t>());
+    const bool do_scatter = msc_active && (step_len < range) && (step_len > em::kGeomMin<real_t>());
     const bool lat_disp =
         do_scatter && (wv_msc || !(range * uc.doverra < safety));
     Vec3<real_t> msc_dir = p.dir;
     Vec3<real_t> msc_disp{real_t(0), real_t(0), real_t(0)};
-    if (!wv_msc) {
+    if (!msc_active) {
+      // straight on
+    } else if (!wv_msc) {
       const real_t e_scat =
           // G4VMscModel::GetDEDX: the summed table of the loss process (V1059), not the formulas it was made from.
           em::urban_scatter_energy(e_before, step_len, range, e_after_mean,
@@ -1408,12 +1417,12 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
                         : real_t(-1));
     }
 
-    if (p.ekin >= em::kElectronTrackingCut<real_t>() && p.volume != geom::kOutsideWorld) {
+    if (p.ekin > real_t(0) && p.volume != geom::kOutsideWorld) {
       return true;
     }
   }
 
-  // What is left is deposited: the track was below its cut on entry, or fell below it during the step. The step keeps the status and
+  // The track has stopped, or started without energy. The step keeps the status and
   // the process of what limited it, as in Geant4, where G4VEnergyLossProcess::AlongStepDoIt stops the track inside the step (V1075). One
   // that left the world alive ends here too; the kernel makes its boundary fWorldBoundary (V1067).
   if (rep.process == ProcessId::fNotDefined) {
@@ -1423,7 +1432,7 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
   if (p.volume >= 0 && s.geometry.volumes[p.volume].score_index >= 0) { edep += p.ekin; }
   // fStopButAlive for a positron, which has a process at rest: back to the pool with no energy, so that a stepping action sees the
   // stop first and may end the track there. A NaN fails the comparison and ends the track, which reports it (V1121).
-  if (is_positron && p.volume != geom::kOutsideWorld && p.ekin < em::kElectronTrackingCut<real_t>()) {
+  if (is_positron && p.volume != geom::kOutsideWorld && p.ekin <= real_t(0)) {
     p.ekin = real_t(0);
     return true;
   }
@@ -1712,7 +1721,10 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
   // boundary after a tenth of a nanometre of water and it crosses on that step, which is the
   // same dose to the digits a run prints. P45 owns the GenericIon branch of
   // this function; this condition is shared by every hadron, a nucleus included.
-  if (p.ekin >= em::kHadronTrackingCut<real_t>()) {
+  //
+  // P52 (V1078): and no stop below 1 keV without a step. What starts there, or was left there by an elastic scattering, Geant4 carries over the
+  // range that remains, nanometres, across a face if one is nearer; `e_before <= kHadronTrackingCut` below takes the whole energy.
+  if (p.ekin > real_t(0)) {
   // ---- end P44 (the block's body is unchanged)
     const real_t cut = mm.cut_electron;
 
@@ -2018,6 +2030,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // step; for the eleven other species the line does not exist after `is_muon` folds.
     if (is_muon) { t_other = fmin(t_other, d_munuc); }
     if (radiates) { t_other = fmin(t_other, fmin(d_mubrem, d_mupair)); }
+    const bool msc_on = s.processes.multiple_scattering && em::msc_is_active(p.ekin, pd.mass, t_other);
 
     const real_t safety = geom::compute_safety(s.geometry, p.volume, p.pos);
     rep.safety = safety;
@@ -2035,7 +2048,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     real_t t_msc = geom::kInfinity<real_t>();
     if (urban_msc) {
       const auto lim = urban_hadron_limit(mm, pd, p.ekin, range, safety, fmin(max_step, range),  // not t_other: V1125
-                                          s.processes.multiple_scattering, rng, p.msc_tlimit);
+                                          msc_on, rng, p.msc_tlimit);
       urban_lambda0 = lim.lambda0;
       t_msc = lim.t_msc;
     } else {
@@ -2063,7 +2076,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
       // and no warning anywhere.
       em::wv_transport_xs(mm, pd, type, p.ekin, cut, kCosThetaLim, real_t(1),
                           st.cos_tet_max_nuc, els, st.xtsec);
-      if (s.processes.multiple_scattering) {
+      if (msc_on) {
         if (s.wv_lepton == nullptr) { em::wentzel_table_missing(); }
         st.lambda_eff = s.wv_lepton->hadron.lambda_at(type, mat, p.ekin);
         t_msc = em::wv_step_limit(mm, pd, type, p.ekin, range, st.lambda_eff,
@@ -2084,11 +2097,11 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     };
     real_t z_step = t_step;
     if (urban_msc) {
-      if (s.processes.multiple_scattering) {
+      if (msc_on) {
         z_step = urban_hadron_geom_path(s, mm, h, mat, urban_lambda0, range, t_step, p.ekin,
                                         urban_state);
       }
-    } else if (s.processes.multiple_scattering) {
+    } else if (msc_on) {
       z_step = em::wv_geom_path(st, t_step, at_mean);
     }
 
@@ -2096,7 +2109,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     const real_t geom_step = hits_boundary ? d_boundary : z_step;
 
     real_t step_len = geom_step;
-    if (s.processes.multiple_scattering) {
+    if (msc_on) {
       if (urban_msc) {
         step_len = em::urban_true_path(geom_step, t_step, urban_state);
       } else {
@@ -2295,6 +2308,10 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
       }
       e_after = e_before - loss;
       loss = fmax(loss, real_t(0));  // `finalT = preStepKinEnergy - eloss`, and only then `eloss = std::max(eloss, 0.0)`
+      if (e_after <= em::kHadronTrackingCut<real_t>()) {  // `finalT <= lowestKinEnergy`: with this step's loss, in the volume it started in
+        loss = e_before;
+        e_after = real_t(0);
+      }
     }
 
     // ---- nuclear stopping, G4NuclearStopping::AlongStepDoIt.
@@ -2350,7 +2367,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // WentzelVI it is only the random part of one: `SampleScattering` still walks the step in halves, turned by the first
     // one's angle and by every single scatter, and returns where that ends against the straight line (V1066). Until then
     // this function threw it away, and a proton's lateral spread came from its angles between whole steps alone.
-    if (s.processes.multiple_scattering) {
+    if (msc_on) {
       if (urban_msc) {
         // G4VMultipleScattering::AlongStepDoIt's own guard: a step that ran out the whole
         // range is not scattered, and neither is one below geomMin. The rest of the guards are
@@ -2610,7 +2627,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     //
     // Not where the loss took all the energy: G4Decay::PostStepDoIt returns at once for a track that is fStopButAlive. The step is still
     // the decay's, and the track goes on to its step at rest, where a negative hyperon is captured (V1075).
-    if (decays && p.ekin >= em::kHadronTrackingCut<real_t>()) {
+    if (decays && p.ekin > real_t(0)) {
       const real_t dir3[3] = {p.dir.x, p.dir.y, p.dir.z};
       decay::DecayProducts<real_t> products;
       decay::sample_decay<real_t>(pdg_code(type), pd.mass, p.ekin, dir3, false, rng, products);
@@ -2631,13 +2648,12 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
       return false;
     }
 
-    if (p.ekin >= em::kHadronTrackingCut<real_t>() && p.volume != geom::kOutsideWorld) {
+    if (p.ekin > real_t(0) && p.volume != geom::kOutsideWorld) {
       return true;
     }
   }
 
-  // What is left is deposited: the track was below its cut on entry, or fell below it during the step - which is also G4Decay's own
-  // `energyDeposit` at rest, zero by then. The step keeps the status and the process of what limited it, as in Geant4 (V1075). A track that
+  // The track has stopped, or started without energy. The step keeps the status and the process of what limited it, as in Geant4 (V1075). A track that
   // left the world is gone with its energy (V1067).
   if (rep.process == ProcessId::fNotDefined) {
     rep.status = StepStatus::fAlongStepDoItProc;
@@ -2646,7 +2662,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
   if (p.volume >= 0 && s.geometry.volumes[p.volume].score_index >= 0) { edep += p.ekin; }
   // fStopButAlive for a species with a process at rest, as G4VEnergyLossProcess asks its process manager: back to the pool with no
   // energy, and `at_rest_step` is the next step. A NaN fails the comparison and ends the track, which reports it (V1121).
-  if (p.volume != geom::kOutsideWorld && p.ekin < em::kHadronTrackingCut<real_t>() && !h.is_real_ion()
+  if (p.volume != geom::kOutsideWorld && p.ekin <= real_t(0) && !h.is_real_ion()
       && had::has_at_rest_process(type, had)) {
     p.ekin = real_t(0);
     return true;

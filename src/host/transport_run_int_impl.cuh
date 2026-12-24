@@ -185,7 +185,7 @@ __device__ __forceinline__ void run_interaction_entry(
     // `G4HadronicProcess::PostStepDoIt` returns the track unchanged: no interaction happened.
     // The step still ended here and still reports `fHadronInelastic` as what defined it, which
     // is what Geant4's own step reports after a rejection.
-    alive = (p.ekin > em::kHadronTrackingCut<real_t>() && p.volume != geom::kOutsideWorld);
+    alive = (p.ekin > real_t(0) && p.volume != geom::kOutsideWorld);
   } else if (outc.ran && slot != nullptr) {
     // FillResult, then the primary and the secondaries.
     //
@@ -247,7 +247,7 @@ __device__ __forceinline__ void run_interaction_entry(
     if (slot->filled.status == physics::hadronic::TrackStatusChange::kAlive) {
       p.ekin = slot->filled.energy;
       p.dir = slot->filled.momentum_direction;
-      alive = (p.ekin > em::kHadronTrackingCut<real_t>() && p.volume != geom::kOutsideWorld);
+      alive = (p.ekin > real_t(0) && p.volume != geom::kOutsideWorld);
     } else {
       p.ekin = real_t(0);
     }

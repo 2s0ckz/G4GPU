@@ -385,6 +385,8 @@ double mass_of(ParticleType t, const TrackState<real_t>& p) {
 }
 
 int replay(const std::string& path, bool metals, bool strange = false, bool slow = false) {
+  const bool cold = path.find("cold") != std::string::npos;  // below 1 keV (V1078)
+  int on_tolerance = 0, low = 0, low_crossed = 0, low_left = 0;
   const int show = std::getenv("STEPS_SHOW") != nullptr ? std::atoi(std::getenv("STEPS_SHOW")) : 2;
   em::loss_tables_choice() = em::LossTables::k11_1_1;  // the running Geant4 is the released 11.1.1
   auto blocks = std::make_unique<step_blocks::Blocks>();
@@ -546,6 +548,9 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
     if (wentzel && f[41] == "msc" && !(v(38) > v(40)) && way > v(40) && v(43) < r.true_length) { ++stale; last.step = 0; continue; }
 
     // The rejection is the first number after the step; an interaction that happened drew more, or made something.
+    // A track within Geant4's tolerance of a face, 5e-10 mm away from it, crosses it there in a step of length 0, with all its energy; here
+    // over the 1e-9 mm that it is.
+    if (g4 == "boundary" && v(43) == 0 && r.process == ProcessId::fTransportation && r.true_length <= 1e-8) { ++on_tolerance; continue; }
     const std::string mine = name_of(r.process, is_muon(type));
     const int n_post = std::atoi(f[55].c_str()), n_sec = std::atoi(f[57].c_str());
     const bool model = g4 == "inelastic" || g4 == "muonNuclear";
@@ -555,19 +560,18 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
     const bool happened = model && (n_post > (mono ? -1 : one ? 0 : 1) || n_sec > 0) && v(66) > 0;
     const double e_post = happened || g4 == "Decay" ? v(66) : v(45);
     if (near) {
-      if (!wentzel && e >= em::kHadronTrackingCut<real_t>()) {
+      if (!wentzel) {
         check("draws, step limit, interaction near", t.n[kLimit] == std::atoi(f[52].c_str()) ? 0 : 1, 0);
       }
-    } else if (e < em::kHadronTrackingCut<real_t>()) {
-      check("energy lost", relative(deposit, v(44)), 1e-12);
     } else {
-      const bool stops = e_post < em::kHadronTrackingCut<real_t>();
+      const bool stops = !(e_post > 0);
       check("process", mine == g4 ? 0 : 1, 0);
       check(v(42) == 0 ? "status, left the world" : "status", step_ends::same_status(r.status, p.volume, std::atoi(f[42].c_str())) ? 0 : 1, 0);
-      // What an elastic scattering leaves below 1 keV Geant4 stops in one more step, the port in this one; a queued track is not back yet.
-      const bool stopped = e_post == 0;
-      undecayed += stopped && g4 == "Decay" && f[56] == "1";
-      if (!queued && !(stops && !stopped)) { check(stopped ? "track status, stopped" : "track status", step_ends::same_track_status(alive, p.ekin, std::atoi(f[56].c_str())) ? 0 : 1, 0); }
+      low += e < 1e-3;
+      low_left += g4 == "elastic" && e_post > 0 && e_post < 1e-3;
+      low_crossed += e < 1e-3 && g4 == "boundary";
+      undecayed += stops && g4 == "Decay" && f[56] == "1";
+      if (!queued) { check(stops ? "track status, stopped" : "track status", step_ends::same_track_status(alive, p.ekin, std::atoi(f[56].c_str())) ? 0 : 1, 0); }
       if (alive && !(p.ekin > 0)) {
         const auto rest = rests.find(f[1]);
         if (rest == rests.end()) { std::printf("FAIL: stops.csv has no %s\n", f[1].c_str()); return 1; }
@@ -594,9 +598,7 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
       // muonNuclear has no rejection: below 0.67 GeV its model leaves the muon as it is, and the port asks it as well.
       if (model) { check("interaction accepted", queued == (happened || g4 == "muonNuclear") || e_post == 0 ? 0 : 1, 0); }
       if (!happened && g4 != "Decay") {
-        // What an elastic scattering leaves below 1 keV Geant4 deposits in one more step, the port in this one.
-        const double lost = v(44) + (stops ? e_post : 0);
-        check("energy lost", std::fabs(deposit - lost) / std::max(lost, 1e-3), type == ParticleType::kHe3 ? 4e-6 : 3e-6);  // its range tables
+        check("energy lost", std::fabs(deposit - v(44)) / std::max(v(44), 1e-3), type == ParticleType::kHe3 ? 4e-6 : 3e-6);  // its range tables
         if (!stops) {
           check("secondaries", em_.child_count == static_cast<unsigned int>(n_sec) ? 0 : 1, 0);
           for (int i = 0; i < std::min(n_sec, 2); ++i) {
@@ -614,8 +616,7 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
           check("Urban's limit for the next", v(39) > 1e49 ? (p.msc_tlimit == 0 ? 0 : 1) : relative(p.msc_tlimit, v(39)), 1e-7);
         }
       }
-      // Geant4 moves a recoil of lead of 2 keV in lead straight over its range, 22 nm; the port, and Geant4 at 2.7 keV, 3e-9 mm.
-      check("position (mm)", distance(p.pos, vec(46)), v(40) < 2.5e-5 ? 2.5e-5 : std::max(3e-7, metals ? 1e-6 * v(43) : 0));
+      check("position (mm)", distance(p.pos, vec(46)), std::max(3e-7, metals ? 1e-6 * v(43) : 0));
     }
     if (what.empty()) { continue; }
     ++wrong;
@@ -643,7 +644,7 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
                         "hPairProd"}) {
     std::printf(" %s %d", k, seen[k]);
     const bool not_theirs = k[0] == 'C' || k[0] == 'm' || k[0] == 'h';  // no hyperon and no antinucleus has these in QBBC
-    all = all && seen[k] >= (slow || (strange && not_theirs) ? 0 : 20);
+    all = all && seen[k] >= (slow || cold || (strange && not_theirs) ? 0 : 20);
   }
   std::printf("; left out %d of isomers and %d with an interaction at less than 1e-8 of its length, %d with a range Geant4's safety does not see is short\n", isomers, rounded, stale);
   // A particle without a process at rest that starts with no energy: the tables are read at 0. It must end there and leave nothing.
@@ -671,7 +672,9 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
   const bool gamma = same_gamma();
   // The decay had the step, and the loss took all the energy: no decay in flight, and what comes next is the step at rest (V1075).
   if (slow) { std::printf("decays that a stop prevented: %d\n", undecayed); }
-  const bool ok = zeros == 0 && gamma && all && steps > (slow ? 1000 : strange ? 4000 : 10000) && wrong == 0 && stale < 500 && (!slow || undecayed >= 20);
+  if (on_tolerance > 0) { std::printf("left out: %d steps of length 0 across a face within Geant4's tolerance\n", on_tolerance); }
+  std::printf("begun below 1 keV: %d, and %d of them crossed a face; left there by an elastic scattering: %d\n", low, low_crossed, low_left);
+  const bool ok = on_tolerance < (cold ? 100 : 20) && (!cold || (low > 500 && low_crossed > 50 && low_left > 50)) && zeros == 0 && gamma && all && steps > (slow ? 1000 : strange ? 4000 : 10000) && wrong == 0 && stale < 500 && (!slow || undecayed >= 20);
   std::printf("%s: %d steps, %d not Geant4's\n", ok ? "PASS" : "FAIL", steps, wrong);
   return ok ? 0 : 1;
 }
@@ -688,6 +691,8 @@ int main(int argc, char** argv) {
   bad += replay("ref/oracle/hadron_steps_strange_metals.csv", true, true);
   std::printf("hyperons that stop\n");
   bad += replay("ref/oracle/hadron_steps_slow.csv", false, true, true);
+  std::printf("below 1 keV\n");
+  bad += replay("ref/oracle/hadron_steps_cold.csv", false);
   std::printf("%s\n", bad == 0 ? "PASS" : "FAIL");
   return bad == 0 ? 0 : 1;
 }

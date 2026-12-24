@@ -450,6 +450,11 @@ struct DeviceStep {
 
   // ---------------------------------------------------------------- G4Step spellings
 
+  /// Geant4 hands an action a `const G4Step*`, this one is a reference: with the arrow `step->GetTrack()->SetTrackStatus(fStopAndKill)`
+  /// compiles as it stands there (docs/RISK.md V1075).
+  __host__ __device__ DeviceStep* operator->() { return this; }
+  __host__ __device__ const DeviceStep* operator->() const { return this; }
+
   __host__ __device__ real_t GetTotalEnergyDeposit() const { return edep; }
   __host__ __device__ real_t GetNonIonizingEnergyDeposit() const { return non_ionizing; }
   /// The TRUE path length, as G4Step::GetStepLength returns. Not the displacement: multiple

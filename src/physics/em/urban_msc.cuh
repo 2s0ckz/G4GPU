@@ -904,6 +904,15 @@ __host__ __device__ inline real_t urban_true_path(real_t geom_step, real_t t_pat
 /// Smallest geometric length Geant4 treats as a real displacement (G4VMultipleScattering).
 template <typename real_t> __host__ __device__ constexpr real_t kGeomMin() { return real_t(5e-8); }
 
+/// `isActive` of G4VMultipleScattering::AlongStepGetPhysicalInteractionLength: below 10 eV, or where the other processes allow less than
+/// geomMin, the model is not asked - no limit, no draw, no detour, no scattering. The energy of a particle heavier than 1 GeV
+/// (`isIon` of G4EmTableUtil::PrepareMscProcess, a hyperon included) is taken per proton mass: 2 keV for lead (docs/RISK.md V1078).
+template <typename real_t>
+__host__ __device__ bool msc_is_active(real_t kinetic, real_t mass, real_t phys_step_limit) {
+  if (mass > real_t(1000)) { kinetic *= units::proton_mass_c2<real_t>() / mass; }
+  return kinetic >= real_t(1e-5) && phys_step_limit > kGeomMin<real_t>();
+}
+
 template <typename real_t>
 struct MscResult {
   Vec3<real_t> dir;
