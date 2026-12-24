@@ -23427,3 +23427,33 @@ of zero, on new seeds.
 and a 3.5 sigma difference in the neutron's went away on new seeds with 60,000 events a side), omega- in
 bone and kaon+ in water.
 `G4GPU_TEST_P58=kaon|levels|both` switches the faults back on in the port, for attribution only.
+
+### V929: every energy loss of e+-, muons and hadrons was sampled from the wrong fluctuation model
+
+`G4EmParameters`' default is `fUniversalFluctuation`, and the port had that model. But the constructor of
+`G4EmStandardPhysics` (line 93; 89 in 11.5.0), QBBC's EM physics, sets `fUrbanFluctuation`, as do option3, option4,
+Livermore and Penelope. So eIoni, muIoni and hIoni have `G4UrbanFluctuation`: two excitation levels in place of one.
+The running program says so (`UrbanFluc`), and `species_processes.csv` had said so all along: a comment in
+`test_species.cu` explained the name away as the universal model's.
+
+Seen in P61 as electron pencils stopping too shallow in thin slices of water (1 MeV, 0.1 mm slices: +0.6% in the first
+ten, -0.9% in the fourth ten; nothing in 1 mm slices). One step of 1 MeV electrons in 0.1 mm of water, 500,000 a side:
+the mean loss, the path and the angle agreed; between 7 and 8 keV the port had 0.248% of the losses, Geant4 0.079%.
+
+Also wrong: a muon up to 200 keV has `G4IonFluctuations` in 11.1.1 (`G4MuIonisation.cc:146`; no longer in 11.5.0), and the
+port gave it the other model. Geant4's test there is `T > 10 MeV * charge * mass/m_p` with the SIGN of the charge, so a
+mu- always goes on to the universal model inside it, and a mu+ never does. Both are now as in Geant4.
+
+`ref/dump/dump_loss_fluct.cc` asks each process for its model and gives it uniforms made by a formula;
+`tests/test_loss_fluct.cu` gives the port the same: 21,424 losses of ten species in air, water, bone and lead, 0.1 um to
+10 mm, cuts from below 10 eV to 5 MeV, all equal, worst 3e-14, and as many numbers drawn. Left out by name: 20 rows
+of mu+ in the Gamma regime, where the port has another algorithm. The universal model passes only 62% of the Urban rows
+(the thin and low-cut ones, where they are one code); the histogram above has chi2 46 of 54 bins, and 2,919 with it.
+
+**Predicted, before any transport with it.** (1) Pencils of 1, 2 and 5 MeV electrons in 60 slices of 0.1 to 0.2 mm: depth
+chi2 from 305, 204 and 66 of 60 to within 60 +- 33, if this is the whole cause. (2) 6 MeV photons in 100 slices: slices
+0-9, now 1.0023 +- 0.0008 of Geant4 with nuclear reactions counted, within 2 sigma of 1. (3) The distal fall-off (80 to
+20%) of 150 MeV protons in water: no change, below 1%: 40,000 protons walked to rest with either model have a range
+spread of 1.637 +- 0.006 and 1.652 +- 0.006 mm in steps of 1 mm, 1.659 and 1.650 in free steps, and ranges that differ by
+0.02 mm. Bohr's variance is the same in both. (4) V922's leads (14 MeV through 1.1 mm of lead) may close.
+

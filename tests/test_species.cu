@@ -249,10 +249,12 @@ int main() {
     // is_muon: the species G4MuIonisation is registered for, which is what puts the model
     // boundary at a flat 200 keV instead of 2 MeV scaled by the mass.
     expect_eq("is_muon", who, is_muon(pt), ioni == "muIoni");
-    // uses_ion_fluctuations: G4IonFluctuations, whose GetName() is "IonFluc". The other answer
-    // is "UrbanFluc", which is G4UniversalFluctuation's name - historical, and worth knowing
-    // before reading this row as the opt-in G4UrbanFluctuation, which it is not.
+    // uses_ion_fluctuations: G4IonFluctuations, whose GetName() is "IonFluc". Every other species
+    // has "UrbanFluc", G4UrbanFluctuation, which is what `sample_fluctuation` is: a third name
+    // ("UniFluc", or "Dummy...") would be a model the stepper does not have. Until V929 this
+    // comment explained the name away as G4UniversalFluctuation's and the port had that one.
     expect_eq("uses_ion_fluctuations", who, uses_ion_fluctuations(pt), fluct == "IonFluc");
+    expect_eq("the other model is Urban", who, uses_ion_fluctuations(pt) || fluct.empty() || fluct == "UrbanFluc", true);
     // uses_wentzel_msc: model 0 of the msc process. An ion's list is "UrbanMsc" because the
     // physics list set no model and G4hMultipleScattering's default is Urban - the trap this
     // predicate exists for.
