@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "host/beat_clock.hh"
 #include "host/seat_rules.hh"
 #include "host/seats.hh"
 
@@ -135,7 +136,7 @@ class Table {
     }
   }
   /// The same where the sums are kept by event and row.
-  virtual void end_rows(const EventSlot* e, int n, std::vector<RowSum>* out, double* carried) {
+  virtual void end_events_by_row(const EventSlot* e, int n, std::vector<RowSum>* out, double* carried) {
     for (int i = 0; i < n; ++i) {
       score_rows(e[i], &out[i]);
       carried[i] = carried_away(e[i]);
@@ -199,6 +200,8 @@ class Outside {
 
 class SeatLoop {
  public:
+  BeatClock clock;
+
   SeatLoop(Table& table, Outside& outside, const Config& config, const Tuning& tuning,
            const Rules& rules = Rules{})
       : t_(table), o_(outside), config_(config), tune_(tuning), rules_(rules) {
@@ -217,9 +220,11 @@ class SeatLoop {
     ++beats_;
     moved_ = false;
     take_back();
+    clock.end(BeatClock::kAnswers);
     if (stop_.stop != Stop::kNone) { return false; }
     Census& c = census_;
     t_.census(&c);
+    clock.end(BeatClock::kCensus);
     if (c.free + c.used != t_.seats()) {
       return end(Stop::kInternal, Track{}, "seats free + used is not the table's size");
     }
@@ -287,16 +292,19 @@ class SeatLoop {
                               ? plan_steps(c, free, t_.seats(), room, tune_, rules_)
                               : first;
 
+    clock.end(BeatClock::kPlan);
     if (plan.n + seat + admit + n_wide > 0 || resign) {
       ll placing = seat + admit + (resign ? static_cast<ll>(line_.size()) : 0);
       for (int i = 0; i < n_wide; ++i) { placing += c.wide[i].need; }
       t_.lay_out(plan, placing);
     }
+    clock.end(BeatClock::kLayOut);
     if (resign) { resign_captain(line); }
     if (seat > 0) { t_.seat_staged(seat); }
     if (admit > 0) {
       o_.admit(t_, admit);
     }
+    clock.end(BeatClock::kSeat);
     if (n_wide > 0) {
       t_.step_wide(c.wide, n_wide);
       ++t_.books.launches;
@@ -309,7 +317,9 @@ class SeatLoop {
     }
     if (plan.n + seat + admit + n_wide > 0) { moved_ = true; }
     if (captain_on_ && !captain_round()) { return false; }
+    clock.end(BeatClock::kSteps);
     t_.finish_steps();
+    clock.end(BeatClock::kFinish);
     want_captain_ = wants_captain(plan, ready, n_wide < c.n_wide, tune_);
     // It is elected in the NEXT beat, so there must be one: a full table in which nothing fits has moved nothing now, and
     // the loop's thread would sleep until somebody submits or answers, which nobody may ever do.
@@ -323,6 +333,7 @@ class SeatLoop {
     if (t_.broken() == nullptr) { reactions(c, plan); }
     if (t_.broken() != nullptr) { return end(Stop::kInternal, Track{}, t_.broken()); }
     if (!check_long_tracks()) { return false; }
+    clock.end(BeatClock::kReactions);
 
     // Hits go to the host as far as it has room, and an event is complete only when none of its
     // hits can still be on the device.
@@ -333,7 +344,9 @@ class SeatLoop {
       o_.hits(hits_.data(), got);
       moved_ = true;
     }
+    clock.end(BeatClock::kHits);
     o_.beat_done(t_, t_.hits_waiting() == 0 || !rules_.hits_before_done);
+    clock.end(BeatClock::kEvents);
     return moved_;
   }
 
@@ -356,6 +369,20 @@ class SeatLoop {
                                                              : "at the host",
                   static_cast<int>(line_.size()), rounds_);
     return text;
+  }
+  /// For the profile: what each kind's rounds on the card were, beside the threads' time for one.
+  void report_reactions() {
+    std::printf("== reactions, the card's rounds ==\n");
+    for (int k = 0; k < kNumReactions; ++k) {
+      const Ledger::Queue& b = t_.books.queue[k];
+      if (b.filed == 0) { continue; }
+      std::printf("  %-13s %lld rounds, %.3f s, of it the first %.3f s, which is not taken for a price; the largest %lld; a round costs "
+                  "%.2f ms + %.1f us each; one on a thread %.1f us; %llu on the card, %llu by the threads, deepest %llu\n",
+                  name_of(static_cast<Work>(k)), rounds_of_[k], b.device_seconds, first_seconds_[k], cost_[k].largest,
+                  1e3 * cost_[k].fixed, 1e6 * cost_[k].each, 1e6 * o_.host_seconds(static_cast<Work>(k)),
+                  static_cast<unsigned long long>(b.by_device), static_cast<unsigned long long>(b.by_host),
+                  static_cast<unsigned long long>(b.deepest));
+    }
   }
   const StopReport& stop() const { return stop_; }
   void stop_now(const StopReport& s) {
@@ -647,7 +674,13 @@ class SeatLoop {
       if (done > 0) {
         moved_ = true;
         age_[k] = 0;
-        cost_[k].add(done, seconds);
+        // Not the first: the driver loads the kernels, the lanes are made and the stack gets its reserve in it, half a second for four
+        // reactions. Taken for the price of a round it was more than any queue could save, and the card never got a second one.
+        if (rounds_of_[k]++ > 0 || !rules_.first_round_is_not_a_price) {
+          cost_[k].add(done, seconds);
+        } else {
+          first_seconds_[k] = seconds;
+        }
         last_round_[k] = Now();
         last_seconds_[k] = seconds;
         t_.books.queue[k].device_seconds += seconds;
@@ -704,6 +737,8 @@ class SeatLoop {
   }
   RoundCost cost_[kNumWork];
   double last_round_[kNumWork] = {}, last_seconds_[kNumWork] = {};
+  long long rounds_of_[kNumWork] = {};
+  double first_seconds_[kNumWork] = {};
   Work device_order_[kNumReactions] = {kDeviceOrder[0], kDeviceOrder[1], kDeviceOrder[2], kDeviceOrder[3],
                                        kDeviceOrder[4], kDeviceOrder[5], kDeviceOrder[6]};
   std::vector<LongTrack> long_now_, long_before_;

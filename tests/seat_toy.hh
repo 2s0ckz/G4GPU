@@ -35,6 +35,7 @@ struct Physics {
   int wide_max = 40;
   int react_one_in = 6;       ///< of a 2112's steps
   int react_max = 60;         ///< products
+  bool host_keeps = false;    ///< a third of the tracks the host gets end there
   int host_one_in = 0;        ///< one step in so many enters a volume left to the host (0: none)
   double keep = 0.55;         ///< what a splitting track keeps for itself
   int hadron_children = 30;   ///< percent of children that are 2112
@@ -257,6 +258,10 @@ inline void Walk(const Physics& ph, std::int32_t pdg, long long e, u64 key, Refe
     if (s.host) {
       // The host's part: it makes two tracks more and sends the first on, one unit poorer.
       ++out->host;
+      if (ph.host_keeps && t.e % 3 == 0) {
+        out->dose += t.e;
+        continue;
+      }
       out->dose += 1;
       const long long half = (t.e - 1) / 2;
       const long long rest = t.e - 1 - half;
@@ -439,6 +444,7 @@ class ToyTable : public Table {
     return static_cast<ll>(w == Work::kBertini ? queue_.size() : w == Work::kHostTrack ? host_.size() : 0);
   }
   ll react_width(Work) const override { return 16; }
+  double first_round_seconds = 0;  ///< a driver that loads the kernels in the first round (docs/RISK.md V1186)
   ll react(Work w, ll n, bool low_first, double* seconds) override {
     if (w != Work::kBertini) { return 0; }
     order(&queue_, low_first);
@@ -447,7 +453,8 @@ class ToyTable : public Table {
       n = std::min(n, (size_.adds - added_) / kAddsPerStep);
     }
     ll done = 0;
-    *seconds = 1e-6 * static_cast<double>(n);
+    *seconds = 1e-6 * static_cast<double>(n) + first_round_seconds;
+    first_round_seconds = 0;
     while (done < n && !queue_.empty()) {
       const Entry e = queue_.back();
       std::vector<Track> out;
@@ -608,12 +615,11 @@ class ToyTable : public Table {
   ll per_event_ = 0;  ///< if set, `Track::user` is the event's number times this, and the track's place in it
   void name_event(EventSlot e, std::uint64_t number) override {
     number_.resize(live_.size(), -1);
-    Check(number_[static_cast<std::size_t>(e)] < 0, "a slot named twice");
+    Check(number_[static_cast<std::size_t>(e)] != static_cast<ll>(number), "an event named twice");
     number_[static_cast<std::size_t>(e)] = static_cast<ll>(number);
   }
   void clear_event(EventSlot e) override {
-    number_.resize(live_.size(), -1);
-    number_[static_cast<std::size_t>(e)] = -1;
+    // The name stays: an event's sums may be fetched and cleared before its last track has come, and it is not named again.
     Check(live(e) == 0, "an event is closed with live tracks");
     if (!part_.empty()) { take_out(); }
     dose_[static_cast<std::size_t>(e)] = path_[static_cast<std::size_t>(e)] = 0;
@@ -829,7 +835,7 @@ class ToyTable : public Table {
   std::vector<Track> buffer_;
   EventSlot buffer_event_ = kNoEvent;
   std::vector<ll> live_, dose_, path_;
-  std::vector<ll> number_;  ///< the event a slot was named for; -1: not named since the last one was closed
+  std::vector<ll> number_;  ///< the event a slot was last named for; -1: none yet
 };
 
 }  // namespace toy

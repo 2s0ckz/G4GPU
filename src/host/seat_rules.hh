@@ -66,7 +66,12 @@ struct Rules {
   bool host_bounded = true;        ///< answers waiting for the table have a limit, and a stop past it
   bool captain_wanted_moves = true;  ///< a beat that asks for a captain is followed by the one that elects it
   bool nobody_to_elect_sleeps = true;  ///< but not when the last look found no track that could be one
+  bool early_sums = true;          ///< the sums of an event are fetched whenever nothing of it is left on the card
+  bool early_only_without_tracks = true;  ///< and only a branch that brings none back ends such an event at once
+  bool early_ends_with_a_return = true;   ///< tracks that come back make what was fetched a part of the sums
+  bool early_sums_add = true;             ///< to which the rest is added
   bool stop_comes_first = true;    ///< `wait` reports a stop before work nobody may take any more
+  bool first_round_is_not_a_price = true;  ///< what the first round of a kind costs is the driver's loading too
 };
 
 struct Tuning {
@@ -334,7 +339,10 @@ inline void split_reactions(const QueueState* q, const Work* device_order, bool 
     }
     const double g = (host - device - a) / (h + d);
     const ll n = (g >= static_cast<double>(most)) ? most : static_cast<ll>(std::max(g, 0.0));
-    if (n <= 0 || (stepping_waits && static_cast<double>(n) * d < a && n < s.width)) { continue; }
+    // Rounds of one size say nothing about the price of ONE reaction: it is 0 then, so the rule for waiting tracks refused every larger round
+    // and the size stayed what the probe had been. A round that at least doubles the largest is worth its fixed cost once: at most ten a kind.
+    const bool learns = n >= 2 * s.cost.largest;
+    if (n <= 0 || (stepping_waits && !learns && static_cast<double>(n) * d < a && n < s.width)) { continue; }
     share[k] = n;
     host -= static_cast<double>(n) * h;
     device += a + static_cast<double>(n) * d;

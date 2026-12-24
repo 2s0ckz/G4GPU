@@ -909,16 +909,15 @@ class SeatTable final : public seats::Table {
 
   bool event_empty(seats::EventSlot e) override {
     if (!live_fresh_) {
-      flush_live();
       G4GPU_CUDA_CHECK(cudaMemcpy(h_live_.data(), d_live_, sizeof(int) * h_live_.size(), cudaMemcpyDeviceToHost));
       live_fresh_ = true;
     }
-    return h_live_[static_cast<std::size_t>(e)] == 0;
+    return alive(e) == 0;
   }
   int pull(seats::EventSlot e, seats::Track* out, int max) override {
     max = std::min(max, static_cast<int>(kTransfer));
-    if (event_empty(e) || h_live_[static_cast<std::size_t>(e)] > max) { return 0; }
-    const int n = h_live_[static_cast<std::size_t>(e)];
+    if (event_empty(e) || alive(e) > max) { return 0; }
+    const int n = alive(e);
     int found = 0;
     G4GPU_CUDA_CHECK(cudaMemset(d_captain_list_, 0, sizeof(int)));
     seat_of_event<real_t><<<blocks(top_), kBlock>>>(table_.view, static_cast<int>(top_), e, n, d_captain_list_,
@@ -1033,7 +1032,7 @@ class SeatTable final : public seats::Table {
       for (std::size_t r = 0; r + 1 < w; ++r) { sum_is_finite(r, e[i], out[static_cast<std::size_t>(i) * w + r]); }
     }
   }
-  void end_rows(const seats::EventSlot* e, int n, std::vector<seats::RowSum>* out, double* carried) override {
+  void end_events_by_row(const seats::EventSlot* e, int n, std::vector<seats::RowSum>* out, double* carried) override {
     flush_deposits();
     if (!finite()) { return; }
     G4GPU_CUDA_CHECK(sums_.ended(e, n));  // one pass over the table for all of them
@@ -1078,7 +1077,7 @@ class SeatTable final : public seats::Table {
 
   /// Nothing anywhere in the table: a window of the standalone engine has ended.
   bool empty() {
-    if (!fresh_) {
+    if (!fresh_ || vacated_ > 0) {
       scan();
       tally(0);
     }
@@ -1505,7 +1504,7 @@ class SeatTable final : public seats::Table {
   void pack() {
     if (rest_ > 0) { --rest_; }
     const ll used = top_ - low_ - h_.n_free;
-    if (!fresh_) { return; }  // host tracks have just left: the scan's numbers are not these seats' any more
+    if (!fresh_ || vacated_ > 0) { return; }  // host tracks have just left: the scan's numbers are not these seats' any more
     if (scattered_ == 0 || !flowing_ || d_spread_ != nullptr || rest_ > 0 || 5 * used > 2 * n_seats_
         || top_ - low_ < 2 * used) {
       return;
@@ -1645,6 +1644,7 @@ class SeatTable final : public seats::Table {
   /// `behind_flow` seats at most, if it is the scan behind a flowing launch whose end is not known here yet.
   void scan(bool from_zero = false, ll behind_flow = 0) {
     const ll n = (behind_flow > 0) ? behind_flow : top_ - low_;
+    vacated_ = 0;
     // The scan's own part, from n_free to the end. Not by offsetof: in this class template MSVC refused a true
     // assertion made with it.
     char* const from = reinterpret_cast<char*>(&d_block_->n_free);
@@ -1780,11 +1780,14 @@ class SeatTable final : public seats::Table {
     r->projectile.to_host = reason(t);
     ++books.to_host[static_cast<int>(r->projectile.to_host)];
   }
-  /// Takes the tracks the last scan found to belong to the host out of their seats. True: the scan is old.
+  /// Takes the tracks the last scan found to belong to the host out of their seats. True: the scan is old. While half the table is
+  /// free it is not: the scan counted these tracks for no launch, and their seats may count as used until the next one, which
+  /// comes with the beat's end. A beat with such tracks would else scan, and wait for the card, twice.
   bool take_host_tracks() {
     const int n = static_cast<int>(std::min<ll>({static_cast<ll>(h_.n_host), static_cast<ll>(kTransfer),
                                                  kHostTracks - static_cast<ll>(host_tracks_.size())}));
     if (n <= 0) { return false; }
+    const bool all = n == h_.n_host;
     h_.n_host = 0;
 #ifdef G4GPU_SEATS_SABOTAGE
     take_states(n, lose_host_ != 21, d_host_list_, true);
@@ -1798,6 +1801,10 @@ class SeatTable final : public seats::Table {
     }
     books.queue[static_cast<int>(seats::Work::kHostTrack)].filed += static_cast<std::uint64_t>(n);
     seated_ -= n;
+    if (all && 2 * (h_.n_free + (n_seats_ - top_) + low_) >= n_seats_) {
+      vacated_ += n;
+      return false;
+    }
     fresh_ = false;
     return true;
   }
@@ -2019,21 +2026,15 @@ class SeatTable final : public seats::Table {
     for (int k : by_type) { n += static_cast<std::uint64_t>(k); }
     return n;
   }
-  /// `by` tracks fewer of the event in the table, known on the host: carried to the device in one go.
+  /// `by` tracks fewer of the event, known on the host only: with threads that take tracks this comes in every beat. It stays here
+  /// and is never carried to the card, which would cost a read and a write of all counts each time; the count is the sum of the
+  /// two. Both go on over the events that use the slot one after another, and around 2^32 together, so the sum stays right.
   void uncount(int event, int by) {
-    if (d_live_ == nullptr) { return; }
-    h_owed_[static_cast<std::size_t>(event)] -= by;
-    owes_ = true;
-    live_fresh_ = false;
+    if (d_live_ != nullptr) { h_owed_[static_cast<std::size_t>(event)] -= static_cast<unsigned>(by); }
   }
-  void flush_live() {
-    if (!owes_) { return; }
-    std::vector<int> now(h_live_.size());
-    G4GPU_CUDA_CHECK(cudaMemcpy(now.data(), d_live_, sizeof(int) * now.size(), cudaMemcpyDeviceToHost));
-    for (std::size_t i = 0; i < now.size(); ++i) { now[i] += h_owed_[i]; }
-    G4GPU_CUDA_CHECK(cudaMemcpy(d_live_, now.data(), sizeof(int) * now.size(), cudaMemcpyHostToDevice));
-    std::fill(h_owed_.begin(), h_owed_.end(), 0);
-    owes_ = false;
+  /// As of the last read of the card's counts.
+  int alive(seats::EventSlot e) const {
+    return static_cast<int>(static_cast<unsigned>(h_live_[static_cast<std::size_t>(e)]) + h_owed_[static_cast<std::size_t>(e)]);
   }
 
   SeatEngine<real_t, StepHook> e_;
@@ -2066,12 +2067,14 @@ class SeatTable final : public seats::Table {
   TrackState<real_t>* d_states_ = nullptr;
   int *d_list_ = nullptr, *d_free_ = nullptr, *d_spread_ = nullptr, *d_wide_list_ = nullptr,
       *d_captain_list_ = nullptr, *d_live_ = nullptr;
-  bool fresh_ = false, live_fresh_ = false, owes_ = false;
+  std::vector<unsigned> h_owed_;
+  int vacated_ = 0;  ///< seats that host tracks have left since the scan: free, and not on its list
+  bool fresh_ = false, live_fresh_ = false;
   SeatBlock h_{};
   SeatLayout h_layout_{};
   int base_[kNumTrackSpecies] = {}, n_of_[kNumTrackSpecies] = {};
   std::vector<seats::WideItem> h_wide_;
-  std::vector<int> h_wide_list_, h_captain_list_, h_live_, h_owed_, score_of_;
+  std::vector<int> h_wide_list_, h_captain_list_, h_live_, score_of_;
   std::vector<std::uint32_t> h_number_;  ///< whose event is in each slot, Scene::event_number on the card
   std::uint32_t* d_number_ = nullptr;
   EventClosing closing_;

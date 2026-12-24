@@ -26182,6 +26182,25 @@ there, for the captain's single reaction too. For photo- and leptonuclear ones t
 program that calls `Serve` never comes there; and the seats' own ledger booked such a reaction as done when it was LAUNCHED. Now the ledger takes the kernels' own count when the books are closed, says how
 many are missing, and does not close. `G4GPU_TEST_LOSE_REACTION=photo` takes one of each launch. Written and compiled; the proof that it fails is NOT run yet.
 
+### V1013: an event of the hybrid cost its thread a beat after its last track (P49 with P61's profile and idea, 2026-12-24)
+
+MEASURED (P61, 6 MeV photons in water, one an event, 10 threads with 1,000 events ahead of each): the threads waited for the engine 88% of their time. With the World's detector off, so that no
+track came back at all, 3,335 of 3,670 open events had nothing left on the card and waited only for the plugin to say, at the event's turn, that no more tracks come. Their sums were then fetched in the
+next beat: ten threads and 0.553 ms a beat make 18,100 events a second, and 15,900 to 18,300 were seen. A photon that leaves the block and comes back empty from its thread cost the same beat.
+
+Now the sums of an event are fetched, with those of the others, each time nothing of it is left on the card and no reaction of it is at a thread, whatever else it waits for. The last thing it waits for
+then ends it on the caller's own thread: `no_more_tracks`, or `give_branch` when nothing comes back. If anything of it goes to the card again, the rest is ADDED to the
+early sums at the end, which the card has cleared when they were read. So the last bit of a double may differ from a sum made in one go; in the hybrid the order in which the card adds already
+decides that bit. The standalone engine is not touched: its windows (host/seat_run.cuh, `SeatRun`) do not use `SeatService`. An event is fetched once each time it runs empty, not in every beat, and one with nothing submitted is not
+fetched at all: its sums are 0.
+
+`test_seats early`: 6,000 small events in 300 runs, each against the exact sums, 0 wrong; a silent event asked for once, one with a later track twice. It can fail: ending an event though tracks came back, 257 of 300
+runs wrong; keeping the early sums as whole after a return, 263; putting the rest in their place, 290. A quarter of the runs keep their sums by event and row, where the two lists are joined; joined without adding, 75 of 300 are wrong. `test_seats callers 10 1000 500 100`, ten threads with 1,000 events ahead of each and 100 us of
+their own an event, a toy card with 0.5 ms a beat: 82,257 events a second, 5,315 with it off (a compile ran beside). 100,000 would be the threads' own limit, so no wait for a beat is left. NOT run on a card.
+
+The same branch takes three waits for the card out of a beat that hands tracks over (a second scan of the table, and all live counts read and written back), and has a clock on the loop's thread
+(`G4GPU_LOOP_PROFILE=1`, host/beat_clock.hh).
+
 ### V1183: the rounds of a slow kaon are played by all threads, the lowest that succeeds counts; and a K+ or K0 that no cascade can change ends at once (P61)
 
 The cure of V1182, in two parts.

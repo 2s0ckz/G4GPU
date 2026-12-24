@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
 #include <condition_variable>
 #include <deque>
 #include <exception>
@@ -92,6 +94,9 @@ class SeatService final : public Service, private Outside {
     return moved;
   }
   const SeatLoop& loop() const { return loop_; }
+  /// Events whose sums were fetched while the last of them was at the threads, and those that ended there; after a run.
+  ll fetched_early() const { return fetched_early_; }
+  ll ended_at_once() const { return at_once_; }
   /// What the watching thread last said, and how often it has spoken.
   std::string last_word(int* times) const {
     std::lock_guard<std::mutex> l(m_);
@@ -115,6 +120,10 @@ class SeatService final : public Service, private Outside {
     e.user = event_user;
     e.named = false;
     e.holds = 1;
+    e.away = 0;
+    e.coming = 0;
+    e.early = true;  // nothing of it has been on the card: its sums are 0
+    e.begun = e.listed = false;
     e.more = true;
     e.told = false;
     e.owner = std::this_thread::get_id();
@@ -159,8 +168,14 @@ class SeatService final : public Service, private Outside {
     if (e != nullptr && e->more) {
       e->more = false;
       --e->holds;
-      whole_.push_back(event);
-      wake_loop();
+      // Mostly the case for events sent ahead of their turn: their showers are long over when it comes.
+      if (at_rest(*e)) {
+        ++at_once_;
+        done(event);
+        callers_.notify_all();
+      } else {
+        wake_loop();
+      }
     }
   }
 
@@ -446,6 +461,7 @@ class SeatService final : public Service, private Outside {
       if (e->host.empty()) { owners_.has(of, e->owner, false); }
       host_waiting_ -= n;
       e->holds -= n - 1;  // one hold for the whole branch
+      e->away -= n - 1;
       hand_out(c, first, n, true, b);
       wake_loop();
       return Answer::kOk;
@@ -498,6 +514,20 @@ class SeatService final : public Service, private Outside {
       taken_.erase(it);
       --consumers_[static_cast<std::size_t>(c)].held;
     }
+    // Nothing of the event is left anywhere but in this branch, and its sums are here: it ends now. Through the loop it would
+    // take a beat more, and with one such branch an event ten threads spent 88% of their time in that beat (docs/RISK.md V1013).
+    if (r.last && e.early && e.away > 0 && e.coming == 0 && !h->captain
+        && (r.n_back == 0 || !rules_.early_only_without_tracks)) {
+      --e.away;
+      --e.holds;
+      if (at_rest(e)) {
+        ++at_once_;
+        done(h->request.event);
+        callers_.notify_all();
+      }
+      return Answer::kOk;
+    }
+    ++e.coming;
     return push_result(std::move(h));
   }
 
@@ -537,6 +567,13 @@ class SeatService final : public Service, private Outside {
     }
     join();
     table_.close_books();
+    where_.report(events_.size());
+    if (where_.on) {
+      std::printf("== ends of events: %llu, the sums fetched %lld times before the end, %lld events ended by their thread without another beat ==\n",
+                  static_cast<unsigned long long>(opened_), fetched_early_, at_once_);
+    }
+    loop_.clock.report(loop_.beats());
+    if (where_.on) { loop_.report_reactions(); }
     Ledger& b = table_.books;
     b.events_opened = opened_;
     b.events_closed = closed_;
@@ -566,6 +603,12 @@ class SeatService final : public Service, private Outside {
     bool more = false, told = false;
     bool named = false;  ///< the table knows whose the slot is
     std::thread::id owner;  ///< the thread that opened it, whose waits are told of its host tracks
+    /// Of `holds`: host tracks waiting for a thread, and branches out with one or on their way back.
+    ll away = 0;
+    int coming = 0;      ///< answers of its branches that the loop has not taken yet
+    bool early = false;   ///< its sums are here, and since then nothing of it has been on the card
+    bool listed = false;  ///< in `on_card_`
+    bool begun = false;  ///< `score` holds a part of its sums
     double carried = 0;
     ll number = 0;  ///< DoneEvent
     std::vector<double> score;
@@ -666,6 +709,31 @@ class SeatService final : public Service, private Outside {
     return Answer::kFinished;
   }
 
+  /// With the mutex held, these three. Nothing of it is anywhere, nothing more will come, and its sums are here.
+  static bool at_rest(const Event& e) { return e.state == EventState::kOpen && e.early && !e.more && e.holds == 0; }
+  /// Something of it goes to the card, or a deposit does: its sums there have to be looked at again.
+  void to_card(EventSlot slot) {
+    Event& e = events_[static_cast<std::size_t>(slot)];
+    if (rules_.early_ends_with_a_return || !e.begun) { e.early = false; }
+    if (!e.listed) { on_card_.push_back(slot); }
+    e.listed = true;
+  }
+  void done(EventSlot slot) {
+    Event& e = events_[static_cast<std::size_t>(slot)];
+    if (!e.begun) {
+      std::fill(e.score.begin(), e.score.end(), 0.0);
+      e.carried = 0;
+    }
+    e.state = EventState::kDone;
+    e.number = ++ended_;
+    done_.push_back({slot, e.number});
+    ++untold_;
+    // Callers that name their event never look at this list.
+    if (done_.size() > 2 * events_.size() + 64) {
+      done_.erase(std::remove_if(done_.begin(), done_.end(), [&](const DoneEvent& d) { return !untold(d); }), done_.end());
+    }
+  }
+
   /// What `wait` answers, in `Ready`'s order.
   bool ready(const WaitFor& w, Ready* r) {
     // First of all: after a stop `take` and `take_branch` hand out nothing, so a caller told of the work still lying
@@ -735,15 +803,29 @@ class SeatService final : public Service, private Outside {
     } catch (const Fatal&) {
       // The first beat meets the same error and reports it.
     }
+    loop_.clock.begin();
+    beats();
+    loop_.clock.stop();
+  }
+  void beats() {
     for (;;) {
       std::uint64_t seen;
       {
-        Lock l(m_);
+        Lock l = locked();
         if (over_) { return; }
         seen = calls_;
       }
-      if (pump()) { continue; }
-      Lock l(m_);
+      loop_.clock.end(BeatClock::kBetween);
+      if (pump()) {
+        asleep_ = false;
+        continue;
+      }
+      std::string state = (limits_.silence > 0) ? loop_.state() : std::string();
+      Lock l = locked();
+      loop_.clock.end(BeatClock::kBetween);
+      if (!asleep_) { moved_until_ = Clock::now(); }
+      asleep_ = true;
+      loop_state_.swap(state);
       const auto woken = [&] { return over_ || calls_ != seen; };
       // A branch nobody comes for goes back after some beats, so beats must go on while one waits.
       if (pulled_.empty()) {
@@ -751,6 +833,7 @@ class SeatService final : public Service, private Outside {
       } else {
         loop_wake_.wait_for(l, std::chrono::microseconds(200), woken);
       }
+      loop_.clock.end(BeatClock::kAsleep);
     }
   }
   void wake_loop() {
@@ -841,15 +924,25 @@ class SeatService final : public Service, private Outside {
 
   // ---------------------------------------------------------------- Outside, all on the loop thread
 
+  /// The mutex for the loop's thread, and its word to the callers, on the loop's clock.
+  Lock locked() {
+    Lock l(m_, std::defer_lock);
+    loop_.clock.lock([&] { l.lock(); });
+    return l;
+  }
+  void tell_callers() {
+    loop_.clock.wake([&] { callers_.notify_all(); });
+  }
+
   ll primaries_waiting() override {
-    Lock l(m_);
+    Lock l = locked();
     return static_cast<ll>(primaries_.size());
   }
   void admit(Table& t, ll n) override {
     admit_event_.clear();
     admit_track_.clear();
     {
-      Lock l(m_);
+      Lock l = locked();
       for (ll i = 0; i < n; ++i) {
         const Primary& p = primaries_.front();
         admit_event_.push_back(p.event);
@@ -858,18 +951,19 @@ class SeatService final : public Service, private Outside {
         --e.holds;
         if (!e.named) { t.name_event(p.event, e.user); }
         e.named = true;
+        to_card(p.event);
         primaries_.pop_front();
       }
-      callers_.notify_all();
+      tell_callers();
     }
     t.admit(admit_event_.data(), admit_track_.data(), n);
   }
   int consumers(Work w) override {
-    Lock l(m_);
+    Lock l = locked();
     return servers(w);
   }
   int demand(Work w, ll ahead) override {
-    Lock l(m_);
+    Lock l = locked();
     const ll here = waiting(w);
     ll most = (w == Work::kHostTrack) ? limits_.host_tracks
                                       : static_cast<ll>(servers(w)) * tune_.posted_per_consumer;
@@ -881,11 +975,11 @@ class SeatService final : public Service, private Outside {
     return static_cast<int>(std::max<ll>(0, most - here));
   }
   int posted(Work w) override {
-    Lock l(m_);
+    Lock l = locked();
     return static_cast<int>(waiting(w));
   }
   void post(const Request* r, int n, bool urgent) override {
-    Lock l(m_);
+    Lock l = locked();
     for (int i = 0; i < n; ++i) {
       Request q = r[i];
       q.id = ++next_id_;
@@ -893,6 +987,7 @@ class SeatService final : public Service, private Outside {
       Event& e = events_[static_cast<std::size_t>(q.event)];
       q.event_user = e.user;
       ++e.holds;
+      e.away += (q.work == Work::kHostTrack && !urgent) ? 1 : 0;
       if (q.work == Work::kHostTrack) {
         ++table_.books.queue[static_cast<int>(q.work)].by_host;
         ++table_.books.branched;
@@ -908,15 +1003,15 @@ class SeatService final : public Service, private Outside {
         posted_[static_cast<int>(q.work)].push_back(q);
       }
     }
-    callers_.notify_all();
+    tell_callers();
   }
   void recalled(std::vector<Request>* out) override {
-    Lock l(m_);
+    Lock l = locked();
     out->swap(recalled_);
     for (const Request& r : *out) { --events_[static_cast<std::size_t>(r.event)].holds; }
   }
   HostResult* result() override {
-    Lock l(m_);
+    Lock l = locked();
     if (results_.empty()) { return nullptr; }
     HostResult* r = results_.front().get();
     if (!rules_.count_held_to_last_portion && !r->booked) {
@@ -925,12 +1020,21 @@ class SeatService final : public Service, private Outside {
     return r;
   }
   void result_done(HostResult* r) override {
-    Lock l(m_);
+    Lock l = locked();
     // Not always the front: a captain's answer may have gone before it meanwhile.
     for (auto it = results_.begin(); it != results_.end(); ++it) {
       if (it->get() != r) { continue; }
       if (r->last && rules_.count_held_to_last_portion) {
         --events_[static_cast<std::size_t>(r->request.event)].holds;
+      }
+      if (r->branch) {
+        Event& e = events_[static_cast<std::size_t>(r->request.event)];
+        --e.coming;
+        e.away -= (r->last && !r->captain) ? 1 : 0;
+        if (!r->tracks.empty()) { to_card(r->request.event); }
+        if (at_rest(e)) { done(r->request.event); }
+      } else {
+        to_card(r->request.event);  // the deposit of a reaction is on its way there, even if nothing else is
       }
       if (!r->last && !rules_.branch_holds_event) {
         --events_[static_cast<std::size_t>(r->request.event)].holds;  // the test's broken count
@@ -942,24 +1046,24 @@ class SeatService final : public Service, private Outside {
       results_.erase(it);
       break;
     }
-    callers_.notify_all();
+    tell_callers();
   }
   int hit_room() override {
-    Lock l(m_);
+    Lock l = locked();
     return static_cast<int>(std::max<ll>(0, limits_.hits - n_hits_));
   }
   void hits(const Hit* h, int n) override {
-    Lock l(m_);
+    Lock l = locked();
     for (int i = 0; i < n; ++i) { events_[static_cast<std::size_t>(h[i].event)].hits.push_back(h[i]); }
     n_hits_ += n;
-    callers_.notify_all();
+    tell_callers();
   }
   void ratios(const double* ratio) override {
-    Lock l(m_);
+    Lock l = locked();
     std::copy_n(ratio, kNumWork, ratio_);
   }
   double host_seconds(Work w) override {
-    Lock l(m_);
+    Lock l = locked();
     return host_one_[static_cast<int>(w)];
   }
 
@@ -976,25 +1080,82 @@ class SeatService final : public Service, private Outside {
     }
     return 0;
   }
+  /// Both in the order of their rows, each row once.
+  static void add_rows(std::vector<RowSum>* to, const std::vector<RowSum>& more) {
+    std::vector<RowSum> all;
+    all.reserve(to->size() + more.size());
+    auto a = to->begin();
+    for (const RowSum& m : more) {
+      while (a != to->end() && a->row < m.row) { all.push_back(*a++); }
+      const double had = (a != to->end() && a->row == m.row) ? (a++)->mev : 0;
+      all.push_back({m.row, had + m.mev});
+    }
+    all.insert(all.end(), a, to->end());
+    to->swap(all);
+  }
+  /// G4GPU_LOOP_PROFILE=1: where the open events are, in every 16th beat, because a card that waits for events and one that
+  /// waits for the threads to close them look the same from outside: few tracks a launch.
+  struct WhereEvents {
+    static constexpr int kEvery = 16;
+    enum : int { kCard = 0, kUnseated, kThreads, kFilling, kEnds, kDone, kN };
+    bool on = false;
+    long long beats = 0, looks = 0, n[kN] = {};
+    WhereEvents() {
+      const char* v = std::getenv("G4GPU_LOOP_PROFILE");
+      on = v != nullptr && v[0] != '\0' && v[0] != '0';
+    }
+    void report(std::size_t slots) const {
+      if (looks == 0) { return; }
+      static const char* const kName[kN] = {"with a track on the card", "primaries or reactions on their way", "its last tracks at the threads",
+                                            "nothing of it anywhere, its thread may still send", "about to end", "ended, its thread has not closed it"};
+      std::printf("== where the events are (mean of %lld beats, %zu slots) ==\n", looks, slots);
+      for (int k = 0; k < kN; ++k) { std::printf("  %10.1f  %s\n", static_cast<double>(n[k]) / static_cast<double>(looks), kName[k]); }
+    }
+  };
+  /// Called with the mutex held.
+  void look_where(Table& t) {
+    using W = WhereEvents;
+    ++where_.looks;
+    for (std::size_t i = 0; i < events_.size(); ++i) {
+      const Event& e = events_[i];
+      if (e.state == EventState::kFree) { continue; }
+      ++where_.n[e.state == EventState::kDone     ? W::kDone
+                 : e.state == EventState::kEnding ? W::kEnds
+                 : e.named && !t.event_empty(static_cast<EventSlot>(i)) ? W::kCard
+                 : e.holds > e.away + (e.more ? 1 : 0) ? W::kUnseated
+                 : e.away > 0 ? W::kThreads
+                 : e.more     ? W::kFilling
+                              : W::kEnds];
+    }
+  }
+
   /// The events whose last track has ended. The lock is held while lists change hands, not while the card is asked: every
   /// thread of a Geant4 program that opens, fills or closes an event waits for it.
   void end_events(Table& t, bool hits_clear) {
     {
-      Lock l(m_);
-      filled_.insert(filled_.end(), whole_.begin(), whole_.end());
-      whole_.clear();
+      Lock l = locked();
+      if (where_.on && ++where_.beats % WhereEvents::kEvery == 0) { look_where(t); }
     }
-    if (!hits_clear || filled_.empty()) { return; }
-    // An event that all has been submitted of ends when nothing of it is on the card and nothing at the host.
-    const auto ended = std::stable_partition(filled_.begin(), filled_.end(), [&](EventSlot e) { return !t.event_empty(e); });
-    if (ended == filled_.end()) { return; }
+    if (!hits_clear || on_card_.empty()) { return; }
+    // An event's sums are fetched once each time it has nothing left on the card and no reaction at a thread, whatever else it waits
+    // for: a track of its a thread has, mostly for good, or the word that no more will come, which the hybrid gives at the event's
+    // turn. Then the last of these ends it on the caller's own thread. Until something of it goes to the card again it is on no list.
+    const auto ended = std::stable_partition(on_card_.begin(), on_card_.end(), [&](EventSlot e) { return !t.event_empty(e); });
+    if (ended == on_card_.end()) { return; }
     ending_.clear();
     {
-      Lock l(m_);
-      const auto held = std::stable_partition(ended, filled_.end(), [&](EventSlot e) { return events_[static_cast<std::size_t>(e)].holds > 0; });
-      ending_.assign(held, filled_.end());
-      for (EventSlot e : ending_) { events_[static_cast<std::size_t>(e)].state = EventState::kEnding; }
-      filled_.erase(held, filled_.end());
+      Lock l = locked();
+      const auto held = std::stable_partition(ended, on_card_.end(), [&](EventSlot slot) {
+        const Event& e = events_[static_cast<std::size_t>(slot)];
+        return e.holds > 0 && !(rules_.early_sums && e.holds == e.away + (e.more ? 1 : 0));
+      });
+      ending_.assign(held, on_card_.end());
+      for (EventSlot slot : ending_) {
+        Event& e = events_[static_cast<std::size_t>(slot)];
+        e.listed = false;
+        if (e.holds == 0) { e.state = EventState::kEnding; }
+      }
+      on_card_.erase(held, on_card_.end());
     }
     if (ending_.empty()) { return; }
     const std::size_t rows = static_cast<std::size_t>(t.n_scores());
@@ -1002,12 +1163,12 @@ class SeatService final : public Service, private Outside {
     if (by_row_) {
       left_.resize(ending_.size());
       left_rows_.resize(ending_.size());
-      t.end_rows(ending_.data(), n, left_rows_.data(), left_.data());
+      t.end_events_by_row(ending_.data(), n, left_rows_.data(), left_.data());
     } else {
       left_.resize(ending_.size() * (rows + 1));
       t.end_events(ending_.data(), n, left_.data());
     }
-    Lock l(m_);
+    Lock l = locked();
     if (t.broken() != nullptr) {  // a sum that is not a number is never handed out
       StopReport s;
       s.stop = Stop::kInternal;
@@ -1019,31 +1180,33 @@ class SeatService final : public Service, private Outside {
     for (std::size_t i = 0; i < ending_.size(); ++i) {
       const EventSlot slot = ending_[i];
       Event& e = events_[static_cast<std::size_t>(slot)];
+      const bool add = e.begun && rules_.early_sums_add;
+      const double* const row = left_.data() + (by_row_ ? i : i * (rows + 1));
+      const double carried = by_row_ ? row[0] : row[rows];
       if (by_row_) {
-        e.rows.swap(left_rows_[i]);
-        e.carried = left_[i];
+        add ? add_rows(&e.rows, left_rows_[i]) : e.rows.swap(left_rows_[i]);
+      } else if (add) {
+        for (std::size_t r = 0; r < rows; ++r) { e.score[r] += row[r]; }
       } else {
-        const double* const row = left_.data() + i * (rows + 1);
         std::copy_n(row, rows, e.score.begin());
-        e.carried = row[rows];
       }
-      e.state = EventState::kDone;
-      e.number = ++ended_;
-      done_.push_back({slot, e.number});
+      e.carried = (add ? e.carried : 0) + carried;
+      e.begun = true;
+      if (e.state == EventState::kEnding || e.holds == 0) {  // the last word on it may have come while the card was asked
+        done(slot);
+      } else {
+        e.early = true;
+        ++fetched_early_;
+      }
     }
-    untold_ += static_cast<ll>(ending_.size());
-    // Callers that name their event never look at this list.
-    if (done_.size() > 2 * events_.size() + 64) {
-      done_.erase(std::remove_if(done_.begin(), done_.end(), [&](const DoneEvent& d) { return !untold(d); }), done_.end());
-    }
-    callers_.notify_all();
+    tell_callers();
   }
 
   void beat_done(Table& t, bool hits_clear) override {
     // An event's last tracks, asked for: they leave the table with everything that will come of them.
     std::vector<Want> wants;
     {
-      Lock l(m_);
+      Lock l = locked();
       wants = wants_;
       wants_.clear();
     }
@@ -1054,7 +1217,7 @@ class SeatService final : public Service, private Outside {
       const int n = only_in_table(e) ? t.pull(e, p->tracks.data(), w.max) : 0;
       if (n <= 0) {
         // Not yet: it has more than were asked for, or some at the host. Look again next beat.
-        Lock l(m_);
+        Lock l = locked();
         if (event_at(e) != nullptr) { wants_.push_back(w); }
         continue;
       }
@@ -1063,19 +1226,20 @@ class SeatService final : public Service, private Outside {
       p->request.event = e;
       p->request.work = Work::kHostTrack;
       t.books.branched += static_cast<std::uint64_t>(n);
-      Lock l(m_);
+      Lock l = locked();
       p->request.id = ++next_id_;
       p->request.event_user = events_[static_cast<std::size_t>(e)].user;
       ++events_[static_cast<std::size_t>(e)].holds;
+      ++events_[static_cast<std::size_t>(e)].away;
       pulled_.push_back(std::move(p));
-      callers_.notify_all();
+      tell_callers();
     }
 
     send_back_branches();
     end_events(t, hits_clear);
   }
   void send_back_branches() {
-    Lock l(m_);
+    Lock l = locked();
     // A branch nobody came for goes back: its event must not wait for it for ever.
     for (std::size_t i = 0; i < pulled_.size();) {
       if (loop_.beats() - pulled_[i]->beat <= limits_.branch_beats) {
@@ -1086,6 +1250,7 @@ class SeatService final : public Service, private Outside {
       h->request = pulled_[i]->request;
       h->branch = true;
       h->tracks = std::move(pulled_[i]->tracks);
+      ++events_[static_cast<std::size_t>(h->request.event)].coming;
       answer_tracks_ += static_cast<ll>(h->tracks.size());
       results_.push_back(std::move(h));
       ++calls_;
@@ -1094,7 +1259,7 @@ class SeatService final : public Service, private Outside {
   }
   /// Whether nothing of the event is with the host, so that the table's tracks are its last.
   bool only_in_table(EventSlot e) {
-    Lock l(m_);
+    Lock l = locked();
     const Event* v = event_at(e);
     return v != nullptr && !v->more && v->holds == 0;
   }
@@ -1118,11 +1283,10 @@ class SeatService final : public Service, private Outside {
   std::deque<DoneEvent> done_;
   HostTrackOwners owners_;
   std::vector<EventSlot> free_;   ///< slots nobody has open
-  std::vector<EventSlot> whole_;  ///< events whose last track was submitted since the last beat
-  std::vector<EventSlot> filled_, ending_;  ///< those not ended yet, and those ending now: the loop thread's
+  std::vector<EventSlot> on_card_, ending_;  ///< events the card has had something of since their sums were fetched, and those fetched now: the loop thread's
   std::vector<double> left_;
   std::vector<std::vector<RowSum>> left_rows_;
-  ll ended_ = 0, untold_ = 0;
+  ll ended_ = 0, untold_ = 0, fetched_early_ = 0, at_once_ = 0;
   std::vector<ConsumerState> consumers_;
   std::deque<Request> posted_[kNumWork], urgent_;
   ll host_waiting_ = 0;  ///< in all the events' `host`
@@ -1141,6 +1305,12 @@ class SeatService final : public Service, private Outside {
   Clock::time_point beat_since_{};
   std::string word_;
   int spoken_ = 0;
+  // The loop asleep: since when nothing has moved, and what it saw last. `asleep_` is written by the loop's thread, read by the watcher.
+  std::atomic<bool> asleep_{false};
+  Clock::time_point moved_until_{};
+  std::string loop_state_;
+  WhereEvents where_;
+  int waiting_ = 0;  ///< callers in `wait`
   std::thread thread_, watcher_;
 };
 
