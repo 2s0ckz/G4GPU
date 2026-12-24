@@ -2,7 +2,8 @@
 use strict; my $V=0.5496; my %u=(femtoGy=>1e-15,picoGy=>1e-12,nanoGy=>1e-9,microGy=>1e-6,milliGy=>1e-3); my(%g,%N0,%p,%c,%o,%bad);
 open F,"../../docs/sweep/p27/rerun/runs.csv"; while(<F>){ s/"//g; my @c=split /,/; next unless $c[0] eq "box"&&$c[7] eq "G4_Pb"&&$c[9]; $g{$c[2]}=[$c[8],$c[9],$c[10]**2]; $N0{$c[2]}=$c[8] }
 for my $f(glob "pair/*_on.done"){ my($k)=$f=~m{pair/(.*)_on}; my $n; open F,"pair/${k}_on.mac"; while(<F>){ $n=$1 if /beamOn (\d+)/ } open F,"pair/${k}_on.log"; while(<F>){ if(/^ *Cumulated dose per run, in scoring volume :\s*(\S+)\s+(\S+)\s+rms\s*=\s*(\S+)\s+(\S+)/){ my $x=$g{"${k}_G4_Pb"} or die $k; $x->[0]+=$n; $x->[1]+=$1*$u{$2}; $x->[2]+=($3*$u{$4})**2 } } }
-open F,"rows.csv"; while(<F>){ my @c=split /,/; next unless $c[0]=~/_(300|1000|10000)_G4_Pb$/&&$c[9] eq "bf402b82"; if($c[3]!=0||$c[5]!~/^[\d.]/){ $bad{$c[0]}.=" run seed $c[1] exit $c[3] dose $c[5]"; next } $bad{$c[0]}.=" refused $c[8]" if $c[8]; my $x=$p{$c[0]}||=[0,0,0]; $x->[0]+=$c[2]; $x->[1]+=$c[5]; $x->[2]+=$c[6]**2 }
+open F,"rows.csv"; while(<F>){ my @c=split /,/; next if $c[0] eq "kaon-_1000_G4_Pb"&&$c[1]==50331648; # dropped unseen, closure.txt
+  next unless $c[0]=~/_(300|1000|10000)_G4_Pb$/&&$c[9] eq "bf402b82"; if($c[3]!=0||$c[5]!~/^[\d.]/){ $bad{$c[0]}.=" run seed $c[1] exit $c[3] dose $c[5]"; next } $bad{$c[0]}.=" refused $c[8]" if $c[8]; my $x=$p{$c[0]}||=[0,0,0]; $x->[0]+=$c[2]; $x->[1]+=$c[5]; $x->[2]+=$c[6]**2 }
 open F,"../../docs/sweep/p27/rerun/compare.csv"; while(<F>){ my @c=/"([^"]*)"/g; $o{$c[1]}=[$c[3],$c[5]] }
 open F,"../../docs/sweep/p58/predictions.txt"; while(<F>){ $c{$1}=[$2,$3] if /^(\S+_G4_Pb)\s.*?\|\s*([+-][\d.]+) \+- ([\d.]+) \|/ }
 my %q; printf "%-26s %9s %9s | %-15s | %-15s %6s | %-16s | %-15s %s\n",'row','G4 ev','port ev','old port vs G4','now vs G4, %','sigma','port change','predicted','';

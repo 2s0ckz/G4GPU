@@ -23415,15 +23415,17 @@ the macro is read and the switches do nothing. `docs/sweep/p58/predict.pl` makes
 
 | lead, 30 hadron rows | P59's port against Geant4 | left after both faults, predicted |
 |---|--:|--:|
-| 300 MeV | +0.79 +- 0.08% | +0.14 +- 0.11 |
-| 1 GeV | +1.90 +- 0.13% | +0.24 +- 0.18 |
-| 10 GeV | +1.00 +- 0.29% | +0.66 +- 0.29 |
+| 300 MeV | +0.79 +- 0.14% | +0.14 +- 0.11 |
+| 1 GeV | +1.90 +- 0.22% | +0.24 +- 0.18 |
+| 10 GeV | +1.00 +- 0.45% | +0.66 +- 0.29 |
 
 kaon- 1 GeV +6.33% seen, 6.1 +- 0.7 from the faults; kaon+ 1 GeV +4.33, 4.2 +- 0.6; kaon- 300 MeV +4.06,
 4.2 +- 0.5; neutron 300 MeV +2.63, 2.42 +- 0.03; bone's 10 MeV neutron +1.07, 0.97 +- 0.02.
 **Pass rule for the reruns, set before them**: each row inside 3 sigma, each energy's weighted mean inside 2
 of zero, on new seeds.
-**Not explained by these**: 10 GeV's remainder (2.2 sigma; the reactions on lead at 10 GeV agree, 11 beams,
+(Second column corrected on 2026-12-24, V1091: the rows share their primaries. The errors of the last column are those written before the
+runs and leave that out; what the reruns are judged by is docs/sweep/p58/closure.txt.)
+**Not explained by these**: 10 GeV's remainder (2.2 sigma as written then, less with V1091; the reactions on lead at 10 GeV agree, 11 beams,
 and a 3.5 sigma difference in the neutron's went away on new seeds with 60,000 events a side), omega- in
 bone and kaon+ in water.
 `G4GPU_TEST_P58=kaon|levels|both` switches the faults back on in the port, for attribution only.
@@ -23484,7 +23486,7 @@ the dose goes with the chord through the trapezoid. The relative variance of tha
 smallest variance per event of a muon row in Geant4 is 0.5530. **So nearly all of a muon row's noise is the same noise in every muon row.** The rows say it
 too: about their own mean the ten muon rows in water have chi2 1, those at 10 GeV chi2 0 for 9.
 
-`docs/sweep/p58/pool.pl` forms the mean of a group of rows and its error with this common part (rule and weights in its head). On
+`tools/pool_rows.pl` forms the mean of a group of rows and its error with this common part (rule and weights in its head). On
 P59's port (`docs/sweep/p27/rerun/compare.csv`):
 
 | rows, light materials | mean | if independent | with the common part |
@@ -23492,9 +23494,10 @@ P59's port (`docs/sweep/p27/rerun/compare.csv`):
 | muons, 38 | +0.058% | 0.012 (5.0 sigma) | 0.062 (0.9) |
 | e-, e+, gamma, 57 | +0.112% | 0.020 (5.7) | 0.080 (1.4) |
 | gamma alone, 19 | +0.178% | 0.039 (4.6) | 0.069 (2.6) |
-| hadrons, 196 | -0.030% | 0.021 (1.5) | 0.103 (0.3) |
+| hadrons, 190 | -0.039% | 0.021 (1.8) | 0.104 (0.4) |
 | hadrons in lead, 30 | +1.058% | 0.065 (16) | 0.152 (7.0) |
 
 I had reported the first two as findings at 5 sigma. They are not. The photons' 2.6 sigma is a pointer, and the common part is an upper bound for them.
 A single row's error is not touched by this. V1087's means for lead keep their size and lose significance: 10 GeV's +1.00% is no longer
-3.4 sigma. **To test a small common shift, each row needs a seed of its own on both sides**; `pool.pl <file> indep` is for a port that has them.
+3.4 sigma. **To test a small common shift, each row needs a seed of its own on both sides**; the sweep driver gives
+them now, from the row's name, and writes them into runs.csv (seed1, seed2); `pool_rows.pl` refuses rows with equal seeds unless told `common`.

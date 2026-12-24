@@ -6,7 +6,7 @@ P58: what closes a lead row. Written on 2026-12-24 before the first dose of the 
 3. The port's change against P59's port has to agree with the predicted change inside 3 sigma, row by row.
 4. Geant4's side is the stored row plus every unaltered run made since: the "on" halves of em_pairs.txt and the list below, all of them
    used whatever they give. Batches of one beam energy, seeds and number of events fixed here.
-5. The port's side is every run of the list, each part with its own seed (3 and 40 to 164 times 16777216, no two runs of any rows alike). A failed or refused run is named.
+5. The port's side is every run of the list, each part with its own seed (40 to 165 times 16777216, no two runs of any rows alike). A failed or refused run is named.
 
 row                        G4 events   err %   port ev   err %  both %  shift, pred %  a row not fixed would stand at
 anti_neutron_300_G4_Pb        150960    0.50   1600000    0.15    0.52  +0.32 +- 0.01   0.6 sigma counts in the mean only
@@ -67,5 +67,6 @@ The electromagnetic half of the integral approach (em_pairs.txt, 11 rows, before
 "shift" column above is the two fixes alone.
 
 Corrected on 2026-12-24 at 05:45, with one lead run made and none looked at: the sweep ran all rows on one default seed, so Geant4's
-stored rows start their events at the same places and their noise is partly common (pool.pl). The errors of the means above count that;
+stored rows start their events at the same places and their noise is partly common (tools/pool_rows.pl). The errors of the means above count that;
 the first version of this file did not. The port's runs had seeds 3, 4, ... in every row; each run has its own now.
+The one run made on a shared seed (kaon- 1 GeV, factor 3) is dropped unseen and replaced by factor 165.

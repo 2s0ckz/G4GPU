@@ -1,7 +1,6 @@
 common variance per event V = 0.5496
-smallest variance per event of any muon row in Geant4: 0.5530 (cannot be under V)
 
-group                            rows   mean % | if rows were indep.    | with the common part   | chi2 about the mean
+group                            rows   mean % | if rows were indep.    | true error             | chi2 about the mean
 e+gamma, G4_AIR                     9   +0.139 | +- 0.053  (+2.6 sigma) | +- 0.086  (+1.6 sigma) | 5 for 8
 e+gamma, G4_Al                      9   +0.101 | +- 0.055  (+1.8 sigma) | +- 0.101  (+1.0 sigma) | 3 for 8
 e+gamma, G4_BONE                   15   +0.073 | +- 0.038  (+1.9 sigma) | +- 0.085  (+0.9 sigma) | 12 for 14
@@ -9,6 +8,8 @@ e+gamma, G4_POLYETHYLENE            9   +0.168 | +- 0.047  (+3.6 sigma) | +- 0.0
 e+gamma, G4_Pb                      7   +0.039 | +- 0.075  (+0.5 sigma) | +- 0.162  (+0.2 sigma) | 2 for 6
 e+gamma, G4_WATER                  15   +0.107 | +- 0.036  (+3.0 sigma) | +- 0.081  (+1.3 sigma) | 18 for 14
 e+gamma, lead                       7   +0.039 | +- 0.075  (+0.5 sigma) | +- 0.162  (+0.2 sigma) | 2 for 6
+e+gamma, lead,    300 MeV           3   +0.003 | +- 0.089  (+0.0 sigma) | +- 0.146  (+0.0 sigma) | 1 for 2
+e+gamma, lead,   1000 MeV           3   +0.121 | +- 0.154  (+0.8 sigma) | +- 0.257  (+0.5 sigma) | 0 for 2
 e+gamma, light                     57   +0.112 | +- 0.020  (+5.7 sigma) | +- 0.080  (+1.4 sigma) | 49 for 56
 e+gamma, light,    100 MeV          6   -0.062 | +- 0.049  (-1.3 sigma) | +- 0.079  (-0.8 sigma) | 2 for 5
 e+gamma, light,    300 MeV         15   +0.140 | +- 0.035  (+4.0 sigma) | +- 0.081  (+1.7 sigma) | 6 for 14
@@ -39,15 +40,18 @@ gamma, light,   1000 MeV            5   +0.233 | +- 0.074  (+3.1 sigma) | +- 0.0
 gamma, light,  10000 MeV            5   +0.296 | +- 0.087  (+3.4 sigma) | +- 0.105  (+2.8 sigma) | 1 for 4
 hadron, G4_AIR                     30   -0.254 | +- 0.185  (-1.4 sigma) | +- 0.204  (-1.2 sigma) | 18 for 29
 hadron, G4_Al                      30   +0.024 | +- 0.046  (+0.5 sigma) | +- 0.112  (+0.2 sigma) | 24 for 29
-hadron, G4_BONE                    53   -0.056 | +- 0.037  (-1.5 sigma) | +- 0.109  (-0.5 sigma) | 112 for 52
+hadron, G4_BONE                    50   -0.071 | +- 0.039  (-1.8 sigma) | +- 0.109  (-0.6 sigma) | 105 for 49
 hadron, G4_POLYETHYLENE            30   +0.030 | +- 0.048  (+0.6 sigma) | +- 0.108  (+0.3 sigma) | 35 for 29
 hadron, G4_Pb                      30   +1.058 | +- 0.065  (+16.3 sigma) | +- 0.152  (+7.0 sigma) | 445 for 29
-hadron, G4_WATER                   53   -0.065 | +- 0.038  (-1.7 sigma) | +- 0.105  (-0.6 sigma) | 136 for 52
+hadron, G4_WATER                   50   -0.085 | +- 0.039  (-2.2 sigma) | +- 0.105  (-0.8 sigma) | 126 for 49
 hadron, lead                       30   +1.058 | +- 0.065  (+16.3 sigma) | +- 0.152  (+7.0 sigma) | 445 for 29
-hadron, light                     196   -0.030 | +- 0.021  (-1.5 sigma) | +- 0.103  (-0.3 sigma) | 332 for 195
+hadron, lead,    300 MeV           10   +0.792 | +- 0.076  (+10.4 sigma) | +- 0.139  (+5.7 sigma) | 155 for 9
+hadron, lead,   1000 MeV           10   +1.904 | +- 0.135  (+14.1 sigma) | +- 0.224  (+8.5 sigma) | 229 for 9
+hadron, lead,  10000 MeV           10   +1.001 | +- 0.295  (+3.4 sigma) | +- 0.453  (+2.2 sigma) | 10 for 9
+hadron, light                     190   -0.039 | +- 0.021  (-1.8 sigma) | +- 0.104  (-0.4 sigma) | 316 for 189
 hadron, light,    100 MeV          20   -0.370 | +- 0.073  (-5.0 sigma) | +- 0.128  (-2.9 sigma) | 115 for 19
 hadron, light,    300 MeV          50   +0.054 | +- 0.032  (+1.7 sigma) | +- 0.098  (+0.5 sigma) | 55 for 49
-hadron, light,   1000 MeV          56   +0.004 | +- 0.040  (+0.1 sigma) | +- 0.109  (+0.0 sigma) | 40 for 55
+hadron, light,   1000 MeV          50   -0.027 | +- 0.044  (-0.6 sigma) | +- 0.111  (-0.2 sigma) | 24 for 49
 hadron, light,   3000 MeV          20   -0.009 | +- 0.069  (-0.1 sigma) | +- 0.125  (-0.1 sigma) | 33 for 19
 hadron, light,  10000 MeV          50   -0.171 | +- 0.055  (-3.1 sigma) | +- 0.130  (-1.3 sigma) | 53 for 49
 muon, G4_AIR                        6   -0.026 | +- 0.041  (-0.6 sigma) | +- 0.067  (-0.4 sigma) | 8 for 5
@@ -63,3 +67,23 @@ muon, light,    300 MeV            10   +0.035 | +- 0.021  (+1.6 sigma) | +- 0.0
 muon, light,   1000 MeV            10   +0.059 | +- 0.023  (+2.6 sigma) | +- 0.063  (+0.9 sigma) | 2 for 9
 muon, light,   3000 MeV             4   +0.062 | +- 0.036  (+1.7 sigma) | +- 0.066  (+0.9 sigma) | 0 for 3
 muon, light,  10000 MeV            10   +0.047 | +- 0.024  (+2.0 sigma) | +- 0.065  (+0.7 sigma) | 0 for 9
+nuclei, G4_AIR                     18   +0.210 | +- 0.221  (+0.9 sigma) | +- 0.315  (+0.7 sigma) | 18 for 17
+nuclei, G4_Al                      18   +0.034 | +- 0.088  (+0.4 sigma) | +- 0.188  (+0.2 sigma) | 6 for 17
+nuclei, G4_BONE                    30   +0.067 | +- 0.076  (+0.9 sigma) | +- 0.187  (+0.4 sigma) | 27 for 29
+nuclei, G4_POLYETHYLENE            18   +0.042 | +- 0.083  (+0.5 sigma) | +- 0.176  (+0.2 sigma) | 6 for 17
+nuclei, G4_Pb                      18   +0.235 | +- 0.133  (+1.8 sigma) | +- 0.266  (+0.9 sigma) | 16 for 17
+nuclei, G4_WATER                   30   +0.094 | +- 0.073  (+1.3 sigma) | +- 0.180  (+0.5 sigma) | 19 for 29
+nuclei, lead                       18   +0.235 | +- 0.133  (+1.8 sigma) | +- 0.266  (+0.9 sigma) | 16 for 17
+nuclei, lead,    300 MeV            6   +0.114 | +- 0.165  (+0.7 sigma) | +- 0.225  (+0.5 sigma) | 7 for 5
+nuclei, lead,   1000 MeV            6   +0.535 | +- 0.263  (+2.0 sigma) | +- 0.426  (+1.3 sigma) | 3 for 5
+nuclei, lead,  10000 MeV            6   +0.249 | +- 0.413  (+0.6 sigma) | +- 0.725  (+0.3 sigma) | 3 for 5
+nuclei, light                     114   +0.067 | +- 0.039  (+1.7 sigma) | +- 0.178  (+0.4 sigma) | 77 for 113
+nuclei, light,    100 MeV          12   +1.793 | +- 0.371  (+4.8 sigma) | +- 0.376  (+4.8 sigma) | 8 for 11
+nuclei, light,    300 MeV          30   +0.065 | +- 0.060  (+1.1 sigma) | +- 0.154  (+0.4 sigma) | 15 for 29
+nuclei, light,   1000 MeV          30   -0.003 | +- 0.072  (-0.0 sigma) | +- 0.197  (-0.0 sigma) | 13 for 29
+nuclei, light,   3000 MeV          12   +0.067 | +- 0.118  (+0.6 sigma) | +- 0.233  (+0.3 sigma) | 5 for 11
+nuclei, light,  10000 MeV          30   +0.080 | +- 0.098  (+0.8 sigma) | +- 0.290  (+0.3 sigma) | 15 for 29
+rarer, G4_BONE                     23   -0.030 | +- 0.058  (-0.5 sigma) | +- 0.131  (-0.2 sigma) | 44 for 22
+rarer, G4_WATER                    23   -0.031 | +- 0.061  (-0.5 sigma) | +- 0.129  (-0.2 sigma) | 35 for 22
+rarer, light                       46   -0.030 | +- 0.042  (-0.7 sigma) | +- 0.125  (-0.2 sigma) | 79 for 45
+rarer, light,   1000 MeV           46   -0.030 | +- 0.042  (-0.7 sigma) | +- 0.125  (-0.2 sigma) | 79 for 45
