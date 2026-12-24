@@ -1500,6 +1500,8 @@ __host__ __device__ inline void ftf_model_init(FtfModelWorkspace<kA, kP, kI, kS>
   w->participants.loops_exhausted = false;
   w->participants.interaction_capacity = false;
   w->has_projectile_nucleus = false;
+  // Set at every call: the workspace is reused, and until P62 an antinucleus left it true for all ions after it (docs/RISK.md V968).
+  w->projectile_is_anti = proj.baryon_number < -1;
   w->n_strings = 0;
   w->n_involved_target = 0;
   w->n_involved_projectile = 0;
@@ -1539,7 +1541,6 @@ __host__ __device__ inline void ftf_model_init(FtfModelWorkspace<kA, kP, kI, kS>
     // The strings come out of this arm; the HAND-OVER does not - P6's
     // `propagate_nucl_nucl_residuals` refuses `primary_baryon_number < -1` by name
     // (`GeneratorRefusal::anti_nucleus`), which is where an anti-alpha stops.
-    if (proj.baryon_number < -1) { w->projectile_is_anti = true; }
     if (proj.n_lambdas > 0) {
       w->report.refused = FtfRefusal::kHyperNucleus;
       return;

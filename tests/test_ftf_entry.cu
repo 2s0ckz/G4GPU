@@ -44,6 +44,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <new>
 #include <string>
 
 #include "core/rng.cuh"
@@ -423,6 +424,72 @@ int main(int argc, char** argv) {
                     worst_attempts);
         ++fails;
       }
+    }
+  }
+
+  // ---- A USED SLOT AGAINST A FRESH ONE (docs/RISK.md V968). The pool constructs its slots once and
+  // every reaction after that finds what the one before left. An antinucleus used to leave
+  // `projectile_is_anti` behind, and the next ion in the slot began as antinucleons. Here one slot
+  // takes reactions of every kind in turn and a second is constructed anew for each: same random
+  // numbers, so every digit of the two final states must be the same.
+  {
+    struct Beam { int pdg, b, q; double mass, t; const char* name; };
+    const Beam beams[] = {{-1000020040, -4, -2, 3727.379, 200.0, "anti_alpha"},
+                          {1000260560, 56, 26, 52089.7734, 56 * 6000.0, "Fe56"},
+                          {-2212, -1, -1, 938.272013, 150.0, "anti_proton"},
+                          {1000020040, 4, 2, 3727.379, 4 * 10000.0, "alpha"},
+                          {-1000010020, -2, -1, 1875.613, 2000.0, "anti_deuteron"},
+                          {1000060120, 12, 6, 11174.8638, 12 * 4000.0, "C12"},
+                          {2212, 1, 1, 938.272013, 10000.0, "proton"},
+                          {-211, 0, -1, 139.5701, 5000.0, "pi-"}};
+    const g4gpu::physics::hadronic::HadNucleus targets[] = {{1, 1}, {2, 4}, {6, 12}, {29, 63}, {82, 208}};  // Z, A
+    using Final = g4gpu::physics::hadronic::HadFinalState<double, entry::kMaxSecondaries>;
+    static entry::Workspace used[1], fresh[1];
+    static hadronic::ftf::LundTables<double> l1, l2;
+    static Final a, b;
+    const entry::Handle<entry::Workspace> hu = entry::host_handle(used, 1, &l1);
+    const entry::Handle<entry::Workspace> hf = entry::host_handle(fresh, 1, &l2);
+    long long calls = 0, products = 0, anti_of_ion = 0;
+    int other[8] = {};
+    for (int ev = 0; ev < 1200; ++ev) {
+      // Eight beams in turn, each on every target and after every other beam.
+      const int k = (ev + ev / 8 * (ev / 64 % 7)) % 8;
+      const Beam& w = beams[k];
+      g4gpu::physics::hadronic::HadProjectile<double> hp;
+      hp.pdg = w.pdg;
+      hp.mass = w.mass;
+      hp.charge = w.q;
+      hp.baryon_number = w.b;
+      hp.kin_energy = w.t;
+      const auto& nuc = targets[ev / 3 % 5];
+      new (&fresh[0]) entry::Workspace();
+      Philox<double> r1(static_cast<uint32_t>(ev), 968u), r2(static_cast<uint32_t>(ev), 968u);
+      entry::Report p1, p2;
+      const entry::Status s1 = entry::apply(hu, 0, hp, nuc, a, p1, r1);
+      const entry::Status s2 = entry::apply(hf, 0, hp, nuc, b, p2, r2);
+      bool same = s1 == s2 && a.n_secondaries == b.n_secondaries && r1.uniform() == r2.uniform();
+      for (int i = 0; same && i < a.n_secondaries; ++i) {
+        const auto &x = a.secondaries[i], &y = b.secondaries[i];
+        same = x.pdg == y.pdg && x.a == y.a && x.z == y.z && x.mass == y.mass && x.kin_energy == y.kin_energy
+               && x.direction.x == y.direction.x && x.direction.y == y.direction.y && x.direction.z == y.direction.z
+               && x.time == y.time;
+      }
+      for (int i = 0; w.b > 1 && i < a.n_secondaries; ++i) {
+        if (a.secondaries[i].pdg == -2212 || a.secondaries[i].pdg == -2112) { ++anti_of_ion; }
+      }
+      ++calls;
+      products += b.n_secondaries;
+      if (!same) { ++other[k]; }
+    }
+    int differ = 0;
+    for (int k = 0; k < 8; ++k) { differ += other[k]; }
+    std::printf("\nused slot against fresh: %lld reactions of 8 beams in turn, %lld secondaries, %d differ (", calls,
+                products, differ);
+    for (int k = 0; k < 8; ++k) { std::printf("%s%s %d", k ? ", " : "", beams[k].name, other[k]); }
+    std::printf("); %lld antinucleons of ions\n", anti_of_ion);
+    if (differ != 0 || products < 5000) {
+      std::printf("FAIL: a reaction depends on the one before it in the slot\n");
+      ++fails;
     }
   }
 

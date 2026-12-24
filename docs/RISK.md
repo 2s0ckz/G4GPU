@@ -24378,3 +24378,21 @@ loss's limit, the range and each other: all fixed before the draw, and the short
 has no random limit, so its step is the shorter of the two (`ComputeTruePathLengthLimit`); its choice of single scattering goes
 by the step as it became. The energies the integral approach keeps (V1066, V1068) follow the energy and the interactions that
 happened, not a distance. V1065 is of that kind too. So the two calls of Urban's limit are the only place.
+
+### V968: after an antinucleus every ion of FTFP in the same workspace slot began as antinucleons (P62)
+
+`FtfModelWorkspace::projectile_is_anti` tells the string model that the projectile nucleus consists of antinucleons. `ftf_model_init` set it for a beam of baryon
+number -2 and below and nothing ever cleared it. A slot is constructed once and used by one reaction after another, so the first anti-deuteron,
+-triton, -He3 or -alpha to react in a slot turned **every later ion there** into its antinucleus, to the end of the run.
+
+**Found by** replaying whole FTFP reactions of 11.1.1 on given random numbers: the 19th of a list was another reaction than Geant4's, and alone it was
+Geant4's. In a list of 10,000 mixed reactions 2,398 antiprotons came out where Geant4 has 745; with the repair 746.
+
+**Which beams.** Both are needed in one run: a reaction of an antinucleus of two or more nucleons, and afterwards one of an ion above 3 GeV per nucleon,
+where QBBC gives ions to FTFP. That is a source which mixes the two, or an ion beam that makes an antinucleus. In 10,000 recorded reactions
+(3 to 150 GeV; 976 of them of ions of 3 to 30 GeV per nucleon) antinuclei came only out of antialpha beams. **Protons, neutrons, pions, kaons,
+antiprotons and antinucleus beams by themselves: no change**, they have no ion projectile there. No row of the sweep has both, so none is expected to change;
+none was run again.
+
+**The test** (`test_ftf_entry`, last section): one slot takes 1,200 reactions of eight beams in turn, a second is constructed anew for each, and every digit of the two final
+states must agree. Without the repair 450 differ, all 150 of Fe56, of alpha and of C12, and 2,405 antinucleons come out of ions; with it none.
