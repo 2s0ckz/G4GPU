@@ -783,6 +783,8 @@ class TransportEngine {
   /// are left; build_all.bat runs it so (docs/RISK.md V1006).
   static constexpr std::size_t kStepCodeBytes = std::size_t(160) << 20;
   void CheckStepCode();
+  /// The flat cascades' code on top of it, 51 MB by their ELF headers. Kept when their pools are built, from the tracks.
+  static constexpr std::size_t kFlatCodeBytes = std::size_t(64) << 20;
 
   /// How many interactions the run queued, and the largest number any one launch produced.
   /// The second is what a slot count is chosen against; see the report.
@@ -819,8 +821,9 @@ class TransportEngine {
   /// The two drain kernels' `localSizeBytes`, read at Upload (docs/RISK.md V210).
   std::size_t emx_frame_photo_ = 0;
   std::size_t emx_frame_lepto_ = 0;
-  /// What was free when the first run had its primaries' place: what is gone since is code that has been loaded.
-  std::size_t free_first_run_ = 0;
+  /// The widest event window a run has had since Upload, in bytes. It stood beside all that `later` in BeamOn keeps, so
+  /// a later run may have as much without asking what of that has been taken by now.
+  std::size_t window_kept_ = 0;
 };
 
 

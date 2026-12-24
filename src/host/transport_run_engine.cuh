@@ -1094,7 +1094,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
       p41_drain_lanes_free_();
     }
     memory_mark("before the track buffers");
-    free_first_run_ = 0;
+    window_kept_ = 0;
     {
       size_t free_b = 0, total_b = 0;
       const cudaError_t mem_err = cudaMemGetInfo(&free_b, &total_b);
@@ -2021,7 +2021,8 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
           if (!slots_by_caller && interaction_pool_.ok) { slots = std::min(slots + slots / 10, 2048); }
           const std::size_t slots_b =
               static_cast<std::size_t>(std::max(slots - n_interaction_slots_, 0)) * interaction_pool_.slot_bytes;
-          const std::size_t kept = flat_b + slots_b + std::min(before, reserve);
+          // Their code is loaded at the first cascade, when the stack has been raised (V1006).
+          const std::size_t kept = flat_b + slots_b + std::min(before, reserve) + kFlatCodeBytes;
           const std::size_t budget = std::min(arena, have > kept ? have - kept : 0);
           if (flat_pool_().ok() && budget >= arena / 4) {
             int lo = 1, hi = batch_;
@@ -2145,13 +2146,15 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
       // short of 1.875 GB beside a window of 256 MB. The pending queue below comes out of the same memory. A
       // narrower window only refills more often; where the stack would not fit without a window either, nothing
       // changes.
-      // The kernels' code comes out of it as well, less what earlier runs have loaded already.
-      if (free_first_run_ == 0) { free_first_run_ = wf; }
-      const std::size_t loaded = (free_first_run_ > wf) ? free_first_run_ - wf : 0;
+      // The kernels' code comes out of it as well. A later run finds some of that loaded and the stack raised, and
+      // cannot tell how much; it may have the window an earlier one had, where an eighth of what the raise has left gave it
+      // none and with that no refill.
       const std::size_t later = StackRaiseBytes()
                                 + sizeof(had::PendingInteraction<real_t>) * static_cast<std::size_t>(kPendingCap)
-                                + (std::size_t(16) << 20) + ((kStepCodeBytes > loaded) ? kStepCodeBytes - loaded : 0);
+                                + (std::size_t(16) << 20) + kStepCodeBytes
+                                + (flat_pool_().ok() ? kFlatCodeBytes : 0);
       if (wf > later) { budget = std::min(budget, wf - later); }
+      if (window_kept_ + (std::size_t(16) << 20) <= wf) { budget = std::max(budget, window_kept_); }
       const long long fit = static_cast<long long>(budget / per_event);
       const long long want = std::min<long long>(n_events, std::max<long long>(fit, batch_));
       if (want > batch_) {
@@ -2163,6 +2166,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
         }
         G4GPU_CUDA_CHECK(cudaMalloc(&d_win_prim, sizeof(Primary<real_t>) * win_cap));
         win_owned = true;
+        window_kept_ = std::max(window_kept_, per_event * static_cast<std::size_t>(win_cap));
       }
     }
     memory_mark("with the event window");
@@ -3526,6 +3530,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
       }
       cudaFree(d_pending);
     }
+    memory_mark("at the end of the run");
     // The window's own arrays, when it was wider than the batch; the batch-sized ones Upload
     // made are the engine's and stay.
     if (win_owned) {
