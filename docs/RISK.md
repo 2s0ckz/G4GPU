@@ -24330,6 +24330,18 @@ photon's cross sections from closed forms and not from the general process's tab
 error is about 0.045%, so a true difference of 0.227% would be 5 sigma. Below 2.5 sigma the row is closed and the first result
 was chance on Geant4's side; above it the search goes on.
 
+**The port's own budget, asked by the lead, 04:35.** On minus off is +0.25 +- 0.036% of 14 MeV, 0.034 +- 0.005 MeV per electron; Geant4's
+products put 0.0125 MeV into the trapezoid. What fills the gap is additional pairs: above 150 MeV
+`G4GammaGeneralProcess` 11.1.1 adds the photonuclear cross section to the photon's total (0.54% of it in water at 193 MeV, 0.43% at 1.4 GeV,
+as `/process/em/verbose 2` prints it, the same with threads and without) and gives that share to conversion (V207). The port counts 2,525 of
+these per million electrons. The photons grow about linearly with depth, so 40% of the pairs begin in front of the trapezoid (19 to 25 cm
+deep) and 29% in it, and each of its two particles leaves 2 MeV/cm: 13 MeV a pair, 0.033 MeV per electron. The photons that react
+and make no pair later take away about 0.008. Sum: 0.0125 + 0.033 - 0.008 = 0.038 MeV. The budget closes, by an estimate and not by
+a count. It is Geant4's own behaviour, so Geant4's on minus off must show it too; from the pooled runs it is +0.03 +- 0.10%.
+
+Test of the estimate, before its runs: a 300 MeV photon beam makes few products, and its on minus off must be the share alone, +0.50% less
+the attenuation, +0.45 +- 0.05%.
+
 ### V1070: Urban's random limit must not know the distance to the next interaction; both step tests now ask for it (P52)
 
 P64 found the fault, this entry says why V1064 and V1066 did not show it. `G4UrbanMscModel` draws its random limit u only if the
