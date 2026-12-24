@@ -20,6 +20,7 @@
 #include "g4/G4SystemOfUnits.hh"
 #include "g4/G4ThreeVector.hh"
 #include "g4/G4Types.hh"
+#include "g4/G4VPrimaryGenerator.hh"
 #include "physics/source.cuh"
 
 /// A particle definition. Thin: the transport only needs mass, charge and species.
@@ -71,6 +72,8 @@ class G4ParticleTable {
     return &inst;
   }
 
+  G4int entries() const { return static_cast<G4int>(defs_.size()); }
+  const G4String& GetParticleName(G4int i) const { return defs_[i]->GetParticleName(); }
   G4ParticleDefinition* FindParticle(const G4String& name) {
     for (auto& p : defs_) {
       if (p->GetParticleName() == name) { return p.get(); }
@@ -207,7 +210,7 @@ class G4IonTable {
 /// G4UserActions.hh, which includes this header.
 class G4Event;
 
-class G4ParticleGun {
+class G4ParticleGun : public G4VPrimaryGenerator {
  public:
   /// Geant4's gun starts along +x with 1 GeV (its messenger's constructor sets both), and with a geantino, which nothing here transports:
   /// a gun without a particle is refused in the run.
@@ -266,7 +269,7 @@ class G4ParticleGun {
   G4double GetParticleMomentum() const { return momentum_; }
   /// The primary's polarisation. No process here reads it and no track carries it, so one that is not zero ends the program.
   void SetParticlePolarization(const G4ThreeVector& p) {
-    if (p.mag2() != 0) { g4gpu::g4::Refuse("G4ParticleGun::SetParticlePolarization", "No process here reads a polarisation, and the tracks do not carry it."); }
+    if (p.mag2() != 0) { g4gpu::g4::Refuse("G4ParticleGun::SetParticlePolarization", "No process here reads a polarisation."); }
   }
   G4ThreeVector GetParticlePolarization() const { return G4ThreeVector(); }
   /// The vertex's time, from which the tracks' global time goes on.
@@ -401,7 +404,7 @@ class G4ParticleGun {
   /// were, down to the order the random numbers are drawn in.
   ///
   /// Defined out of line, below G4Event.
-  void GeneratePrimaryVertex(G4Event* event);
+  void GeneratePrimaryVertex(G4Event* event) override;
 
   /// The description a source is sampled from. Kept for the sampling above and for callers
   /// that want to register several sources on one gun.

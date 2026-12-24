@@ -280,6 +280,19 @@ class G4RunManager {
   /// always integrating.
   G4double ScoredMass(G4int scorer_index) const;
 
+  /// The name of the physical volume at a point of the world, or nullptr outside. For a primary generator, which runs when the scene is made.
+  const G4String* VolumeNameAt(const G4ThreeVector& p) const {
+    g4gpu::geom::Geometry<G4double> g{};
+    g.volumes = scene_.volumes.data();
+    g.n_volumes = static_cast<int>(scene_.volumes.size());
+    g.world = scene_.world;
+    g.store = scene_.pool.store();
+    g.voxels = scene_.pool.voxel_store();
+    if (g.n_volumes == 0) { g4gpu::g4::Refuse("a volume asked for before /run/initialize", "The geometry is not there yet."); }
+    const int i = g4gpu::geom::locate(g, g4gpu::Vec3<G4double>{p.x(), p.y(), p.z()});
+    return i == g4gpu::geom::kOutsideWorld ? nullptr : &scene_.names[static_cast<std::size_t>(i)];
+  }
+
  private:
   /// Cached scored masses, one per scorer, filled on first request after Initialize().
   ///

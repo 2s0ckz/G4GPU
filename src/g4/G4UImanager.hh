@@ -265,6 +265,12 @@ inline G4int G4UImanager::ApplyCommand(const G4String& command_in) {
   if (max_history_ > 0 && history_.size() > static_cast<std::size_t>(max_history_)) { history_.erase(history_.begin(), history_.end() - max_history_); }
   if (history_file_.is_open()) { history_file_ << cmd << std::endl; }
 
+  // The path ends at a blank and at nothing else. Only the reader of a macro makes blanks of tabs.
+  if (cmd.substr(0, cmd.find(' ')).find('\t') != std::string::npos) {
+    Echo("unknown command: " + cmd);
+    return fCommandNotFound;
+  }
+
   // Two slashes in the path are one, as in Geant4: macros write "{dir}/command".
   for (std::size_t i = cmd.find("//"); i != std::string::npos && i < cmd.find(' '); i = cmd.find("//")) { cmd.erase(i, 1); }
   const std::vector<std::string> tok = Split(cmd);
@@ -593,7 +599,7 @@ inline G4int G4UImanager::ApplyGunCommand(G4ParticleGun* gun, const G4String& cm
     }
     if (head == "/gun/polarization") {
       if (num(1) == 0 && num(2) == 0 && num(3) == 0) { return 0; }
-      Echo("/gun/polarization refused: no process here reads it, and the tracks do not carry it");
+      Echo("/gun/polarization refused: no process here reads it");
       return 1;
     }
     if (head == "/gun/time") {

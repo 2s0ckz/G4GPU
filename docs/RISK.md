@@ -25681,7 +25681,7 @@ package too); for a program with hundreds of changes, in the next build of all u
 and a volume in its cells not at all; the builder had it. The dose was never concerned. Both take one function now (`vis::ConvertToFloat`), which does not compile when `VoxelStore` gets a field
 that it does not name, and `test_render_layers` goes through it: without that line two of its checks fail. A picture of the viewer itself is still to be taken.
 
-### V1140: the gun started along +z with 1 MeV, Geant4's along +x with 1 GeV, and it had no time and no momentum (P64)
+### V1200: the gun started along +z with 1 MeV, Geant4's along +x with 1 GeV, and it had no time and no momentum (P64)
 
 A program that sets neither the direction nor the energy of its `G4ParticleGun` got another beam here, without a word. The two numbers are set in Geant4 by the constructor of the gun's messenger, which
 is why reading `G4ParticleGun::SetInitialValues` (zeros) does not show them. No program of this repository relied on them: every example, scene, tool and test sets both, except `test_rerun`, which compares
@@ -25692,3 +25692,43 @@ the energy). A polarisation that is not zero is refused, as no process here read
 Geant4 (code 399). A unit of something else counted by its size: `/gun/energy 6 cm` was 60 MeV. It is refused; Geant4 refuses it too.
 
 `test_gun_position`, host only: each rule taken away once, and it fails.
+
+### V1201: G4GeneralParticleSource, and the random distributions of Randomize.hh, to the bit of 11.1.1 (P64)
+
+Neither was there: a program with a `G4GeneralParticleSource`, or a generator that calls `G4RandGauss::shoot`, `G4RandFlat::shoot` or `G4RandomDirection`, did not compile. Now they do, with the
+arithmetic of 11.1.1 in its order and its draws, so that the same random engine gives the same primaries.
+
+**Compared with a running Geant4** (`ref/primaries`, `ref/primaries/g4_primaries.txt`, `tests/test_gps.cu`): one list of commands is compiled into Geant4's program and into the test, with the same engine.
+75 cases of the gun and the source: the code of each command, the first primaries in all digits, and over 2,000 events of each case the sum of all their numbers; 13 cases of the distributions, 1,001
+values each, with `CLHEP::RandGauss`, which keeps every second number for the next call, also over a new seed (`G4RandGauss` is `RandGaussQ` and keeps none, V180). Linked with the C library that
+Geant4 uses (`/MD`), 88 of 88 sets agree in every bit. With the static one, which `nvcc` takes, 76 do; in the other 12 some numbers differ in the last digit, because its sine, logarithm or power
+rounds otherwise. The test therefore compares sums of the numbers as floats, and the printed ones to 1e-13.
+
+**The macros of Geant4's examples:** 263 have `/gps/` commands. Each went through both programs (particles that are not here replaced by a gamma in both), with five events at each `beamOn`: 253 give the same
+codes and the same primaries. In the other ten this program refuses a command: a polarisation in two, biases in seven, `Epn` in one. This was run once and is not a test of the gate.
+
+**Refused, since a primary has no weight here:** `/gps/hist/point` for the eight biases, `/gps/ene/biasAlpha`, `applyEneWeight`, type `LW`, `/gps/source/flatsampling true`. Without the weight the result
+would be wrong. They are on the list of what is missing.
+
+**What a weight would cost** (read in the code, not tried). The track has one, and its secondaries take it over; what is missing is the rest:
+
+| place | today | to do |
+|---|---|---|
+| primary record, seeding | no weight; a new track gets 1 | one number a primary, and the source's own weights on the host |
+| track, secondaries | the weight is stored and handed on | check each way of making a secondary, for nothing has ever shown a mistake there |
+| scorers | add the deposit without it | multiply in the step: every stepping unit is compiled again. Geant4's scorers multiply, its `G4Step::GetTotalEnergyDeposit` does not, so a volume needs to know who reads it |
+| the error | squares of the sums of each event | stays right if the deposit is weighted before the event is summed; to be shown with one weighted source |
+
+**11.1.1's faults.** Kept, because a program gets these primaries there: the bremsstrahlung energy is the nearest of 1,000; `Spline` stops one point early; the flat ends of an
+`EllipticCylinder` take as normal the direction of the point from the centre; a momentum spectrum (`/gps/ene/emspec false`) is refused until one event has shown the particle to the distribution. Not kept, but refused by name, because no number comes of them:
+`Epn` (the first event ends 11.1.1: `GenEpnHistEnergies` locks its mutex twice, "resource deadlock would occur"), `Cdg` without `/gps/ene/calculate` (a table that nobody filled), limits that no draw can
+fit (11.1.1 goes on for ever; here 20,000,000 draws), a direction or energy that is no number, `diffspec false` with `User` (0/0). Different: when the source of the commands is deleted, they go to the first
+one left; 11.1.1 keeps a pointer to what is gone.
+
+**Found by the macros:** a tab after the path of a command is not found by `ApplyCommand` in 11.1.1 (code 100; only the reader of a macro makes blanks of tabs). Here it was taken; now it is code 100 too.
+
+Each removed once, and the test fails: the second number of `RandGauss`, one uniform for `G4RandGauss`, the volume's name of `/gps/pos/confine`, the side of the cosine law, the intensities made anew after
+`/gps/source/intensity`, the last point of `Spline`, the half sphere of `cos`, `multiplevertex`, the types that `/gps/energy`, `/gps/position` and `/gps/direction` set, the source of the commands after
+`DeleteaSource`, the answer of `GetCurrentValue`. The last four of these were not seen by the first form of the test and got cases of their own.
+
+**Number.** The commit bd41b7e5 calls the entry before this one V1140; that number belongs to another package, and it is V1200 now.
