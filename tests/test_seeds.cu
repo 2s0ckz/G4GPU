@@ -171,7 +171,7 @@ int main(int argc, char** argv) {
                            "/host/flat_drain.cuh"};
     // A generator made from a track is `track_rng(scene, p, purpose)`, which takes the run key and
     // the event itself (V1123); one built by hand from a track's key is what this looks for.
-    int sites = 0, without = 0;
+    int sites = 0, without = 0, ends = 0, kept = 0;
     for (const char* f : files) {
       const std::string t = slurp(root + f);
       if (t.empty()) { check(false, f); continue; }
@@ -181,6 +181,8 @@ int main(int argc, char** argv) {
         std::string s = t.substr(line, e - line);
         s = s.substr(0, s.find("//"));
         sites += s.find("track_rng<") != std::string::npos;
+        ends += s.find("RngEnd<Philox<") != std::string::npos;
+        kept += s.find("c.rng.ran_past(RngPurpose::kInteraction)) { rng_stream_ended(); }") != std::string::npos;
         const std::size_t ph = s.find("Philox<");
         if (ph != std::string::npos && s.find("rng_key", ph) != std::string::npos) {
           ++without;
@@ -207,6 +209,10 @@ int main(int argc, char** argv) {
     char msg[160];
     std::snprintf(msg, sizeof msg, "%d generators from a track, %d built by hand", sites, without);
     check(sites == 8 && without == 0, msg);
+    // Seven end in their kernel and have the guard; the flat claim's lives on in its record, which leaves
+    // with a result through two places.
+    std::snprintf(msg, sizeof msg, "their ends: %d guards, %d checks where a flat record leaves", ends, kept);
+    check(ends == 7 && kept == 2, msg);
     std::snprintf(msg, sizeof msg, "the nucleus factory: %d streams, %d keyed, %d requests keyed",
                   streams, keyed, asked);
     check(streams == 4 && keyed == 4 && asked == 3 && passed_on == 1, msg);

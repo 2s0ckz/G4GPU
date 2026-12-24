@@ -20,8 +20,10 @@
 // builds for a cascade takes the cascade's run key and event. The (event, track, purpose) constructor
 // is the host tests' and the tapes': recorded streams, which do not move.
 //
-// THE BLOCK HAS AN END: 2^28 - 1 blocks of four draws a step, 2^19 - 1 a nucleus's lane and phase.
-// A draw past it would be another stream's, so it stops the program by name (`rng_stream_ended`).
+// THE BLOCK HAS AN END: 2^28 blocks of four draws a step, 2^19 a nucleus's lane and phase. A draw past it
+// is another stream's, so the program stops by name (`rng_stream_ended`): in the factory at the draw; for a
+// track once, where its stream ends (`RngEnd`, and the flat drain's two exits), because the check in every
+// draw cost the steps time and a step's outcome reaches nobody before its end (docs/RISK.md V1123).
 #pragma once
 #include <cstdint>
 #include <cstdio>
@@ -120,11 +122,11 @@ __host__ __device__ inline void rng_stream_ended() {
 #endif
 }
 
-template <typename real_t, int kBlockBits = 28>
+template <typename real_t, int kBlockBits = 28, bool kStopAtDraw = (kBlockBits < 28)>
 class Philox {
  public:
-  /// Blocks 0 .. kLastBlock - 1 are drawn; kLastBlock is the stop, so the block never carries into
-  /// the bits above it.
+  /// Blocks 0 .. kLastBlock - 1 are drawn. With `kStopAtDraw` kLastBlock stops the program, so the block
+  /// never carries into the bits above it; without, the carry is what `ran_past` sees.
   static constexpr uint32_t kLastBlock = (1u << kBlockBits) - 1u;
 
   /// Three words as they are. For the host tests, the tapes and the standalone programs.
@@ -146,6 +148,11 @@ class Philox {
     k.k0 = key_[0];
     k.k1 = key_[1];
     return k;
+  }
+  /// Has this stream of `of` drawn past its blocks? The count goes on into the purpose's bits, and comes
+  /// round after 2^32 blocks: 1.7e10 draws in one step.
+  __host__ __device__ bool ran_past(RngPurpose purpose, uint32_t tag = 0u) const {
+    return (ctr_[0] >> kBlockBits) != ((static_cast<uint32_t>(purpose) << (28 - kBlockBits)) | tag);
   }
   __host__ __device__ uint32_t event_word() const { return ctr_[3]; }
 
@@ -183,7 +190,9 @@ class Philox {
 
  private:
   __host__ __device__ void advance() {
-    if ((ctr_[0] & kLastBlock) == kLastBlock) { rng_stream_ended(); }
+    if constexpr (kStopAtDraw) {
+      if ((ctr_[0] & kLastBlock) == kLastBlock) { rng_stream_ended(); }
+    }
     uint32_t c[4] = {ctr_[0], ctr_[1], ctr_[2], ctr_[3]};
     uint32_t k[2] = {key_[0], key_[1]};
     for (int r = 0; r < 10; ++r) {
@@ -214,6 +223,16 @@ __host__ __device__ inline Philox<real_t> track_rng(const SceneT& scene, const T
   return Philox<real_t>::of(scene.run_key, scene.event_base + static_cast<uint32_t>(p.event),
                             p.rng_key, p.step, purpose);
 }
+
+/// Stands beside a track's generator and looks at it once, on every way out of the kernel.
+template <typename Rng>
+struct RngEnd {
+  const Rng& rng;
+  RngPurpose purpose;
+  __host__ __device__ ~RngEnd() {
+    if (rng.ran_past(purpose)) { rng_stream_ended(); }
+  }
+};
 
 }  // namespace g4gpu
 
