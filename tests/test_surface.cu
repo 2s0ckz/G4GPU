@@ -4,7 +4,7 @@
 // read zero where a detector had two of them, and the dose came in MeV. No test had seen any of it, because the tests use what the engine has.
 //
 //   test_surface            all of it; needs the card for the scorers and for what Initialize() looks at
-//   test_surface -host      what needs no card; -card: Initialize(), the density effect and the scorers; -scorers: these alone
+//   test_surface -host      what needs no card; -card: Initialize(), the density effect and the scorers; -scorers: these alone; -rerun: changes between runs alone
 //   test_surface -refuse k  the call number k, alone: it must end the program with code 2 and its name
 #include <cuda_runtime.h>
 
@@ -36,6 +36,7 @@ void check(bool ok, const std::string& what) {
 struct Scene {
   std::function<G4Material*()> material = [] { return G4NistManager::Instance()->FindOrBuildMaterial("G4_WATER"); };
   std::function<void(G4LogicalVolume* near, G4LogicalVolume* far, const std::function<void(G4LogicalVolume*, G4VSensitiveDetector*)>& attach)> scorers;
+  std::function<double()> near_half = [] { return 50.; };  // mm, along the beam
 };
 class Boxes : public G4VUserDetectorConstruction {
  public:
@@ -43,7 +44,7 @@ class Boxes : public G4VUserDetectorConstruction {
   G4VPhysicalVolume* Construct() override {
     auto* world_l = new G4LogicalVolume(new G4Box("World", 300, 300, 300), G4NistManager::Instance()->FindOrBuildMaterial("G4_AIR"), "World");
     auto* world = new G4PVPlacement(nullptr, G4ThreeVector(), world_l, "World", nullptr, false, 0);
-    near_ = new G4LogicalVolume(new G4Box("Near", 100, 100, 50), s_.material(), "Near");
+    near_ = new G4LogicalVolume(new G4Box("Near", 100, 100, s_.near_half()), s_.material(), "Near");
     far_ = new G4LogicalVolume(new G4Box("Far", 150, 150, 50), s_.material(), "Far");
     new G4PVPlacement(nullptr, G4ThreeVector(0, 0, -100), near_, "Near", world_l, false, 0);
     new G4PVPlacement(nullptr, G4ThreeVector(0, 0, 100), far_, "Far", world_l, false, 0);
@@ -312,7 +313,6 @@ const std::vector<Refused>& refused_runs() {
          Scene x;
          x.scorers = [](G4LogicalVolume* near, G4LogicalVolume*, const auto& attach) { attach(near, detector("d", {new G4PSTrackLength("l")})); };
          program(x)->BeamOn(10); }},
-      {"a production cut that was set after", [] { auto* rm = program({}); rm->SetCutValue(0.1 * mm); rm->BeamOn(10); }},
       {"a G4UserSteppingAction and no scored volume", [] { program({}, [](G4RunManager* rm) { rm->SetUserAction(new NoSteps); })->BeamOn(10); }},
       {"SetUseICRU90Data", [] { auto* rm = program({}); G4EmParameters::Instance()->SetUseICRU90Data(true); rm->BeamOn(10); }},
       {"SetProcesses", [] { program({})->SetProcesses({}); }},
@@ -431,6 +431,67 @@ void scorers() {
   delete m;
 }
 
+// ---- 5. a program that changes its detector, its scorers and its cut between two runs has the numbers of one that was started with them (docs/RISK.md V1138)
+
+void rerun() {
+  struct Now { double half; const char* material; int scorers; double cut; };
+  const Now kNow[] = {{50, "G4_WATER", 1, 0.7}, {30, "G4_Pb", 2, 0.7}, {30, "G4_Pb", 2, 0.1}, {50, "G4_WATER", 1, 0.7}, {80, "G4_WATER", 2, 0.7}};
+  constexpr int kEvents = 20000;
+  Now now{};
+  std::vector<G4PSEnergyDeposit*> made;
+  Scene x;
+  x.near_half = [&] { return now.half; };
+  x.material = [&] { return G4NistManager::Instance()->FindOrBuildMaterial(now.material); };
+  x.scorers = [&](G4LogicalVolume* near, G4LogicalVolume* far, const auto& attach) {
+    made.clear();
+    for (const char* n : {"a", "b"}) { if (static_cast<int>(made.size()) < now.scorers) { made.push_back(new G4PSEnergyDeposit(n)); } }
+    auto* d = detector("d", {made.begin(), made.end()});
+    attach(near, d);
+    attach(far, detector("far", {made.emplace_back(new G4PSEnergyDeposit("far"))}));
+  };
+  const auto run = [&](G4RunManager* rm) {
+    rm->SetRandomSeeds(5, 6);
+    rm->BeamOn(kEvents);
+    std::vector<double> v;
+    for (const auto* s : made) { v.push_back(s->total); v.push_back(s->total_sq); }
+    return v;
+  };
+  // The threads of the card add the deposits of an event in the order they come, so the last bits of a sum are not the same in two runs of one program either.
+  const auto apart = [](const std::vector<double>& a, const std::vector<double>& b) {
+    double d = a.size() == b.size() ? 0 : 1;
+    for (std::size_t i = 0; i < a.size() && i < b.size(); ++i) { d = std::max(d, std::fabs(a[i] / b[i] - 1)); }
+    return d;
+  };
+  std::vector<std::vector<double>> fresh;
+  for (const Now& n : kNow) {
+    now = n;
+    auto* rm = program(x, [&](G4RunManager* r) { r->SetCutValue(n.cut * mm); });
+    fresh.push_back(run(rm));
+    delete rm;
+  }
+  check(apart(fresh[0], fresh[3]) < 1e-12 && fresh[0] != fresh[1] && fresh[1] != fresh[2] && fresh[0][0] > 0 && fresh[1][4] > 0, "the runs to compare with are not what they should be");
+  now = kNow[2];
+  auto* twice = program(x, [&](G4RunManager* r) { r->SetCutValue(now.cut * mm); });
+  const std::vector<double> first = run(twice);
+  std::printf("  the third set-up twice in a program that changes nothing: %.1e apart\n", apart(run(twice), first));
+  delete twice;
+  now = kNow[0];
+  auto* rm = program(x);
+  for (std::size_t i = 0; i < fresh.size(); ++i) {
+    if (i > 0) {
+      const bool detector_too = now.half != kNow[i].half;
+      now = kNow[i];
+      if (detector_too) { rm->ReinitializeGeometry(i == 3); }
+      rm->SetCutValue(now.cut * mm);
+    }
+    const std::vector<double> got = run(rm);
+    std::printf("  %g mm of %s, %d scorer(s), cut %g mm: %.15g MeV, fresh %.15g, at most %.1e apart\n", now.half, now.material, now.scorers, now.cut, got[0], fresh[i][0],
+                apart(got, fresh[i]));
+    check(apart(got, fresh[i]) < 1e-12, "a run after a change differs from the same run in a new program, or run manager");
+  }
+  delete rm;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -438,6 +499,11 @@ int main(int argc, char** argv) {
   if (argc > 1 && std::string(argv[1]) == "-scorers") {
     scorers();
     std::printf("test_surface: %s (scorers only)\n", g_fails == 0 ? "OK" : "FAILED");
+    return g_fails == 0 ? 0 : 1;
+  }
+  if (argc > 1 && std::string(argv[1]) == "-rerun") {
+    rerun();
+    std::printf("test_surface: %s (changes between runs only)\n", g_fails == 0 ? "OK" : "FAILED");
     return g_fails == 0 ? 0 : 1;
   }
   if (argc > 2 && std::string(argv[1]) == "-refuse") {
@@ -467,6 +533,7 @@ int main(int argc, char** argv) {
     initialize();
     density_effect();
     scorers();
+    rerun();
   }
   std::printf("test_surface: %s%s\n", g_fails == 0 ? "OK" : "FAILED", host_only ? " (host part only)" : card_only ? " (card part only)" : "");
   return g_fails == 0 ? 0 : 1;

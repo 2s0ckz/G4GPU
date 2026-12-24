@@ -25,6 +25,9 @@ class G4MultiSensitiveDetector : public G4VSensitiveDetector {
  public:
   explicit G4MultiSensitiveDetector(const G4String& name) : G4VSensitiveDetector(name) {}
   void AddSD(G4VSensitiveDetector* sd) { parts_.push_back(sd); }
+  void Replace(G4VSensitiveDetector* a, G4VSensitiveDetector* by) {
+    for (G4VSensitiveDetector*& p : parts_) { if (p == a) { p = by; } }
+  }
   std::vector<G4VPrimitiveScorer*> GetScorers() const override {
     std::vector<G4VPrimitiveScorer*> all;
     for (const G4VSensitiveDetector* sd : parts_) {

@@ -22,13 +22,14 @@
 #include <string>
 #include <vector>
 #include "g4/G4RunManager.hh"
+#include "g4/G4UIcommand.hh"
 #include "g4/Randomize.hh"  // /random/setSeeds reseeds the host engine as well as the device one
 
 class G4UImanager {
  public:
   static G4UImanager* GetUIpointer() {
-    static G4UImanager inst;
-    return &inst;
+    static G4UImanager* const inst = new G4UImanager;  // never destroyed: a static object may still use it
+    return inst;
   }
 
   /// Installs a handler for /vis/ commands. The viewer calls this when it opens.
@@ -45,28 +46,31 @@ class G4UImanager {
 
   G4int GetVerbose() const { return verbose_; }
 
-  /// Runs one command. Returns 0 on success, non-zero on an error the caller should surface.
+  /// Runs one command. Returns 0 on success, non-zero on an error the caller should surface: for a command of the program's own and for one that nobody knows
+  /// Geant4's G4UIcommandStatus, for the others 1.
   G4int ApplyCommand(const G4String& command_in);
+
+  /// The program's own command of this path, or null. Geant4's own commands are no objects here.
+  G4UIcommand* FindCommand(const G4String& line) const { return G4UIcommandTree::Own().FindPath(line.substr(0, line.find(' '))); }
+  void ListCommands(const G4String& directory) const { G4UIcommandTree::Own().List(directory); }
 
   /// One /gun/ command on @p gun (G4ParticleGunMessenger). ApplyCommand calls it for the
   /// registered gun; see the definition for why it is separate.
   G4int ApplyGunCommand(G4ParticleGun* gun, const G4String& cmd);
 
-  /// Runs every command in a macro file. Blank lines and `#` comments are skipped.
+  /// Runs every command in a macro file by the rules of Geant4's G4UIbatch: a word that begins with # ends the line, a last word "\" or "_" goes on in the next one, a
+  /// tab is a blank, "exit" ends the macro, and so does a command that fails, with its code for the caller. Geant4 goes on after a file that it cannot open; that
+  /// is an error here.
   G4int ExecuteMacroFile(const G4String& path) {
     FILE* f = std::fopen(path.c_str(), "r");
     if (f == nullptr) {
       Echo("cannot open macro " + path);
       return 1;
     }
-    char line[1024];
     G4int rc = 0;
-    while (rc == 0 && std::fgets(line, sizeof line, f) != nullptr) {
-      std::string s(line);
-      const std::size_t hash = s.find('#');
-      if (hash != std::string::npos) { s = s.substr(0, hash); }
-      Trim(s);
-      if (s.empty()) { continue; }
+    std::string s;
+    while (rc == 0 && ReadCommand(f, s)) {
+      if (s == "exit") { break; }
       if (verbose_ > 0) { Echo(s); }
       rc = ApplyCommand(s);
       // Drawing changes no result, and the viewer does not know every /vis command.
@@ -80,7 +84,33 @@ class G4UImanager {
   /// The commands executed so far, for a GUI to show or replay.
   const std::vector<G4String>& History() const { return history_; }
 
+
  private:
+  /// The next command of a macro, or false at its end.
+  static G4bool ReadCommand(FILE* f, std::string& command) {
+    command.clear();
+    for (int c = 0; c != EOF;) {
+      std::string line;
+      while ((c = std::fgetc(f)) != EOF && c != '\n') { line += c == '\t' ? ' ' : static_cast<char>(c); }
+      Trim(line);
+      G4bool goes_on = false;
+      for (std::size_t i = line.find_first_not_of(' '); i != std::string::npos; i = line.find_first_not_of(' ', i)) {
+        const char q = line[i];
+        std::size_t end = (q == '"' || q == '\'') ? line.find(q, i + 1) : line.find(' ', i);
+        if (end == std::string::npos) { end = line.size(); } else if (q == '"' || q == '\'') { ++end; }
+        const std::string word = line.substr(i, end - i);
+        i = end;
+        if (word[0] == '#') { break; }
+        if (word == "\\" || word == "_") { goes_on = true; break; }
+        command += word + " ";
+      }
+      Trim(command);
+      if (goes_on) { command += " "; continue; }
+      if (!command.empty()) { return true; }
+    }
+    Trim(command);
+    return !command.empty();
+  }
   static void Trim(std::string& s) {
     std::size_t a = 0, b = s.size();
     while (a < b && std::isspace(static_cast<unsigned char>(s[a]))) { ++a; }
@@ -132,6 +162,21 @@ class G4UImanager {
     return false;
   }
 
+  /// Whether 11.1.1 has the command itself, so that a program's own of the same path is not the one that runs.
+  static G4bool IsGeant4s(const std::string& head) {
+    static const char* const kOwn[] = {"/run/setBatchSize", "/gun/beamRectangular", "/gun/beamElliptical", "/gun/angularSpread", "/gun/isotropic", "/gun/isotropicShell",
+                                       "/gun/volumeBox", "/gun/spectrum"};
+    for (const char* k : kOwn) { if (head == k) { return false; } }
+    static const char* const kGeant4s[] = {
+        "/control/execute", "/control/verbose", "/control/saveHistory", "/control/echo", "/control/suppressAbortion", "/run/initialize", "/run/beamOn",
+        "/run/reinitializeGeometry", "/run/geometryModified", "/run/physicsModified", "/random/setSeeds",
+        "/random/resetEngineFrom", "/random/saveThisRun", "/random/saveThisEvent", "/random/setSavingFlag", "/random/setDirectoryName", "/run/setCut",
+        "/run/numberOfThreads", "/run/verbose", "/run/printProgress", "/run/particle/verbose", "/event/verbose", "/tracking/verbose", "/process/verbose",
+        "/material/verbose", "/gun/particle", "/gun/ion", "/gun/ionL", "/gun/energy", "/gun/position", "/gun/direction", "/gun/number"};
+    for (const char* k : kGeant4s) { if (head == k) { return true; } }
+    return false;
+  }
+
   std::function<G4bool(const G4String&)> vis_;
   std::function<void(const G4String&)> sink_;
   std::vector<G4String> history_;
@@ -144,8 +189,30 @@ inline G4int G4UImanager::ApplyCommand(const G4String& command_in) {
   if (cmd.empty() || cmd[0] == '#') { return 0; }
   history_.push_back(cmd);
 
+  // Two slashes in the path are one, as in Geant4: macros write "{dir}/command".
+  for (std::size_t i = cmd.find("//"); i != std::string::npos && i < cmd.find(' '); i = cmd.find("//")) { cmd.erase(i, 1); }
   const std::vector<std::string> tok = Split(cmd);
   const std::string& head = tok[0];
+
+  // ------------------------------------------------------------------ the program's own
+  if (G4UIcommand* const own = IsGeant4s(head) ? nullptr : G4UIcommandTree::Own().FindPath(head)) {
+    G4int rc = fIllegalApplicationState;
+    if (own->IsAvailable()) {
+      own->ResetFailure();
+      rc = own->DoIt(cmd.size() > head.size() ? cmd.substr(head.size() + 1) : "");
+      if (rc == 0 && own->IfCommandFailed() > 0) {
+        rc = own->IfCommandFailed();
+        G4Exception("G4UImanager::ApplyCommand", "UIMAN0123", JustWarning, (own->GetFailureDescription() + "\nError code : " + std::to_string(rc)).c_str());
+      }
+    }
+    if (rc == fIllegalApplicationState) {
+      Echo("***** Illegal application state (" + G4StateManager::GetStateManager()->GetStateString(G4StateManager::GetStateManager()->GetCurrentState()) + ") <" + cmd + "> *****");
+    } else if (rc != 0) {
+      Echo("***** Illegal parameter (" + std::to_string(rc % 100) + ") <" + cmd + "> *****");
+    }
+    return rc;
+  }
+
   auto num = [&](std::size_t i, G4double def = 0) {
     return (i < tok.size()) ? std::atof(tok[i].c_str()) : def;
   };
@@ -173,10 +240,27 @@ inline G4int G4UImanager::ApplyCommand(const G4String& command_in) {
     return 0;
   }
 
+  if (head == "/control/suppressAbortion") {
+    if (!Numbers(tok, 1, 1, true) || num(1) < 0 || num(1) > 2) { Echo("/control/suppressAbortion needs 0, 1 or 2"); return 1; }
+    G4StateManager::GetStateManager()->SetSuppressAbortion(static_cast<G4int>(num(1)));
+    return 0;
+  }
+
   // ------------------------------------------------------------------ /run
   if (head == "/run/initialize") {
     if (rm == nullptr) { Echo("no run manager"); return 1; }
     rm->Initialize();
+    return 0;
+  }
+  if (head == "/run/reinitializeGeometry" || head == "/run/geometryModified" || head == "/run/physicsModified") {
+    if (rm == nullptr) { Echo("no run manager"); return 1; }
+    const G4ApplicationState now = G4StateManager::GetStateManager()->GetCurrentState();
+    if (now != G4State_PreInit && now != G4State_Idle) { Echo("***** Illegal application state <" + cmd + "> *****"); return fIllegalApplicationState; }
+    if (head == "/run/reinitializeGeometry") {
+      rm->ReinitializeGeometry(tok.size() > 1 && G4UIcommand::ConvertToBool(tok[1].c_str()));
+    } else {
+      rm->GeometryHasBeenModified();
+    }
     return 0;
   }
   if (head == "/run/beamOn") {
@@ -244,7 +328,6 @@ inline G4int G4UImanager::ApplyCommand(const G4String& command_in) {
     if (rm == nullptr) { Echo("no run manager"); return 1; }
     G4double f = 1.0;
     if (!unit_at(2, f) || !Numbers(tok, 1, 1)) { Echo("/run/setCut needs a length and a unit it knows: " + cmd); return 1; }
-    if (rm->IsInitialized()) { Echo("/run/setCut refused: the tables have been made with the cut of before /run/initialize"); return 1; }
     rm->SetCutValue(num(1) * f);
     return 0;
   }
@@ -299,7 +382,7 @@ inline G4int G4UImanager::ApplyCommand(const G4String& command_in) {
   }
 
   Echo("unknown command: " + cmd);
-  return 1;
+  return fCommandNotFound;
 }
 
 /// The /gun/ commands, on one gun - G4ParticleGunMessenger::SetNewValue.

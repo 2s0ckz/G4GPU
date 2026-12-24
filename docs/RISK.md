@@ -25615,3 +25615,53 @@ phys/p52_neutral_steps), among them the anti-triton of 176.23 MeV that left 0.95
 
 Both: nvcc's front end passes on the neutral and the antiproton unit, but it does not instantiate the kernels; not compiled for the card here. The emitters of
 test_neutron and test_neutron_general got the clock the decay sets.
+
+### V1137: a program's own commands (P64)
+
+`G4UImessenger`, `G4UIcommand` with its parameters, every `G4UIcmdWith...`, `G4GenericMessenger`, `G4StateManager` and `G4UnitDefinition` are there now, so that the command files of a
+Geant4 program compile and its macros run. Until now an unknown class stopped the compiler; 128 of Geant4's 213 example folders have a messenger.
+
+**Proof.** One file of commands and lines, `ref/ui_commands/cases.inc`, is compiled by Geant4 11.1.1 and by the port (`test_ui_commands`): 364 lines with return codes, the text that reaches
+`SetNewValue`, the values read back, ranges, candidates, units, states, two messengers with the same names, the units of 13 categories and `G4BestUnit`. None differs. Seen to fail with each of
+these taken away: the current value as default (304 lines), the default unit (18), the first of two equal commands (134), the state (343), ranges over two parameters (191), `G4BestUnit`'s column (21),
+Geant4's own command before the program's.
+
+**Kept from 11.1.1:** a `G4GenericMessenger` command with a unit reads a word that is no number as 0 (`/det/size x cm`); only a range stops it. **Different:** a unit that does not exist is
+refused as a candidate, or ends the program in `G4UnitDefinition::GetValueOf` (Geant4 aborts there too, one message later). `G4BestUnit` took only some units before.
+
+**What the examples still lack.** All 333 `*Messenger.cc` of Geant4's examples, unchanged, against `src/g4`: 90 compile. The others stop at another class that their detector or action header
+names (the first one only is counted):
+
+| files | first obstacle |
+|---|---|
+| 46 | `class G4VPhysicalVolume;` declared by the program: it is an alias of `G4PVPlacement` here. The cure is in a header that every kernel unit reads |
+| 45 | a physics list or constructor of its own (`ConstructParticle` is final) |
+| 23 | `G4VDiscreteProcess`, a process of its own |
+| 21 | `G4Cache` |
+| 9 | fields (`G4UniformMagField`, `G4MagneticField`, `G4FieldManager`, `G4Mag_UsualEqRhs`, `G4ElectricField`) |
+| 8 | `ClassifyNewTrack` |
+| 8 | `G4AnalysisManager` |
+| 7 | `CLHEP/Units/SystemOfUnits.h` |
+| 6 | `G4EmConfigurator` |
+| 70 | 42 others with 1 to 4 files each: `G4VHit`, `G4VPrimaryGenerator`, `G4Timer`, `G4DataVector`, `G4UserLimits`, `G4ProductionCuts`, `G4GDMLParser` ... |
+
+### V1138: a detector, a scorer or a cut that changes between two runs is in the second (P64)
+
+`ReinitializeGeometry` did not exist, `Initialize()` a second time built a second world beside the first, a scorer added later scored nothing without a word, and a cut set later was refused.
+Now `BeamOn` compares volumes, scorers, detectors and cut with those the tables were made from; if one differs, it makes tables and scene anew. `/run/reinitializeGeometry`, `/run/geometryModified`,
+`/run/physicsModified` and `/run/setCut` between runs work, a second `Initialize()` without a change does nothing, and an open viewer window draws the new scene.
+What is not seen without `GeometryHasBeenModified()`: a cell of a `G4VoxelGrid` changed in place. Refused: another geometry after a grid whose classes have layers, since the engine would
+free three arrays twice (the cure is one line in it, for the next build of all units).
+
+**A macro** ends at the first command that fails, with Geant4's code (100, 200, 399, 400, 501 ... , also through a macro in a macro), and is read by the rules of `G4UIbatch`: a line goes on after `\` or `_`,
+`#` ends it only at the beginning of a word, `exit` ends the macro. A file that cannot be opened is an error here; Geant4 goes on.
+
+**G4Exception** ends the program with `abort()` for the two fatal severities (on Windows code -1073740791, as 11.1.1), asks a `G4VExceptionHandler`, and obeys `/control/suppressAbortion`.
+`RunMustBeAborted` and `EventMustBeAborted` do nothing outside a run, as in Geant4, and end the program within one, where Geant4 drops the rest: the events of a run are on the card together.
+
+**Proof.** `test_rerun`, host only, with a stand-in for the engine that tells which scene it was given: three manners of `Construct()` (all anew; stores emptied; the same world), a scorer and a detector
+more, cuts, macros, exceptions. Without the comparison before a run, without leaving out the old volumes, without giving the slots back, and with the old scorer in the list it fails.
+`test_surface -rerun` does it on the card: five set-ups one after another in one program against five new run managers.
+Gamma beam of 6 MeV, 20,000 events each: the energies agree to the last bit, or to 2.2e-16, which is what the same program twice
+shows as well, for the card adds the deposits of an event in the order they come. **Open:** each change of the scene leaves 10 to 20 MB on the card (tables that `Free` does not give back, before this
+package too); for a program with hundreds of changes, in the next build of all units.

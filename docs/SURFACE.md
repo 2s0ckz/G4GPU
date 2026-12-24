@@ -10,7 +10,7 @@ V1134). Three kinds are allowed:
 What is not in the headers does not compile, which nobody can miss. That is the case for `G4UserLimits` and the step limiter, `G4Region` and `G4ProductionCuts`, `G4FieldManager` and every field,
 `G4SDParticleFilter` and `SetFilter`, `G4VUserTrackInformation` and its kin, `G4PSPassageCellCurrent` and every other scorer that is not named here, `G4GeneralParticleSource`,
 a gun's `SetParticleTime` and `SetParticlePolarization`, a `ConstructProcess` or `ConstructParticle` of the user's own (both are final), and replicas and parameterised volumes.
-Commands that are not in the last table are refused by name, and a macro stops there.
+Commands that are neither in the last table nor the program's own are refused by name, and a macro stops there.
 
 **Rule for a new class:** it gets its line here, and a line without a test in the last column says why none is needed.
 
@@ -28,6 +28,11 @@ Commands that are not in the last table are refused by name, and a macro stops t
 |---|---|---|
 | `G4RunManager::Initialize`, `BeamOn(n)`, `SetUserInitialization`, `SetUserAction` (generator, run, event, stepping) | work. No physics list means QBBC (Geant4 refuses) | test_surface, test_gun_run |
 | `SetUserInitialization` and `SetProcesses` after `Initialize` | refuse | test_surface |
+| a second `Initialize`, `ReinitializeGeometry`, `GeometryHasBeenModified`, `PhysicsHasBeenModified` | as in Geant4; a volume, scorer, detector or cut that differs is seen without them (V1138). Refuses after a `G4VoxelGrid` whose classes have layers | test_rerun, test_surface |
+| `G4GeometryManager`, `G4SolidStore`, `G4LogicalVolumeStore::Clean`, `G4PhysicalVolumeStore::Clean` | work; the volumes are not deleted, and `OpenGeometry` has nothing to open | test_rerun |
+| `G4Exception`, `G4VExceptionHandler` | as in Geant4; `RunMustBeAborted` and `EventMustBeAborted` during a run end the program | test_rerun |
+| `G4UnitDefinition`, `G4BestUnit` | Geant4's table of units; one that does not exist ends the program | test_ui_commands |
+| `G4StateManager` | the states of Geant4; `EventProc` while the actions of an event are called, which is after its transport | test_ui_commands |
 | `BeamOn(n, macro, n_select)` | refuses a macro | test_surface |
 | `G4UserTrackingAction`, `G4UserStackingAction` | refuse | test_surface |
 | `G4UserSteppingAction` | one aggregated step an event for each scored volume, not single steps (`G4Step.hh`); refuses without a scored volume. Single steps: `G4VUserDeviceSteppingAction` | test_surface, test_step_hook |
@@ -77,7 +82,7 @@ Commands that are not in the last table are refused by name, and a macro stops t
 |---|---|---|
 | `QBBC` | works | the physics tests |
 | any other `G4VUserPhysicsList` or `G4VModularPhysicsList`, `RegisterPhysics` of a constructor that is not there, `G4EmStandardPhysics_option4` | refused | test_surface |
-| `SetDefaultCutValue`, `SetCutValue`, `/run/setCut` | one cut for gamma, e-, e+ and proton; refuse four that differ, and a cut after `Initialize` | test_surface |
+| `SetDefaultCutValue`, `SetCutValue`, `/run/setCut` | one cut for gamma, e-, e+ and proton; refuse four that differ. After `Initialize` the next run has the cut | test_surface, test_rerun |
 | `SetCutsWithDefault`, `DumpCutValuesTable` | no effect: the first repeats the default, the second prints | - |
 | `G4EmParameters::SetUseICRU90Data` | works; refused at the run if it was changed after `Initialize` | test_icru90, test_surface |
 
@@ -107,7 +112,8 @@ Commands that are not in the last table are refused by name, and a macro stops t
 | command | what it does |
 |---|---|
 | `/run/initialize`, `/run/beamOn`, `/control/execute`, `/control/echo`, `/random/setSeeds`, `/gun/particle`, `/gun/energy`, `/gun/position`, `/gun/direction`, `/gun/number`, `/gun/ion` | as in Geant4; a number that is missing or cannot be read is refused, a missing unit is Geant4's (GeV, cm) and is printed |
-| `/run/setCut` | works before `/run/initialize`, refused after it |
+| a program's own: `G4UImessenger`, `G4UIcommand`, `G4UIparameter`, every `G4UIcmdWith...`, `G4GenericMessenger` | as in Geant4: 364 lines compared with 11.1.1 (V1137, test_ui_commands). A command that Geant4 has stays Geant4's |
+| `/run/setCut`, `/run/reinitializeGeometry`, `/run/geometryModified`, `/run/physicsModified`, `/control/suppressAbortion` | as in Geant4 (V1138, test_rerun) |
 | `/random/resetEngineFrom` | refused |
 | `/random/setSavingFlag`, `saveThisRun`, `saveThisEvent`, `setDirectoryName`, `/control/saveHistory` | no effect; they say that no file is written |
 | every `verbose`, `/run/printProgress`, `/run/numberOfThreads` | no effect |

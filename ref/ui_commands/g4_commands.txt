@@ -1,0 +1,364 @@
+200 /det/update
+400 /det/name
+  <Hall A>
+0 /det/name Hall A
+  <"Hall A">
+0 /det/name "Hall A" x
+400 /det/name "Hall
+  <one two>
+0 /det/name one two # three
+  <one two>
+0 /det/name one two#three
+  <a#b>
+0 /det/name a#b
+  <spaced words>
+0 /det/name   spaced    words  
+400 /det/name !
+  <Water>
+0 /det/material Water
+  <Lead>
+0 /det/material
+  <Lead>
+0 /det/material !
+500 /det/material water
+500 /det/material Lead Air
+  <Air>
+0 /det//material Air
+  <Air>
+0 //det/material Air
+  <1> 1
+0 /det/flag
+  <0> 0
+0 /det/flag 0
+  <true> 1
+0 /det/flag true
+  <Yes> 1
+0 /det/flag Yes
+  <f> 0
+0 /det/flag f
+400 /det/flag on
+400 /det/flag 2
+  <12> 12
+0 /det/layers
+  <7> 7
+0 /det/layers 7
+  <7> 7
+0 /det/layers
+399 /det/layers 0
+399 /det/layers 501
+  <500> 500
+0 /det/layers 500
+400 /det/layers 5.
+  <+8> 8
+0 /det/layers +8
+399 /det/layers -8
+  <5> 5
+0 /det/layers 5 6
+400 /det/layers 12345678901
+400 /det/layers x
+400 /det/bare
+  <3>
+0 /det/bare 3
+400 /det/bare 1e3
+  <0.1> 0.10000000000000001
+0 /det/factor
+  <.5> 0.5
+0 /det/factor .5
+399 /det/factor 1
+  <7> 7
+0 /det/factor 7
+  <7.0> 7
+0 /det/factor 7.0
+  <1e-3> 0.001
+0 /det/factor 1e-3
+  <1.e-3> 0.001
+0 /det/factor 1.e-3
+399 /det/factor -.5
+400 /det/factor .
+400 /det/factor 1e
+400 /det/factor 1e+
+400 /det/factor 0x1
+400 /det/factor 1,5
+400 /det/factor nan
+400 /det/factor 1d-3
+  <0.3333333333333> 0.33333333333330001
+0 /det/factor 0.3333333333333
+  <2000000000> 2000000000
+0 /det/events 2000000000
+399 /det/events 0
+400 /det/events
+400 /det/events 1e6
+  <3 cm> 30 3 10
+0 /det/size 3 cm
+401 /det/size 3
+501 /det/size 3 kg
+399 /det/size 0 cm
+  <3 centimeter> 30 3 10
+0 /det/size 3 centimeter
+  <1.23456789 um> 0.0012345678899999999 1.2345678899999999 0.001
+0 /det/size 1.23456789 um
+399 /det/size -1 m
+400 /det/size cm 3
+  <3 cm> 30
+0 /det/thick 3
+  <3 cm> 30
+0 /det/thick 3 cm
+399 /det/thick 4 cm
+  <3 cm> 30
+0 /det/thick 30 mm
+399 /det/thick 31 mm
+  <0.0001 cm> 0.001
+0 /det/thick 1 um
+  <0.123457 cm> 1.2345699999999999
+0 /det/thick 1.23456789 mm
+  <0.123457 cm> 1.2345699999999999
+0 /det/thick
+501 /det/thick 1 MeV
+  <0.123457 cm> 1.2345699999999999
+0 /det/thick !
+399 /det/thick ! mm
+501 /det/thick 2 mm extra
+  <0 1 0> (0,1,0)
+0 /det/axis 0 1 0
+  <0 1 0> (0,1,0)
+0 /det/axis
+  <1 1 0> (1,1,0)
+0 /det/axis 1
+399 /det/axis 0 0 0
+  <1 5 0> (1,5,0)
+0 /det/axis ! 5 !
+402 /det/axis 1 2 x
+  <1e-3 -2.5 .5> (0.001,-2.5,0.5)
+0 /det/axis 1e-3 -2.5 .5
+  <1 2.5 -3 mm> (1,2.5,-3) (1,2.5,-3)
+0 /det/position
+  <1 2 3 mm> (1,2,3) (1,2,3)
+0 /det/position 1 2 3
+  <10 20 30 mm> (10,20,30) (10,20,30)
+0 /det/position 1 2 3 cm
+  <1 2 -3 mm> (1,2,-3) (1,2,-3)
+0 /det/position 1 2
+503 /det/position 1 2 3 keV
+  <100 200 300 mm> (100,200,300) (100,200,300)
+0 /det/position 0.1 0.2 0.3 meter
+401 /det/position 1 cm
+  <1 Lead 0.5 um> 1 Lead 0.00050000000000000001
+0 /det/layer 1 Lead
+  <1 Lead 2 um> 1 Lead 0.002
+0 /det/layer 1 Lead 2
+  <1 Lead 2 mm> 1 Lead 2
+0 /det/layer 1 Lead 2 mm
+302 /det/layer 1 Lead .2 mm
+300 /det/layer 0 Lead
+401 /det/layer 1
+  <1 "Lead glass" 3 cm> 1 "Lead -1
+0 /det/layer 1 "Lead glass" 3 cm
+401 /det/layer 1 "Lead glass 3 cm
+  <1 Lead 2 mm> 1 Lead 2
+0 /det/layer 1 Lead 2 mm # why
+503 /det/layer 1 Lead 2 kg
+  <1 2 1>
+0 /det/window 1 2 1
+399 /det/window 2 1 1
+399 /det/window 1 2 3
+399 /det/window 1 2 0
+402 /det/window 1 2
+401 /det/window 1 a 2
+  <0>
+0 /det/fails 0
+  <7>
+7 /det/fails 7
+  <0>
+0 /det/fails 0
+399 /det/odd 1
+300 /det/long 5
+100 /det/nothing
+100 /det/
+100 /det
+100 det/flag 1
+100 /detflag 1
+state Init
+200 /det/update
+200 /det/material Air
+  <1>
+0 /det/bare 1
+state Idle
+  <>
+0 /det/update
+  <Air>
+0 /det/material Air
+  <1>
+0 /det/bare 1
+state GeomClosed
+200 /det/update
+200 /det/material Air
+  <1>
+0 /det/bare 1
+state EventProc
+200 /det/update
+200 /det/material Air
+  <1>
+0 /det/bare 1
+state Idle
+  <>
+0 /det/update
+  <Air>
+0 /det/material Air
+  <1>
+0 /det/bare 1
+1.25 cm |1.25 cm |1.25 cm|
+0.1 2 -30 cm |1 20 -300 mm|
+  <5> 5
+0 /det/layers
+  <77> 77
+0 /det/layers 77
+  <77> 77
+0 /det/layers
+100 /det/layers 5
+100 /det/layers 5
+  <5> 5
+0 /det/layers 5
+100 /det/layers 6
+0 /gen/count 4
+  4 0 <none> (1,2,3) 1 (0,0,0) 0 0
+0 /gen/count
+  3 0 <none> (1,2,3) 1 (0,0,0) 0 0
+399 /gen/count 10
+  3 0 <none> (1,2,3) 1 (0,0,0) 0 0
+400 /gen/count 1.5
+  3 0 <none> (1,2,3) 1 (0,0,0) 0 0
+0 /gen/on true
+  3 1 <none> (1,2,3) 1 (0,0,0) 0 0
+0 /gen/on 0
+  3 0 <none> (1,2,3) 1 (0,0,0) 0 0
+0 /gen/on Y
+  3 1 <none> (1,2,3) 1 (0,0,0) 0 0
+0 /gen/label one
+  3 1 <one> (1,2,3) 1 (0,0,0) 0 0
+500 /gen/label three
+  3 1 <one> (1,2,3) 1 (0,0,0) 0 0
+0 /gen/free "two words"
+  3 1 <two words> (1,2,3) 1 (0,0,0) 0 0
+0 /gen/free two words
+  3 1 <two words> (1,2,3) 1 (0,0,0) 0 0
+0 /gen/axis 1 2 3.5
+  3 1 <two words> (1,2,3.5) 1 (0,0,0) 0 0
+402 /gen/axis 1 2
+  3 1 <two words> (1,2,3.5) 1 (0,0,0) 0 0
+0 /gen/energy 3
+  3 1 <two words> (1,2,3.5) 3000 (0,0,0) 0 0
+0 /gen/energy 3 MeV
+  3 1 <two words> (1,2,3.5) 3 (0,0,0) 0 0
+399 /gen/energy -3 MeV
+  3 1 <two words> (1,2,3.5) 3 (0,0,0) 0 0
+0 /gen/energy 1.23456789 keV
+  3 1 <two words> (1,2,3.5) 0.0012345699999999999 (0,0,0) 0 0
+400 /gen/energy
+  3 1 <two words> (1,2,3.5) 0.0012345699999999999 (0,0,0) 0 0
+0 /gen/shift 1 2 3
+  3 1 <two words> (1,2,3.5) 0.0012345699999999999 (10,20,30) 0 0
+0 /gen/shift 1 2 3 mm
+  3 1 <two words> (1,2,3.5) 0.0012345699999999999 (1,2,3) 0 0
+0 /gen/angle 90
+  3 1 <two words> (1,2,3.5) 0.0012345699999999999 (1,2,3) 1.5708 0
+0 /gen/angle 1 rad
+  3 1 <two words> (1,2,3.5) 0.0012345699999999999 (1,2,3) 1 0
+0 /gen/time 3 us
+  3 1 <two words> (1,2,3.5) 0.0012345699999999999 (1,2,3) 1 3000
+401 /gen/time 3
+  3 1 <two words> (1,2,3.5) 0.0012345699999999999 (1,2,3) 1 3000
+0 /gen/two 6 2.5
+  6 1 <two words> (1,2,3.5) 2.5 (1,2,3) 1 3000
+401 /gen/two 6
+  6 1 <two words> (1,2,3.5) 2.5 (1,2,3) 1 3000
+0 /gen/go
+  7 1 <two words> (1,2,3.5) 2.5 (1,2,3) 1 3000
+0 /gen/go 5
+  8 1 <two words> (1,2,3.5) 2.5 (1,2,3) 1 3000
+0 /gen/bool 1
+  8 1 <two words> (1,2,3.5) 2.5 (1,2,3) 1 3000
+0 /gen/bool false
+  8 0 <two words> (1,2,3.5) 2.5 (1,2,3) 1 3000
+0 /gen/bool true
+  8 0 <two words> (1,2,3.5) 2.5 (1,2,3) 1 3000
+0 /gen/arm 30
+  8 0 <two words> (1,2,3.5) 2.5 (1,2,3) 0.52359900000000004 3000
+399 /gen/arm 180
+  8 0 <two words> (1,2,3.5) 2.5 (1,2,3) 0.52359900000000004 3000
+0 /gen/arm 3 rad
+  8 0 <two words> (1,2,3.5) 2.5 (1,2,3) 2.9999899999999999 3000
+399 /gen/arm 4 rad
+  8 0 <two words> (1,2,3.5) 2.5 (1,2,3) 2.9999899999999999 3000
+0 /gen/arm x deg
+  8 0 <two words> (1,2,3.5) 2.5 (1,2,3) 0 3000
+400 /gen/arm
+  8 0 <two words> (1,2,3.5) 2.5 (1,2,3) 0 3000
+400 /gen/count x
+  8 0 <two words> (1,2,3.5) 2.5 (1,2,3) 0 3000
+400 /gen/two x 1
+  8 0 <two words> (1,2,3.5) 2.5 (1,2,3) 0 3000
+400 /gen/bool x
+  8 0 <two words> (1,2,3.5) 2.5 (1,2,3) 0 3000
+200 /gen/two 6 2.5
+pc km m cm mm um nm Ang fm parsec kilometer meter centimeter millimeter micrometer nanometer angstrom fermi
+ 3.0856775807e+19 1000000 1000 10 1 0.001 1e-06 1e-07 1e-12 3.0856775807e+19 1000000 1000 10 1 0.001 1e-06 1e-07 1e-12
+km2 m2 cm2 mm2 barn mbarn mubarn nbarn pbarn kilometer2 meter2 centimeter2 millimeter2 barn millibarn microbarn nanobarn picobarn
+ 1000000000000 1000000 100 1 1e-22 1e-25 1e-28 1e-31 1e-34 1000000000000 1000000 100 1 1e-22 1e-25 1e-28 1e-31 1e-34
+km3 m3 cm3 mm3 L dL cL mL kilometer3 meter3 centimeter3 millimeter3 liter dL cL mL
+ 1e+18 1000000000 1000 1 1000000 100000 10000 1000 1e+18 1000000000 1000 1 1000000 100000 10000 1000
+rad mrad deg radian milliradian degree
+ 1 0.001 0.0174532925199433 1 0.001 0.0174532925199433
+s ms us ns ps min h d y second millisecond microsecond nanosecond picosecond minute hour day year
+ 1000000000 1000000 1000 1 0.001 60000000000 3600000000000 86400000000000 3.1536e+16 1000000000 1000000 1000 1 0.001 60000000000 3600000000000 86400000000000 3.1536e+16
+eV keV MeV GeV TeV PeV meV J electronvolt kiloelectronvolt megaelectronvolt gigaelectronvolt teraelectronvolt petaelectronvolt millielectronVolt joule
+ 1e-06 0.001 1 1000 1000000 1000000000 1e-09 6241509074460.76 1e-06 0.001 1 1000 1000000 1000000000 1e-09 6241509074460.76
+eV/c keV/c MeV/c GeV/c TeV/c eV/c keV/c MeV/c GeV/c TeV/c
+ 1e-06 0.001 1 1000 1000000 1e-06 0.001 1 1000 1000000
+g/cm3 mg/cm3 kg/m3 g/cm3 mg/cm3 kg/m3
+ 6.24150907446076e+18 6.24150907446076e+15 6.24150907446076e+15 6.24150907446076e+18 6.24150907446076e+15 6.24150907446076e+15
+Pa bar atm pascal bar atmosphere
+ 6241.50907446076 624150907.446076 632420906.969737 6241.50907446076 624150907.446076 632420906.969737
+V/m kV/m MV/m volt/m kilovolt/m megavolt/m
+ 1e-09 1e-06 0.001 1e-09 1e-06 0.001
+T kG G tesla kilogauss gauss
+ 0.001 0.0001 1e-07 0.001 0.0001 1e-07
+Bq Ci becquerel curie
+ 1e-09 37 1e-09 37
+Gy gray
+ 1e-12 1e-12
+Length 0 = 0 fm |0 -0 0 fm |
+Length 1e-30 = 1e-18 fm |1e-18 -2e-18 0 fm |
+Length 3e-07 = 3 Ang|3 -6 0 Ang|
+Length 0.02 = 20 um |20 -40 0 um |
+Length 1 = 1 mm |1 -2 0 mm |
+Length 999 = 99.9 cm |0.999 -1.998 0 m  |
+Length 1.23457e+06 = 1.23457 km |1.23457 -2.46913 0 km |
+Length 1e+30 = 3.24078e+10 pc |3.24078e+10 -6.48156e+10 0 pc |
+Length -5 = -5 mm |-0.5 1 0 cm |
+Energy 0 = 0 eV |0 -0 0 eV |
+Energy 1e-30 = 1e-21 meV|1e-21 -2e-21 0 meV|
+Energy 3e-07 = 300 meV|300 -600 0 meV|
+Energy 0.02 = 20 keV|20 -40 0 keV|
+Energy 1 = 1 MeV|1 -2 0 MeV|
+Energy 999 = 999 MeV|0.999 -1.998 0 GeV|
+Energy 1.23457e+06 = 1.23457 TeV|1.23457 -2.46913 0 TeV|
+Energy 1e+30 = 1.60218e+17 J  |1.60218e+17 -3.20435e+17 0 J  |
+Energy -5 = -5 MeV|-5 10 0 MeV|
+Dose 0 = 0 Gy|0 -0 0 Gy|
+Dose 1e-30 = 1e-18 Gy|1e-18 -2e-18 0 Gy|
+Dose 3e-07 = 300000 Gy|300000 -600000 0 Gy|
+Dose 0.02 = 2e+10 Gy|2e+10 -4e+10 0 Gy|
+Dose 1 = 1e+12 Gy|1e+12 -2e+12 0 Gy|
+Dose 999 = 9.99e+14 Gy|9.99e+14 -1.998e+15 0 Gy|
+Dose 1.23457e+06 = 1.23457e+18 Gy|1.23457e+18 -2.46913e+18 0 Gy|
+Dose 1e+30 = 1e+42 Gy|1e+42 -2e+42 0 Gy|
+Dose -5 = -5e+12 Gy|-5e+12 1e+13 0 Gy|
+Time 0 = 0 ps |0 -0 0 ps |
+Time 1e-30 = 1e-27 ps |1e-27 -2e-27 0 ps |
+Time 3e-07 = 0.0003 ps |0.0003 -0.0006 0 ps |
+Time 0.02 = 20 ps |20 -40 0 ps |
+Time 1 = 1 ns |1 -2 0 ns |
+Time 999 = 999 ns |0.999 -1.998 0 us |
+Time 1.23457e+06 = 1.23457 ms |1.23457 -2.46913 0 ms |
+Time 1e+30 = 3.17098e+13 y  |3.17098e+13 -6.34196e+13 0 y  |
+Time -5 = -5 ns |-5 10 0 ns |

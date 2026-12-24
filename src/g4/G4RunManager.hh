@@ -26,7 +26,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
+#include <functional>
 #include <map>
 #include <memory>
 #include <numeric>
@@ -34,6 +37,7 @@
 #include <vector>
 #include "g4/G4Flatten.hh"
 #include "g4/G4NistManager.hh"
+#include "g4/G4StateManager.hh"
 #include "g4/G4Step.hh"
 #include "g4/G4UserActions.hh"
 #include "g4/G4VModularPhysicsList.hh"
@@ -102,6 +106,7 @@ class G4RunManager {
     G4Random::setTheSeed(static_cast<long>(seed_));
   }
   ~G4RunManager() {
+    if (Instance() == this) { Instance() = nullptr; }
     engine_->Free();
     delete engine_;
   }
@@ -155,8 +160,7 @@ class G4RunManager {
   const G4UserRunAction* GetUserRunAction() const { return run_action_.get(); }
   const G4VUserPhysicsList* GetUserPhysicsList() const { return physics_.get(); }
 
-  /// Production range cut, as /run/setCut does. Before Initialize(): the tables are made there, and a run whose cut is another
-  /// than that of its tables is refused.
+  /// Production range cut, as /run/setCut does. The next run has it: after Initialize() that makes the tables anew.
   void SetCutValue(G4double range) { range_cut_mm_ = range / mm; }
   G4double GetCutValue() const { return range_cut_mm_ * mm; }
   G4bool IsInitialized() const { return initialised_; }
@@ -229,7 +233,20 @@ class G4RunManager {
   G4int GetVerboseLevel() const { return verbose_; }
   void SetPrintProgress(G4int n) { print_progress_ = n; }
 
+  /// Builds the detector and the tables. A second call does nothing unless something has changed, as in Geant4.
   void Initialize();
+
+  // The detector between two runs, as Geant4 has it. What is asked for here happens at the next BeamOn or Initialize(): tables and geometry go to the card anew.
+  //
+  /// Construct() and ConstructSDandField() are called again. Volumes of before that the new world does not hold are left out of the scene.
+  /// With @p destroy_first the stores are emptied before; the objects themselves are not deleted, as Geant4 does it.
+  void ReinitializeGeometry(G4bool destroy_first = false, G4bool prop = true);
+  /// The geometry as it stands is taken again. For a change that this class cannot see: a cell of a G4VoxelGrid. What it sees by itself, without this call, is a
+  /// volume, scorer or detector more or less, and another range cut.
+  void GeometryHasBeenModified(G4bool prop = true) { (void)prop; rebuild_ = true; }
+  void PhysicsHasBeenModified() { rebuild_ = true; }
+  /// What draws the scene hears that it is another one.
+  void SetSceneListener(std::function<void()> f) { scene_listener_ = std::move(f); }
 
   /// Runs @p n_events. Geant4 executes @p macro after each of the first @p n_select events. The events of a run are on the card
   /// all at once and there is no "after an event" for a macro, so one is refused.
@@ -290,6 +307,7 @@ class G4RunManager {
         : ea_(ea), sa_(sa), slot_pv_(slot_pv), slot_mat_(slot_mat), from_(from), unit_(unit) {}
 
     void Event(int event_id, const double* slots, int n_slots) override {
+      G4StateManager::GetStateManager()->SetNewState(G4State_EventProc);
       const G4Event event = G4Event::IdOnly(event_id);
       if (ea_ != nullptr) { ea_->BeginOfEventAction(&event); }
 
@@ -320,6 +338,7 @@ class G4RunManager {
         }
       }
       if (ea_ != nullptr) { ea_->EndOfEventAction(&event); }
+      G4StateManager::GetStateManager()->SetNewState(G4State_GeomClosed);
     }
 
    private:
@@ -474,6 +493,13 @@ class G4RunManager {
   void MapScorerSlots();
   /// Which slot of the card each scored volume feeds, and which slots make up each scorer.
   void PlanSlots();
+  /// Gives the volumes back the detectors that the user attached, before a second PlanSlots.
+  void UndoSlots();
+  /// Construct() once more, and what is left of the detector of before goes.
+  void ConstructAgain();
+  /// All that the scene on the card was made of, as far as it can be changed from outside; see Changed().
+  std::vector<std::uint64_t> SetUp() const;
+  G4bool Changed() const { return rebuild_ || construct_again_ || set_up_ != SetUp(); }
   /// Looks at what the program asks for, once it is all there, and refuses what a run would do otherwise than Geant4.
   void CheckProgram();
   /// What an event's energy in MeV is to be multiplied by to get the scorer's quantity: 1, or 1/mass in Gy.
@@ -538,12 +564,18 @@ class G4RunManager {
     G4MultiFunctionalDetector* det;
   };
   std::vector<SharedSlot> shared_;
-  G4bool step_volumes_apart_ = true;  ///< no slot holds two logical volumes, so that an aggregated step has one
+  struct Attached { G4LogicalVolume* lv; G4VSensitiveDetector *users, *slots; };
+  std::vector<Attached> attached_;  ///< where PlanSlots put a detector of its own in the place of the user's
+  std::vector<std::uint64_t> set_up_;
+  G4VPhysicalVolume* world_ = nullptr;
+  G4bool rebuild_ = false, construct_again_ = false;
+  std::function<void()> scene_listener_;
   std::string refusal_;
   G4double range_cut_mm_ = 0.7;
   G4bool icru90_of_tables_ = false;
   G4double list_cut_mm_ = 0.7;  ///< what the physics list said when it was handed over
   G4int batch_ = 0;  // 0 = size it from device memory
+  G4int batch_asked_ = 0, batch_chosen_ = 0;
   G4int verbose_ = 0;
   G4int print_progress_ = 0;
   unsigned int seed_ = 0xF00Du;
@@ -592,15 +624,28 @@ inline void G4RunManager::Initialize() {
     std::printf("\nFATAL: G4RunManager::Initialize with no detector construction.\n");
     std::exit(2);
   }
-  detector_->Construct();
-  detector_->ConstructSDandField();
-  if (action_init_ != nullptr) {
+  if (initialised_ && !Changed()) { return; }
+  // The engine frees what it holds and takes the next scene. It keeps the addresses of the arrays for cells with a layer of their class, though, and would free
+  // them a second time.
+  if (initialised_ && (scene_.pool.any_class_layers || scene_.pool.any_class_absent)) {
+    g4gpu::g4::Refuse("another geometry after one with a G4VoxelGrid whose classes have layers", "Start the program anew for it.");
+  }
+  G4StateManager::GetStateManager()->SetNewState(G4State_Init);
+  const G4bool again = initialised_;
+  if (!again) {
+    world_ = detector_->Construct();
+    detector_->ConstructSDandField();
+  } else {
+    UndoSlots();
+    if (construct_again_) { ConstructAgain(); }
+  }
+  if (!again && action_init_ != nullptr) {
     // Geant4 calls Build() once per worker and BuildForMaster() once on the master. There is
     // one of each here, so Build() alone - which is the one that registers every action.
     action_init_->Build();
   }
   if (physics_ != nullptr && physics_->HasCutValue() && physics_->GetDefaultCutValue() / mm != list_cut_mm_) {
-    range_cut_mm_ = physics_->GetDefaultCutValue() / mm;  // set on the list after the list was handed over
+    range_cut_mm_ = list_cut_mm_ = physics_->GetDefaultCutValue() / mm;  // set on the list after the list was handed over
   }
   refusal_.clear();
   CheckProgram();
@@ -623,12 +668,113 @@ inline void G4RunManager::Initialize() {
     std::printf("%s\n", scene_.materials.count > 4 ? " ..." : "");
   }
   engine_->SetProcesses(processes_);
-  engine_->Upload(scene_, batch_);
+  if (again) { engine_->Free(); }
+  // The number of before was made for the memory of before, unless it was asked for.
+  if (!again || batch_ != batch_chosen_) { batch_asked_ = batch_; }
+  engine_->Upload(scene_, batch_asked_);
   // The engine has counted its slots; from here on the list is the user's scorers alone, in the order of their declaration.
   const_cast<std::vector<G4VPrimitiveScorer*>&>(G4SDManager::GetSDMpointer()->Scorers()).resize(from_.size());
-  batch_ = engine_->ChosenBatch();
+  batch_ = batch_chosen_ = engine_->ChosenBatch();
   initialised_ = true;
+  G4StateManager::GetStateManager()->SetNewState(G4State_Idle);
   icru90_of_tables_ = G4EmParameters::Instance()->UseICRU90Data();
+  rebuild_ = construct_again_ = false;
+  set_up_ = SetUp();
+  if (again && scene_listener_) { scene_listener_(); }
+}
+
+inline void G4RunManager::ReinitializeGeometry(G4bool destroy_first, G4bool prop) {
+  (void)prop;
+  if (destroy_first) {
+    UndoSlots();
+    G4PVPlacement::Registry().clear();
+    G4LogicalVolume::Registry().clear();
+  }
+  construct_again_ = true;
+}
+
+inline void G4RunManager::ConstructAgain() {
+  auto& placed = G4PVPlacement::Registry();
+  auto& logical = G4LogicalVolume::Registry();
+  const std::size_t old_placed = placed.size(), old_logical = logical.size();
+  G4VPhysicalVolume* const before = world_;
+  world_ = detector_->Construct();
+
+  // Geant4 tracks in the world that Construct() returned, whatever else the stores hold. Here the store is the scene, so what the program left in it goes.
+  if (world_ != nullptr && world_ != before && placed.size() >= old_placed && logical.size() >= old_logical) {
+    std::vector<const G4LogicalVolume*> in_world = {world_->GetLogicalVolume()};
+    const auto holds = [&in_world](const G4LogicalVolume* lv) { return std::find(in_world.begin(), in_world.end(), lv) != in_world.end(); };
+    for (G4bool more = true; more;) {
+      more = false;
+      for (const G4PVPlacement* p : placed) {
+        if (p->GetMotherLogical() != nullptr && holds(p->GetMotherLogical()) && !holds(p->GetLogicalVolume())) { in_world.push_back(p->GetLogicalVolume()); more = true; }
+      }
+    }
+    std::vector<G4PVPlacement*> stay;
+    for (std::size_t i = 0; i < placed.size(); ++i) {
+      if (i >= old_placed || placed[i] == world_ || (placed[i]->GetMotherLogical() != nullptr && holds(placed[i]->GetMotherLogical()))) { stay.push_back(placed[i]); }
+    }
+    placed = stay;
+    std::vector<G4LogicalVolume*> stay_logical;
+    for (std::size_t i = 0; i < logical.size(); ++i) {
+      if (i >= old_logical || holds(logical[i])) { stay_logical.push_back(logical[i]); }
+    }
+    logical = stay_logical;
+  }
+  detector_->ConstructSDandField();
+
+  // A detector of the same name takes the place of the one of before, as G4SDManager has it, unless a volume still has that one.
+  auto* const manager = G4SDManager::GetSDMpointer();
+  auto& detectors = const_cast<std::vector<G4VSensitiveDetector*>&>(manager->Detectors());
+  std::vector<G4VPrimitiveScorer*> attached;
+  for (G4LogicalVolume* lv : logical) {
+    if (const G4VSensitiveDetector* sd = manager->DetectorFor(lv)) { for (G4VPrimitiveScorer* ps : sd->GetScorers()) { attached.push_back(ps); } }
+  }
+  for (std::size_t i = 0; i < detectors.size();) {
+    G4bool replaced = false;
+    for (std::size_t k = i + 1; k < detectors.size(); ++k) { replaced = replaced || (detectors[k] != detectors[i] && detectors[k]->GetName() == detectors[i]->GetName()); }
+    for (const G4VPrimitiveScorer* ps : detectors[i]->GetScorers()) { replaced = replaced && std::find(attached.begin(), attached.end(), ps) == attached.end(); }
+    if (replaced) { detectors.erase(detectors.begin() + static_cast<std::ptrdiff_t>(i)); } else { ++i; }
+  }
+}
+
+inline void G4RunManager::UndoSlots() {
+  auto* const manager = G4SDManager::GetSDMpointer();
+  for (const Attached& a : attached_) {
+    G4VSensitiveDetector* const now = manager->DetectorFor(a.lv);
+    if (now == a.slots) {
+      manager->Attach(a.lv, a.users);
+    } else if (auto* several = dynamic_cast<G4MultiSensitiveDetector*>(now)) {
+      several->Replace(a.slots, a.users);  // the user has given the volume one more since
+    }
+  }
+  attached_.clear();
+  auto& detectors = const_cast<std::vector<G4VSensitiveDetector*>&>(manager->Detectors());
+  for (const SharedSlot& s : shared_) { detectors.erase(std::remove(detectors.begin(), detectors.end(), s.det), detectors.end()); }
+  shared_.clear();
+  for (const G4VSensitiveDetector* sd : detectors) { for (G4VPrimitiveScorer* ps : sd->GetScorers()) { ps->device_index = -1; } }
+}
+
+inline std::vector<std::uint64_t> G4RunManager::SetUp() const {
+  std::vector<std::uint64_t> s;
+  const auto put = [&s](const void* p) { s.push_back(static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(p))); };
+  const auto number = [&s](G4double v) { std::uint64_t u; std::memcpy(&u, &v, sizeof u); s.push_back(u); };
+  for (const G4PVPlacement* p : G4PVPlacement::Registry()) {
+    const G4LogicalVolume* const lv = p->GetLogicalVolume();
+    put(p); put(lv); put(lv->GetSolid()); put(lv->GetMaterial()); put(p->GetMotherLogical()); put(p->GetAnchor());
+    number(p->GetTranslation().x()); number(p->GetTranslation().y()); number(p->GetTranslation().z());
+    s.push_back(static_cast<std::uint64_t>(static_cast<std::int64_t>(p->ExplicitLayer())));
+  }
+  const auto* const manager = G4SDManager::GetSDMpointer();
+  for (G4LogicalVolume* lv : G4LogicalVolume::Registry()) { put(lv); put(manager->DetectorFor(lv)); }
+  for (const G4VSensitiveDetector* sd : manager->Detectors()) {
+    put(sd);
+    for (const G4VPrimitiveScorer* ps : sd->GetScorers()) { put(ps); }
+  }
+  put(stepping_action_ != nullptr ? this : nullptr);  // the slots are planned otherwise with one
+  number(range_cut_mm_);
+  number(physics_ != nullptr && physics_->HasCutValue() ? physics_->GetDefaultCutValue() : -1.);
+  return s;
 }
 
 inline void G4RunManager::CheckProgram() {
@@ -674,7 +820,6 @@ inline void G4RunManager::CheckProgram() {
 inline void G4RunManager::PlanSlots() {
   auto* const manager = G4SDManager::GetSDMpointer();
   shared_.clear();
-  step_volumes_apart_ = true;
 
   struct Fed { G4LogicalVolume* lv; std::vector<G4VPrimitiveScorer*> set; };
   std::vector<Fed> fed;
@@ -709,10 +854,7 @@ inline void G4RunManager::PlanSlots() {
 
   for (const Fed& f : fed) {
     const G4bool many_volumes = f.set.size() == 1 && volumes_of[f.set[0]] > 1;
-    if (f.set.size() == 1 && !(many_volumes && stepping_action_ != nullptr)) {
-      step_volumes_apart_ = step_volumes_apart_ && !many_volumes;
-      continue;
-    }
+    if (f.set.size() == 1 && !(many_volumes && stepping_action_ != nullptr)) { continue; }
     G4LogicalVolume* const only = (stepping_action_ != nullptr) ? f.lv : nullptr;
     const SharedSlot* slot = nullptr;
     for (const SharedSlot& s : shared_) {
@@ -725,7 +867,7 @@ inline void G4RunManager::PlanSlots() {
       shared_.push_back({f.set, only, det});
       slot = &shared_.back();
     }
-    step_volumes_apart_ = step_volumes_apart_ && stepping_action_ != nullptr;
+    attached_.push_back({f.lv, manager->DetectorFor(f.lv), slot->det});
     manager->Attach(f.lv, slot->det);
   }
   // Registered after all of the user's, so that the user's scorers keep the first slots.
@@ -799,20 +941,14 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
   sums.clear();
   sums_sq.clear();
   if (primary_ == nullptr || n_events <= 0) { return stats; }
+  if (initialised_ && Changed()) { Initialize(); }
   if (!refusal_.empty()) { g4gpu::g4::Refuse("the run is refused", refusal_.c_str()); }
-  if (range_cut_mm_ != scene_.range_cut_mm) {
-    g4gpu::g4::Refuse("a production cut that was set after Initialize()", "The run would have the cut of its tables and not this one: set it before.");
-  }
   if (icru90_of_tables_ != G4EmParameters::Instance()->UseICRU90Data()) {
-    g4gpu::g4::Refuse("G4EmParameters::SetUseICRU90Data after Initialize()", "The tables are made with the other choice: set it before.");
+    g4gpu::g4::Refuse("G4EmParameters::SetUseICRU90Data after Initialize()", "The tables are made with the other choice: set it before, or say /run/physicsModified after.");
   }
   if (stepping_action_ != nullptr && G4SDManager::GetSDMpointer()->Scorers().empty()) {
     g4gpu::g4::Refuse("a G4UserSteppingAction and no scored volume", "It is called once an event for each volume with a scorer, so it would never be "
                       "called. Give the volume that it asks for a G4MultiFunctionalDetector with a G4PSEnergyDeposit, as examples/B1 does.");
-  }
-  if (stepping_action_ != nullptr && !step_volumes_apart_) {
-    g4gpu::g4::Refuse("a G4UserSteppingAction set after Initialize(), and a scorer with several volumes", "Its steps would name one of the volumes "
-                      "for the energy of all. Set the action before Initialize().");
   }
   const auto loop_t0 = std::chrono::steady_clock::now();
 
@@ -978,7 +1114,9 @@ inline void G4RunManager::BeamOn(G4int n_events, const char* macro, G4int n_sele
   // returns, and a RunAction that divides by it - every dose calculation does - reads zero if
   // this is not set. B1's EndOfRunAction returns silently on a zero count, so losing this line
   // made the example exit 0 having printed nothing at all.
+  if (Changed()) { Initialize(); }  // before the actions, which may ask for a mass
   run_.n_events = n_events;
+  G4StateManager::GetStateManager()->SetNewState(G4State_GeomClosed);
   if (run_action_ != nullptr) { run_action_->BeginOfRunAction(&run_); }
 
   // The run. RunEvents generates the primaries per event, creates the per-event sink, and
@@ -1020,6 +1158,7 @@ inline void G4RunManager::BeamOn(G4int n_events, const char* macro, G4int n_sele
   }
 
   if (run_action_ != nullptr) { run_action_->EndOfRunAction(&run_); }
+  G4StateManager::GetStateManager()->SetNewState(G4State_Idle);
 }
 
 inline G4double G4RunManager::ScoredMass(G4int scorer_index) const {
