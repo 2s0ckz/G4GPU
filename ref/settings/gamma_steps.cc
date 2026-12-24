@@ -111,32 +111,42 @@ class Marker : public G4VProcess {
   G4VParticleChange* AtRestDoIt(const G4Track&, const G4Step&) override { return nullptr; }
 };
 
+/// The materials of the blocks a, b and c; with "metals" those of the second file (lepton_steps.cc).
+const char* const kNames[] = {"G4_WATER", "G4_BONE_COMPACT_ICRU", "G4_WATER"};
+const char* const kMetals[] = {"G4_Pb", "G4_Al", "G4_POLYETHYLENE"};
+const char* const* g_names = kNames;
+
 /// Air, with 100 mm of water from z = 0 and 30 mm of bone behind it, and a tank an electron of 100 MeV stops in.
 class Block : public G4VUserDetectorConstruction {
   G4VPhysicalVolume* Construct() override {
     auto* nist = G4NistManager::Instance();
     auto* w = new G4LogicalVolume(new G4Box("w", 3000, 1000, 1000), nist->FindOrBuildMaterial("G4_AIR"), "w");
     auto* top = new G4PVPlacement(nullptr, G4ThreeVector(), w, "w", nullptr, false, 0);
-    auto* a = new G4LogicalVolume(new G4Box("a", 100, 100, 50), nist->FindOrBuildMaterial("G4_WATER"), "a");
+    auto* a = new G4LogicalVolume(new G4Box("a", 100, 100, 50), nist->FindOrBuildMaterial(g_names[0]), "a");
     new G4PVPlacement(nullptr, G4ThreeVector(0, 0, 50), a, "a", w, false, 0);
-    auto* b = new G4LogicalVolume(new G4Box("b", 100, 100, 15), nist->FindOrBuildMaterial("G4_BONE_COMPACT_ICRU"), "b");
+    auto* b = new G4LogicalVolume(new G4Box("b", 100, 100, 15), nist->FindOrBuildMaterial(g_names[1]), "b");
     new G4PVPlacement(nullptr, G4ThreeVector(0, 0, 115), b, "b", w, false, 0);
-    auto* c = new G4LogicalVolume(new G4Box("c", 700, 700, 700), nist->FindOrBuildMaterial("G4_WATER"), "c");
+    auto* c = new G4LogicalVolume(new G4Box("c", 700, 700, 700), nist->FindOrBuildMaterial(g_names[2]), "c");
     new G4PVPlacement(nullptr, G4ThreeVector(2000, 0, 0), c, "c", w, false, 0);
     return top;
   }
 };
 
-struct Beam { double energy; int events; double z; double cosine; };
+struct Beam { double energy; int events; double z; double cosine; double x = 0.3; };
 const Beam kBeams[] = {{6, 6000, -5, 1}, {1, 4000, -5, 1}, {0.1, 3000, 1, 0.3}, {0.03, 3000, 1, -0.3}, {20, 1500, -5, 1},
                        {100, 200, -5, 1}, {1000, 30, -5, 1}};
+/// In lead to z = 100, aluminium to 130 and polyethylene.
+const Beam kMetalBeams[] = {{6, 3000, -5, 1}, {1, 3000, -5, 1}, {0.2, 3000, 1, 0.3}, {0.1, 3000, 1, 0.3}, {0.06, 2000, 1, -0.3}, {20, 600, -5, 1},
+                            {6, 2000, 101, 0.7}, {1, 2000, 101, 0.7}, {0.05, 2000, 101, 0.3}, {30, 1000, 101, 1},
+                            {6, 2000, -699, 1, 2000}, {1, 1500, -699, 1, 2000}, {0.03, 2000, -699, 1, 2000}, {30, 800, -699, 1, 2000},
+                            {100, 60, -5, 1}, {1000, 10, -5, 1}};
 const Beam* g_beam = &kBeams[1];
 
 class Gun : public G4VUserPrimaryGeneratorAction {
   void GeneratePrimaries(G4Event* e) override {
     G4ParticleGun g(G4ParticleTable::GetParticleTable()->FindParticle("gamma"), 1);
     g.SetParticleEnergy(g_beam->energy);
-    g.SetParticlePosition(G4ThreeVector(0.3, -0.2, g_beam->z));
+    g.SetParticlePosition(G4ThreeVector(g_beam->x, -0.2, g_beam->z));
     g.SetParticleMomentumDirection(G4ThreeVector(std::sqrt(1 - g_beam->cosine * g_beam->cosine), 0, g_beam->cosine));
     g.GeneratePrimaryVertex(e);
   }
@@ -170,6 +180,8 @@ class Stepping : public G4UserSteppingAction {
 int main(int argc, char** argv) {
   G4Random::setTheEngine(&g_tape);
   G4RunManager run;
+  const bool metals = argc > 2 && std::string(argv[2]) == "metals";
+  if (metals) { g_names = kMetals; }
   run.SetUserInitialization(new Block);
   run.SetUserInitialization(make_qbbc(false));
   run.SetUserAction(new Gun);
@@ -187,7 +199,9 @@ int main(int argc, char** argv) {
   }
   if (g_general == nullptr) { return 1; }
   pm->AddProcess(new Marker, -1, 9000, -1);
-  for (const Beam& b : kBeams) {
+  std::vector<Beam> beams(std::begin(kBeams), std::end(kBeams));
+  if (metals) { beams.assign(std::begin(kMetalBeams), std::end(kMetalBeams)); }
+  for (const Beam& b : beams) {
     g_beam = &b;
     run.BeamOn(b.events);
   }

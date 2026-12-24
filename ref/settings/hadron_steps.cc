@@ -214,17 +214,22 @@ class Marker : public G4VProcess {
   Where w_;
 };
 
+/// The materials of the blocks a, b and c; with "metals" those of the second file (lepton_steps.cc).
+const char* const kNames[] = {"G4_WATER", "G4_BONE_COMPACT_ICRU", "G4_WATER"};
+const char* const kMetals[] = {"G4_Pb", "G4_Al", "G4_POLYETHYLENE"};
+const char* const* g_names = kNames;
+
 /// Air, with 100 mm of water from z = 0 and 30 mm of bone behind it, and a tank an electron of 100 MeV stops in.
 class Block : public G4VUserDetectorConstruction {
   G4VPhysicalVolume* Construct() override {
     auto* nist = G4NistManager::Instance();
     auto* w = new G4LogicalVolume(new G4Box("w", 3000, 1000, 1000), nist->FindOrBuildMaterial("G4_AIR"), "w");
     auto* top = new G4PVPlacement(nullptr, G4ThreeVector(), w, "w", nullptr, false, 0);
-    auto* a = new G4LogicalVolume(new G4Box("a", 100, 100, 50), nist->FindOrBuildMaterial("G4_WATER"), "a");
+    auto* a = new G4LogicalVolume(new G4Box("a", 100, 100, 50), nist->FindOrBuildMaterial(g_names[0]), "a");
     new G4PVPlacement(nullptr, G4ThreeVector(0, 0, 50), a, "a", w, false, 0);
-    auto* b = new G4LogicalVolume(new G4Box("b", 100, 100, 15), nist->FindOrBuildMaterial("G4_BONE_COMPACT_ICRU"), "b");
+    auto* b = new G4LogicalVolume(new G4Box("b", 100, 100, 15), nist->FindOrBuildMaterial(g_names[1]), "b");
     new G4PVPlacement(nullptr, G4ThreeVector(0, 0, 115), b, "b", w, false, 0);
-    auto* c = new G4LogicalVolume(new G4Box("c", 700, 700, 700), nist->FindOrBuildMaterial("G4_WATER"), "c");
+    auto* c = new G4LogicalVolume(new G4Box("c", 700, 700, 700), nist->FindOrBuildMaterial(g_names[2]), "c");
     new G4PVPlacement(nullptr, G4ThreeVector(2000, 0, 0), c, "c", w, false, 0);
     return top;
   }
@@ -244,6 +249,17 @@ const Beam kBeams[] = {
     // A C12 whose ionisation keeps its majorant while its energy falls from 1.25 of the peak to it: as a rule the ionisation
     // itself ends such a step and forgets it (V1068).
     {"ion", 12, 150, -0.01, 1, 0.3, 6, 12, 1e-4}};
+/// In lead to z = 100, aluminium to 130 and polyethylene.
+const Beam kMetalBeams[] = {
+    {"proton", 150, 60, -5, 1}, {"proton", 10, 60, 1, 0.5}, {"proton", 1000, 40, -5, 1}, {"proton", 60, 40, 101, 0.8}, {"proton", 5, 40, 101, 0.7},
+    {"proton", 100, 40, -699, 1, 2000}, {"proton", 5, 40, -699, 0.5, 2000}, {"pi+", 200, 50, -5, 1}, {"pi-", 50, 50, 101, 1}, {"pi+", 100, 40, -699, 1, 2000},
+    {"kaon+", 300, 40, -5, 1}, {"kaon-", 100, 40, -699, 1, 2000}, {"mu-", 100, 60, -5, 1}, {"mu-", 300, 60, -5, 1}, {"mu+", 1000, 40, -5, 1},
+    {"mu-", 10000, 60, -5, 1}, {"mu+", 5, 40, 1, 0.5}, {"mu-", 30, 40, 101, 1}, {"mu+", 20, 40, -699, 1, 2000},
+    {"alpha", 400, 40, -5, 1}, {"alpha", 1200, 30, -5, 1}, {"alpha", 5, 40, 0.01, 0.5}, {"alpha", 100, 40, 101, 1}, {"alpha", 200, 40, -699, 1, 2000},
+    {"triton", 300, 50, -5, 1}, {"triton", 100, 40, 101, 1}, {"deuteron", 200, 50, -5, 1}, {"deuteron", 100, 40, -699, 1, 2000},
+    {"He3", 300, 40, -5, 1}, {"He3", 200, 40, -699, 1, 2000}, {"ion", 1200, 40, -5, 1, 0.3, 6, 12}, {"ion", 3600, 40, -5, 1, 0.3, 6, 12},
+    {"ion", 1200, 40, 101, 1, 0.3, 6, 12}, {"ion", 1800, 40, -699, 1, 2000, 6, 12}, {"ion", 16800, 30, -5, 1, 0.3, 26, 56},
+    {"ion", 16800, 30, -699, 1, 2000, 26, 56}, {"anti_proton", 100, 40, -5, 1}, {"anti_proton", 50, 40, -699, 1, 2000}};
 const Beam* g_beam = &kBeams[0];
 
 class Gun : public G4VUserPrimaryGeneratorAction {
@@ -306,6 +322,8 @@ class Stepping : public G4UserSteppingAction {
 int main(int argc, char** argv) {
   G4Random::setTheEngine(&g_tape);
   G4RunManager run;
+  const bool metals = argc > 2 && std::string(argv[2]) == "metals";
+  if (metals) { g_names = kMetals; }
   run.SetUserInitialization(new Block);
   run.SetUserInitialization(make_qbbc(argc > 2 && std::string(argv[2]) == "repair"));
   run.SetUserAction(new Gun);
@@ -364,7 +382,9 @@ int main(int argc, char** argv) {
     }
     std::printf("\n");
   }
-  for (const Beam& b : kBeams) {
+  std::vector<Beam> beams(std::begin(kBeams), std::end(kBeams));
+  if (metals) { beams.assign(std::begin(kMetalBeams), std::end(kMetalBeams)); }
+  for (const Beam& b : beams) {
     g_beam = &b;
     g_kind.clear();
     run.BeamOn(b.events);

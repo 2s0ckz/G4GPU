@@ -13260,6 +13260,12 @@ line in the port's selection, and `ref/gammagp/` measures what the target releas
 The user's rule for such targets (2026-09-27): read the upstream git diff against v11.1.1 over the
 classes docs/PORTED.md names, and let the hunks drive the port's updates.
 
+**What it does to a dose (P52, V1069).** A 300 MeV photon beam in B1 with water, 8 million photons each: the port with the share
+6.77079 uGy, without it 6.69449, +1.14 +- 0.10%. Geant4's stored row (1,815,720 photons, 8.4490e-13 Gy each, +- 0.14%) is
+0.17 +- 0.16% below the port with it and 0.97 +- 0.16% above the port without it. The size had been predicted as +0.45% and that was wrong: the
+share was read off the table at 193 MeV (0.5%) and not at 300 MeV, where the Delta raises it to 1.2%. Less the attenuation that is
+1.0%, an explanation found after the result and not a prediction that passed.
+
 ### V208: the general process has no Rayleigh scattering above 2 m_e, and this port's photon does
 
 `G4GammaGeneralProcess` sums Rayleigh into zones 0 and 1 only (below 2 m_e); zones 2 and 3 are
@@ -24400,6 +24406,37 @@ million, two seeds), Geant4 11.1.1 2.29211e-12 +- 0.072% (2.0 million): +0.01 +-
 - The row is closed if the two differ by less than 2.5 sigma with a combined error of 0.1% or less. If not, the search starts with
   the numbers of photo- and electronuclear interactions per event.
 
+**The result by this rule, 03:14:** port 2.29808e-12 +- 0.025% (16 million), Geant4 2.29288e-12 +- 0.060% (2,885,960): +0.227 +- 0.065%,
+3.5 sigma. Not closed.
+
+What was then compared, port against 11.1.1: photonuclear interactions 6,751 +- 29 and 6,694 +- 58 per million electrons, lepto-nuclear
+630 +- 9 and 631 +- 18; the products of a photonuclear reaction in water at 22, 30 and 45 MeV, the same within 2% for neutrons, protons,
+photons and nuclei; their deposit in the trapezoid in Geant4 is 0.0125 MeV per electron of 13.4; every step of photons, electrons and
+positrons is Geant4's (V1064, V1070, V1071). Off is not on without the nuclear part: with `G4GPU_PHOTON_NUCLEAR=0` the port takes the
+photon's cross sections from closed forms and not from the general process's tables, which hold that part.
+
+**The second rule, written on Dec 24, 04:05, before its runs.** 80 new pieces of 100,000 in Geant4 with the nuclear part on, seeds
+`8900000+1013i`, i = 1 to 80, taken alone and not pooled with the ones above; none is left out. Against the 16 million of the port the
+error is about 0.045%, so a true difference of 0.227% would be 5 sigma. Below 2.5 sigma the row is closed and the first result
+was chance on Geant4's side; above it the search goes on.
+
+**The port's own budget, asked by the lead, 04:35.** On minus off is +0.25 +- 0.036% of 14 MeV, 0.034 +- 0.005 MeV per electron; Geant4's
+products put 0.0125 MeV into the trapezoid. What fills the gap is additional pairs: above 150 MeV
+`G4GammaGeneralProcess` 11.1.1 adds the photonuclear cross section to the photon's total (0.54% of it in water at 193 MeV, 0.43% at 1.4 GeV,
+as `/process/em/verbose 2` prints it, the same with threads and without) and gives that share to conversion (V207). The port counts 2,525 of
+these per million electrons. The photons grow about linearly with depth, so 40% of the pairs begin in front of the trapezoid (19 to 25 cm
+deep) and 29% in it, and each of its two particles leaves 2 MeV/cm: 13 MeV a pair, 0.033 MeV per electron. The photons that react
+and make no pair later take away about 0.008. Sum: 0.0125 + 0.033 - 0.008 = 0.038 MeV. The budget closes, by an estimate and not by
+a count. It is Geant4's own behaviour, so Geant4's on minus off must show it too; from the pooled runs it is +0.03 +- 0.10%.
+
+Test of the estimate, before its runs: a 300 MeV photon beam makes few products, and its on minus off must be the share alone, +0.50% less
+the attenuation, +0.45 +- 0.05%.
+
+Result, 04:41, 8 million each: 6.77079 and 6.69449 uGy, **+1.14 +- 0.10%**. The prediction was wrong, and its number was: it took the share at
+193 MeV and not at 300, where the photon excites the Delta. There the tables print 1.2% of the total, which less the attenuation (about 0.85)
+is 1.0%. Geant4's stored row at 300 MeV (1,815,720 events, 8.4490e-13 Gy +- 0.14%) is 0.17 +- 0.16% under the port with the process and
+0.97% over the port without it: Geant4 has the effect too. The count of pairs in the budget at 1 GeV was the port's own and does not move.
+
 ### V1070: Urban's random limit must not know the distance to the next interaction; both step tests now ask for it (P52)
 
 P64 found the fault, this entry says why V1064 and V1066 did not show it. `G4UrbanMscModel` draws its random limit u only if the
@@ -24427,3 +24464,51 @@ loss's limit, the range and each other: all fixed before the draw, and the short
 has no random limit, so its step is the shorter of the two (`ComputeTruePathLengthLimit`); its choice of single scattering goes
 by the step as it became. The energies the integral approach keeps (V1066, V1068) follow the energy and the interactions that
 happened, not a distance. V1065 is of that kind too. So the two calls of Urban's limit are the only place.
+
+### V1071: whole steps in lead, aluminium and polyethylene; the production cuts were converted on a grid from 1 keV, Geant4's begins at 0.99 keV (P52)
+
+The recordings of V1063, V1064 and V1066 were air, water and bone. The same world with lead (100 mm), aluminium (30 mm) and
+polyethylene (a tank) in it, built by name as a user's are (`<recorder>.exe <file> metals`), gives three more files; each test reads
+both. e- and e+ of 0.1 to 1000 MeV, photons of 0.03 to 1000 MeV, thirteen species of hadrons, muons and ions. Steps that are not
+Geant4's, after the correction below: 0 of 109,740 of e- and e+, 0 of 198,563 of photons, 0 of 33,411 of the others.
+
+**The cuts.** `G4VUserPhysicsList`'s constructor sets the converters' range to (0.99 keV, 100 TeV), and the grid of 350 energies
+begins at its lower end. The port's began at 1 keV, the class's own default. For a material built by name the photon, e- and e+
+cuts were off by 3.8e-4, 1e-6 and 2e-6 in lead, 2.3e-5, 1.5e-5 and 4e-7 in aluminium, 2.9e-4, 2.9e-5 and 3.1e-5 in polyethylene,
+1.6e-4, 2.8e-5 and 2.9e-5 in water and 1.8e-4, 3.3e-5 and 6e-6 in bone; now all seven are Geant4's to every digit there is. The loss
+per step moves by 1e-5 at most in lead. The four materials of `b1_gpu_sched` and most tests have their cuts written in and do not
+move. **Every program that builds its materials through src/g4 does, in the last digits: exampleB1, g4dose, the builder's projects, and
+so the gates that print a dose of theirs.** `test_cuts` printed the ratios and returned 0 whatever they were; it has limits now.
+
+**Of a material of one element** Geant4 does not draw the element and the port draws a number in vain (eBrem, conversion,
+photoelectric effect, Rayleigh scattering). It changes no distribution; the tests leave that number out.
+
+**What is left, by name.**
+- 86 steps of protons, pions, kaons and muons in the 33,497: `G4WentzelVIModel` compares the range with the step point's safety,
+  which G4Transportation carries over from an earlier step less the way gone since. The port takes the true way to the nearest face.
+  Where the range lies between the two, near the end of a track deep in a block, Geant4 limits the step to 0.2 of the range and the
+  port by the loss, 2 to 8% longer.
+- 9 steps of e- and e+ in air: Urban's model asks for the safety only as far as the step can go (`G4VoxelSafety`, maxLength), and a
+  volume behind that may be left out of the answer. It can decide whether an electron of 0.2 MeV is displaced.
+- A recoil of lead below 2 keV in lead is moved straight on by its range, 22 nm; the port moves it 3e-9 mm, as Geant4 does at 2.7 keV.
+- The range in lead agrees to 6e-7, in water and bone to 1e-7.
+
+**Broken:** the grid from 1 keV, 64,271 steps of e- and e+ and 1,588 of hadrons fail, and `test_cuts` in six materials.
+
+### V1073: photons of 1 and 10 GeV in water and bone, the plan before the runs (P52)
+
+P58 took the stored sweep together: every row ran on one default seed on each side, so all B1 rows share the places of the gun and
+their mean says little (V1091). What was left as a pointer: photons +0.178 +- 0.069%, most at 1 GeV (+0.23 +- 0.09) and 10 GeV
+(+0.30 +- 0.11). These four rows are made anew, with seeds no other row has:
+
+| | Geant4 11.1.1, 16 pieces of a million, `setSeeds` | port, two runs of 8 million, seeds |
+|---|---|---|
+| 1 GeV, water | 9100000 + 1013 i | 1001, 1002 |
+| 1 GeV, bone | 9200000 + 1013 i | 1003, 1004 |
+| 10 GeV, water | 9300000 + 1013 i | 1005, 1006 |
+| 10 GeV, bone | 9400000 + 1013 i | 1007, 1008 |
+
+QBBC as it ships on both sides, the port with the binary of the gate that is running now and `G4GPU_LOSS_TABLES=11.1.1`. The error of a
+comparison will be 0.065 to 0.07%. Expected: 0 in each; what the stored rows had beyond it is V1050 (0.04 to 0.05% at 1 GeV) and
+chance. A row is closed below 2.5 sigma; the four together by their chi-square and their mean, which is allowed here because they
+share nothing. No piece is left out; one that crashes is named and run again with its seed.

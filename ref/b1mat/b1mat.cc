@@ -245,6 +245,127 @@ void PrintTape() {
   }
 }
 
+// ---- /B1/nuc/on (P52, docs/RISK.md V1069): what photo- and electronuclear reactions take out of a shower and give back.
+//
+// Anywhere in the world, by process and by the energy of the photon, or the energy the electron lost: how many, that energy,
+// what is left of it on the spot (the photon's step has no other deposit; for an electron what is not in a product, binding
+// energy included, can only be told as the difference), and the kinetic energy of the products by kind. And of the
+// trapezoid's deposit the part whose track descends from such a product. An observer as the tape is: no random number.
+G4bool gNuc = false;
+enum { kNucN, kNucIn, kNucLocal, kNucNeutron, kNucProton, kNucGamma, kNucPi, kNucPi0, kNucIon, kNucOther, kNucCols };
+struct NucSum {
+  double events = 0, dep = 0, dep2 = 0;
+  std::map<std::string, std::vector<double>> rows;
+};
+NucSum gNucSum;
+struct NucThread {
+  G4int event = -1;
+  double dep = 0;
+  NucSum sum;
+  std::unordered_map<G4int, bool> descends;
+  G4LogicalVolume* shape2 = nullptr;
+  void next(G4int ev) {
+    if (event >= 0) {
+      sum.events += 1;
+      sum.dep += dep;
+      sum.dep2 += dep * dep;
+    }
+    event = ev;
+    dep = 0;
+    descends.clear();
+  }
+  void merge() {
+    next(-1);
+    std::lock_guard<std::mutex> lock(gTapeMutex);
+    for (auto& kv : sum.rows) {
+      auto& to = gNucSum.rows[kv.first];
+      to.resize(kNucCols);
+      for (int i = 0; i < kNucCols; ++i) { to[i] += kv.second[i]; }
+    }
+    gNucSum.events += sum.events;
+    gNucSum.dep += sum.dep;
+    gNucSum.dep2 += sum.dep2;
+    sum = NucSum();
+  }
+};
+G4ThreadLocal NucThread* tNuc = nullptr;
+NucThread& nuc() {
+  if (tNuc == nullptr) { tNuc = new NucThread; }
+  return *tNuc;
+}
+/// The general photon process names the process it has chosen, both to the step and to its products.
+bool IsNuc(const G4VProcess* p) {
+  if (p == nullptr) { return false; }
+  const G4String& n = p->GetProcessName();
+  return n == "photonNuclear" || n == "electronNuclear" || n == "positronNuclear";
+}
+
+class NucTrackingAction : public G4UserTrackingAction {
+ public:
+  void PreUserTrackingAction(const G4Track* t) override {
+    NucThread& n = nuc();
+    const G4int ev = G4EventManager::GetEventManager()->GetConstCurrentEvent()->GetEventID();
+    if (ev != n.event) { n.next(ev); }
+    n.descends[t->GetTrackID()] = IsNuc(t->GetCreatorProcess()) || (t->GetParentID() > 0 && n.descends[t->GetParentID()]);
+  }
+};
+
+class NucSteppingAction : public B1::SteppingAction {
+ public:
+  using B1::SteppingAction::SteppingAction;
+  void UserSteppingAction(const G4Step* step) override {
+    B1::SteppingAction::UserSteppingAction(step);
+    NucThread& n = nuc();
+    if (n.shape2 == nullptr) { n.shape2 = G4LogicalVolumeStore::GetInstance()->GetVolume("Shape2"); }
+    const G4Track* t = step->GetTrack();
+    if (step->GetPreStepPoint()->GetTouchableHandle()->GetVolume()->GetLogicalVolume() == n.shape2 && n.descends[t->GetTrackID()]) {
+      n.dep += step->GetTotalEnergyDeposit();
+    }
+    const G4VProcess* by = step->GetPostStepPoint()->GetProcessDefinedStep();
+    if (!IsNuc(by)) { return; }
+    const bool photon = t->GetDefinition()->GetPDGCharge() == 0;
+    const double in = step->GetPreStepPoint()->GetKineticEnergy() - step->GetPostStepPoint()->GetKineticEnergy()
+                      - (photon ? 0 : step->GetTotalEnergyDeposit());
+    // A photon of the beam that nothing has touched yet has a row of its own, whose energy is the beam's.
+    const bool first = photon && t->GetTrackID() == 1 && in == t->GetVertexKineticEnergy()
+                       && step->GetPreStepPoint()->GetMaterial()->GetName() == "G4_WATER";  // not B1's cone of tissue, nor the air
+    const char* bin = first ? "beam" : in < 30 ? "to 30" : in < 140 ? "30 to 140" : in < 500 ? "140 to 500" : "above 500";
+    auto& row = n.sum.rows[by->GetProcessName() + "," + bin];
+    row.resize(kNucCols);
+    row[kNucN] += 1;
+    row[kNucIn] += in;
+    if (photon) { row[kNucLocal] += step->GetTotalEnergyDeposit(); }
+    for (const G4Track* k : *step->GetSecondaryInCurrentStep()) {
+      if (!IsNuc(k->GetCreatorProcess())) { continue; }
+      const G4String& name = k->GetDefinition()->GetParticleName();
+      row[name == "neutron" ? kNucNeutron : name == "proton" ? kNucProton : name == "gamma" ? kNucGamma
+          : name == "pi+" || name == "pi-" ? kNucPi : name == "pi0" ? kNucPi0
+          : k->GetDefinition()->GetBaryonNumber() > 1 ? kNucIon : kNucOther] += k->GetKineticEnergy();
+    }
+  }
+};
+
+class NucRunAction : public B1::RunAction {
+ public:
+  void EndOfRunAction(const G4Run* run) override {
+    B1::RunAction::EndOfRunAction(run);
+    if (!IsMaster() || !G4Threading::IsMultithreadedApplication()) { nuc().merge(); }
+  }
+};
+
+void PrintNuc() {
+  const NucSum& s = gNucSum;
+  const double m = s.dep / s.events, var = (s.dep2 / s.events - m * m) / s.events;
+  G4cout << "\nNUC events " << s.events << "\nNUC trapezoid,MeV_per_event_from_products," << std::setprecision(9) << m << ","
+         << std::sqrt(var) << "\nNUC process,MeV,number,sum_MeV,local,neutron,proton,gamma,charged_pion,pi0,ion,other\n";
+  for (auto& kv : s.rows) {
+    G4cout << "NUC " << kv.first;
+    for (double x : kv.second) { G4cout << "," << x; }
+    G4cout << "\n";
+  }
+  G4cout << G4endl;
+}
+
 // /B1/tape/tables: G4EmCalculator's answers for mu- and mu+ in every material with a couple, at
 // P46's five energies - the restricted dE/dx the transport reads (GetDEDX, every energy-loss
 // process summed), each process's restricted dE/dx at the couple's own cut (ComputeDEDX), the
@@ -447,11 +568,14 @@ class GunZActionInitialization : public G4VUserActionInitialization {
   void Build() const override {
     SetUserAction(new GunZPrimaryGeneratorAction);
     const G4bool fault = gFaultResidual || gFaultKaonPreco;
-    auto* runAction = gTape ? new TapeRunAction : fault ? new FaultRunAction : new B1::RunAction;
+    auto* runAction = gNuc ? new NucRunAction : gTape ? new TapeRunAction : fault ? new FaultRunAction : new B1::RunAction;
     SetUserAction(runAction);
     auto* eventAction = new B1::EventAction(runAction);
     SetUserAction(eventAction);
-    if (gTape) {
+    if (gNuc) {
+      SetUserAction(new NucSteppingAction(eventAction));
+      SetUserAction(new NucTrackingAction);
+    } else if (gTape) {
       // P46's tape: B1's stepping action runs first inside TapeSteppingAction, unchanged.
       SetUserAction(new TapeSteppingAction(eventAction));
       SetUserAction(new TapeTrackingAction);
@@ -519,6 +643,10 @@ class MaterialMessenger : public G4UImessenger {
     fGunZ->SetToBeBroadcasted(false);
     fTapeDir = new G4UIdirectory("/B1/tape/");
     fTapeDir->SetGuidance("P46's per-process deposit tape (docs/RISK.md V346); off by default.");
+    fNucOn = new G4UIcmdWithoutParameter("/B1/nuc/on", this);
+    fNucOn->SetGuidance("Count photo- and electronuclear reactions, their products and what those deposit (P52, V1069).");
+    fNucOn->AvailableForStates(G4State_PreInit);
+    fNucOn->SetToBeBroadcasted(false);
     fTapeOn = new G4UIcmdWithoutParameter("/B1/tape/on", this);
     fTapeOn->SetGuidance("Split Shape2's deposit by first-generation process; before init.");
     fTapeOn->AvailableForStates(G4State_PreInit);
@@ -560,6 +688,7 @@ class MaterialMessenger : public G4UImessenger {
     delete fFaultK;
     delete fFaultRes;
     delete fFaultDir;
+    delete fNucOn;
     delete fTapeOn;
     delete fTapeDir;
     delete fGunZ;
@@ -575,6 +704,7 @@ class MaterialMessenger : public G4UImessenger {
       G4cout << "/B1/gun/z: the gun fires from z = " << gGunZ / mm << " mm" << G4endl;
     }
     if (cmd == fTapeOn) { gTape = true; }
+    if (cmd == fNucOn) { gNuc = true; }
     if (cmd == fFaultRes) { gFaultResidual = true; }
     if (cmd == fFaultK) { gFaultKaonPreco = true; }
     if (cmd == fTables) { PrintMuonTables(); }
@@ -594,6 +724,7 @@ class MaterialMessenger : public G4UImessenger {
   G4UIdirectory* fGunDir = nullptr;
   G4UIcmdWithADoubleAndUnit* fGunZ = nullptr;
   G4UIdirectory* fTapeDir = nullptr;
+  G4UIcmdWithoutParameter* fNucOn = nullptr;
   G4UIcmdWithoutParameter* fTapeOn = nullptr;
   G4UIcmdWithoutParameter* fTables = nullptr;
   G4UIdirectory* fFaultDir = nullptr;
@@ -627,6 +758,7 @@ int main(int argc, char** argv) {
   runManager->SetUserInitialization(new GunZActionInitialization());
   G4UImanager::GetUIpointer()->ApplyCommand(G4String("/control/execute ") + argv[1]);
   if (gTape) { PrintTape(); }
+  if (gNuc) { PrintNuc(); }
   if (gFaultResidual) { PrintFault(); }
   delete messenger;
   delete runManager;
