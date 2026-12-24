@@ -23455,3 +23455,19 @@ species, three materials, 3 GeV to 10 TeV: within 0.11%. The tables' line comes 
 differ between the two settings, compared as tables. Broken: counted at every step (2 failures), no name for hypernuclei
 (13), no pair production in the share (1); its first version found that photons brought the tables' line. The counting
 kernel itself has passed nvcc's front end only; it has not run on the card.
+
+### V1059: Urban's multiple scattering took the electron's dE/dx from the formulas; Geant4 reads its table (P52)
+
+For a step between 1% and 5% of the range `G4UrbanMscModel::SampleScattering` scatters at the energy before the step
+less length times dE/dx, and that dE/dx is `G4VMscModel::GetDEDX`: the summed table of the loss process, 85 nodes,
+splined. The port has that table and takes the loss itself from it; for the scattering it added the closed collision
+formula and its own bremsstrahlung table. The two differ by up to 0.39% above 0.1 MeV (A-150, 0.6 MeV; 0.20% in water)
+and 0.53% below (air, 2 keV).
+
+One step in eight of a 100 MeV electron in water is of that kind; its scattering energy moves by at most 0.015%.
+**Prediction**, host showers in B1 with the same random numbers, 60,000 each: dose in Shape2 -0.00001 +- 0.00001% for e- and
++0.00008 +- 0.00008% for e+ of 100 MeV in water. So nothing: what is open on e+ is not here. Two evaluations of a formula
+per step are gone.
+
+`test_mfp_energy`: with a bremsstrahlung dE/dx that is half as large again, 43,356 steps of 50 MeV electrons are the same
+to the last bit, 7,913 of them where the model asks. Broken: the formulas back, 1,945 of 2,000 tracks move.
