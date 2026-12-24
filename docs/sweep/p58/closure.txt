@@ -1,0 +1,63 @@
+P58: what closes a lead row. Written on 2026-12-24 before the first dose of the new binary in lead.
+
+1. A row passes inside 3 sigma of Geant4 (errors of both sides), an energy passes with its weighted mean inside 2 (V1087, unchanged).
+2. "Closed" is said only of a row that decides: one that would stand 3 sigma or more off if the two fixes had done nothing. The other
+   rows are said to agree, and count in the mean.
+3. The port's change against P59's port has to agree with the predicted change inside 3 sigma, row by row.
+4. Geant4's side is the stored row plus every unaltered run made since: the "on" halves of em_pairs.txt and the list below, all of them
+   used whatever they give. Batches of one beam energy, seeds and number of events fixed here.
+5. The port's side is every run of the list, each part with its own seed (3 to 18 times 16777216). A failed or refused run is named.
+
+row                        G4 events   err %   port ev   err %  both %  shift, pred %  a row not fixed would stand at
+anti_neutron_300_G4_Pb        150960    0.50   1600000    0.15    0.52  +0.32 +- 0.01   0.6 sigma counts in the mean only
+anti_proton_300_G4_Pb         250200    0.24   2394000    0.08    0.25  +0.26 +- 0.00   1.0 sigma counts in the mean only
+deuteron_300_G4_Pb            509880    0.13   1600000    0.07    0.15  +0.46 +- 0.01   3.1 sigma the row decides
+kaon+_300_G4_Pb              1145080    0.10   3200000    0.06    0.12  +0.22 +- 0.25   1.8 sigma the prediction itself is not resolved
+kaon-_300_G4_Pb               369800    0.19   1599000    0.09    0.21  +4.24 +- 0.51  19.8 sigma the row decides
+neutron_300_G4_Pb             209200    0.45   3198000    0.11    0.46  +2.42 +- 0.03   5.2 sigma the row decides
+pi+_300_G4_Pb                 580680    0.16   3200000    0.07    0.18  +0.45 +- 0.01   2.5 sigma counts in the mean only
+pi-_300_G4_Pb                 568920    0.16   3198000    0.07    0.17  +0.82 +- 0.01   4.8 sigma the row decides
+proton_300_G4_Pb              750680    0.11   3200000    0.05    0.12  +0.21 +- 0.11   1.7 sigma the prediction itself is not resolved
+triton_300_G4_Pb              390720    0.16   1599000    0.08    0.17  +0.57 +- 0.01   3.3 sigma the row decides
+anti_neutron_1000_G4_Pb       625000    0.24   1600000    0.15    0.28  +0.36 +- 0.01   1.3 sigma counts in the mean only
+anti_proton_1000_G4_Pb        621240    0.21   2400000    0.10    0.23  +0.31 +- 0.01   1.3 sigma counts in the mean only
+deuteron_1000_G4_Pb           182600    0.33   1600000    0.11    0.34  +0.61 +- 0.01   1.8 sigma counts in the mean only
+kaon+_1000_G4_Pb              360560    0.25   3200000    0.08    0.26  +3.93 +- 0.47  15.1 sigma the row decides
+kaon-_1000_G4_Pb              641600    0.18   1600000    0.11    0.21  +6.57 +- 0.53  31.2 sigma the row decides
+neutron_1000_G4_Pb            501120    0.23   1600000    0.13    0.26  +1.06 +- 0.02   4.1 sigma the row decides
+pi+_1000_G4_Pb                752000    0.17   3200000    0.08    0.19  +0.36 +- 0.01   1.9 sigma counts in the mean only
+pi-_1000_G4_Pb                762040    0.17   3200000    0.08    0.19  +0.46 +- 0.01   2.5 sigma counts in the mean only
+proton_1000_G4_Pb             334440    0.22   3200000    0.07    0.24  +0.49 +- 0.01   2.1 sigma counts in the mean only
+triton_1000_G4_Pb             312160    0.25   1600000    0.11    0.28  +0.57 +- 0.57   2.1 sigma the prediction itself is not resolved
+anti_neutron_10000_G4_Pb      240760    0.38    798000    0.21    0.44  +0.37 +- 0.04   0.8 sigma counts in the mean only
+anti_proton_10000_G4_Pb       290240    0.33    800000    0.20    0.38  +0.33 +- 0.03   0.9 sigma counts in the mean only
+deuteron_10000_G4_Pb          179360    0.39    400000    0.26    0.47  +0.38 +- 0.02   0.8 sigma counts in the mean only
+kaon+_10000_G4_Pb             354200    0.33    800000    0.22    0.39  -0.56 +- 1.79  -1.4 sigma the prediction itself is not resolved
+kaon-_10000_G4_Pb             344360    0.31    800000    0.20    0.37  -3.02 +- 1.75  -8.1 sigma the prediction itself is not resolved
+neutron_10000_G4_Pb           229000    0.30    400000    0.23    0.38  +0.41 +- 0.01   1.1 sigma counts in the mean only
+pi+_10000_G4_Pb               347280    0.33    800000    0.22    0.40  +0.33 +- 0.03   0.8 sigma counts in the mean only
+pi-_10000_G4_Pb               346720    0.33    800000    0.22    0.40  +0.33 +- 0.04   0.8 sigma counts in the mean only
+proton_10000_G4_Pb            349720    0.31    800000    0.20    0.37  +0.38 +- 0.02   1.0 sigma counts in the mean only
+triton_10000_G4_Pb            124680    0.43    396000    0.24    0.50  +0.36 +- 0.02   0.7 sigma counts in the mean only
+weighted mean,   300 MeV: error 0.055 %
+weighted mean,  1000 MeV: error 0.075 %
+weighted mean, 10000 MeV: error 0.128 %
+
+New Geant4 events: key, particle, MeV, events in each of 20 batches, seed
+neutron_10000 neutron 10000 10000 921
+anti_neutron_10000 anti_neutron 10000 10000 922
+proton_10000 proton 10000 15000 923
+anti_proton_10000 anti_proton 10000 12500 924
+pi+_10000 pi+ 10000 15000 925
+pi-_10000 pi- 10000 15000 926
+deuteron_10000 deuteron 20000 7500 927
+triton_10000 triton 30000 5000 928
+kaon+_10000 kaon+ 10000 15000 929
+kaon-_10000 kaon- 10000 15000 930
+neutron_1000 neutron 1000 20000 931
+anti_neutron_1000 anti_neutron 1000 25000 932
+anti_proton_1000 anti_proton 1000 25000 933
+triton_1000 triton 3000 12500 934
+pi+_1000 pi+ 1000 30000 935
+pi-_1000 pi- 1000 30000 936
+kaon-_1000 kaon- 1000 25000 937
