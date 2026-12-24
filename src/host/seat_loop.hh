@@ -228,6 +228,7 @@ class SeatLoop {
     // for ever: 20 of 300 model runs whose hits nobody drained.
     StepRoom room = t_.room();
     if (!rules_.hit_room) { room.uses[kRoomHits] = 0; }
+    if (!rules_.adds_room) { room.uses[kRoomAdds] = 0; }
     const bool no_place = room.uses[kRoomHits] != 0 && room.free[kRoomHits] <= 0 && rules_.nobody_to_elect_sleeps;
     if (wanted && !no_place) { elect(c); }
     const bool nobody = wanted && !captain_on_;

@@ -457,6 +457,7 @@ Case RandomCase(int i) {
   }
   c.branches = c.physics.host_one_in == 0 && pick(3) == 0;
   if (pick(2) == 0) { c.tuning.working_set = 1 + pick(static_cast<int>(c.sizes.seats)); }
+  if (pick(3) == 0) { c.sizes.adds = 4 + pick(pick(2) == 0 ? 12 : 400); }
   return c;
 }
 
@@ -1430,6 +1431,7 @@ void Rules_() {
       {"count let go at the first portion", &Rules::count_held_to_last_portion},
       {"no room kept in the queues", &Rules::queue_room},
       {"no room kept for hits", &Rules::hit_room},
+      {"no room kept for deposits", &Rules::adds_room},
       {"event done before its hits", &Rules::hits_before_done},
       {"count let go before a last part", &Rules::branch_holds_event},
   };
