@@ -23421,7 +23421,7 @@ these seconds by at least that.
 
 So the stop costs 0.8% of the photon rate, and by this measurement not more than 1.2%. The limit set before it was 1%: the
 value is inside, the interval reaches past it. **On a quiet PC it may be 1.2%**: in the ten faster
-blocks, when other jobs loaded the machine less, the rate is 0.9880 +- 0.0025, in the eleven slower ones 0.9950 +- 0.0032. That split was made
+blocks, presumably those with less load from other jobs, the rate is 0.9880 +- 0.0025, in the eleven slower ones 0.9950 +- 0.0032. That split was made
 after the measurement and is 1.7 sigma, so it is a hint; the repeat on a quiet machine is still to come. Measured with 21 blocks; in each the four programs were loaded afresh in turning
 order and took turns on the card for eight runs of 2,000,000 events, all with the same steps and the same deposit. The aim for
 the control, +-0.3%, was not reached in the time: +-0.45%. **A first measurement in one set of processes was biased**: the program
