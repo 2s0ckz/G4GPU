@@ -401,7 +401,7 @@ void check_sites() {
       const double tape[] = {0.7};
       TapeRng rng{tape, 1, 0};
       double tlimit_base = 1.0, tlimitmin = 0.01;
-      const double got = em::urban_step_limit(c, 1.0, 1.0, 10.0, 0.0, false, rng, tlimit_base,
+      const double got = em::urban_step_limit(c, 1.0, 1.0, 10.0, 0.0, 1e30, false, rng, tlimit_base,
                                               tlimitmin);
       const double want = std::fmin(
           10.0, std::fmax(tq(0.7) * (0.1 * (1.0 - 0.01)) + 1.0, 0.01));
@@ -409,7 +409,7 @@ void check_sites() {
       // and tlimit == tlimitmin draws nothing at all: `if(tlimit > tlimitmin)` is Geant4's
       double base2 = 0.005, min2 = 0.01;
       TapeRng none{tape, 1, 0};
-      const double got2 = em::urban_step_limit(c, 1.0, 1.0, 10.0, 0.0, false, none, base2, min2);
+      const double got2 = em::urban_step_limit(c, 1.0, 1.0, 10.0, 0.0, 1e30, false, none, base2, min2);
       expect(site, "tlimit == tlimitmin", none.i, 0, got2, 0.01);
     }
     {

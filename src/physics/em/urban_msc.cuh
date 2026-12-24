@@ -724,11 +724,20 @@ __host__ __device__ inline real_t urban_tlimitmin(const UrbanCoeffs<real_t>& c, 
 /// after a geometry boundary, then holds them. fr and rangeinit are only ever used as a
 /// product, so the caller carries that in @p tlimit_base and @p tlimitmin alongside it;
 /// passing tlimit_base <= 0 requests a refresh of both.
+///
+/// Before that come the two early returns of ComputeTruePathLengthLimit. A track that cannot reach a face (range*doverra <
+/// safety) has no limit from scattering, and its first step is still to come: rangeinit is the range where the track
+/// first can reach one, not where it was born. The port had neither until V1064.
+///
+/// @param t_path   what everything else allows, the step function's limit included: along the step the lengths are asked for
+///                 in the reverse of the DoIt order (G4ProcessManager::CreateGPILvectors), ionisation before scattering
 template <typename real_t, typename Rng>
 __host__ __device__ inline real_t urban_step_limit(const UrbanCoeffs<real_t>& c, real_t lambda0,
-                                                   real_t kinetic, real_t range, real_t safety,
+                                                   real_t kinetic, real_t range, real_t safety, real_t t_path,
                                                    bool is_positron, Rng& rng,
                                                    real_t& tlimit_base, real_t& tlimitmin) {
+  t_path = fmin(t_path, range);
+  if (t_path < kTlimitMinFix<real_t>() || range * c.doverra < safety) { return t_path; }
   if (tlimit_base <= real_t(0)) {
     // mass < masslimite (0.6 MeV) holds for e-/e+, so the lambda0 floor and fr boost apply.
     const real_t rangeinit = fmax(range, lambda0);
@@ -743,13 +752,13 @@ __host__ __device__ inline real_t urban_step_limit(const UrbanCoeffs<real_t>& c,
 
   real_t tlimit = (range > safety) ? fmax(tlimit_base, kFacSafety<real_t>() * safety) : range;
   tlimit = fmax(tlimit, tlimitmin);
-  if (tlimit >= range) { return range; }
+  if (tlimit >= t_path) { return t_path; }
   // Randomizetlimit - one G4RandGauss, one uniform
   real_t res = tlimitmin;
   if (tlimit > tlimitmin) {
     res = fmax(rand_gauss_q(rng, tlimit, real_t(0.1) * (tlimit - tlimitmin)), tlimitmin);
   }
-  return fmin(range, res);
+  return fmin(t_path, res);
 }
 
 /// Step limitation for a MUON, HADRON OR ION: the whole of ComputeTruePathLengthLimit as

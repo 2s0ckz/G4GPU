@@ -348,17 +348,9 @@ __host__ __device__ inline real_t wv_step_limit(const data::Material<real_t>& m,
                                                 real_t range, real_t lambda_eff,
                                                 real_t cos_tet_max_nuc, real_t cos_theta_lim,
                                                 real_t safety, real_t range_cut,
-                                                real_t requested, real_t fac_range,
-                                                bool* lat_off = nullptr) {
+                                                real_t requested, real_t fac_range) {
   real_t tlimit = fmin(requested, range);
-  if (tlimit < kWvTlimitMinFix<real_t>()) {
-    if (lat_off != nullptr) { *lat_off = true; }
-    return tlimit;
-  }
-  if (range < safety) {
-    if (lat_off != nullptr) { *lat_off = true; }
-    return tlimit;
-  }
+  if (tlimit < kWvTlimitMinFix<real_t>() || range < safety) { return tlimit; }
 
   real_t rlimit = fmax(fac_range * range,
                        (real_t(1) - cos_tet_max_nuc) * lambda_eff * kWvInvSsFactor<real_t>());
@@ -794,7 +786,7 @@ __host__ __device__ __noinline__ real_t wv_lepton_limit(const data::Material<rea
                                                real_t range_cut, real_t requested,
                                                real_t lambda_eff_table,
                                                WentzelMscState<real_t>& st,
-                                               WentzelElementXs<real_t>& els, bool* lat_off) {
+                                               WentzelElementXs<real_t>& els) {
   st.range = range;
   st.pre_kin_energy = kinetic;
   st.eff_kin_energy = kinetic;
@@ -813,8 +805,7 @@ __host__ __device__ __noinline__ real_t wv_lepton_limit(const data::Material<rea
                   st.xtsec);
   st.lambda_eff = lambda_eff_table;
   return wv_step_limit(m, pd, type, kinetic, range, st.lambda_eff, st.cos_tet_max_nuc,
-                       cos_theta_lim, safety, range_cut, requested, kFacRange<real_t>(),
-                       lat_off);
+                       cos_theta_lim, safety, range_cut, requested, kFacRange<real_t>());
 }
 
 /// `G4WentzelVIModel::ComputeGeomPathLength` for a lepton, with the cut-off angle at the MEAN

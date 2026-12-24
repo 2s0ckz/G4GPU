@@ -24085,3 +24085,98 @@ is up to 1.2% (e-) and 3.4% (e+) off there on this branch: V80, which P61 has fi
 
 `test_electron_hi` allowed 3% and 5% between 0.1 and 1 keV (on the list of V1045) and nothing at all to say between 1 keV and 1 MeV;
 now 1e-8 at every node. Broken: without the limit, and with the old nodes, 4 FAIL lines each.
+
+### V1063: 151,800 events of every electromagnetic sampler of the running QBBC, each the port's to rounding (P52)
+
+`ref/settings/em_sampling.cc` asks the model objects QBBC made for itself, on a given sequence of random numbers, and
+`test_em_sampling` gives the port the same. Water, compact bone and lead, 200 events a point, for
+ionisation, bremsstrahlung and pairs half of them from 0.3 of the largest transfer up, where form factors, spin terms and the
+LPM effect are. An event without a secondary counts too:
+
+| process | particles | energies |
+|---|---|---|
+| eBrem (Seltzer-Berger and the relativistic model) | e-, e+ | 3 keV to 30 TeV |
+| eIoni (Moller, Bhabha) | e-, e+ | 0.3 MeV to 30 TeV |
+| annihilation | e+ | at rest, 1 keV to 30 TeV |
+| Compton, photoelectric with its angle, Rayleigh, conversion | photon | 1 keV to 30 TeV |
+| hIoni, muIoni, ionIoni | mu+-, pi+-, K-, p, pbar, alpha, C12 | 0.1 MeV to 10 TeV |
+| muBrems, muPairProd | mu+- | 150 MeV to 10 TeV |
+
+Same element, same count of random numbers, energies to 4e-15 and directions to 3e-14. **No sampler is the reason for any
+row that is still open** (e+ 100 MeV, e- 1 GeV in water, the first 2 cm behind 6 MeV photons).
+
+Where the two do not do the same thing, and why it is no difference:
+
+- Geant4 caps the bremsstrahlung majorant of e- with the value at 10 GeV (`gYLimitData`); the port has no cap. For Z = 1 to
+  92, 1 keV to 20 keV and 300 MeV to 1 GeV, where the model asks for it, the cap is never the smaller one, and the cross
+  section is never above either majorant: neither the distribution nor the number of tries can differ.
+- A Compton electron of 0.1 to 1 keV is a track in Geant4 that leaves all it has in its first step; the port leaves it at once.
+- Photons of an annihilation at rest: `G4RandomDirection` against cosine and azimuth, both isotropic. Only the energies and
+  that they are back to back are compared.
+- The polarisation of annihilation photons is not followed (QBBC has no polarised model).
+- For one-element materials the port draws a random number for the element, Geant4 none.
+
+Not covered: the electron's direction after bremsstrahlung in `step_lepton` is P61's (f179875; the test computes it as
+Geant4 does), and `CoulombScat`, which has its own (V1060).
+
+**Broken:** the factor 1.2 of the bremsstrahlung majorant left out (some 360 of 4,000 differ), `b1` of Bhabha by 1% (115 in all), the
+proton's magnetic moment in the form factor (5 to 9 of 1,000).
+
+### V1064: 30,926 whole steps of e- and e+ and 98,170 of photons, each Geant4's; an electron that could not reach a face was limited by Urban's model all the same (P52)
+
+`ref/settings/lepton_steps.cc` and `gamma_steps.cc` let the running QBBC (11.1.1, G4SteppingManager) track showers and
+write every step: the state before it, the random numbers it drew, and how it ended. `test_lepton_steps` and
+`test_gamma_steps` put `step_lepton` and `step_gamma` in that state with those numbers. Primaries of 50 keV to 1 GeV (e-, e+)
+and 30 keV to 1 GeV (photons), air, water and bone, faces between them. Compared: the process that ends the step, true
+length, deposit, energy, position with the lateral displacement, direction, secondaries, Urban's state for the next step.
+
+Photons: no step differed. Electrons and positrons, before the changes below: 1,789 of 12,433.
+
+1. **`G4UrbanMscModel::ComputeTruePathLengthLimit` returns before its limit where `range*doverra < safety`**, and leaves
+   `firstStep` set. The port had the branch for ions and only the displacement half of it for e- and e+. It cut the last step of
+   such a track in two, and it froze `rangeinit` where the track was born, not where it first could reach a face.
+2. **The ionisation's step limit is known to multiple scattering.** `G4ProcessManager::CreateGPILvectors` reverses the DoIt
+   order, so ionisation is asked first. A comment here said the opposite. The length of a step is the same smallest number;
+   what changes is when the randomised limit is drawn.
+3. **G4WentzelVIModel of 11.1.1 never switches its lateral displacement off.** The port did where the range is below the safety.
+4. A positron that left the world emitted its two photons at rest out there. No dose.
+
+After them no step differs: lengths within 7e-9, energies 4e-8, directions 4e-9 (the cuts of `build_b1_materials` have nine
+digits), positions 2e-7 mm (the push off a face).
+
+**What it moves**, `step_lepton` before and after on the same streams, photons let go, 100 mm of water: e- of 100 MeV -1.4e-5
+of the deposit, e+ of 100 MeV +2.4e-5, e- of 1 GeV +1.0e-4 (statistics of one run: 8e-4 to 1.4e-3, the two runs share most
+of it), the first 20 mm behind 6 MeV photons +1e-6 (7e-4). **So it explains none of the rows that are open.** Thin layers and
+gas cavities were not measured.
+
+Not a difference: an electron of 1 keV or less leaves everything where it is. Geant4 takes one more step for it, without
+scattering, and `AlongStepDoIt` puts all of it into the volume the step began in.
+
+Not covered: CoulombScat of e- and e+ did not occur (one in some 500 m; its rate is V1061), nor the lepto-nuclear processes,
+switched off here. The interaction lengths are drawn anew every step; V1065 is about that.
+
+**Broken:** the early return left out (5,400 steps differ), the ionisation's limit kept from scattering (178 draws), the
+displacement switched off again (18), the photons outside the world (76); for photons the selecting number times 0.998.
+
+### V1065: Geant4 keeps the energy of its majorant from step to step; for e- and e+ the port takes a new one, 0.4% of the annihilations in flight in water (P52, open)
+
+In the integral approach a process proposes with its cross section at `mfpKinEnergy` and thins at the end of the step. Drawing
+the length anew is exact (no memory), a new majorant is not where the true cross section exceeds it: the rate is then
+the majorant's. Hadrons, muons and ions carry the energy since V1041, e- and e+ do not.
+
+`lepton_steps.exe out.csv keep` leaves Geant4's cache alone. Over its steps, interactions lost against the cross section at
+the energy along the step (an estimate from the table values, not a count):
+
+| | Geant4, kept | the port, new every step |
+|---|--:|--:|
+| annihilation in flight, water | -3.72% | -3.35% |
+| annihilation in flight, bone | -5.00% | -4.77% |
+| eIoni of e-, air | -0.40% | -0.29% |
+| eBrem of e-, air | -0.112% | -0.068% |
+| eBrem of e-, water and bone | -0.928%, -0.771% | -0.927%, -0.770% |
+| eIoni of e- and e+, water and bone | 0 | 0 |
+
+The annihilation loses them where a step takes more than 20% of the energy, so near the end of the range, where flight or rest
+makes little difference to the photons. **No dose effect was measured; from these shares it is far below 1e-4.** Transcribing it takes three
+numbers on an e+ and two on an e-; `ngp_left` and `ngp_prev_step` are free for them, a third is not, and the pool does not
+move those two for a lepton today.

@@ -351,11 +351,11 @@ __host__ __device__ __noinline__ Vec3<real_t> urban_hadron_scatter(
 ///        `queued`, which this is the same contract as.
 /// @return true if the photon is still alive and should be requeued
 template <typename real_t, typename Rng, typename Emitter>
-__device__ inline bool step_gamma(const Scene<real_t>& s, TrackState<real_t>& p, Rng& rng,
-                                  Emitter& em, real_t& edep, StepReport<real_t>& rep,
-                                  vis::TrajectoryBuffer traj = vis::no_capture(),
-                                  const had::HadronicWiring<real_t>* had = nullptr,
-                                  bool* queued = nullptr) {
+__host__ __device__ inline bool step_gamma(const Scene<real_t>& s, TrackState<real_t>& p, Rng& rng,
+                                           Emitter& em, real_t& edep, StepReport<real_t>& rep,
+                                           vis::TrajectoryBuffer traj = vis::no_capture(),
+                                           const had::HadronicWiring<real_t>* had = nullptr,
+                                           bool* queued = nullptr) {
   edep = real_t(0);
   rep = StepReport<real_t>{};
   const Vec3<real_t> pos_before = p.pos;
@@ -875,17 +875,11 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     // that died - which is the arrangement the next branch added here will need too.
     const bool wv_msc = em::kWentzelLeptonMscWired && (p.ekin > em::kMscEnergyLimit<real_t>());
 
-    // `currentMinimalStep` as Geant4 hands it to the msc model: `G4PhysicsListHelper`'s
-    // ordering table gives Msc an AlongStep order of 1 and Ionisation 2, so msc's
-    // AlongStepGPIL runs FIRST and what it sees is the minimum over the POST-step interaction
-    // lengths only - not the continuous-loss limit. It cannot change `t_step`, which is the
-    // minimum of everything below regardless, but it is what `wv_step_limit`'s two early
-    // returns test and those decide whether lateral displacement happens at all.
-    // P19's `d_enuc` is in it because the manager's post-step loop includes `electronNuclear`;
-    // below the threshold it is `geom::kInfinity`'s 1e30 and `fmin` returns the other operand
-    // unchanged, so the value - and every step it decides - is the pre-P19 one.
-    [[maybe_unused]] const real_t d_post =
-        fmin(fmin(fmin(d_delta, d_brem), fmin(d_annih, d_coul)), d_enuc);
+    // `currentMinimalStep` as Geant4 hands it to the msc model: the interaction lengths and the ionisation's step
+    // limit. Msc is before ionisation in the DoIt order, and `G4ProcessManager::CreateGPILvectors` makes the GPIL
+    // order its reverse (V1064; the port had left `max_step` out).
+    const real_t d_others =
+        fmin(fmin(fmin(fmin(d_delta, d_brem), fmin(d_annih, d_coul)), d_enuc), max_step);
 
     const ParticleDef<real_t> lpd = particle_def<real_t>(lepton_type);
     // `[[maybe_unused]]` on this and the six below, and it is KEPT with
@@ -904,12 +898,11 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
 
     real_t lambda0 = real_t(0);         // Urban's transport mfp at the pre-step energy
     real_t t_msc = geom::kInfinity<real_t>();
-    bool wv_lat_off = false;
     [[maybe_unused]] em::WentzelMscState<real_t> st{};
     [[maybe_unused]] em::WentzelElementXs<real_t> els{};
     if (!wv_msc) {
       lambda0 = s.msc->lambda_at(mat, is_positron, p.ekin);
-      t_msc = em::urban_step_limit(uc, lambda0, p.ekin, range, safety, is_positron, rng,
+      t_msc = em::urban_step_limit(uc, lambda0, p.ekin, range, safety, d_others, is_positron, rng,
                                    p.msc_tlimit, p.msc_tlimitmin);
     } else if constexpr (em::kWentzelLeptonMscWired) {
       // OUT OF LINE, and `em/wentzel_msc.cuh`'s block above `wv_lepton_limit` says why: four
@@ -921,9 +914,8 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
       // rule and this is the case of it; evaluating the cross section here instead would be
       // 4.3's defect over again, in the quantity that sets the step length.
       t_msc = em::wv_lepton_limit(s.materials[mat], lpd, lepton_type, p.ekin, range, msc_cut,
-                                  kCosThetaLim, safety, s.range_cut, d_post,
-                                  s.wv_lepton->lambda_at(mat, is_positron, p.ekin), st, els,
-                                  &wv_lat_off);
+                                  kCosThetaLim, safety, s.range_cut, d_others,
+                                  s.wv_lepton->lambda_at(mat, is_positron, p.ekin), st, els);
     }
     // With MSC off, the step is not limited by scattering and no deflection is applied. The
     // track then travels in a straight line, losing energy continuously - which is what a
@@ -1180,8 +1172,7 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     // below - and the third is the model's own: Urban's `ComputeTruePathLengthLimit` sets
     // `latDisplasment = false` and returns early when the track is far enough from any
     // boundary that a sideways shift cannot change which volume it is in (the `doverra` test),
-    // and WentzelVI's does the same on its own two early returns, which is what `wv_lat_off`
-    // carries out of `wv_step_limit`. `G4EmParameters::LateralDisplacement` is TRUE for e+-
+    // and WentzelVI's never clears it (V1064). `G4EmParameters::LateralDisplacement` is TRUE for e+-
     // (`G4VMscModel::InitialiseParameters`, the `abs(PDGEncoding) == 11` branch), where
     // `MuHadLateralDisplacement` is false for everything `step_hadron` steps - so this is the
     // one path in this transport where a WentzelVI displacement is non-zero.
@@ -1190,7 +1181,7 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     // always been - `urban_sample_scattering` carries the rest of Geant4's guards inside it.
     const bool do_scatter = (step_len < range) && (step_len > em::kGeomMin<real_t>());
     const bool lat_disp =
-        do_scatter && (wv_msc ? !wv_lat_off : !(range * uc.doverra < safety));
+        do_scatter && (wv_msc || !(range * uc.doverra < safety));
     Vec3<real_t> msc_dir = p.dir;
     Vec3<real_t> msc_disp{real_t(0), real_t(0), real_t(0)};
     if (!wv_msc) {
@@ -1404,7 +1395,7 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
   rep.status = StepStatus::fStopAndKill;
   if (rep.process == ProcessId::fNotDefined) { rep.process = ProcessId::fBelowTrackingCut; }
   if (p.volume >= 0 && s.geometry.volumes[p.volume].score_index >= 0) { edep += p.ekin; }
-  if (is_positron) {
+  if (is_positron && p.volume != geom::kOutsideWorld) {  // one that left the world alive does not stop there
     const auto a = em::sample_annihilation_at_rest<real_t>(rng);
     em.pos = p.pos;
     em.volume = p.volume;
