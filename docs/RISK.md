@@ -25229,10 +25229,101 @@ has gone through nvcc to PTX.
 **These figures are the engine of Nov 24's, and will be measured again.** With the hadronic units in their new form (V942) `run_interaction<kLightIon>` has 31,176 B
 of stack where it had 20,784, so the reserve goes from 28,672 to 36,864 B a thread. CALCULATED: 5.6 GB in place of 4.4 on the Titan V, 0.5 GB more on an RTX 3070.
 
+### V1128: a thousand reactions of each hadronic unit, as it is linked, against the host; what becomes another reaction there is rounding, and the host does as much to itself (P64)
+
+**The need.** V942 changed how the nine interaction units are compiled, and ptxas had made wrong jump tables without a word. The unit tests hold the
+SOURCE against Geant4, each with a kernel compiled for itself, and a beam's dose hides a rare wrong branch. tests/test_unit_replay.cu links the
+engine's own objects: 1,024 queue entries a unit (8 beams and targets of 128), each run by the unit's kernel with the stream its key gives, and by the
+same functions on the host. build_all.bat links it after the units and runs it with the card tests.
+
+**The first run failed, and nothing in it points to the card or to the units.** Units of 8bab8ae in the new form, Titan V:
+
+| unit | other events at 1e-9, of 1,024 | what it was |
+|---|--:|---|
+| bertini | 2 | rounding |
+| binary | 8, 6 of them of the 128 of p 1 GeV on Pb | rounding |
+| lightion | 11 | rounding |
+| at rest | 188: pbar on Cu 125 of 128, K- 63 of 256 | rounding |
+| ftfp | 877 | rounding; by particles 110 |
+| binary_flat | ended with exit code 139 | the test's own link lacked a unit, and /FORCE:UNRESOLVED hid it |
+| binary_flat, linked | 598 | the flat path's nuclei come from the factory, whose streams are its own (V319); with `G4GPU_FLAT_FACTORY=0` 0 |
+
+**That it is rounding** is proved for the Binary unit: int_binary built once with `-fmad=false`, all else the same, has 0 other events against the host, and 256 of the
+1,024 are then the host's to the last bit. For the others it is what the host does to itself: compiled to fuse products and sums (cl /arch:AVX2 /fp:fast; that
+allows a little more than the card does) against the ordinary host it has 3, 4, 877, 17 and 204 other events in the order bertini, binary, ftfp,
+lightion, at rest. Five lightion events of the card come out of the fused host with the card's first parted value, digit for digit. Moving
+the last digit of the beam's energy, or of every exp, log, pow and sin of the maths library (ten seeds), shows the same for K- and pbar and next to nothing for binary and lightion.
+
+**Which comparison, in the Binary cascade**: `distance <= sigma/pi`, whether two nucleons meet (`scatterer_time_to_interaction`; G4Scatterer.cc:131-140 and 220).
+The squared distance is taken in the centre of mass from two positions of some 1e-12 mm that were given a time of 100 before the boost. The boost
+adds the same some 100 to both, their difference has 2 to 3 digits left, and two builds whose positions agree to 1e-15 differ by 2e-3 in the
+distance (rms, largest 0.03). Traced in seven events: five part at this comparison, with sigma/pi between the two values, one parted earlier at a place not looked for, one
+does not part between the two hosts. **Geant4 11.1.1 has the same line and the same loss**, so it is copied and stays; it has no side it prefers.
+
+**K- at rest** (one look, by reading): Bertini's change of frame takes the part of a velocity across an axis as the root of `v2 - valong*valong`, and trusts it down to 1e-10,
+G4LorentzConvertor's `small`. With both partners almost at rest 5 or 6 digits of a direction are left, which is what is seen: the same particles, the same energies, directions off by up to 1e-4.
+
+**The rule of the test**, set before the run it judges: (1) every entry the host fills is filled; (2) each event has the host's charge and baryon number, and an
+energy balance inside the range of the host's 128 events of that case (without the masses of conversion electrons, which come from the shell);
+(3) the other events, by digits and by particles, are at most the host's own number, fused against ordinary, plus three standard deviations. A fault rarer than (3) and
+conserving everything would pass; for a unit in doubt the build with `-fmad=false` decides.
+
+**The units of ba82** (cd9cb1b, linked without /FORCE, Titan V, one run of a minute) pass all of it. Other events, card (the host itself), limit; no event with
+another charge, baryon number or balance:
+
+| unit | by digits | by particles | frame |
+|---|--:|--:|--:|
+| bertini | 2 (3), 10 | 0 (0), 4 | 6,888 B |
+| binary | 8 (4), 12 | 7 (4), 12 | 10,496 B |
+| ftfp | 877 (877), 925 | 110 (116), 159 | 7,064 B |
+| lightion | 11 (17), 34 | 11 (17), 34 | 9,816 B |
+| at rest | 188 (204), 258 | 0 (1), 5 | 9,496 B |
+| photonuclear | 143 (210), 265 | 0 (0), 4 | 5,144 B |
+| leptonuclear | 82 (160), 209 | 0 (0), 4 | 5,288 B |
+| binary_flat against binary | 0 of 1,024, 19 in last digits | | |
+| lightion_flat against lightion | 0 of 1,024, 17 in last digits | | |
+
+**That it can fail**: a kept result with one particle removed fails (2), with 60 MeV more in one event of 1,024 fails (2), with the results of 32 events exchanged for a neighbour's fails (2) and (3).
+
+### V945: Fermi break-up kept its lists on the device stack, 6 KB in every function that de-excites, twice in one chain, and they are in the slot now (P61)
+
+**Found** by the price of V942's form: `transport_run_int_lightion` came to 25,064 B of stack a thread, the reserve went from 28,672 to 32,768 B, and
+since the card reserves that for each of its 163,840 threads, 684 interaction slots became 273. A proton beam of 1 GeV in lead lost 14% by the slots alone.
+
+**What the stack held.** `fermi_break_fragment` had its work list (34 four-vectors with their indices, 1.2 KB) and its products (34 fragments, 2.4 KB, and a
+second time in the caller, because it returned them by value) as local arrays: 6.1 KB, inlined into every function that de-excites.
+`blir_cascade_arm` had them for the spectator, and `preco::deexcite` below it had them again, in the at-rest and FTFP units twice in the one
+frame. Read from the finished code's own frames and call graph:
+
+| function | frame before |
+|---|--:|
+| bic::blir_cascade_arm | 10,904 B |
+| preco::deexcite, Binary and Bertini | 10,184 B |
+| preco::deexcite, FTFP and at rest | 16,368 B |
+
+**Now** both are one list in `DeexWorkspace::step`, which each slot and each entry of the flat tails has already: 512 and 64 fragments, and it is free
+at that moment. An item is copied before its product is written, and a product never goes behind its item, so the products take the items' places.
+With V942's form the frames are 2,760 B for blir_cascade_arm and 2,400 B for preco::deexcite, and int_lightion needs 9,816 B a thread instead of 31,176. A list shorter than 34 is refused by name, as an overflow was before; the flat
+tails then go on with a slot's.
+
+**`step` has one user at a time.** Who uses it holds a `StepLease`. On the host a second holder is counted and the list is filled with NaN when it is given back, so
+that every host test of a model would show a reader who came too late; on the card it is nothing.
+
+**The same numbers.** 315,000 de-excitations from He5 to Pb208 at 2 to 450 MeV, 1,887,334 products: every bit of every product, and the random stream after each,
+are the same with the header before and after. tests/test_deex_breakup.cu also makes two holders meet and tries lists of 0 to 3 places.
+
+### V944: the device stack for the interaction kernels was rounded up to 4 KB, which is worth a hundred slots a KB; it is 1 KB now, and one function says it (P61)
+
+The reserve is the largest frame rounded up, plus V190's 4 KB of margin, and the slots are what is left. The rounding was to 4 KB in two places, the raise and a copy of
+the rule in the plan of the slots. The Titan V's driver takes a limit as it is given: 29,184 and 29,696 B a thread cost 2,000 and 2,080 MB more than
+16,384, exactly 163,840 threads times the difference. Now the rounding is 1 KB, the margin is as before, and the plan calls
+`InteractionStackBytes` and `StackRaiseBytes` like the raise and the batch (V1127) do. The counts of slots differ, no dose does (V283, V285).
+
 ### V942: the units that carry the hadronic models are compiled function by function, and that alone gave wrong jump tables without a word (P61, P64)
 
 **The need.** With the changes of integ/p65 plain nvcc no longer finished them: `transport_run_int_atrest` had 8,780 CPU seconds of `ptxas` and 21 GB and
-was not at its end, `int_bertini` 1,161 s and 17.9 GB (without the new check of the draw it was past 831 s and 17 GB, so that is not the cause). No single
+was not at its end, `int_bertini` 1,161 s and 17.9 GB (without the new check of the draw it was past 831 s and 17 GB, so that is not the cause). They were never quick:
+in 8fa5d53 the nine units took 541 to 1,982 s each, wall time with the front end (int_bertini 766, int_atrest 1,982), and why they take longer since is open. No single
 function is slow. `ptxas` sees the unit as one closed program and works across all of its functions; told to take them one by one, it needs 153 s
 and 1.2 GB for the same PTX. Two ways do that: `ptxas -c` with `nvlink`, and `ptxas --Ofast-compile=mid`, which needs no second program.
 
@@ -25257,8 +25348,19 @@ there is nothing to lay together. All nine `transport_run_int_*` units and the h
 `-Xptxas --Ofast-compile=mid -Xptxas --disable-optimizer-constants` (tools/unit_form.bat, a fixed list by unit; the form is part of the recipe, so
 an object made another way is not fresh). 94 to 166 s and 0.9 to 1.5 GB (all nine units, sm_70); they are compiled among the others now. The stepping units stay with plain nvcc.
 
+**One exception, `int_binary` on the Titan V.** The second switch costs the Binary cascade's thread path 11% of the card's time (p 1 GeV in lead), and the flat
+lanes, int_binary_flat, nothing. This unit has 35,592 B of constants, half of the bank, so nothing is pushed together, and it is made with the first switch
+alone (`midc`): +3.0% of plain nvcc's time in its bucket (8 runs of each, 17,592 against 17,087 ms, pairs from +1.1 to +4.4%), -2.5% of the run's rate, no digit differs.
+It is allowed only because `unit_check.ps1` then reads EVERY jump table of it and refuses the unit if one is wrong or cannot be read. The size after the layout proves
+nothing: the wrong units end at 54,376 to 57,128 B, under the limit, because they have been pushed together. With another architecture in
+G4GPU_ARCH, whose instructions the script does not know, the list gives the unit both switches.
+
+**What is documented** (nvcc guide 12.9.2): `--Ofast-compile=<max|mid|min|0>` disables optimizations "at varying levels", and `--disable-optimizer-constants` turns
+the optimizer's constant bank off. A limit of that bank, jump tables in it, or what happens beyond it are not mentioned: those are our findings.
+
 **Three guards.** `tools/unit_check.ps1` reads every unit made so: finished code for each card in G4GPU_ARCH, and no section of functions' own
-constants, or the unit fails and its object is deleted. `tools/jump_tables.pl` compares every table of the engine with the compiler's
+constants, or the unit fails and its object is deleted. With `-Tables` it reads the jump tables of any sm_70 object, without nvdisasm: 53 objects and programs, 48,140 tables, all
+right (8fa5d53 plain and in both forms, two libraries of the hybrid, P59's program), and it refuses int_atrest and int_photonuclear made without the second switch. `tools/jump_tables.pl` compares every table of the engine with the compiler's
 list, as a stage of build_all.bat; it needs `nvdisasm` and says NOT RUN without it, or with one too old to read the card's code. There is no way
 from one form to another by itself. Over the 30 objects of the build of Nov 24 (plain nvcc, sm_70) it finds no wrong table.
 
@@ -25299,3 +25401,35 @@ it still answers with an error the program ends by `_Exit`, without a clean-up. 
 `tests/test_stop.cu` has both: an illegal address must end without the program's own clean-up, a refused allocation with it. With `std::exit` put back the
 six cases that end in a fault fail. **Open**: src/host/g4builder.cu and src/render/vis_manager.cu have a CUDA check of their own, which still calls
 `std::exit`, so the viewer and the builder can still hang after a fault. **Not covered**: files a user's program holds open are not closed by `_Exit`; stdout and every C stream are flushed.
+
+### V1181: the flat kernels' device stack was in no plan; the light ions' own frame covered it by luck until V945 made that smaller (P61)
+
+**Found** by the table of all nine units' frames, before anything was run on it. The reserve asked the five kernels of the thread path. The flat kernels
+need more than any of those now: `flat_solo` of the Binary cascade 21,424 B a thread, `flat_grow` of the light ions 27,280. Until V945 the light-ion
+unit's 24 to 31 KB stood in the reserve, 28,672 B, and flat_grow had 28,160. With the lists off the stack the reserve fell to 16,384 B.
+
+**What it would have cost.** For a kernel that needs more than the limit the driver raises the limit by itself, for each of the 163,840 threads the card can
+hold, without a word. Protons of 1 GeV in lead: from 16,384 to 21,632 B, 0.8 GB, taken after 1,780 interaction slots had been given that memory; light ions 1.7 GB. No
+number is wrong by it; Windows backs the card with system memory and the run crawls, or an allocation fails. The only trace was one line at the end of the run.
+
+**Now**
+- `InteractionStackBytes` asks the flat kernels as well (`flatk::largest_stack`), from the moment a beam wants their pools. The interaction slots were sized
+  before that and give back what the deeper stack takes, down to 128; the tracks keep theirs. A run whose first beam had no flat pools raises it again for one that has.
+- After every drain the program reads the driver's limit. If a launch has raised it, the run ends and names the bytes, the reserve and the memory (`stack_must_hold_`). That needs
+  no list of kernels, so it also finds one that somebody forgets to add. The photo- and lepto-nuclear drains are held to it as well.
+- After the first drain it compares the free memory with the plan for the kernels' code and says so if more is gone. A word and no stop, since other programs use the card.
+- A second Upload puts the limit down again; the raise now follows it. Before, it was made once in the life of the engine.
+- build_all.bat runs `examples/B1/stack_reserve.mac`: protons of 25 MeV, Fe56 of 1 GeV a nucleon and protons of 1 GeV in one session. The library as it was says "the driver raised" there and
+  ends with 0; with the flat kernels taken out of the question again the new check ends it with 2. Protons of 1 GeV in lead, 60,000 events: no digit differs, 764 slots, 0.46 GB left.
+
+### V1180: CUDA 12.8 to 13.2.1 can leave stale values in registers where branches are nested, and says nothing; nothing of it is seen in this engine on sm_70 (P61)
+
+**The source.** Release notes of CUDA 13.2 Update 2, resolved issues of the compiler, number 6111901
+(docs.nvidia.com/cuda/archive/13.2.2/cuda-toolkit-release-notes, section 2.4.1): since 12.8, in kernels with two or more nested levels on which the threads
+part, where the compiler has left out the convergence instructions of at least one, registers can hold stale or corrupted values. This engine is compiled with 12.9.86 and made
+of nested branches. **Not said there:** which architectures, which level of optimization, and any way round it. The notes of 13.0 to 13.5 that were read (13.0.0, 13.0.2, 13.1.0, 13.1.2, 13.2.2,
+13.3.1, 13.5.1) have no entry for the jump tables of V942.
+
+**Looked for.** 480 random kernels in integers with up to five nested levels of if, else, loops with break, switch, early return and calls, the same functions on the
+host, 8,192 threads each on the Titan V: 0 wrong. They have the pattern: of 6,088 conditional branches in the finished code 77 have no BSSY/BSYNC pair where their two ways meet,
+306 branches stand inside or around such a one (read from the disassembly by its flow graph).

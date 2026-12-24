@@ -1,4 +1,5 @@
-// P15's interaction kernel for the Bertini cascade, 9,319 MB and 210 s.
+// P15's interaction kernel for the Bertini cascade. In its first form, September 2026, ptxas took 210 s and
+// 9,319 MB; as it was in 8fa5d53 the unit took 766 s with the front end's two minutes. How it is compiled now: docs/RISK.md V942.
 //
 // One of the transport engine's translation units. Each holds the explicit instantiation of one
 // kernel and nothing else; the block under the kernels in transport_run_impl.cuh is what keeps

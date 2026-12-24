@@ -38,10 +38,15 @@ sub check {
   my $close = sub {
     for my $j (@jump) {
       my ($at, $b, $last, $targets) = @$j; my %want = map { defined $place{$_} ? ($place{$_} => 1) : () } @$targets; my $good = 0;
-      for my $k (defined $bank{$fn} ? $bank{$fn} : values %bank) {  # a called function reads the bank of the kernel it was linked to
-        my (%have, $all); $all = 1;
-        for my $i (0 .. $last) { my $p = $b + 4 * $i; my $v = $p >= 0 && $p + 4 <= length $k ? unpack('V', substr($k, $p, 4)) : -1; $all = 0 if !$want{$v}; $have{$v} = 1 }
-        $good = 1 if $all && keys %have == keys %want;
+      if (!defined $b) {  # the row behind the jump
+        my @row = map { hex($at) + 16 * $_ } 1 .. $last + 1; $good = @row == keys %want && !grep { !$want{$_} } @row; ++$incode if $good;
+      }
+      else {
+        for my $k (defined $bank{$fn} ? $bank{$fn} : values %bank) {  # a called function reads the bank of the kernel it was linked to
+          my (%have, $all); $all = 1;
+          for my $i (0 .. $last) { my $p = $b + 4 * $i; my $v = $p >= 0 && $p + 4 <= length $k ? unpack('V', substr($k, $p, 4)) : -1; $all = 0 if !$want{$v}; $have{$v} = 1 }
+          $good = 1 if $all && keys %have == keys %want;
+        }
       }
       if ($good) { ++$right } else { ++$wrong; push @text, sprintf("    wrong: the jump at %s of %s", $at, substr($fn, 0, 120)) if @text < 5 }
     }
@@ -53,21 +58,28 @@ sub check {
     if (/^\.text\.(\S+):/) { $close->() if defined $fn; $fn = $1; ++$seen; @window = (); @pending = (); next }
     if (/^(\.L_x_\d+):/) { push @pending, $1; next }
     next unless defined $fn && m{/\*([0-9a-f]+)\*/};
-    my $a = $1; $place{$_} = hex $a for @pending; @pending = (); push @window, $_; shift @window if @window > 16;
+    my $a = $1; $place{$_} = hex $a for @pending; @pending = (); push @window, $_; shift @window if @window > 400;
     next unless /BRX (R\d+)/;
-    my $r = $1; my ($offset, $index, $last, $add);
+    # Back along the register, instruction by instruction: the jump's place comes from the bank (LDC), or it is 16 bytes times the index and the
+    # jump lands on a row of BRA's right behind itself; the index is held below its limit by a SEL. Anything else is not read, and that fails.
+    my $reg = $1; my ($offset, $row, $last, $add) = (undef, 0, undef, 0);
     for (reverse @window[0 .. $#window - 1]) {
-      if (!defined $offset) {
-        if (/LDC \Q$r\E, c\[0x2\]\[(R\d+)(?:([+-]{1,2})0x([0-9a-f]+))?\]/) { my ($q, $sign, $v) = ($1, $2 // '', $3 // '0'); $index = $q; $offset = ($sign =~ /-/ ? -1 : 1) * hex $v }
-        next;
+      next unless m{\*/\s+([A-Z][\w.]*) \Q$reg\E(?:\.reuse)?, (.*?) ;};  # an instruction without a condition that writes it
+      my ($op, $from) = ($1, $2); $from =~ s/\.reuse//g;
+      if (!defined $offset && !$row) {
+        if ($op eq 'LDC' && $from =~ /^c\[0x2\]\[(R\d+)(?:([+-]{1,2})0x([0-9a-f]+))?\]$/) { my ($sign, $v) = ($2 // q(), $3 // 0); $reg = $1; $offset = hex $v; $offset = -$offset if $sign =~ /-/; next }
+        if ($op eq 'IMAD.SHL.U32' && $from =~ /^(R\d+), 0x10, RZ$/ or $op eq 'SHF.L.U32' && $from =~ /^(R\d+), 0x4, RZ$/) { $reg = $1; $row = 1; next }
+        last;
       }
-      if (/IADD3 \Q$index\E, R\d+, 0x((?:8|10|18)000)\b/) { $add //= hex $1 }
-      if (/SEL R\d+, R\d+, (0x[0-9a-f]+)/) { $last = hex $1; last }
+      if ($op eq 'SEL' && $from =~ /^R\w+, (0x[0-9a-f]+), /) { $last = hex $1; last }
+      if ($op eq 'IADD3' && $from =~ /^(R\d+), (-?)0x([0-9a-f]+), RZ$/) { $reg = $1; $add += ($2 ? -1 : 1) * hex $3; next }
+      if ($op eq 'IMAD.SHL.U32' && $from =~ /^(R\d+), 0x4, RZ$/ || $op eq 'SHF.L.U32' && $from =~ /^(R\d+), 0x2, RZ$/ || $op eq 'MOV' && $from =~ /^(R\d+)$/ ||
+          $op eq 'IMAD.MOV.U32' && $from =~ /^RZ, RZ, (R\d+)$/) { $reg = $1; next }
+      last;
     }
-    if (!defined $offset) { ++$incode; next }
     my ($t) = /BRANCH_TARGETS ([^"]+)"/;
     if (!defined $last || !$t) { ++$unread; push @text, "    not read: the jump at $a of " . substr($fn, 0, 120) if @text < 5; next }
-    push @jump, [$a, $offset + ($add // 0), $last, [split /,/, $t]];
+    push @jump, [$a, $row ? undef : $offset + $add, $last, [split /,/, $t]];
   }
   $close->() if defined $fn;
   my $closed = close($d);
@@ -79,7 +91,7 @@ sub check {
   if ($ok && !$functions) { print "  ok   $name: no functions\n"; return 0 }
   if (!$ok) { open my $q, '<', 'nvdisasm.err'; my $m = <$q> // ''; $m =~ s/\s+$//; push @text, "    nvdisasm: $m ($seen of $functions functions read)" }
   my $bytes = 0; $bytes = length $_ > $bytes ? length $_ : $bytes for values %bank;
-  printf "  %-4s %-42s %5d jump tables right, %d wrong, %d not read; %d in the code; constants %d B\n", ($ok && !$wrong && !$unread ? 'ok' : 'FAIL'), $name, $right, $wrong, $unread, $incode, $bytes;
+  printf "  %-4s %-42s %5d jump tables right, %d wrong, %d not read; %d of them in the code; constants %d B\n", ($ok && !$wrong && !$unread ? 'ok' : 'FAIL'), $name, $right, $wrong, $unread, $incode, $bytes;
   print "$_\n" for @text;
   return !$ok || $wrong || $unread ? 1 : 0;
 }
