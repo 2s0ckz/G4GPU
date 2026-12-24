@@ -24550,3 +24550,38 @@ another resonance of nearly the same mass and not another number of reactions; n
 transport_run_int_binary, front end: 590,704 lines, 13 fewer.
 
 **Broken:** with the 64 places 287 of the 20,000 collisions differ, all of two nucleons, and 270 channels are chosen.
+
+### V969: a used slot gives what a fresh one gives, for every model; no brother of V968's flag (P62)
+
+A slot of the interaction pool, and a lane of the flat cascade, serve one reaction after another of any kind. V968 was a member that one kind set and
+another did not clear. No comparison of averages had shown it; equal digits do at once.
+
+**The slots:** `tests/test_used_slot.cu` gives one slot a random series of FTFP (nucleons, mesons, hyperons, antibaryons, ions, antinuclei), Bertini, Binary,
+light-ion, at-rest and photonuclear reactions, and a slot constructed anew the same reaction on the same random numbers. Draws, species and every digit of the
+momenta must agree. **60,000 reactions, 1,117,943 secondaries, none differ.** With V968's line removed 366 of 1,132 FTFP reactions differ in the test's 4,000, and
+no other. It needs no Geant4 file and runs in build_all.
+
+**The flat lanes, by reading:** `flat_start` does not set every member. The rest is set by `stage_model` or `stage_ion_model`, by the set-up of each try, or at
+the stage that uses it, each before it is read; the two arms that end before, precompound and hydrogen, read none of them. `loop_max` and `n_preco` are read
+nowhere. An entry of the tail pool is written before it is read in every arm. test_bic_flat, test_blir_flat and test_tail_flat hold it on the card: the same
+calls at two numbers of lanes, so on lanes with another past, agree to the bit.
+
+**Not covered:** lanes whose past is another model cannot occur (each unit has its own lanes).
+
+### V968: after an antinucleus every ion of FTFP in the same workspace slot began as antinucleons (P62)
+
+`FtfModelWorkspace::projectile_is_anti` tells the string model that the projectile nucleus consists of antinucleons. `ftf_model_init` set it for a beam of baryon
+number -2 and below and nothing ever cleared it. A slot is constructed once and used by one reaction after another, so the first anti-deuteron,
+-triton, -He3 or -alpha to react in a slot turned **every later ion there** into its antinucleus, to the end of the run.
+
+**Found by** replaying whole FTFP reactions of 11.1.1 on given random numbers: the 19th of a list was another reaction than Geant4's, and alone it was
+Geant4's. In a list of 10,000 mixed reactions 2,398 antiprotons came out where Geant4 has 745; with the repair 746.
+
+**Which beams.** Both are needed in one run: a reaction of an antinucleus of two or more nucleons, and afterwards one of an ion above 3 GeV per nucleon,
+where QBBC gives ions to FTFP. That is a source which mixes the two, or an ion beam that makes an antinucleus. In 10,000 recorded reactions
+(3 to 150 GeV; 976 of them of ions of 3 to 30 GeV per nucleon) antinuclei came only out of antialpha beams. **Protons, neutrons, pions, kaons,
+antiprotons and antinucleus beams by themselves: no change**, they have no ion projectile there. No row of the sweep has both, so none is expected to change;
+none was run again.
+
+**The test** (`test_ftf_entry`, last section): one slot takes 1,200 reactions of eight beams in turn, a second is constructed anew for each, and every digit of the two final
+states must agree. Without the repair 450 differ, all 150 of Fe56, of alpha and of C12, and 2,405 antinucleons come out of ions; with it none.
