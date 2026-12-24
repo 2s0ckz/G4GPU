@@ -1558,7 +1558,6 @@ class SeatTable final : public seats::Table {
     sent_back_ += static_cast<ll>(back_.size());
     return true;
   }
-  bool run_reactions(seats::Work w,
   bool run_reactions(seats::Work w, const Pending* items, int n, const had::HadronicWiring<real_t>& wiring,
                      const TrackBuffer<real_t>& out) {
     if (!is_em_extra(static_cast<int>(w))) {
