@@ -572,7 +572,16 @@ struct SeatGrants {
   /// Things that cannot happen, counted: a step that filed a reaction and was short of seats.
   int* fault = nullptr;
   __host__ __device__ bool on() const { return free != nullptr; }
-  __host__ __device__ int seat(int k) const { return (k < n_free) ? free[k] : top + (k - n_free); }
+  /// THE OTHER WAY TO WRITE, while the table has room at its head (`top` < 0): a step that makes children takes `per`
+  /// places in a row there, at its first child, and the survivor one more; its own seat is freed. Tracks made
+  /// together then lie together, which is worth a third of a step's time, and the holes stay few. The launch
+  /// has room for 1 + `per` places a step, so none can be short; a step that makes more is taken again, as
+  /// in seats.
+  __host__ __device__ bool flowing() const { return free == nullptr && top < 0; }
+  __host__ __device__ bool counted() const { return on() || flowing(); }
+  __host__ __device__ int seat(int k) const {
+    return flowing() ? k : (k < n_free) ? free[k] : top + (k - n_free);
+  }
   __host__ __device__ int first_of(int i) const {
     return (offset != nullptr) ? offset[i] : first + i * per;
   }
@@ -776,11 +785,12 @@ struct TrackBuffer {
   /// engine: append the survivor.
   __device__ void settle(int own, const TrackState<real_t>& t, bool alive, int born) {
     int slot = own;
-    if (grants.on()) {
-      if (!alive) { species[own] = kFreeSeat; }
+    if (grants.counted()) {
+      if (!alive || grants.flowing()) { species[own] = kFreeSeat; }
       const int net = born - (alive ? 0 : 1);
       if (net != 0 && grants.live != nullptr) { atomicAdd(&grants.live[t.event], net); }
-    } else if (alive) {
+    }
+    if (alive && !grants.on()) {
       slot = next_place(t.event);
       if (slot >= 0) { put_birth(slot, t); }
     }
@@ -790,7 +800,7 @@ struct TrackBuffer {
 
   /// The same for a track that has left its seat for a reaction queue: still one live track.
   __device__ void settle_filed(int own, int event_id, int born) {
-    if (!grants.on()) { return; }
+    if (!grants.counted()) { return; }
     species[own] = kFreeSeat;
     if (born != 0 && grants.live != nullptr) { atomicAdd(&grants.live[event_id], born); }
   }
@@ -1241,8 +1251,8 @@ struct BufferEmitter {
   __device__ void adopt(const TrackState<real_t>& parent, int item = -1) {
     mark_flag = parent.flags & kHostMark;
     mark = (kFullTrackState && mark_flag != 0u) ? parent.user_data : 0u;
-    if (out.grants.on() && item >= 0) {
-      grant_first = out.grants.first_of(item);
+    if (out.grants.counted() && item >= 0) {
+      grant_first = out.grants.flowing() ? -1 : out.grants.first_of(item);
       granted = out.grants.granted_to(item);
     }
   }
@@ -1252,12 +1262,14 @@ struct BufferEmitter {
   /// step is then taken again with that many, and is the same step because its random numbers are
   /// named by the track's key and step number. The ledgers of tracks not made (`books`) have been
   /// written, which is right once: the second launch is given none.
-  __device__ bool short_of_seats() const { return out.grants.on() && born > granted; }
+  __device__ bool short_of_seats() const { return out.grants.counted() && born > granted; }
   __device__ void give_back(int own, bool filed) {
-    for (int k = 0; k < granted; ++k) { out.species[out.grants.seat(grant_first + k)] = kFreeSeat; }
+    for (int k = 0; k < granted && grant_first >= 0; ++k) { out.species[out.grants.seat(grant_first + k)] = kFreeSeat; }
     const int need = (born < kSeatNeedMask) ? born : kSeatNeedMask;
     out.species[own] = (out.species[own] & (kSeatSpeciesMask | kSeatCaptain)) | (need << kSeatNeedShift);
     if (filed && out.grants.fault != nullptr) { atomicAdd(out.grants.fault, 1); }
+    // A flowing launch cannot run out of places, so its overflow counts these: the parent stays behind.
+    if (out.grants.flowing()) { atomicAdd(out.overflow, 1); }
   }
 
   /// The global time a secondary created by this step starts at: the POST-step point's.
@@ -1352,16 +1364,17 @@ struct BufferEmitter {
     t.flags |= kBornInEngine | mark_flag;
     if (kFullTrackState) { t.user_data = mark; }
     int slot = -1;
-    if (out.grants.on()) {
+    if (out.grants.counted()) {
       const int k = born++;
       if (k >= granted) { return -1; }
+      if (grant_first < 0) { grant_first = atomicAdd(out.count, granted); }
       slot = out.grants.seat(grant_first + k);
     } else {
       slot = out.next_place(event);
       if (slot < 0) { return slot; }
     }
     out.put(slot, t);
-    if (out.grants.on()) { out.species[slot] |= kSeatNew; }
+    if (out.grants.counted()) { out.species[slot] = static_cast<int>(type) | kSeatNew; }
     if (arena.entry != nullptr) {
       const int at = atomicAdd(arena.cursor, 1);
       if (at < arena.capacity) {

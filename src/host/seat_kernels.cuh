@@ -43,6 +43,7 @@ __device__ inline int belongs_to_host(const TrackBuffer<real_t>& t, const HostRu
 /// scan's.
 struct SeatBlock {
   int emx_cursor, queue_cursor, staged, staging_overflow, hits, hits_lost, fault, unknown, head;
+  int left;  ///< of a flowing launch: the steps given back, whose tracks are still where they were
   int n_free, last_used, below_first, n_wide, n_new, n_host;
   int counts[kSeatBuckets];
 };
@@ -170,13 +171,6 @@ template <typename index_t>
 __global__ void seat_shuffle_list(index_t* list, int n_list, int from, int n, int to) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < n_list) { list[i] = to + shuffled(list[i] - from, n); }
-}
-
-/// Frees the seats a flowing launch has read.
-template <typename real_t>
-__global__ void seat_vacate(TrackBuffer<real_t> t, const int* list, int n) {
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < n) { t.species[list[i]] = kFreeSeat; }
 }
 
 /// Test only (G4GPU_SEATS_SPREAD): the free list in a scattered order, so that tracks end up all over the

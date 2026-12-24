@@ -61,7 +61,7 @@ class Table {
   // ---- one beat's launches. `lay_out` prepares the plan's index list and the list of free seats; the
   // calls after it take free seats from that list in the order they come. What they seat is
   // seen by the next census.
-  virtual void lay_out(const StepPlan& p) = 0;
+  virtual void lay_out(const StepPlan& p, ll placing) = 0;
   virtual void line_to_table(const int* reserve_seats, int n) = 0;
   virtual void seat_staged(ll n) = 0;
   virtual void admit(const EventSlot* event, const Track* t, ll n) = 0;
@@ -255,7 +255,11 @@ class SeatLoop {
                               ? plan_steps(c, free, t_.seats(), room, tune_, rules_)
                               : first;
 
-    if (plan.n + seat + admit + n_wide > 0 || resign) { t_.lay_out(plan); }
+    if (plan.n + seat + admit + n_wide > 0 || resign) {
+      ll placing = seat + admit + (resign ? static_cast<ll>(line_.size()) : 0);
+      for (int i = 0; i < n_wide; ++i) { placing += c.wide[i].need; }
+      t_.lay_out(plan, placing);
+    }
     if (resign) { resign_captain(line); }
     if (seat > 0) { t_.seat_staged(seat); }
     if (admit > 0) {

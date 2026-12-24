@@ -258,8 +258,12 @@ class SeatTable final : public seats::Table {
     if (d_host_list_ != nullptr) { cudaFree(d_host_list_); }
     if (d_spread_ != nullptr) { cudaFree(d_spread_); }
     if (d_live_ != nullptr) { cudaFree(d_live_); }
-    for (cudaStream_t s : stream_) { cudaStreamDestroy(s); }
-    for (cudaEvent_t s : done_) { cudaEventDestroy(s); }
+    for (cudaStream_t s : stream_) {
+      if (s != nullptr) { cudaStreamDestroy(s); }
+    }
+    for (cudaEvent_t s : done_) {
+      if (s != nullptr) { cudaEventDestroy(s); }
+    }
     cudaEventDestroy(fork_);
   }
   SeatTable(const SeatTable&) = delete;
@@ -309,11 +313,20 @@ class SeatTable final : public seats::Table {
     return r;
   }
 
-  void lay_out(const seats::StepPlan& p) override {
+  /// `placing` seats go to new tracks and wide steps in this beat, before the plan's launches.
+  void lay_out(const seats::StepPlan& p, ll placing) override {
     placed_ = 0;
     fresh_ = false;
     std::fill(n_of_, n_of_ + kNumTrackSpecies, 0);
-    if (p.n == 0) { return; }  // seats are handed out without steps
+    if (p.n > 0) { list_steps(p); }
+    if (shuffle_) { shuffle(p.n); }
+    if (!open_flow(p.n, placing)) {
+      ll seats = placing;
+      for (int sp = 0; sp < kNumTrackSpecies; ++sp) { seats += static_cast<ll>(n_of_[sp]) * tune_.grant[sp]; }
+      reach(seats);
+    }
+  }
+  void list_steps(const seats::StepPlan& p) {
     int at = 0;
     for (int sp = 0; sp < kNumTrackSpecies; ++sp) {
       base_[sp] = at;
@@ -425,13 +438,6 @@ class SeatTable final : public seats::Table {
     int launching = 0;
     for (int n : n_of_) { launching += (n > 0) ? 1 : 0; }
     const bool forked = launching > 1;
-    if (shuffle_) { shuffle(p.n); }
-    const bool flow = open_flow(p.n);
-    if (!flow) {
-      ll seats = 0;
-      for (int sp = 0; sp < kNumTrackSpecies; ++sp) { seats += static_cast<ll>(n_of_[sp]) * tune_.grant[sp]; }
-      reach(seats);
-    }
     prof_.begin();
     if (forked) { G4GPU_CUDA_CHECK(cudaEventRecord(fork_, 0)); }
     if (e_.sec.cursor != nullptr) { G4GPU_CUDA_CHECK(cudaMemsetAsync(e_.sec.cursor, 0, sizeof(int))); }
@@ -439,17 +445,17 @@ class SeatTable final : public seats::Table {
       const int n = n_of_[sp];
       if (n <= 0) { continue; }
       SeatGrants g;
-      if (!flow) {
+      if (flow_.on) {
+        g.top = -1;  // SeatGrants::flowing
+        g.live = d_live_;
+        g.fault = &d_block_->fault;
+      } else {
         g = grant(static_cast<ll>(n) * tune_.grant[sp]);
-        g.per = tune_.grant[sp];
       }
-      const cudaStream_t s = forked ? stream_[sp] : 0;
+      g.per = tune_.grant[sp];
+      const cudaStream_t s = forked ? stream_of(sp) : 0;
       if (forked) { G4GPU_CUDA_CHECK(cudaStreamWaitEvent(s, fork_, 0)); }
       launch(sp, d_list_ + base_[sp], n, g, e_.wiring, e_.books, e_.traj, s);
-      if (flow) {
-        seat_vacate<real_t><<<blocks(n), kBlock, 0, s>>>(table_.view, d_list_ + base_[sp], n);
-        G4GPU_CUDA_CHECK(cudaGetLastError());
-      }
       if (forked) {
         G4GPU_CUDA_CHECK(cudaEventRecord(done_[sp], s));
         G4GPU_CUDA_CHECK(cudaStreamWaitEvent(0, done_[sp], 0));
@@ -959,10 +965,14 @@ class SeatTable final : public seats::Table {
   }
   void streams() {
     G4GPU_CUDA_CHECK(cudaEventCreateWithFlags(&fork_, cudaEventDisableTiming));
-    for (int k = 0; k < kNumTrackSpecies; ++k) {
-      G4GPU_CUDA_CHECK(cudaStreamCreateWithFlags(&stream_[k], cudaStreamNonBlocking));
-      G4GPU_CUDA_CHECK(cudaEventCreateWithFlags(&done_[k], cudaEventDisableTiming));
+  }
+  /// Made at its first use: twenty of them took a tenth of a second, and most runs need three.
+  cudaStream_t stream_of(int sp) {
+    if (stream_[sp] == nullptr) {
+      G4GPU_CUDA_CHECK(cudaStreamCreateWithFlags(&stream_[sp], cudaStreamNonBlocking));
+      G4GPU_CUDA_CHECK(cudaEventCreateWithFlags(&done_[sp], cudaEventDisableTiming));
     }
+    return stream_[sp];
   }
   /// From which energy a photon or a lepton can file a reaction: one band below the lowest threshold of the
   /// scene's materials, because the general process's linear table reaches one node under it (V207).
@@ -997,15 +1007,15 @@ class SeatTable final : public seats::Table {
   SeatGrants seat_source() const {
     SeatGrants g;
     g.free = (d_spread_ != nullptr) ? d_spread_ : d_free_;
-    g.n_free = h_.n_free;
-    g.top = static_cast<int>(top_);
+    // At the head when the launch writes there, so that a beat's tracks lie together, the new ones first.
+    g.n_free = flow_.on ? 0 : h_.n_free;
+    g.top = static_cast<int>(flow_.on ? flow_.start : top_);
     g.live = d_live_;
     g.fault = &d_block_->fault;
     return g;
   }
   /// The next `n` free seats.
   SeatGrants grant(ll n) {
-    reach(n);
     SeatGrants g = seat_source();
     g.first = static_cast<int>(placed_);
     placed_ += n;
@@ -1028,16 +1038,18 @@ class SeatTable final : public seats::Table {
   }
 
   // THE FLOW. While there is room above the seats in use, a launch does not step its tracks in place: survivors and
-  // children go together to the head of the used part, and the seats it read are freed. So the tracks of a
-  // shower lie side by side in the order they were made, the passes over the table cover what lives and no
-  // holes, and at the end of the table the head starts again at its bottom. Where neither end has room for the
-  // worst case the launch steps in place, as a crowded table has to.
+  // children go together to the head of the used part, and the seats it read are freed (SeatGrants::flowing). So
+  // the tracks of a shower lie side by side in the order they were made, the passes over the table cover what
+  // lives and no holes, and at the end of the table the head starts again at its bottom. Where neither end has
+  // room, a launch steps in place, as a crowded table has to. Nobody holds a seat's number from one beat to
+  // the next but the captain: his root is marked and in no launch, his line sits in the reserve, and neither moves.
   struct Flow {
     bool on = false;
-    ll start = 0, end = 0;
+    ll start = 0, placing = 0, steps = 0;
     bool all = false;  ///< it steps every track there is, so what lay before it is empty afterwards
   };
   Flow flow_;
+  static_assert(offsetof(SeatBlock, left) == offsetof(SeatBlock, head) + sizeof(int), "read and written as a pair");
   /// Between the layout and the launch, so that nothing but the tracks' places differs from a run without it.
   void shuffle(ll n) {
     const ll range = top_ - low_;
@@ -1050,41 +1062,38 @@ class SeatTable final : public seats::Table {
     top_ = to + range;
     ++shuffles_;
   }
-  bool open_flow(ll n) {
+  bool open_flow(ll n, ll placing) {
     flow_ = Flow{};
-    if (!flowing_ || n <= 0 || d_live_ != nullptr || d_spread_ != nullptr) { return false; }
-    ll need = 0;
-    for (int sp = 0; sp < kNumTrackSpecies; ++sp) { need += static_cast<ll>(n_of_[sp]) * max_secondaries_per_step(sp); }
-    const ll above = top_ + std::max<ll>(0, placed_ - h_.n_free);
-    if (above + need <= n_seats_) {
-      flow_.start = above;
-      flow_.end = n_seats_;
-    } else if (need <= low_) {
-      flow_.end = low_;
-    } else {
+    if (!flowing_ || d_spread_ != nullptr) { return false; }
+    ll need = placing;
+    for (int sp = 0; sp < kNumTrackSpecies; ++sp) { need += static_cast<ll>(n_of_[sp]) * (1 + tune_.grant[sp]); }
+    if (top_ + need <= n_seats_) {
+      flow_.start = top_;
+    } else if (need > low_) {
       return false;
     }
     flow_.on = true;
+    flow_.placing = placing;
+    flow_.steps = n;
+    flow_.all = n == top_ - low_ - h_.n_free;
     ++flows_;
-    flow_.all = placed_ == 0 && n == top_ - low_ - h_.n_free;
-    const int head = static_cast<int>(flow_.start);
-    G4GPU_CUDA_CHECK(cudaMemcpy(&d_block_->head, &head, sizeof(int), cudaMemcpyHostToDevice));
+    const int head[2] = {static_cast<int>(flow_.start + placing), 0};  // and `left`
+    if (n > 0) { G4GPU_CUDA_CHECK(cudaMemcpy(&d_block_->head, head, sizeof head, cudaMemcpyHostToDevice)); }
     return true;
   }
   void close_flow() {
     if (!flow_.on) { return; }
-    int head = 0;
-    G4GPU_CUDA_CHECK(cudaMemcpy(&head, &d_block_->head, sizeof(int), cudaMemcpyDeviceToHost));
-    if (head > flow_.end) { broken_ = "a launch made more tracks than four a step"; }
-    if (placed_ > h_.n_free) { top_ = std::min(n_seats_, top_ + placed_ - h_.n_free); }
-    placed_ = 0;
-    if (flow_.all) {
+    int head[2] = {static_cast<int>(flow_.start + flow_.placing), 0};
+    if (flow_.steps > 0) { G4GPU_CUDA_CHECK(cudaMemcpy(head, &d_block_->head, sizeof head, cudaMemcpyDeviceToHost)); }
+    if (flow_.all && head[1] == 0) {
       low_ = flow_.start;
-      top_ = head;
+      top_ = head[0];
+    } else if (flow_.start < top_) {
+      low_ = 0;  // it wrote below the used part, which is still in use
     } else {
-      low_ = (flow_.start == 0) ? 0 : low_;
-      top_ = std::max<ll>(top_, head);
+      top_ = head[0];
     }
+    placed_ = 0;
     flow_.on = false;
   }
   /// Makes room for grants of `n` seats: those below the used part are in no list until a scan has seen them. NOT
@@ -1101,10 +1110,9 @@ class SeatTable final : public seats::Table {
               const EmitterBooks& b, const vis::TrajectoryBuffer& traj, cudaStream_t s) {
     TrackBuffer<real_t> out = table_.view;
     out.grants = g;
-    if (!g.on()) {
+    if (g.flowing()) {
       out.count = &d_block_->head;
-      out.overflow = &d_block_->fault;
-      out.capacity = static_cast<int>(flow_.end);
+      out.overflow = &d_block_->left;
     }
     const int per = e_.threads, nb = (n + per - 1) / per;
     live_fresh_ = false;
@@ -1200,7 +1208,6 @@ class SeatTable final : public seats::Table {
   /// filed nothing has ended.
   void tally(ll filed) {
     const ll used = top_ - low_ - h_.n_free;
-    if (flowing_) { new_ += std::max<ll>(0, used + filed - seated_ - new_); }  // TRIAL: the old units do not mark a birth
     books.born += static_cast<std::uint64_t>(new_);
     books.ended += static_cast<std::uint64_t>(seated_ + new_ - filed - used);
     seated_ = used;

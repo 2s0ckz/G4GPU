@@ -351,7 +351,7 @@ class ToyTable final : public Table {
     return r;
   }
 
-  void lay_out(const StepPlan& p) override {
+  void lay_out(const StepPlan& p, ll) override {
     free_.clear();
     for (ll i = 0; i < size_.seats; ++i) {
       if (!seat_[static_cast<std::size_t>(i)].used) { free_.push_back(static_cast<int>(i)); }
