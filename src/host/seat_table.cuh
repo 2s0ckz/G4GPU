@@ -1203,14 +1203,15 @@ class SeatTable final : public seats::Table {
     if (d_spread_ == nullptr) {
       // Free seats above the last taken one need no list. The list is in blocks' order and not in seats', so
       // it cannot be cut: the scan is made again, once, when a quarter of it would go.
+      const bool keep = from_zero || !flowing_;
       const ll range = top_ - low_;
       const ll need = (h_.n_free == range) ? 0 : h_.last_used + 1, first = (need > 0) ? top_ - h_.below_first : 0;
       if (need == 0) {
         top_ = low_ = 0;
         h_.n_free = 0;
-      } else if (need - (from_zero ? low_ : first) < range - range / 4) {
+      } else if (need - (keep ? low_ : first) < range - range / 4) {
         top_ = need;
-        low_ = (flowing_ && !from_zero) ? first : low_;
+        low_ = keep ? low_ : first;
         scan(from_zero);
         return;
       }
