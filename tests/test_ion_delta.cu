@@ -220,7 +220,13 @@ int main() {
       }
       const double q2p = em::hadron_charge_sq_ratio(mats[mi], h, e);
       worst_q2 = std::fmax(worst_q2, rel(q2p, q2));
-      const double ours = em::ion_delta_xs(mats[mi], h, real_t(e), real_t(cut), real_t(1e30));
+      // The file has the model at E * m(G4GenericIon) / M, as G4EmCalculator scales; a track is scaled with
+      // proton_mass_c2 / M, 3e-7 less (docs/RISK.md V1066). So the port is asked at the energy that ITS ratio takes
+      // to the same scaled energy, and the charge is taken at e as in the file. The ratio itself is held
+      // by test_ion_transport and, on running tracks, by test_hadron_steps.
+      const double e_file = e * (gi.mass / units::proton_mass_c2<real_t>());
+      const double ours = em::ion_delta_xs(mats[mi], h, real_t(e_file), real_t(cut), real_t(1e30))
+                          * (q2p / em::hadron_charge_sq_ratio(mats[mi], h, real_t(e_file)));
       const double d = (xs == 0) ? std::fabs(ours) : rel(ours, xs);
       if (xs > 0) { ++nopen; }
       if (d > worst) {
