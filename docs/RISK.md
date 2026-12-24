@@ -24430,6 +24430,21 @@ photon's cross sections from closed forms and not from the general process's tab
 error is about 0.045%, so a true difference of 0.227% would be 5 sigma. Below 2.5 sigma the row is closed and the first result
 was chance on Geant4's side; above it the search goes on.
 
+**The result by the second rule, 06:40: closed.** Geant4's 80 pieces, none missing: 2.29583e-12 +- 0.036% (by their scatter 0.035%, chi-square
+75 for 79). Port against it +0.098 +- 0.044%, 2.2 sigma.
+
+| Geant4 | events | Gy per event | port (16 million) against it |
+|---|--:|--:|--:|
+| first sample | 2,885,960 | 2.29288e-12 +- 0.060% | +0.227 +- 0.065% |
+| second sample, which decides | 8,000,000 | 2.29583e-12 +- 0.036% | +0.098 +- 0.044% |
+| both | 10,885,960 | 2.29505e-12 +- 0.031% | +0.132 +- 0.040% |
+
+The two samples differ by 0.129 +- 0.070%, so the first lay low by chance, by 1.8 sigma. **Both rules overlooked one thing:** the frozen binary,
+8fa5d53, is older than V1050 and takes the element of a bremsstrahlung by Z^2. V1050 had predicted, on the host and before all these
+runs, that its correction lowers this very row by 0.075 +- 0.001%. The binary is therefore expected 0.075% above Geant4 and not level with it.
+Less that, the difference is +0.023 +- 0.044% from the second sample and +0.057 +- 0.040% from both. No cause is left to look for. This is a
+calculation until the row is run with a binary that has V1050; expected of it then: 2.29636e-12, 0.075% below the frozen one.
+
 **The port's own budget, asked by the lead, 04:35.** On minus off is +0.25 +- 0.036% of 14 MeV, 0.034 +- 0.005 MeV per electron; Geant4's
 products put 0.0125 MeV into the trapezoid. What fills the gap is additional pairs: above 150 MeV
 `G4GammaGeneralProcess` 11.1.1 adds the photonuclear cross section to the photon's total (0.54% of it in water at 193 MeV, 0.43% at 1.4 GeV,
@@ -24518,7 +24533,9 @@ their mean says little (V1091). What was left as a pointer: photons +0.178 +- 0.
 | 10 GeV, water | 9300000 + 1013 i | 1005, 1006 |
 | 10 GeV, bone | 9400000 + 1013 i | 1007, 1008 |
 
-QBBC as it ships on both sides, the port with the binary of the gate that is running now and `G4GPU_LOSS_TABLES=11.1.1`. The error of a
+QBBC as it ships on both sides, the port with the binary of the next gate that passes and
+`G4GPU_LOSS_TABLES=11.1.1`. (Changed at 06:45, before any run of the port: the gate meant first was at 00ed49b, which has V1050 but also the
+fault of Urban's limit that V1125 repairs; it was stopped. The binary must have both, V1050 and V1125.) The error of a
 comparison will be 0.065 to 0.07%. Expected: 0 in each; what the stored rows had beyond it is V1050 (0.04 to 0.05% at 1 GeV) and
 chance. A row is closed below 2.5 sigma; the four together by their chi-square and their mean, which is allowed here because they
 share nothing. No piece is left out; one that crashes is named and run again with its seed.
@@ -24667,6 +24684,54 @@ I had reported the first two as findings at 5 sigma. They are not. The photons' 
 A single row's error is not touched by this. V1087's means for lead keep their size and lose significance: 10 GeV's +1.00% is no longer
 3.4 sigma. **To test a small common shift, each row needs a seed of its own on both sides**; the sweep driver gives
 them now, from the row's name, and writes them into runs.csv (seed1, seed2); `pool_rows.pl` refuses rows with equal seeds unless told `common`.
+
+### V1006: Sixteen runs were refused for a stack the card could have held: the kernels' code was in nobody's account (P49)
+
+P59's sweep ended with sixteen rows of 3,200,000 and 4,000,000 events refused by the paging guard at their first reaction, 2 to 28 MB
+short of the 1,920 the raise of the stack asks. The event window is sized from the free memory once, at the start of a run, and the
+free memory shrank before the raise.
+
+**What took it.** CUDA loads a kernel's code into the card's memory when the kernel is first used. Free memory in MB on the
+Titan V (`G4GPU_MEMORY_MARKS=1`; final stage; the last column has the flat pools of V1126 waiting for their beam as well):
+
+| | before, e- 10 GeV | with the plan | plan and waiting pools |
+|---|--:|--:|--:|
+| before the window | 2,190 | 2,408 | 2,356 |
+| with the window | 1,938 | 2,150 | 2,100 |
+| at the first reaction (asks 1,920) | 1,814 | 2,026 | 1,976 |
+| at the end of the run | refused | | 64 |
+
+124 MB are gone between the second and the third line: the 20 stepping kernels take 122 when all are loaded (96.5 of machine code by the
+ELF headers of their units, each rounded up to the card's 2 MB). The ring of waiting reactions, 8 MB, comes out of the same place. `0d3c831`,
+which had the window leave the stack its memory, was needed and not enough. (The first column is of the older stage 1.)
+
+**The cure:** 160 MB are kept for the stepping kernels' code, out of the track buffers' share, so that the interaction slots and the event
+window keep their size; and 64 MB more, also from the tracks, when the flat cascade pools are built, whose code (51 MB) is loaded at the first
+cascade, after the raise. The code of the other interaction kernels is loaded at Upload, by the question for their stack, before
+anything is sized.
+
+**Three gaps found and closed on the way.** The flat pools' own code was in no account either; those are the 64 MB. The first form of
+the plan subtracted, in a later run, what had gone since the first and took it all for loaded code: with the raise of the stack among it,
+1,920 MB, it kept nothing. And older than the plan: the window may be an eighth of the free memory, and an eighth of what a raise leaves
+is less than a batch, so every run after the first reaction of a program had no window and no refill. A later run may now have the
+window an earlier one had. Photons, kaons, kaons, protons of 1 GeV and photons in one process, 1,700,000 to 3,200,000 events each: every
+run has its window and refill, never less than 86 MB free.
+
+**Checked.** Both beams of the table are refused by 8fa5d53 and finish. Photons of 6 MeV and protons of 1 GeV on lead give the same dose to every
+digit printed; 20,000 protons compared event by event, 0 beyond 1e-9. Four processes each, alternating, plan against 8fa5d53:
+3,000,000 photons 1.00 +- 0.02 in the loop and 0.993 +- 0.007 a process, protons on lead 1.02 +- 0.02, both beside compilers on all
+cores; to be repeated on a quiet machine.
+Of the refused rows, at their full size with the plan, port over Geant4's dose of the sweep: kaon+ 300 MeV in air 0.997 +- 0.004 and in
+lead 1.0006 +- 0.0012, 1 GeV in water 0.9995; e- 10 GeV in air 1.0004. The others follow.
+
+**Three cures that were tried and dropped.** Loading every kernel just before the window is sized gives the exact number, but the slots
+have taken the code's place by then, no window fits beside the stack, and 3,000,000 photons of 6 MeV took 9% longer without the refill.
+Loading them at the start of Upload keeps the window and costs 0.47 to 0.84 s a process, of the 5 that 10,000 photons last.
+A window that shrinks when the raise fails is not possible: the raise comes in the middle of a run, when the window's rows hold scores.
+
+**What keeps the number true.** `G4GPU_CHECK_KERNEL_CODE=1` loads all stepping kernels, prints what they take and ends the program with 3
+when less than 16 MB of the 160 are left; `build_all.bat` runs it. With 130 in place of 160 it ends so. The 64 for the flat pools' code
+has no such check, only the mark at the end of a run.
 
 ### V1126: a program without any setting did not run QBBC: no inelastic reaction of neutrons, and stopped pi-, K- and mu- decayed instead of being captured; it does now, and photon beams pay nothing for it (P64, found by P49)
 
