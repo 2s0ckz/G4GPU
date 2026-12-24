@@ -11,6 +11,7 @@
 #include "data/rayleigh_data.cuh"
 #include "geometry/navigator.cuh"
 #include "physics/em/electron_processes.cuh"
+#include "physics/em/element_selectors.cuh"  // P52
 #include "physics/em/hadron_lambda.cuh"  // P52
 #include "physics/em/hadron_range.cuh"
 #include "physics/em/lepton_lambda.cuh"  // P44
@@ -94,7 +95,18 @@ struct Scene {
   /// P64 (V1123): the position in the run's stream of the window's event 0, which with a track's own
   /// `event` is the event word of its random streams (`track_rng`). Set with `run_key`.
   uint32_t event_base = 0u;
+  /// P52 (docs/RISK.md V1053): which element of a compound an electromagnetic interaction happens on. Unlike
+  /// the two above it has no "off": the integral-approach switches leave it, and an interaction that finds
+  /// it null stops the run. Apart from the lambda tables because the hybrid overwrites those with Geant4's.
+  const em::EmElementSelectors<real_t>* elements = nullptr;
 };
+
+/// The selectors of a scene that has them, which is every scene in which something interacts.
+template <typename real_t>
+__host__ __device__ inline const em::EmElementSelectors<real_t>& element_selectors(const Scene<real_t>& s) {
+  if (s.elements == nullptr) { em::element_selector_missing(); }
+  return *s.elements;
+}
 
 /// Fraction of the residual range a lepton may travel in one step. This is Geant4's
 /// dRoverRange; the full step function with its finalRange term lives in the stepper.

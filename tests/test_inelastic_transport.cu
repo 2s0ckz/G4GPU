@@ -50,6 +50,7 @@
 
 #include "core/rng.cuh"
 #include "data/materials.cuh"
+#include "host/element_selectors_upload.cuh"
 #include "host/hadronic_upload.cuh"
 #include "host/paging_guard.cuh"
 #include "physics/em/hadron_range.cuh"
@@ -390,6 +391,8 @@ int main() {
   // ---- the scene: one slab of one material, 400 mm of half-width so nothing escapes.
   static data::Material<real_t> mats[data::kNumMaterials];
   data::build_b1_materials<real_t>(mats);
+  static em::EmElementSelectors<real_t> elements;
+  if (!host::make_element_selectors<real_t>(mats, data::kNumMaterials, real_t(0.7), elements)) { return 1; }
   static auto* hrt = new em::HadronRangeTable<real_t>();
   {
     std::vector<real_t> cuts(data::kNumMaterials);
@@ -601,6 +604,7 @@ int main() {
       Scene<real_t> scene{};
       scene.geometry = geom::Geometry<real_t>{vols, 1, 0};
       scene.materials = mats;
+      scene.elements = &elements;
       scene.hadron_range = hrt;
       scene.range_cut = real_t(0.7);
       scene.scoring_volume = 0;
@@ -930,6 +934,7 @@ int main() {
     Scene<real_t> scene{};
     scene.geometry = geom::Geometry<real_t>{vols, 1, 0};
     scene.materials = mats;
+    scene.elements = &elements;
     scene.hadron_range = hrt;
     scene.range_cut = real_t(0.7);
     scene.scoring_volume = 0;
@@ -1321,6 +1326,7 @@ int main() {
     Scene<real_t> scene{};
     scene.geometry = geom::Geometry<real_t>{vols, 1, 0};
     scene.materials = mats;
+    scene.elements = &elements;
     scene.hadron_range = hrt;
     scene.range_cut = real_t(0.7);
     scene.scoring_volume = 0;

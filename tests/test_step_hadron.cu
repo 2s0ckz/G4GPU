@@ -48,6 +48,7 @@
 #include "data/isotope_abundance.hh"
 #include "data/materials.cuh"
 #include "data/natural_isotopes.hh"
+#include "host/element_selectors_upload.cuh"
 #include "host/hadronic_upload.cuh"
 #include "physics/em/hadron_range.cuh"
 #include "physics/scene.cuh"
@@ -206,13 +207,15 @@ __global__ void RunElasticApply(had::ElasticTables<real_t> t, const data::Materi
   out[i] = f;
 }
 
-__global__ void RunCoulombFire(const data::Material<real_t>* m, const ParticleType* types,
+__global__ void RunCoulombFire(const data::Material<real_t>* m,
+                               const em::EmElementSelectors<real_t>* els, const ParticleType* types,
                                const real_t* ekins, int n, FinalState* out) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= n) { return; }
   Philox<real_t> rng(4242u + static_cast<unsigned int>(i), 0u, 0xC01Bu);
   const auto r = em::coulomb_fire<real_t>(*m, types[i], ekins[i], Vec3<real_t>{0, 0, 1},
-                                          em::coulomb_secondary_cut(real_t(0.7)), rng);
+                                          em::coulomb_secondary_cut(real_t(0.7)), rng,
+                                          els->coul_hadron[em::hadron_coul_row(types[i])][data::kWater]);
   FinalState f{};
   f.dx = r.dir.x; f.dy = r.dir.y; f.dz = r.dir.z;
   f.energy = r.final_t;
@@ -409,15 +412,21 @@ int main() {
     host_owner.view.he_bnd = bd;
   }
 
+  static em::EmElementSelectors<real_t> elements;
+  if (!host::make_element_selectors<real_t>(mats, data::kNumMaterials, real_t(0.7), elements)) { return 1; }
+  em::EmElementSelectors<real_t>* d_elements =
+      host::upload_element_selectors<real_t>(mats, data::kNumMaterials, real_t(0.7));
   Scene<real_t> dscene{};
   dscene.geometry = geom::Geometry<real_t>{d_vols, 1, 0};
   dscene.materials = d_mats;
+  dscene.elements = d_elements;
   dscene.hadron_range = d_hrt;
   dscene.range_cut = real_t(0.7);
   dscene.scoring_volume = 0;
   Scene<real_t> hscene = dscene;
   hscene.geometry = geom::Geometry<real_t>{vols, 1, 0};
   hscene.materials = mats;
+  hscene.elements = &elements;
   hscene.hadron_range = h_hrt;
 
   // ---------------------------------------------------------------- the tracks
@@ -861,7 +870,7 @@ int main() {
         RunElasticApply<<<(n + 63) / 64, 64>>>(owner.view, d_mats + data::kWater, d_types,
                                                d_ekins, d_zas, n, d_fs);
       } else {
-        RunCoulombFire<<<(n + 63) / 64, 64>>>(d_mats + data::kWater, d_types, d_ekins, n,
+        RunCoulombFire<<<(n + 63) / 64, 64>>>(d_mats + data::kWater, d_elements, d_types, d_ekins, n,
                                               d_fs);
       }
       const cudaError_t e = cudaDeviceSynchronize();
@@ -919,7 +928,8 @@ int main() {
           Philox<real_t> rng(4242u + static_cast<unsigned int>(i), 0u, 0xC01Bu);
           const auto r = em::coulomb_fire<real_t>(mats[data::kWater], types[i], ekins[i],
                                                   Vec3<real_t>{0, 0, 1},
-                                                  em::coulomb_secondary_cut(real_t(0.7)), rng);
+                                                  em::coulomb_secondary_cut(real_t(0.7)), rng,
+                                                  elements.coul_hadron[em::hadron_coul_row(types[i])][data::kWater]);
           h.dx = r.dir.x; h.dy = r.dir.y; h.dz = r.dir.z;
           h.energy = r.final_t; h.edep = r.edep; h.sec_ekin = r.ion_ekin;
           h.sdx = r.ion_dir.x; h.sdy = r.ion_dir.y; h.sdz = r.ion_dir.z;

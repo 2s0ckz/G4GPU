@@ -23637,7 +23637,7 @@ the table to hydrogen and then to oxygen and finds the two mean photon energies 
 Broken: twice the bins, the first node left at zero, e+ with the e- cross section - the first test fails each
 time; the table not read by `step_lepton` - the second, by 49 sigma.
 
-Z^2 remains under `G4GPU_EM_INTEGRAL=0`, which has no tables.
+Z^2 is out of the code: V1053.
 
 **Predicted before any run with the fix.** B1's showers on the host with the port's own steppers, electromagnetic
 only: each event twice with the same seeds, once by Z^2 and once with the change of the shares enlarged L times;
@@ -23654,6 +23654,7 @@ water). L = 5 and 15 agree (e+ 100 MeV: +0.187 +- 0.005, +0.191 +- 0.003%), so t
 | e- 100 MeV, bone | 4 | +0.274 +- 0.006% | -0.02% (-0.2) |
 | e+ 100 MeV, water | 15 | +0.191 +- 0.003% | |
 | e- 1 GeV, water | 15 | -0.075 +- 0.001% | +0.37% (+2.9) |
+| e+ 1 GeV, water | 15 | -0.078 +- 0.002% | |
 
 So 6 MeV photons gain ten times too little to explain that they are low, and at 1 GeV a fifth of the electron's
 difference goes. P49's block (this same geometry, nuclear reactions off, port / Geant4 before the fix) should
@@ -23701,8 +23702,8 @@ each time. That `step_hadron` hands the muon's table on is read, not tested; `st
 so its call is tested up to `gamma_element`.
 
 **Geant4 11.5.0** has the same selector, grid and calls, reformatted. **The hybrid** steps leptons with this
-`step_lepton` but fills `LeptonLambdaTables` from the running Geant4 (hybrid/src/em_tables.cu), so it must also
-call `build_lepton_element_selectors`; without it a table says "no selectors" and eBrem falls back on Z^2.
+`step_lepton` but fills `LeptonLambdaTables` from the running Geant4 (hybrid/src/em_tables.cu), which would have
+taken the selectors away without a word. Since V1053 they are a block of their own and the hybrid needs no call.
 
 **None of this explains an open row.** kaon+ in water and omega- in bone lose energy by ionisation and by the
 strong interaction, whose elements were Geant4's already.
@@ -23739,3 +23740,39 @@ G4GammaNuclearXS (abundance above 150 MeV) were right. Broken: the old condition
 
 **Geant4 11.5.0** also has no energy condition, but its weights differ: the neutron's have no A/aeff, the others'
 only above the table. P61 has them behind `G4GPU_G4_PHYSICS`; its `#if` in `abundance_only` is not needed any more.
+
+### V1053: an interaction without its element selector fell back on Z^2 or on the shares at the energy in silence; now the old choices are out of the code and a table without a selector is refused by name (P52)
+
+The selectors of V1050 and V1051 were part of the two lambda tables. Both can be absent (`G4GPU_EM_INTEGRAL=0`),
+and the hybrid overwrites them on the card; then every step took the old choice and nothing said so.
+
+They are one block of their own now, `em::EmElementSelectors` (`Scene::elements`), made and uploaded in every run
+whatever the switches say. `brem_element`'s Z^2, `coulomb_select_element`, `mu_rad_select_element` and the
+energy-weighted branch of `gamma_element` are deleted. `check_element_selectors` looks at all 15 rows for every
+material before the upload: nodes there, the material's number of elements, shares in [0, 1] and rising; else
+"FATAL: the element selector of conversion in material 1 is missing" and exit 1 before any track. An element
+without a Seltzer-Berger table is named too. If a kernel still meets none, it traps (`element_selector_missing`;
+on the host it prints and exits 3).
+
+`test_element_selector` empties each of the 15 rows, gives one another material's element count, one a share of
+1.5 and one table no materials: 18 refusals. It runs itself again with a null and with an empty table, and both must
+end with exit 3. Broken: the check without its test for nodes (15 let through), `select` without its guard and
+`element_selectors` without its (one of the two goes on). `test_mu_radiative` allowed 2% of the elements to
+differ from Geant4's; now it is 0 of 2,800 and none is allowed. The trap on the device has not been run.
+
+### V1054: the integral approach's energies are dropped at a face into another material, and now a test counts what a beam from vacuum makes behind it (P52)
+
+P60 found in the hybrid that the kept cross section went across a face with the track: a proton from vacuum into
+water made no delta electrons until it had lost a fifth of its energy, -0.32% of the dose at 150 MeV and -0.8% in
+the first 2 cm. The engine does not have this. `step_hadron` clears the four energies where it resolves the volume
+behind a face (`forget_mfp_energies`), if the material index is another one. Geant4 compares the couple for
+ionisation and CoulombScat and the material for the hadronic processes; the two are the same while a scene has one
+set of production cuts, which is all the engine takes. What is carried is moreover the energy alone, and the cross
+section is taken in the material of the step. e+-, muBrems and muPairProd carry nothing.
+
+`test_mfp_energy` compared the kept energies at 5,130 such faces, water and bone, but counted nothing there. It now
+counts the delta electrons of the first 2 cm of water behind G4_Galactic and air, in 5 mm layers, against sigma along
+the path: protons of 150 MeV, C12 of 300 MeV/n and mu- of 100 MeV. With twelve times the tracks, once: +0.53 +- 0.23% (p behind the
+vacuum), +0.23 +- 0.23% (p, air), +0.23 +- 0.14% (C12), +0.21 +- 0.18% (mu-); all four a little high, 2.8 sigma
+together, which would be 0.003% of the dose and is not explained (the energy along a step is taken linear in the
+count). In one material the C12 and the mu- agree to 0.1%. With P60's fault put in, the counts are zero.

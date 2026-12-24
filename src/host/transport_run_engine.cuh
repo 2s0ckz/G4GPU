@@ -818,13 +818,16 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     // approach in `step_lepton`. On the scene's materials and elements, like the brems tables.
     cudaFree(d_lepton_lambda_);
     d_lepton_lambda_ =
-        upload_lepton_lambda<real_t>(default_sb_dir(), h_mats_.data(), n_materials_, zs,
-                                     static_cast<real_t>(scene.range_cut_mm));
+        upload_lepton_lambda<real_t>(default_sb_dir(), h_mats_.data(), n_materials_, zs);
     // ---- end P44
     // P52 (docs/RISK.md V1041): the same for muons, hadrons and ions, in `step_hadron`.
     cudaFree(d_hadron_lambda_);
     d_hadron_lambda_ = upload_hadron_lambda<real_t>(h_mats_.data(), n_materials_,
                                                     static_cast<real_t>(scene.range_cut_mm));
+    // P52 (docs/RISK.md V1053): and which element they happen on, in every run.
+    cudaFree(d_elements_);
+    d_elements_ = upload_element_selectors<real_t>(h_mats_.data(), n_materials_,
+                                                   static_cast<real_t>(scene.range_cut_mm));
 
     // hadElastic's device tables, beside the hadron range table and for the same reason: a run
     // that will carry a charged hadron needs them before the first primary is seeded. The
@@ -912,6 +915,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
                            -1,         processes_};
     scene_.lepton_lambda = d_lepton_lambda_;  // P44: null is the pre-P44 arithmetic
     scene_.hadron_lambda = d_hadron_lambda_;  // P52
+    scene_.elements = d_elements_;            // P52
 
     // ---- how big a batch, and who decided.
     //
@@ -3727,6 +3731,8 @@ void TransportEngine<real_t, StepHook>::Free() {
     d_lepton_lambda_ = nullptr;
     cudaFree(d_hadron_lambda_);  // P52
     d_hadron_lambda_ = nullptr;
+    cudaFree(d_elements_);
+    d_elements_ = nullptr;
     cudaFree(d_score_);
     cudaFree(d_status_warn_);
     d_status_warn_ = nullptr;

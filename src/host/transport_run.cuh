@@ -21,6 +21,7 @@
 #include "host/hadronic_upload.cuh"
 #include "host/level_upload.cuh"
 #include "host/neutron_upload.cuh"
+#include "host/element_selectors_upload.cuh"  // P52
 #include "host/hadron_lambda_upload.cuh"  // P52
 #include "host/nonfinite.cuh"  // P64
 #include "host/lepton_lambda_upload.cuh"  // P44
@@ -600,6 +601,8 @@ class TransportEngine {
   em::LeptonLambdaTables<real_t>* d_lepton_lambda_ = nullptr;
   /// P52: the muons', hadrons' and ions' tables. See host/hadron_lambda_upload.cuh.
   em::HadronLambdaTables<real_t>* d_hadron_lambda_ = nullptr;
+  /// P52: which element of a compound. See host/element_selectors_upload.cuh.
+  em::EmElementSelectors<real_t>* d_elements_ = nullptr;
   /// Built only when the scene can actually see a hadron - it is 256 bins x 2 species x
   /// every material, and a photon run has no use for it. Null in Scene when not built.
   em::HadronRangeTable<real_t>* d_hrt_ = nullptr;

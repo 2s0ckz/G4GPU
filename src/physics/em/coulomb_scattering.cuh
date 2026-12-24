@@ -190,8 +190,7 @@
 //    to a few per cent for a natural element, which is a few per cent on a recoil energy that
 //    is almost always below the production threshold and deposited locally.
 //  * THE ELEMENT DRAW is `G4VEmModel::SelectTargetAtom`: G4EmElementSelector's table, which
-//    `build_coulomb_selector` makes since V1051. A run without tables weighs the elements by the same
-//    cross sections at the energy.
+//    `build_coulomb_selector` makes (docs/RISK.md V1051).
 //  * THE GAUSSIAN AND FLAT NUCLEAR FORM FACTORS. `G4EmParameters::NuclearFormfactorType`
 //    defaults to fExponentialNF and nothing in QBBC changes it, so `fGaussianNF` and
 //    `fFlatNF` (G4WentzelOKandVIxSection.cc:355-365) are absent, as they already are in
@@ -438,36 +437,6 @@ __host__ __device__ __noinline__ real_t coulomb_xs_per_volume(const data::Materi
     xs += m.n_atoms[i] * a.total;
   }
   return xs;
-}
-
-/// The element the scatter happens on, by partial cross section.
-///
-/// `G4VEmModel::SelectTargetAtom` reads G4EmElementSelector's tabulated cumulative distribution
-/// (`build_coulomb_selector` below, V1051); this evaluates the same partial cross sections at the energy
-/// and is what a run without tables gets. Returns the element INDEX in the material.
-///
-/// @param cut `coulomb_secondary_cut(range_cut_mm)`, as in `coulomb_xs_per_volume`.
-template <typename real_t, typename Rng>
-__host__ __device__ inline int coulomb_select_element(const data::Material<real_t>& m,
-                                                      ParticleType type, real_t tkin,
-                                                      real_t cut, real_t cos_theta_min,
-                                                      real_t cos_theta_max, Rng& rng) {
-  const ParticleDef<real_t> pd = particle_def<real_t>(type);
-  real_t part[data::kMaxElements];
-  real_t sum = real_t(0);
-  for (int i = 0; i < m.n_elements; ++i) {
-    const int z = static_cast<int>(m.z[i] + real_t(0.5));
-    const CoulombAtomXs<real_t> a = coulomb_xs_per_atom(pd, type, tkin, m.inv_a23, z, cut,
-                                                        cos_theta_min, cos_theta_max);
-    sum += m.n_atoms[i] * a.total;
-    part[i] = sum;
-  }
-  if (!(sum > real_t(0))) { return -1; }
-  const real_t q = sum * rng.uniform();
-  for (int i = 0; i < m.n_elements; ++i) {
-    if (q <= part[i]) { return i; }
-  }
-  return m.n_elements - 1;
 }
 
 /// The element selector of a `G4eCoulombScatteringModel` whose range starts at @p elow.
@@ -818,7 +787,7 @@ struct CoulombStepResult {
 ///
 /// @param cut `coulomb_secondary_cut(range_cut_mm)` - the PROTON production threshold, used both
 ///        as `cutEnergy` and as the recoil threshold. See the file header.
-/// @param sel the model's selector; null weighs the elements by their cross sections at the energy.
+/// @param sel the selector of this species' model, `EmElementSelectors::coul_lepton` or `coul_hadron`.
 /// @return `fired = false` when there is no cross section in this material at this energy, which
 ///         is not an error: it is how the process switches itself off below the material's
 ///         threshold. The caller must then leave the track alone.
@@ -830,7 +799,7 @@ struct CoulombStepResult {
 template <typename real_t, typename Rng>
 __host__ __device__ __noinline__ CoulombStepResult<real_t> coulomb_fire(
     const data::Material<real_t>& m, ParticleType type, real_t tkin, const Vec3<real_t>& in_dir,
-    real_t cut, Rng& rng, const EmElementSelector<real_t>* sel = nullptr) {
+    real_t cut, Rng& rng, const EmElementSelector<real_t>& sel) {
   CoulombStepResult<real_t> out;
   out.dir = in_dir;
   out.final_t = tkin;
@@ -842,10 +811,7 @@ __host__ __device__ __noinline__ CoulombStepResult<real_t> coulomb_fire(
   constexpr real_t kCosMin = real_t(-1);
   constexpr real_t kCosMax = real_t(-1);
 
-  const int ie = (sel != nullptr)
-                     ? sel->select(tkin, log(tkin), (m.n_elements > 1) ? rng.uniform() : real_t(0))
-                     : coulomb_select_element(m, type, tkin, cut, kCosMin, kCosMax, rng);
-  if (ie < 0) { return out; }
+  const int ie = sel.select(tkin, log(tkin), (m.n_elements > 1) ? rng.uniform() : real_t(0));
   const int iz = static_cast<int>(m.z[ie] + real_t(0.5));
 
   // SelectIsotopeNumber, then GetNuclearMass(ia, iz) - the mass factD and the recoil use, and

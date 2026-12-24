@@ -203,10 +203,6 @@ struct HadronLambdaTables {
   LepLamVec<real_t> coul[kNumHadCoulRows][data::kMaxMaterials];
   LepLamVec<real_t> mu_brem[data::kMaxMaterials];
   LepLamVec<real_t> mu_pair[data::kMaxMaterials];
-  /// Which element: the G4EmElementSelector of each process's model (docs/RISK.md V1051).
-  EmElementSelector<real_t> coul_elm[kNumHadCoulRows][data::kMaxMaterials];
-  EmElementSelector<real_t> mu_brem_elm[data::kMaxMaterials];
-  EmElementSelector<real_t> mu_pair_elm[data::kMaxMaterials];
   /// The two radiative processes keep G4VEnergyLossProcess's default type, one peak; in every
   /// material tried neither peaks and `SetLambdaTable` makes them `fEmIncreasing`. There the cache
   /// is a true majorant and is not carried; `build` refuses a scene in which one of them peaks.
@@ -426,8 +422,7 @@ __host__ inline bool build_hadron_lambda_tables(const data::Material<real_t>* ma
       };
       if (!build_heavy_lambda_vec<real_t>(
               static_cast<double>(coulomb_table_min_energy<real_t>(t, mass, mat.inv_a23)),
-              /*spline=*/false, 0.0, none, xs, out.coul[r][m])
-          || !build_coulomb_selector<real_t>(mat, t, kEmParamMinKinEnergy, range_cut, out.coul_elm[r][m])) {
+              /*spline=*/false, 0.0, none, xs, out.coul[r][m])) {
         return false;
       }
     }
@@ -451,9 +446,7 @@ __host__ inline bool build_hadron_lambda_tables(const data::Material<real_t>* ma
                                                                static_cast<real_t>(e),
                                                                mat.cut_positron));
                },
-               out.mu_pair[m])
-        || !build_mu_radiative_selector<real_t>(mat, false, mat.cut_gamma, out.mu_brem_elm[m])
-        || !build_mu_radiative_selector<real_t>(mat, true, mat.cut_positron, out.mu_pair_elm[m])) {
+               out.mu_pair[m])) {
       return false;
     }
   }

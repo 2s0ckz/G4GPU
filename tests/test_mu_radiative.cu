@@ -272,12 +272,14 @@ int main() {
       } else {
         const double mass = particle_def<real_t>(pt).mass;
         // The element: Geant4's, after its selector's deviate where there is one; and, from
-        // that same deviate, the port's own choice, counted.
+        // that same deviate, the port's selector, which must agree.
         if (m.n_elements > 1) {
           ReplayRng r0;
           r0.u = u.data();
           r0.size = u.size();
-          const int ie = em::mu_rad_select_element<real_t>(m, k == 2, e, mass, cut, r0);
+          em::EmElementSelector<real_t> sel;
+          em::build_mu_radiative_selector<real_t>(m, k == 2, cut, sel);
+          const int ie = sel.select(e, std::log(e), r0.uniform());
           ++acc[k].el_n;
           if (static_cast<int>(m.z[ie] + 0.5) != z) {
             ++acc[k].el_diff;
@@ -342,10 +344,9 @@ int main() {
       }
       std::printf("\n");
       if (!ok) { ++fails; }
-      // The partials-at-the-energy convention may disagree with the table where a boundary sits
-      // within interpolation error of the deviate; more than 2% of calls would be a real error.
-      if (acc[k].el_n > 0 && acc[k].el_diff * 50 > acc[k].el_n) {
-        std::printf("   FAIL: the element draw disagrees too often\n");
+      // The port reads Geant4's own table since V1051, so the same deviate gives the same element.
+      if (acc[k].el_diff > 0) {
+        std::printf("   FAIL: the element is not Geant4's\n");
         ++fails;
       }
     }

@@ -73,6 +73,7 @@
 #include "core/track_buffer.cuh"
 #include "data/brems_data.cuh"
 #include "data/materials.cuh"
+#include "host/element_selectors_upload.cuh"
 #include "physics/em/electron_processes.cuh"
 #include "physics/em/urban_msc.cuh"
 #include "physics/em/wentzel_msc.cuh"
@@ -295,6 +296,7 @@ int main() {
   Scene<real_t> scene{};
   scene.geometry = geom::Geometry<real_t>{d_vols, 1, 0};
   scene.materials = d_mats;
+  scene.elements = host::upload_element_selectors<real_t>(mats, data::kNumMaterials, real_t(0.7));
   scene.range_table = d_rt;
   scene.brems = d_bt;
   scene.sb = d_sb;
@@ -581,6 +583,7 @@ int main() {
 
     Scene<real_t> vscene = scene;
     vscene.materials = d_vmats;
+    vscene.elements = host::upload_element_selectors<real_t>(vmats, data::kNumMaterials, real_t(0.7));
     vscene.range_table = d_vrt;
     vscene.brems = d_vbt;
     vscene.msc = d_vurban;

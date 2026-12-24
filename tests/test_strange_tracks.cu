@@ -38,6 +38,7 @@
 
 #include "core/rng.cuh"
 #include "data/materials.cuh"
+#include "host/element_selectors_upload.cuh"
 #include "physics/em/hadron_range.cuh"
 #include "physics/hadronic/interaction_apply.cuh"
 #include "physics/stepper.cuh"
@@ -157,6 +158,8 @@ int main() {
   const std::string dir = oracle_dir();
   static data::Material<real_t> mats[data::kNumMaterials];
   data::build_b1_materials<real_t>(mats);
+  static em::EmElementSelectors<real_t> elements;
+  if (!host::make_element_selectors<real_t>(mats, data::kNumMaterials, real_t(0.7), elements)) { return 1; }
 
   // ============================================================================ 1. structure
   std::printf("== 1. the discrete processes of each strange species, against QBBC's managers ==\n");
@@ -345,6 +348,7 @@ int main() {
     Scene<real_t> scene{};
     scene.geometry = geom::Geometry<real_t>{vols, 1, 0};
     scene.materials = mats;
+    scene.elements = &elements;
     scene.hadron_range = &hrt;
     scene.range_cut = real_t(0.7);
     static std::vector<had::PendingInteraction<real_t>> qbuf(4);
@@ -426,6 +430,7 @@ int main() {
       Scene<real_t> scene{};
       scene.geometry = geom::Geometry<real_t>{vols, 1, 0};
       scene.materials = mats;
+      scene.elements = &elements;
       scene.hadron_range = &hrt;
       scene.range_cut = real_t(0.7);
       had::HadronicWiring<real_t> had{};

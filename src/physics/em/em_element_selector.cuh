@@ -10,6 +10,7 @@
 #pragma once
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 
 #include "data/materials.cuh"
 #include "physics/em/em_lambda_table.cuh"
@@ -18,6 +19,19 @@ namespace g4gpu::em {
 
 /// The longest is Rayleigh's, 0.1 keV to 100 TeV in 14 bins; the builder refuses more by name.
 constexpr int kElmSelNodes = 16;
+
+/// An interaction asks for an element and there is no selector: the run stops. Every other answer would be a
+/// quiet one - the first element, or shares Geant4 does not use, as Z^2 was for bremsstrahlung until V1050.
+/// `check_element_selectors` (em/element_selectors.cuh) refuses such a table by name before any track moves;
+/// this is for a scene that never went through it.
+__host__ __device__ inline void element_selector_missing() {
+#ifdef __CUDA_ARCH__
+  __trap();
+#else
+  std::printf("FATAL: an electromagnetic interaction has no element selector (Scene::elements, docs/RISK.md V1053)\n");
+  std::exit(3);
+#endif
+}
 
 /// `G4EmElementSelector` of one model, one particle and one couple.
 template <typename real_t>
@@ -31,6 +45,7 @@ struct EmElementSelector {
   /// `SelectRandomAtom(e, loge)` for the uniform @p x: the index of the element in the material.
   /// The bin is `G4PhysicsVector::ComputeLogVectorBin`, the value `Interpolation` without its spline.
   __host__ __device__ int select(real_t en, real_t loge, real_t x) const {
+    if (n < 2) { element_selector_missing(); }
     const bool inside = en > edge_min && en < edge_max;
     int idx = 0;
     real_t b = real_t(0);

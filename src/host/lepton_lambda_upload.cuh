@@ -15,7 +15,6 @@
 
 #include "data/brems_data.cuh"
 #include "data/materials.cuh"
-#include "host/pe_upload.cuh"  // default_rayl_dir
 #include "physics/em/lepton_lambda.cuh"
 
 namespace g4gpu::host {
@@ -32,8 +31,7 @@ template <typename real_t>
 inline em::LeptonLambdaTables<real_t>* upload_lepton_lambda(const std::string& sb_dir,
                                                             const data::Material<real_t>* h_mats,
                                                             int n_materials,
-                                                            const std::vector<int>& zs,
-                                                            real_t range_cut) {
+                                                            const std::vector<int>& zs) {
   if (!lepton_integral_requested()) {
     std::printf("e+- integral approach: OFF (G4GPU_EM_INTEGRAL=0) - the models at the pre-step "
                 "energy, no rejection\n");
@@ -47,19 +45,6 @@ inline em::LeptonLambdaTables<real_t>* upload_lepton_lambda(const std::string& s
   static em::LeptonLambdaTables<real_t> h{};
   if (!em::build_lepton_lambda_tables<real_t>(h_mats, n_materials, h_sb, h)) {
     std::printf("FATAL: e+- lambda tables could not be built\n");
-    std::exit(1);
-  }
-  static data::RayleighTable<real_t> h_ray{};
-  static std::vector<real_t> ray_e, ray_v;
-  if (!data::load_rayleigh<real_t>(default_rayl_dir(), zs.data(), static_cast<int>(zs.size()), h_ray, ray_e,
-                                   ray_v)) {
-    std::printf("FATAL: element selectors: no Rayleigh tables in %s\n", default_rayl_dir().c_str());
-    std::exit(1);
-  }
-  h_ray.table_e = ray_e.data();
-  h_ray.table_v = ray_v.data();
-  if (!em::build_lepton_element_selectors<real_t>(h_mats, n_materials, h_sb, h_ray, range_cut, h)) {
-    std::printf("FATAL: element selectors could not be built\n");
     std::exit(1);
   }
   em::LeptonLambdaTables<real_t>* d = nullptr;
