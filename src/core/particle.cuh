@@ -658,6 +658,12 @@ __host__ __device__ inline bool is_bc_hadron_pdg(int code) {
   return q1 == 4 || q1 == 5 || q2 == 4 || q2 == 5 || q3 == 4 || q3 == 5;
 }
 
+/// A hypernucleus or an anti-hypernucleus: 10LZZZAAAI with L lambdas.
+__host__ __device__ inline bool is_hypernucleus_pdg(int code) {
+  const int a = (code < 0) ? -code : code;
+  return a >= 1000000000 && (a / 10000000) % 100 != 0;
+}
+
 /// A species whose energy leaves the event without being transported.
 ///
 /// QBBC registers nothing but G4Transportation for a neutrino, so in Geant4 one is created,
@@ -768,18 +774,23 @@ __host__ __device__ inline bool is_muon(ParticleType t) {
 }
 
 /// Does this species' ionisation process attach G4IonFluctuations rather than
-/// G4UniversalFluctuation?
+/// G4UrbanFluctuation?
 ///
 /// The same question as uses_ion_ionisation, because both answers come from which process is
 /// registered: G4ionIonisation calls ModelOfFluctuations(true) unconditionally and
 /// G4hIonisation calls it with false for everything it is given here.
 ///
-/// One case this cannot express: G4MuIonisation attaches G4IonFluctuations to its *low-energy*
-/// model and G4UniversalFluctuation above 200 keV, so a muon's choice is per-model rather than
-/// per-particle. When muons are transported that choice belongs at the model selection in
-/// hadron_range.cuh, not here.
+/// A muon's answer depends on its energy: see ionisation_fluctuates_as_ion.
 __host__ __device__ inline bool uses_ion_fluctuations(ParticleType t) {
   return uses_ion_ionisation(t);
+}
+
+/// The model of one step. G4MuIonisation (11.1.1, lines 142-153) gives its low-energy model, up to 200 keV,
+/// ModelOfFluctuations(true) and the one above it ModelOfFluctuations(). G4RegionModels::SelectIndex takes the lower
+/// model at the limit itself.
+template <typename real_t>
+__host__ __device__ inline bool ionisation_fluctuates_as_ion(ParticleType t, real_t kinetic) {
+  return uses_ion_fluctuations(t) || (is_muon(t) && kinetic <= real_t(0.2));
 }
 
 /// The particle whose dE/dx and range tables this species is scaled from, or itself.

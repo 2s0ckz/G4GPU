@@ -60,6 +60,7 @@
 #include "data/materials.cuh"
 #include "data/photoelectric_data.cuh"
 #include "data/rayleigh_data.cuh"
+#include "host/element_selectors_upload.cuh"
 #include "host/g4data.cuh"
 #include "host/hadronic_upload.cuh"
 #include "host/pe_upload.cuh"
@@ -69,6 +70,7 @@
 #include "physics/scene.cuh"
 #include "physics/stepper.cuh"
 #include "render/trajectory.cuh"
+#include "stop_report.cuh"
 
 using real_t = double;
 using namespace g4gpu;
@@ -317,6 +319,7 @@ bool close_rel(double a, double b, double rel) {
 }  // namespace
 
 int main() {
+  report_stops();  // a kernel that stops says why
   std::printf("== P19: photo- and lepto-nuclear interactions in the steppers ==\n");
   int dev = 0;
   if (cudaGetDevice(&dev) != cudaSuccess) {
@@ -357,6 +360,8 @@ int main() {
   data::Material<real_t>* d_mats = nullptr;
   cudaMalloc(&d_mats, sizeof(mats));
   cudaMemcpy(d_mats, mats, sizeof(mats), cudaMemcpyHostToDevice);
+  em::EmElementSelectors<real_t>* d_elements =
+      host::upload_element_selectors<real_t>(mats, data::kNumMaterials, real_t(0.7));
 
   // The photoelectric and Rayleigh tables on the HOST: the four EM cross sections exactly as
   // `step_gamma` computes them, for the replays, and - since P21 - what table 9 is built from.
@@ -420,6 +425,7 @@ int main() {
     Scene<real_t> s{};
     s.geometry = geom::Geometry<real_t>{d_vols[m], 1, 0};
     s.materials = d_mats;
+    s.elements = d_elements;
     s.range_table = d_rt;
     s.photoelectric = d_pe;
     s.brems = brem.table;

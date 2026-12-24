@@ -23,6 +23,7 @@
 
 #include "host/seat_kernels.cuh"
 #include "host/seat_loop.hh"
+#include "host/seat_state.cuh"
 #include "host/transport_run.cuh"
 #include "host/transport_run_impl.cuh"
 
@@ -58,7 +59,6 @@ struct SeatEngine {
   char* arena = nullptr;
   std::size_t arena_bytes = 0;
   int threads = 128;
-  unsigned int seed = 0;
 
   /// The name of a part that is needed and was not lent, or null. Asked before the first launch: a pointer
   /// forgotten here is an illegal access at best, and at worst a deposit that nobody misses.
@@ -249,6 +249,7 @@ class SeatTable final : public seats::Table {
     staging_.view.overflow = &d_block_->staging_overflow;
     captain_staging_.view.count = &d_captain_->staged;
     captain_staging_.view.overflow = &d_captain_->staging_overflow;
+    for (DeviceTracks<real_t>* t : {&table_, &staging_, &captain_staging_}) { t->view.nonfinite = &d_block_->nonfinite; }
     e_.wiring.emx_queue.cursor = &d_block_->emx_cursor;
     e_.wiring.queue.cursor = &d_block_->queue_cursor;
     if constexpr (kStockHook) {
@@ -283,6 +284,7 @@ class SeatTable final : public seats::Table {
     if (d_host_list_ != nullptr) { cudaFree(d_host_list_); }
     if (d_spread_ != nullptr) { cudaFree(d_spread_); }
     if (d_live_ != nullptr) { cudaFree(d_live_); }
+    if (d_number_ != nullptr) { cudaFree(d_number_); }
     for (cudaStream_t s : stream_) {
       if (s != nullptr) { cudaStreamDestroy(s); }
     }
@@ -401,7 +403,18 @@ class SeatTable final : public seats::Table {
     set_staged();
   }
 
+  void name_event(seats::EventSlot e, std::uint64_t number) override {
+    if ((number >> 32) != 0) {  // cut to 32 bits, it would draw another event's numbers
+      broken_text_ = "event number " + std::to_string(number) + " is above 2^32, which is what a random stream can name";
+      broken_ = broken_text_.c_str();
+    }
+    h_number_[static_cast<std::size_t>(e)] = static_cast<std::uint32_t>(number);
+    numbers_new_ = true;
+  }
   void admit(const seats::EventSlot* event, const seats::Track* t, ll n) override {
+    // Whole and once an admission: 4 bytes a slot, and the launches already on their way have no track of a new event.
+    if (numbers_new_) { upload(d_number_, h_number_.data(), static_cast<int>(h_number_.size())); }
+    numbers_new_ = false;
     seated_ += n;
     books.submitted += static_cast<std::uint64_t>(n);
     for (ll at = 0; at < n; at += kTransfer) {
@@ -416,13 +429,19 @@ class SeatTable final : public seats::Table {
     live_fresh_ = false;
   }
 
+  /// The key of the window's generators: the seed, and the part of the stream's position a track key cannot hold; and the
+  /// position of its first event.
+  void run_key(const RunKey& k, std::uint32_t event_base) {
+    e_.scene.run_key = k;
+    e_.scene.event_base = event_base;
+  }
   /// The standalone engine's admission: the window's primaries are on the device already.
   void seed(const Primary<real_t>* prim, int first, ll n, unsigned int key_base) {
     seated_ += n;
     books.submitted += static_cast<std::uint64_t>(n);
     prof_.begin();
     seat_seed<real_t><<<blocks(n), kBlock>>>(table_.view, grant(n), e_.scene.geometry, prim, first,
-                                            static_cast<int>(n), key_base, e_.seed);
+                                            static_cast<int>(n), key_base);
     G4GPU_CUDA_CHECK(cudaGetLastError());
     lose_placed(26, n);
     prof_.end(SeatProfile::kSeated, n);
@@ -520,6 +539,7 @@ class SeatTable final : public seats::Table {
     if (h_.unknown > 0) { broken_ = "a track of a species no kernel steps is in the table"; }
     if (h_.staging_overflow > 0) { broken_ = "the staging buffer overflowed"; }
     if (h_.hits_lost > 0) { broken_ = "the hit buffer overflowed"; }
+    if (h_.nonfinite.count > 0) { broken_ = nonfinite_text(); }
     fetch(e_.wiring.emx_queue.items, h_.emx_cursor, e_.wiring.emx_queue.capacity);
     fetch(e_.wiring.queue.items, h_.queue_cursor, e_.wiring.queue.capacity);
     lose_filed();
@@ -531,6 +551,27 @@ class SeatTable final : public seats::Table {
     pack();
   }
   const char* broken() const override { return broken_; }
+  /// The first track with a NaN or an infinity in it, if any (docs/RISK.md V1121). Such a track must not go on, end, react
+  /// or come back to the caller as if it were one: the run stops, whoever scores.
+  const NonFiniteTrack& nonfinite() const { return h_.nonfinite; }
+  const char* nonfinite_text() {
+    const NonFiniteTrack& t = h_.nonfinite;
+    const auto slot = static_cast<std::size_t>(t.event);
+    char s[320];
+    std::snprintf(s, sizeof s,
+                  "%d track%s with a number that is not finite, the first a %s of %g MeV at step %u (key %08x, made by process %d) of "
+                  "event %u",
+                  t.count, t.count == 1 ? "" : "s", particle_name(static_cast<ParticleType>(t.species)), t.ekin, t.step,
+                  t.rng_key, t.creator_process, slot < h_number_.size() ? h_number_[slot] : static_cast<unsigned>(t.event));
+    nonfinite_text_ = s;
+    return nonfinite_text_.c_str();
+  }
+  /// The same asked of the card itself, when an event or a window closes: no scan follows a reaction that left nothing.
+  bool finite() {
+    G4GPU_CUDA_CHECK(cudaMemcpy(&h_.nonfinite, &d_block_->nonfinite, sizeof h_.nonfinite, cudaMemcpyDeviceToHost));
+    if (h_.nonfinite.count > 0) { broken_ = nonfinite_text(); }
+    return h_.nonfinite.count == 0;
+  }
 
   // ---------------------------------------------------------------- products and reactions
 
@@ -862,6 +903,14 @@ class SeatTable final : public seats::Table {
     flush_deposits();
     G4GPU_CUDA_CHECK(cudaMemcpy2D(out, sizeof(double), e_.score + e, sizeof(double) * e_.stride, sizeof(double),
                                   static_cast<std::size_t>(n_scores()), cudaMemcpyDeviceToHost));
+    if (!finite()) { return; }
+    for (int i = 0; i < n_scores(); ++i) {
+      if (!std::isfinite(out[i])) {
+        broken_text_ = "the energy deposit of scorer " + std::to_string(i % std::max(1, e_.n_scorers)) + " in event "
+                       + std::to_string(h_number_[static_cast<std::size_t>(e)]) + " is not a finite number (docs/RISK.md V1121)";
+        broken_ = broken_text_.c_str();
+      }
+    }
   }
   double carried_away(seats::EventSlot e) override {
     double v = 0;
@@ -1004,6 +1053,10 @@ class SeatTable final : public seats::Table {
       G4GPU_CUDA_CHECK(cudaMalloc(&d_live_, sizeof(int) * static_cast<std::size_t>(live_events)));
       G4GPU_CUDA_CHECK(cudaMemset(d_live_, 0, sizeof(int) * static_cast<std::size_t>(live_events)));
       h_live_.assign(static_cast<std::size_t>(live_events), 0);
+      h_number_.assign(static_cast<std::size_t>(live_events), 0u);
+      G4GPU_CUDA_CHECK(cudaMalloc(&d_number_, sizeof(std::uint32_t) * h_number_.size()));
+      G4GPU_CUDA_CHECK(cudaMemset(d_number_, 0, sizeof(std::uint32_t) * h_number_.size()));
+      e_.scene.event_number = d_number_;
       h_owed_.assign(static_cast<std::size_t>(live_events), 0);
     }
     if (seat_env("G4GPU_SEATS_SPREAD", 0) != 0) {
@@ -1714,15 +1767,12 @@ class SeatTable final : public seats::Table {
     } else {
       t->rng_key = (h.parent_key != 0)
                        ? child_rng_key(static_cast<unsigned int>(h.parent_key), h.step, h.child)
-                       : seats::primary_key(e_.seed, h.serial);
+                       : seats::primary_key(kDefaultRunSeed, h.serial);  // the seed is in scene.run_key
       t->step = 0u;
     }
     t->begin(t->pos, t->dir, t->ekin, t->volume, static_cast<unsigned int>(h.parent_key),
              static_cast<ProcessId>(h.creator_process), real_t(h.global_time), real_t(h.weight));
-    t->msc_tlimit = real_t(h.msc_tlimit);
-    t->msc_tlimitmin = real_t(h.msc_tlimitmin);
-    t->ngp_left = real_t(h.neutron_lengths_left);
-    t->ngp_prev_step = real_t(h.previous_step);
+    step_state_in(h, t);
     const unsigned int kept = h.flags & (kBelowThreshold | kGoodForTracking | kBornInEngine);
     const bool primary = h.parent_key == 0;
     t->flags = kHostMark | kept
@@ -1755,10 +1805,7 @@ class SeatTable final : public seats::Table {
     h->parent_key = t.parent_key;
     h->step = t.step;
     h->has_state = true;
-    h->msc_tlimit = t.msc_tlimit;
-    h->msc_tlimitmin = t.msc_tlimitmin;
-    h->neutron_lengths_left = t.ngp_left;
-    h->previous_step = t.ngp_prev_step;
+    step_state_out(t, h);
     h->flags = t.flags;
     h->global_time = t.global_time;
     h->local_time = t.local_time;
@@ -1847,6 +1894,10 @@ class SeatTable final : public seats::Table {
   int base_[kNumTrackSpecies] = {}, n_of_[kNumTrackSpecies] = {};
   std::vector<seats::WideItem> h_wide_;
   std::vector<int> h_wide_list_, h_captain_list_, h_live_, h_owed_, score_of_;
+  std::vector<std::uint32_t> h_number_;  ///< whose event is in each slot, Scene::event_number on the card
+  std::uint32_t* d_number_ = nullptr;
+  std::string nonfinite_text_;
+  bool numbers_new_ = false;
   std::vector<TrackState<real_t>> h_states_;
   std::vector<Pending> filed_[seats::kNumWork], h_items_;
   SeatProfile prof_;

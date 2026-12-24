@@ -30,6 +30,7 @@
 // fUseDistanceToBoundary geometry limit, which is live but only when the stepping algorithm
 // selects it and WentzelVI's default is fUseSafety.
 #pragma once
+#include "core/stop.cuh"
 #include <cmath>
 #include <vector>
 
@@ -90,10 +91,80 @@ namespace g4gpu::em {
 // Passing the production cut here instead adds the electron term to lambda_eff and lengthens
 // every step limit; `tests/test_electron_hi.cu` measures what that is worth.
 //
-// The hadron path in `step_hadron` still calls `wentzel_lambda` directly with the production
-// cut, which is neither of these two things. That is left exactly as it is - the proton and
-// alpha B1 rows are checked to 0.25% and this package must not move them - and recorded in
-// docs/RISK.md V79.
+// Hadrons and muons have the same table on their own window, 0.1 keV to 100 TeV (`WentzelHadronTable` below). Until
+// V1056 the port called `wentzel_lambda` with the production cut for them, which is neither of the two.
+
+/// A hadron or a muon asks for its transport mean free path and the scene has no table. The run stops; the old
+/// closed form with the production cut would be a quiet answer. As `element_selector_missing` (V1053).
+__host__ __device__ inline void wentzel_table_missing() {
+  stop_run(StopReason::kWentzelTable);
+}
+
+constexpr int kWvHadronBins = 85;       ///< 7 a decade over the model's window, both ends included
+constexpr double kWvHadronEMin = 1e-4;  ///< MeV - G4EmParameters::MinKinEnergy
+constexpr double kWvHadronEMax = 1e8;   ///< MeV - G4EmParameters::MaxKinEnergy
+
+/// The species QBBC gives a G4WentzelVIModel without an energy limit, in the order of the rows below.
+constexpr int kWvHadronRows = 8;
+constexpr ParticleType kWvHadronType[kWvHadronRows] = {
+    ParticleType::kMuonMinus, ParticleType::kMuonPlus,  ParticleType::kPionMinus,  ParticleType::kPionPlus,
+    ParticleType::kKaonMinus, ParticleType::kKaonPlus, ParticleType::kAntiProton, ParticleType::kProton};
+__host__ __device__ constexpr int wv_hadron_row(ParticleType t) {
+  return t == ParticleType::kMuonMinus    ? 0
+         : t == ParticleType::kMuonPlus   ? 1
+         : t == ParticleType::kPionMinus  ? 2
+         : t == ParticleType::kPionPlus   ? 3
+         : t == ParticleType::kKaonMinus  ? 4
+         : t == ParticleType::kKaonPlus   ? 5
+         : t == ParticleType::kAntiProton ? 6
+         : t == ParticleType::kProton     ? 7
+                                          : -1;
+}
+
+/// `G4VMscModel::xSectionTable` of the WentzelVI models of mu+-, pi+-, K+-, p and pbar: E^2 times the transport cross
+/// section per volume at a cut of ZERO, splined. A table is built for the first particle of a process only - pi+ for
+/// both pions - and this cross section does not know the sign, so a row of its own is the same numbers.
+template <typename real_t>
+struct WentzelHadronTable {
+  real_t energy[kWvHadronBins];
+  real_t e2xs[kWvHadronRows][data::kMaxMaterials][kWvHadronBins];
+  real_t e2xs_d2[kWvHadronRows][data::kMaxMaterials][kWvHadronBins];
+
+  /// `G4VMscModel::GetTransportMeanFreePath`, mm.
+  __host__ __device__ real_t lambda_at(ParticleType type, int material, real_t kinetic) const {
+    const int p = wv_hadron_row(type);
+    if (p < 0) { wentzel_table_missing(); }
+    const real_t v = data::spline_value<real_t>(energy, e2xs[p][material], e2xs_d2[p][material], kWvHadronBins, kinetic);
+    const real_t x = v / (kinetic * kinetic);
+    return (x > real_t(0)) ? real_t(1) / x : real_t(1e30);
+  }
+};
+
+template <typename real_t>
+__host__ inline void build_wentzel_hadron_table(const data::Material<real_t>* mats, int n_materials,
+                                                WentzelHadronTable<real_t>& t) {
+  std::vector<double> x(kWvHadronBins), y(kWvHadronBins), d2(kWvHadronBins);
+  const double inv_dbin = (kWvHadronBins - 1) / std::log(kWvHadronEMax / kWvHadronEMin);
+  for (int b = 0; b < kWvHadronBins; ++b) { x[b] = kWvHadronEMin * std::exp(b / inv_dbin); }
+  x[kWvHadronBins - 1] = kWvHadronEMax;
+  for (int b = 0; b < kWvHadronBins; ++b) { t.energy[b] = static_cast<real_t>(x[b]); }
+  for (int p = 0; p < kWvHadronRows; ++p) {
+    const ParticleType type = kWvHadronType[p];
+    const ParticleDef<real_t> pd = particle_def<real_t>(type);
+    for (int m = 0; m < n_materials; ++m) {
+      for (int b = 0; b < kWvHadronBins; ++b) {
+        y[b] = x[b] * x[b]
+               * static_cast<double>(
+                   wentzel_transport_xs(mats[m], type, pd, t.energy[b], real_t(0), real_t(-1)));
+      }
+      data::fill_second_derivatives(x.data(), y.data(), kWvHadronBins, d2.data());
+      for (int b = 0; b < kWvHadronBins; ++b) {
+        t.e2xs[p][m][b] = static_cast<real_t>(y[b]);
+        t.e2xs_d2[p][m][b] = static_cast<real_t>(d2[b]);
+      }
+    }
+  }
+}
 
 /// Forty-three nodes from `G4EmParameters::MscEnergyLimit()` to `MaxKinEnergy`.
 constexpr int kWvLeptonBins = 43;
@@ -110,6 +181,8 @@ struct WentzelLeptonTable {
   /// E^2 * transport cross section per volume, MeV^2/mm. See the header block.
   real_t e2xs[2][data::kMaxMaterials][kWvLeptonBins];
   real_t e2xs_d2[2][data::kMaxMaterials][kWvLeptonBins];
+  /// The other WentzelVI models' tables. Here and not beside it, so that one pointer of the scene carries both.
+  WentzelHadronTable<real_t> hadron;
 
   /// `G4VMscModel::GetTransportMeanFreePath`, mm. Returns a huge length where the cross
   /// section is zero, which is Geant4's `DBL_MAX`.
@@ -130,6 +203,7 @@ __host__ inline void build_wentzel_lepton_table(const data::Material<real_t>* ma
   t.e_min = real_t(kWvLeptonEMin);
   t.e_max = real_t(kWvLeptonEMax);
   t.n_materials = n_materials;
+  build_wentzel_hadron_table(mats, n_materials, t.hadron);
   for (int b = 0; b < kWvLeptonBins; ++b) {
     t.energy[b] =
         static_cast<real_t>(kWvLeptonEMin * std::pow(10.0, double(b) / kWvLeptonBinsPerDecade));
@@ -260,9 +334,8 @@ __host__ __device__ inline real_t wv_transport_xs(const data::Material<real_t>& 
 /// @param lat_off   optional out-parameter, set true on either of the two early returns
 ///                  below - and `ComputeTruePathLengthLimit` sets `latDisplasment = false` on
 ///                  both of them, so a caller whose species HAS lateral displacement needs to
-///                  know which return it took. Defaulted to null so that `step_hadron`, for
-///                  which `MuHadLateralDisplacement` is false and the displacement is
-///                  identically zero, is bit-identical to before this parameter existed.
+///                  know which return it took. Null for `step_hadron`, whose random part is off
+///                  whatever the return (`MuHadLateralDisplacement`).
 template <typename real_t>
 __host__ __device__ inline real_t wv_step_limit(const data::Material<real_t>& m,
                                                 const ParticleDef<real_t>& pd,
@@ -270,17 +343,9 @@ __host__ __device__ inline real_t wv_step_limit(const data::Material<real_t>& m,
                                                 real_t range, real_t lambda_eff,
                                                 real_t cos_tet_max_nuc, real_t cos_theta_lim,
                                                 real_t safety, real_t range_cut,
-                                                real_t requested, real_t fac_range,
-                                                bool* lat_off = nullptr) {
+                                                real_t requested, real_t fac_range) {
   real_t tlimit = fmin(requested, range);
-  if (tlimit < kWvTlimitMinFix<real_t>()) {
-    if (lat_off != nullptr) { *lat_off = true; }
-    return tlimit;
-  }
-  if (range < safety) {
-    if (lat_off != nullptr) { *lat_off = true; }
-    return tlimit;
-  }
+  if (tlimit < kWvTlimitMinFix<real_t>() || range < safety) { return tlimit; }
 
   real_t rlimit = fmax(fac_range * range,
                        (real_t(1) - cos_tet_max_nuc) * lambda_eff * kWvInvSsFactor<real_t>());
@@ -299,12 +364,11 @@ __host__ __device__ inline real_t wv_step_limit(const data::Material<real_t>& m,
 /// True -> geometric path length, transcribed from G4WentzelVIModel::ComputeGeomPathLength.
 /// Also decides whether the step runs in single-scattering mode.
 ///
-/// @param energy_after kinetic energy left after the whole true step (0 if it stops)
-/// @param lambda_at_eff transport mfp at the mean of the pre- and post-step energies
-template <typename real_t>
-__host__ __device__ inline real_t wv_geom_path(WentzelMscState<real_t>& st, real_t true_length,
-                                               real_t energy_after, real_t lambda_at_eff,
-                                               real_t cos_tet_max_nuc_eff) {
+/// @param at_mean  called as `at_mean(st, t)` where the step is long against the mean free path: sets
+///                 `eff_kin_energy` to the mean of the energies before and after a true path t, and
+///                 `cos_tet_max_nuc` and `lambda_eff` at that energy
+template <typename real_t, typename AtMean>
+__host__ __device__ inline real_t wv_geom_path(WentzelMscState<real_t>& st, real_t true_length, AtMean at_mean) {
   st.z_path = st.t_path = true_length;
   st.cos_theta_min = real_t(1);
   // The caller has already filled st.xtsec for cos_theta_min = 1.
@@ -318,9 +382,7 @@ __host__ __device__ inline real_t wv_geom_path(WentzelMscState<real_t>& st, real
     const real_t tau = st.t_path / st.lambda_eff;
     st.z_path *= (real_t(1) - real_t(0.5) * tau + tau * tau / real_t(6));
   } else {
-    st.eff_kin_energy = real_t(0.5) * (energy_after + st.pre_kin_energy);
-    st.cos_tet_max_nuc = cos_tet_max_nuc_eff;
-    st.lambda_eff = lambda_at_eff;
+    at_mean(st, st.t_path);
     st.z_path = st.lambda_eff;
     if (st.t_path * kWvNumLimit<real_t>() < st.lambda_eff) {
       st.z_path *= (real_t(1) - exp(-st.t_path / st.lambda_eff));
@@ -329,17 +391,33 @@ __host__ __device__ inline real_t wv_geom_path(WentzelMscState<real_t>& st, real
   return st.z_path;
 }
 
+/// The callback for a caller that has worked out the three numbers beforehand, for the whole step. A step that a
+/// face cuts then takes the energy after the WHOLE step where Geant4 takes the one after the part - only at
+/// t > 0.1 lambda, which e+- above 100 MeV never reach (V1056).
+template <typename real_t>
+struct WvMeanGiven {
+  real_t energy_after, lambda, cos_tet_max_nuc;
+  __host__ __device__ void operator()(WentzelMscState<real_t>& st, real_t) const {
+    st.eff_kin_energy = real_t(0.5) * (energy_after + st.pre_kin_energy);
+    st.cos_tet_max_nuc = cos_tet_max_nuc;
+    st.lambda_eff = lambda;
+  }
+};
+template <typename real_t>
+__host__ __device__ inline real_t wv_geom_path(WentzelMscState<real_t>& st, real_t true_length, real_t energy_after,
+                                               real_t lambda_at_eff, real_t cos_tet_max_nuc_eff) {
+  return wv_geom_path(st, true_length, WvMeanGiven<real_t>{energy_after, lambda_at_eff, cos_tet_max_nuc_eff});
+}
+
 /// Geometric -> true path length, transcribed from
 /// G4WentzelVIModel::ComputeTrueStepLength, including the second half that recomputes the
 /// scattering cut-off angle and the single-scattering cross section above it.
 ///
 /// @param recompute a callback (material, energy) -> transport cross section per volume at
 ///                  the new cos_theta_min, which also refreshes the per-element tables
-template <typename real_t, typename Recompute>
+template <typename real_t, typename AtMean, typename Recompute>
 __host__ __device__ inline real_t wv_true_path(WentzelMscState<real_t>& st, real_t geom_step,
-                                               real_t energy_after, real_t lambda_at_eff,
-                                               real_t cos_tet_max_nuc_eff,
-                                               Recompute recompute) {
+                                               AtMean at_mean, Recompute recompute) {
   if (st.single_scattering_mode) {
     st.z_path = st.t_path = geom_step;
   } else if (geom_step < st.z_path) {
@@ -353,9 +431,7 @@ __host__ __device__ inline real_t wv_true_path(WentzelMscState<real_t>& st, real
         st.t_path = geom_step * (real_t(1) + real_t(0.5) * tau + tau * tau / real_t(3));
       } else {
         st.t_path *= geom_step / st.z_path;
-        st.eff_kin_energy = real_t(0.5) * (energy_after + st.pre_kin_energy);
-        st.cos_tet_max_nuc = cos_tet_max_nuc_eff;
-        st.lambda_eff = lambda_at_eff;
+        at_mean(st, st.t_path);
         const real_t tau = geom_step / st.lambda_eff;
         st.t_path = (tau < real_t(0.999999)) ? -st.lambda_eff * log(real_t(1) - tau)
                                              : st.range;
@@ -389,6 +465,12 @@ __host__ __device__ inline real_t wv_true_path(WentzelMscState<real_t>& st, real
   }
   st.t_path = fmin(st.t_path, st.range);
   return st.t_path;
+}
+
+template <typename real_t, typename Recompute>
+__host__ __device__ inline real_t wv_true_path(WentzelMscState<real_t>& st, real_t geom_step, real_t energy_after,
+                                               real_t lambda_at_eff, real_t cos_tet_max_nuc_eff, Recompute recompute) {
+  return wv_true_path(st, geom_step, WvMeanGiven<real_t>{energy_after, lambda_at_eff, cos_tet_max_nuc_eff}, recompute);
 }
 
 /// The target mass `factD` is built from, MeV.
@@ -528,6 +610,7 @@ __host__ __device__ inline WentzelScatterResult<real_t> wv_sample_scattering(
   out.displacement = Vec3<real_t>{real_t(0), real_t(0), -st.z_path};
   const real_t mscfac = st.z_path / st.t_path;
   real_t x2 = x0;
+  int last_z = static_cast<int>(m.z[m.n_elements - 1] + real_t(0.5));  // the one the sums ended with
 
   for (int guard = 0; guard < 10000; ++guard) {
     if (st.single_scattering_mode && x1 > x2) {
@@ -555,9 +638,14 @@ __host__ __device__ inline WentzelScatterResult<real_t> wv_sample_scattering(
         if (i >= els.n) { i = els.n - 1; }
       }
       const int z = static_cast<int>(m.z[i] + real_t(0.5));
+      // At the energy of the last SetupKinematic, the mean over a long step (G4WentzelVIModel.cc:381 and :436).
       const WentzelState<real_t> s =
-          wentzel_setup(pd, type, st.pre_kin_energy, m.inv_a23, z, cut, cos_theta_lim);
-      const Vec3<real_t> t = wv_sample_single(s, z, st.cos_theta_min, s.cos_tet_max_nuc,
+          wentzel_setup(pd, type, st.eff_kin_energy, m.inv_a23, z, cut, cos_theta_lim);
+      // SetupTarget returns the 90 degrees of a proton on hydrogen only when it sets the element up. Asked for the
+      // same one again it returns the material's angle (G4WentzelOKandVIxSection.cc:200).
+      const real_t cos_max = (z == last_z) ? st.cos_tet_max_nuc : s.cos_tet_max_nuc;
+      last_z = z;
+      const Vec3<real_t> t = wv_sample_single(s, z, st.cos_theta_min, cos_max,
                                               els.electron_fraction[i], rng);
       dir = normalize(rotate_uz(t, dir));
       x2 -= step;
@@ -686,14 +774,14 @@ constexpr bool kWentzelLeptonMscWired = true;
 ///        `em::WentzelLeptonTable` at the pre-step energy - the table and not the model, for
 ///        the reason docs/PORTED.md 4.4 gives. Passed in because the table lives on `Scene`.
 template <typename real_t>
-__device__ __noinline__ real_t wv_lepton_limit(const data::Material<real_t>& m,
+__host__ __device__ __noinline__ real_t wv_lepton_limit(const data::Material<real_t>& m,
                                                const ParticleDef<real_t>& pd, ParticleType type,
                                                real_t kinetic, real_t range, real_t cut,
                                                real_t cos_theta_lim, real_t safety,
                                                real_t range_cut, real_t requested,
                                                real_t lambda_eff_table,
                                                WentzelMscState<real_t>& st,
-                                               WentzelElementXs<real_t>& els, bool* lat_off) {
+                                               WentzelElementXs<real_t>& els) {
   st.range = range;
   st.pre_kin_energy = kinetic;
   st.eff_kin_energy = kinetic;
@@ -712,8 +800,7 @@ __device__ __noinline__ real_t wv_lepton_limit(const data::Material<real_t>& m,
                   st.xtsec);
   st.lambda_eff = lambda_eff_table;
   return wv_step_limit(m, pd, type, kinetic, range, st.lambda_eff, st.cos_tet_max_nuc,
-                       cos_theta_lim, safety, range_cut, requested, kFacRange<real_t>(),
-                       lat_off);
+                       cos_theta_lim, safety, range_cut, requested, kFacRange<real_t>());
 }
 
 /// `G4WentzelVIModel::ComputeGeomPathLength` for a lepton, with the cut-off angle at the MEAN
@@ -724,7 +811,7 @@ __device__ __noinline__ real_t wv_lepton_limit(const data::Material<real_t>& m,
 ///        length is then the true one and the state is left alone, which is what the Urban
 ///        branch does with the same flag.
 template <typename real_t>
-__device__ __noinline__ real_t wv_lepton_geom(const data::Material<real_t>& m,
+__host__ __device__ __noinline__ real_t wv_lepton_geom(const data::Material<real_t>& m,
                                               const ParticleDef<real_t>& pd, ParticleType type,
                                               WentzelMscState<real_t>& st, real_t t_step,
                                               real_t e_end, real_t e_mid,
@@ -746,7 +833,7 @@ __device__ __noinline__ real_t wv_lepton_geom(const data::Material<real_t>& m,
 
 /// `G4WentzelVIModel::ComputeTrueStepLength` for a lepton, carrying its own `recompute`.
 template <typename real_t>
-__device__ __noinline__ real_t wv_lepton_true(const data::Material<real_t>& m,
+__host__ __device__ __noinline__ real_t wv_lepton_true(const data::Material<real_t>& m,
                                               const ParticleDef<real_t>& pd, ParticleType type,
                                               WentzelMscState<real_t>& st,
                                               WentzelElementXs<real_t>& els, real_t geom_step,
@@ -762,7 +849,7 @@ __device__ __noinline__ real_t wv_lepton_true(const data::Material<real_t>& m,
 
 /// `G4WentzelVIModel::SampleScattering` for a lepton.
 template <typename real_t, typename Rng>
-__device__ __noinline__ WentzelScatterResult<real_t> wv_lepton_scatter(
+__host__ __device__ __noinline__ WentzelScatterResult<real_t> wv_lepton_scatter(
     const data::Material<real_t>& m, const ParticleDef<real_t>& pd, ParticleType type,
     const WentzelMscState<real_t>& st, const WentzelElementXs<real_t>& els, real_t cut,
     real_t cos_theta_lim, const Vec3<real_t>& old_dir, bool lat_displacement, Rng& rng) {

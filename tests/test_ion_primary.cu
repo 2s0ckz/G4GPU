@@ -41,11 +41,13 @@
 
 #include "core/rng.cuh"
 #include "g4/G4NistManager.hh"
+#include "host/element_selectors_upload.cuh"
 #include "host/hadronic_upload.cuh"
 #include "host/transport_run_impl.cuh"  // host::seed_from_primaries, the engine's seeding kernel
 #include "physics/em/hadron_range.cuh"
 #include "physics/scene.cuh"
 #include "physics/stepper.cuh"
+#include "stop_report.cuh"
 
 using real_t = double;
 using namespace g4gpu;
@@ -274,6 +276,7 @@ int compare_slots(const TrackState<real_t>& p, const TrackState<real_t>& s, int 
 }  // namespace
 
 int main() {
+  report_stops();  // a kernel that stops says why
   const cudaError_t lim = cudaDeviceSetLimit(cudaLimitStackSize, 16384);
   if (lim != cudaSuccess) {
     std::printf("FATAL: cudaDeviceSetLimit: %s\n", cudaGetErrorString(lim));
@@ -298,18 +301,26 @@ int main() {
   data::Material<real_t>* d_mats = nullptr;
   cudaMalloc(&d_mats, sizeof(data::Material<real_t>) * kNMat);
   cudaMemcpy(d_mats, mats, sizeof(data::Material<real_t>) * kNMat, cudaMemcpyHostToDevice);
+  static em::EmElementSelectors<real_t> elements;
+  if (!host::make_element_selectors<real_t>(mats, kNMat, real_t(0.7), elements)) { return 1; }
+  em::EmElementSelectors<real_t>* d_elements = host::upload_element_selectors<real_t>(mats, kNMat, real_t(0.7));
 
   auto* h_hrt = new em::HadronRangeTable<real_t>();
+  auto* h_wv = new em::WentzelLeptonTable<real_t>();
   {
     std::vector<real_t> cuts(kNMat);
     for (int i = 0; i < kNMat; ++i) { cuts[i] = mats[i].cut_electron; }
     static em::ShellTables<real_t> shell;
     em::build_shell_tables(shell);
     em::build_hadron_range_table<real_t>(mats, cuts.data(), *h_hrt, &shell, kNMat);
+    em::build_wentzel_lepton_table<real_t>(mats, kNMat, *h_wv);
   }
   em::HadronRangeTable<real_t>* d_hrt = nullptr;
   cudaMalloc(&d_hrt, sizeof(*h_hrt));
   cudaMemcpy(d_hrt, h_hrt, sizeof(*h_hrt), cudaMemcpyHostToDevice);
+  em::WentzelLeptonTable<real_t>* d_wv = nullptr;
+  cudaMalloc(&d_wv, sizeof(*h_wv));
+  cudaMemcpy(d_wv, h_wv, sizeof(*h_wv), cudaMemcpyHostToDevice);
 
   // hadElastic's tables (ionElastic reads none of them; the pion and nucleon rows are there
   // because `elastic_xs_per_volume` takes the whole view) for every element of the four, and
@@ -383,7 +394,6 @@ int main() {
   const real_t kEkin = 12000;  // MeV: /gun/energy is the TOTAL kinetic energy, 1 GeV/n
   constexpr int kPer = 150;
   const Vec3<real_t> kPos{0, 0, 0}, kDir{0, 0, 1};
-  const unsigned int kSeed = 0xF00Du;
 
   TrackBuffer<real_t> pool_p{}, pool_s{};
   if (allocate_track_buffer(pool_p, kPer) != cudaSuccess
@@ -404,8 +414,7 @@ int main() {
     cudaMemset(pool_p.count, 0, sizeof(int));
     cudaMemset(pool_p.overflow, 0, sizeof(int));
     cudaMemcpy(d_prim, prims.data(), sizeof(Primary<real_t>) * kPer, cudaMemcpyHostToDevice);
-    host::seed_from_primaries<real_t><<<(kPer + 63) / 64, 64>>>(pool_p, g, d_prim, kPer, 0u,
-                                                                kSeed);
+    host::seed_from_primaries<real_t><<<(kPer + 63) / 64, 64>>>(pool_p, g, d_prim, kPer, 0u);
     Gather<<<(kPer + 63) / 64, 64>>>(pool_p, kPer, d_ts);
     out.assign(kPer, TrackState<real_t>{});
     cudaMemcpy(out.data(), d_ts, sizeof(TrackState<real_t>) * kPer, cudaMemcpyDeviceToHost);
@@ -440,13 +449,17 @@ int main() {
     Scene<real_t> dscene{};
     dscene.geometry = geom::Geometry<real_t>{d_vols, 1, 0};
     dscene.materials = d_mats;
+    dscene.elements = d_elements;
     dscene.hadron_range = d_hrt;
+    dscene.wv_lepton = d_wv;
     dscene.range_cut = real_t(0.7);
     dscene.scoring_volume = 0;
     Scene<real_t> hscene = dscene;
     hscene.geometry = geom::Geometry<real_t>{vols, 1, 0};
     hscene.materials = mats;
+    hscene.elements = &elements;
     hscene.hadron_range = h_hrt;
+    hscene.wv_lepton = h_wv;
 
     // 1. the seeded primary, through the engine's kernel
     std::vector<Primary<real_t>> prims(kPer);
@@ -565,7 +578,9 @@ int main() {
     Scene<real_t> dscene{};
     dscene.geometry = geom::Geometry<real_t>{d_vols, 1, 0};
     dscene.materials = d_mats;
+    dscene.elements = d_elements;
     dscene.hadron_range = d_hrt;
+    dscene.wv_lepton = d_wv;
     dscene.range_cut = real_t(0.7);
     dscene.scoring_volume = 0;
     std::vector<Primary<real_t>> prims(kPer);

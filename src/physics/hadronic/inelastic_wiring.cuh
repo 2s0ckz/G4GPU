@@ -572,11 +572,11 @@ __host__ __device__ inline hxs::Projectile<real_t> inelastic_projectile(Particle
 /// The three-function contract of `xs/sample_za.cuh` for one species at one energy.
 ///
 /// `abundance_only` is NOT constant here, and that is the difference from the elastic side.
-/// `G4ParticleInelasticXS` and `G4NeutronInelasticXS` DO override `SelectIsotope` - they carry
-/// per-isotope files below 20 MeV (`pxs_iso_limit`) and their `SelectIsotope` draws against the
-/// isotope cross sections there - while the two Glauber-Gribov components and
-/// `G4BGGPionInelasticXS` do not. So the target draw's uniform COUNT differs by channel, and
-/// `store_sample_za_rng` is told which through this predicate rather than through a constant.
+/// `G4ParticleInelasticXS` and `G4NeutronInelasticXS` DO override `SelectIsotope`: whenever the element
+/// has a range of isotopes, and AT EVERY ENERGY, they weigh by abundance times `IsoCrossSection` - the
+/// isotope's file up to 20 MeV, the element's cross section times A/aeff above it. The two
+/// Glauber-Gribov components and `G4BGGPionInelasticXS` do not override it. The number of uniforms is the
+/// same either way: one if the element has more than one isotope.
 template <typename real_t>
 struct InelasticXsFn {
   const InelasticTables<real_t>* tables = nullptr;
@@ -629,18 +629,17 @@ struct InelasticXsFn {
 
   /// `G4VCrossSectionDataSet::SelectIsotope`'s two branches, as the data set decides them.
   ///
-  /// The two G4PARTICLEXS classes answer from their isotope vectors below `elimit` = 20 MeV and
-  /// fall back to the abundance draw above it, which is exactly the shape
-  /// `G4ParticleInelasticXS::SelectIsotope` has. Everything else has no isotope data at all.
-  __host__ __device__ bool abundance_only(int /*Z*/) const {
-    if (channel != InelasticChannel::kParticleInelastic
-        && channel != InelasticChannel::kNeutronInelastic) {
-      return true;
-    }
-    return !(ekin < hxs::pxs_iso_limit<real_t>(
-                        (channel == InelasticChannel::kNeutronInelastic)
-                            ? hxs::PxsKind::kNeutronInelastic
-                            : hxs::PxsKind::kParticleInelastic));
+  /// The two G4PARTICLEXS classes draw against `abundance * IsoCrossSection` at EVERY energy, and
+  /// by abundance alone only for an element with no isotope files (`amax == amin`). There is no
+  /// 20 MeV in `SelectIsotope`: `elimit` is inside `IsoCrossSection`, which above it answers with
+  /// the element's value times `A/aeff`, so the draw above 20 MeV leans to the heavier isotopes by
+  /// A. This function had the energy test until P58 and drew by abundance alone from 20 MeV up:
+  /// deuterium half as often as Geant4 takes it, and at exactly 20 MeV, where Geant4 still reads
+  /// the isotope files, protium instead of deuterium. docs/RISK.md V1086, and V1052,
+  /// which found it again on its own. Everything else has no isotope data at all.
+  __host__ __device__ bool abundance_only(int Z) const {
+    const hxs::PxsDataSet<real_t>* ds = pxs();
+    return ds == nullptr || hxs::store_abundance_only<real_t>(*ds, Z, ekin);
   }
 };
 
@@ -720,7 +719,7 @@ __host__ __device__ __noinline__ real_t inelastic_length(const InelasticTables<r
 
 /// `G4CrossSectionDataStore::SampleZandA`, with Geant4's draw order and Geant4's draw COUNT.
 /// See `elastic_sample_target`; the only difference is that `abundance_only` is a real question
-/// here, because the two G4PARTICLEXS data sets have isotope data below 20 MeV.
+/// here, because the two G4PARTICLEXS data sets weigh the isotopes by their cross sections.
 template <typename real_t, typename Rng>
 __host__ __device__ inline hxs::TargetZA inelastic_sample_target(
     const InelasticTables<real_t>& t, const data::Material<real_t>& mat, ParticleType type,
@@ -741,6 +740,38 @@ template <typename real_t>
 __host__ __device__ inline hp::HadXsType inelastic_xs_type(const hxs::Projectile<real_t>& pj) {
   return hp::hadronic_xs_type<real_t>(
       pj.pdg, pj.charge, pj.mass, hp::xs_type_atomic_number(pj.baryon_number), false, true);
+}
+
+/// `fXSType` of a species' hadElastic and `*Inelastic` before the peak search's fall-backs, by
+/// SPECIES: a real nucleus runs on G4GenericIon's processes, built once for G4GenericIon, so its
+/// type needs no nuclide (and no mass lookup a step). The two processes of a species always agree -
+/// BuildPhysicsTable reads the particle and not the process.
+__host__ __device__ inline hp::HadXsType hadronic_shape_of(ParticleType t) {
+  if (t == ParticleType::kGenericIon) { return hp::HadXsType::kIncreasing; }
+  return inelastic_xs_type<double>(inelastic_projectile<double>(t, 0, 0));
+}
+
+/// The integral-approach rejection at the top of `G4HadronicProcess::PostStepDoIt`, for the
+/// STEPPER (P52, docs/RISK.md V1040): true when the interaction happens. @p ekin is the energy at
+/// the END of the step and @p xs_at_step_start the cross section the length was drawn with,
+/// Geant4's `theLastCrossSection`. One uniform, and only for a type that is not `fHadNoIntegral`.
+///
+/// Here and not in the interaction kernel since P52, so that the queue holds accepted interactions
+/// only. The entry carries `xs_at_step_start = 0`, against which `run_inelastic`'s own test
+/// `xs_now < 0*u` rejects nothing; that kernel still evaluates the cross section at this energy,
+/// because `SampleZandA` draws the element from its partial sums.
+///
+/// `__noinline__` for `inelastic_length`'s reason: the partial sums stay out of the kernel's frame.
+template <typename real_t, typename Rng>
+__host__ __device__ __noinline__ bool inelastic_accept(const InelasticTables<real_t>& t,
+                                                       const data::Material<real_t>& mat,
+                                                       ParticleType type, real_t ekin, int z, int a,
+                                                       real_t xs_at_step_start, Rng& rng) {
+  const hp::HadXsType xt = inelastic_xs_type<real_t>(inelastic_projectile<real_t>(type, z, a));
+  if (xt == hp::HadXsType::kNoIntegral) { return true; }
+  hxs::MaterialXs<real_t> mxs{};
+  const real_t xs_now = inelastic_xs_per_volume<real_t>(t, mat, type, ekin, z, a, mxs);
+  return !hp::integral_xs_rejects<real_t>(xt, xs_now, xs_at_step_start, rng);
 }
 
 }  // namespace g4gpu::had

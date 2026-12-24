@@ -21,5 +21,5 @@ endif()
 file(GLOB B1_SOURCES "${B1DIR}/src/*.cc")
 include_directories("${B1DIR}/include")
 
-add_executable(b1mat b1mat.cc ${B1_SOURCES})
+add_executable(b1mat b1mat.cc ../settings/repair2531.cc ${B1_SOURCES})
 target_link_libraries(b1mat ${Geant4_LIBRARIES})

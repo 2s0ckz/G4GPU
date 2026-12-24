@@ -4,12 +4,15 @@
 // The scheduler is the only transport loop now, so this header holds the shared description
 // of the world and nothing else.
 #pragma once
+#include "core/rng.cuh"  // RunKey
 #include "data/brems_data.cuh"
 #include "data/materials.cuh"
 #include "data/photoelectric_data.cuh"
 #include "data/rayleigh_data.cuh"
 #include "geometry/navigator.cuh"
 #include "physics/em/electron_processes.cuh"
+#include "physics/em/element_selectors.cuh"  // P52
+#include "physics/em/hadron_lambda.cuh"  // P52
 #include "physics/em/hadron_range.cuh"
 #include "physics/em/lepton_lambda.cuh"  // P44
 #include "physics/em/urban_msc.cuh"
@@ -81,7 +84,31 @@ struct Scene {
   /// still compiles - and leaves it null, which is the pre-P44 arithmetic (the models at the
   /// pre-step energy, no rejection). `G4GPU_EM_INTEGRAL=0` is the engine's way to ask for that.
   const em::LeptonLambdaTables<real_t>* lepton_lambda = nullptr;
+  /// P52 (docs/RISK.md V1041): the same for the muons, the charged hadrons and the ions, with the
+  /// hadronic processes' cross-section peaks (`em/hadron_lambda.cuh`). Null is every rate at the
+  /// step's own energy; `G4GPU_HADRON_INTEGRAL=0` asks for it. Last and defaulted, as above.
+  const em::HadronLambdaTables<real_t>* hadron_lambda = nullptr;
+  /// P64 (docs/RISK.md V1122): the run's seed, as the key words of every generator made from a
+  /// track. Here because the Scene is the one argument every stepping and interaction kernel
+  /// takes; `BeamOn` sets it. Defaulted for the same reason as the pointer above.
+  RunKey run_key{};
+  /// P64 (V1123): the position in the run's stream of the window's event 0, which with a track's own
+  /// `event` is the event word of its random streams (`track_rng`). Set with `run_key`.
+  uint32_t event_base = 0u;
+  /// The number of the event in each place, for the seats that serve another program (`Table::name_event`). Null: by the base.
+  const uint32_t* event_number = nullptr;
+  /// P52 (docs/RISK.md V1053): which element of a compound an electromagnetic interaction happens on. Unlike
+  /// the two above it has no "off": the integral-approach switches leave it, and an interaction that finds
+  /// it null stops the run. Apart from the lambda tables because the hybrid overwrites those with Geant4's.
+  const em::EmElementSelectors<real_t>* elements = nullptr;
 };
+
+/// The selectors of a scene that has them, which is every scene in which something interacts.
+template <typename real_t>
+__host__ __device__ inline const em::EmElementSelectors<real_t>& element_selectors(const Scene<real_t>& s) {
+  if (s.elements == nullptr) { em::element_selector_missing(); }
+  return *s.elements;
+}
 
 /// Fraction of the residual range a lepton may travel in one step. This is Geant4's
 /// dRoverRange; the full step function with its finalRange term lives in the stepper.

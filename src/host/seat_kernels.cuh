@@ -74,6 +74,7 @@ struct SeatBlock {
   int emx_cursor, queue_cursor, staged, staging_overflow, hits, hits_lost, unknown;
   StepBooks books;
   FlowHead flow;
+  NonFiniteTrack nonfinite;  ///< the first of a run; from here on every scan starts anew
   int n_free, last_used, below_first, n_wide, n_new, n_host;
   int counts[kSeatBuckets];
 };
@@ -229,11 +230,10 @@ __global__ void seat_spread(const int* free, int n, unsigned int step, int* out)
 
 template <typename real_t>
 __global__ void seat_seed(TrackBuffer<real_t> t, SeatGrants g, geom::Geometry<real_t> geometry,
-                          const Primary<real_t>* prim, int first, int n, unsigned int key_base,
-                          unsigned int seed) {
+                          const Primary<real_t>* prim, int first, int n, unsigned int key_base) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= n) { return; }
-  seed_primary(t, g.seat(g.first + i), geometry, prim[first + i], key_base, seed, first + i);
+  seed_primary(t, g.seat(g.first + i), geometry, prim[first + i], key_base, first + i);
   if (g.live != nullptr) { atomicAdd(&g.live[first + i], 1); }
 }
 
@@ -269,6 +269,7 @@ __global__ void seat_import(const TrackState<real_t>* src, geom::Geometry<real_t
     if (kFullTrackState && t.vertex_volume < 0) { t.vertex_volume = t.volume; }
   }
   const int b = g.on() ? g.seat(g.first + i) : at + i;
+  dst.check_alive(t);  // a host's reaction or step can make a NaN as well as ours
   dst.put(b, t);
   dst.species[b] |= mark;
   if (g.live != nullptr) { atomicAdd(&g.live[t.event], 1); }

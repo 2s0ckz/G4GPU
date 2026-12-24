@@ -13,9 +13,11 @@
 
 namespace g4gpu::data {
 
-/// Geant4 defaults: 1 keV to 10 GeV, 50 bins per decade -> 350 bins.
+/// 0.99 keV to 10 GeV: G4VUserPhysicsList's constructor sets the range (0.99 keV, 100 TeV) and the converter stops at
+/// 10 GeV. 50 bins per decade, 7 decades (the logarithm is rounded) -> 350 bins. From 1 keV, the converter's own default,
+/// the cuts came out 1e-6 to 4e-4 off (docs/RISK.md V1071).
 constexpr int kCutNbinPerDecade = 50;
-template <typename real_t> __host__ constexpr real_t cut_emin() { return real_t(1e-3); }
+template <typename real_t> __host__ constexpr real_t cut_emin() { return real_t(0.99e-3); }
 template <typename real_t> __host__ constexpr real_t cut_emax() { return real_t(1e4); }
 
 /// Lower and upper clamps Geant4 applies to any converted cut.

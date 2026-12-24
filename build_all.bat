@@ -59,13 +59,13 @@ if "%MODE%"=="" set MODE=all
 set SRC=%~dp0src
 set NV=nvcc -std=c++17 -O2 -I "%SRC%"
 set NVG=nvcc -std=c++17 -O2 %G4GPU_ARCH% -I "%SRC%"
-set TESTS=test_core test_geometry test_navigation test_solids test_voxels test_mesh test_gamma_xs test_electron test_photoelectric test_brems test_rayleigh test_rayleigh_angular test_cuts test_general test_msc test_annihilation test_brems_rel test_hadron test_hadron_range test_hadron_delta test_fluctuation test_density_effect test_corrections test_muon test_hadron_radiative test_wentzel test_bragg test_ion_charge test_constants test_icru90 test_mott test_material_build test_all_materials test_nuclear_stopping test_wentzel_msc test_icru73qo test_nucleon_xs test_ion_fluctuation test_urban_general test_gun_position test_vs_oracle test_track_arena test_hadronic_process test_elastic_models test_decay test_hadronic_xs test_particlexs test_deex_nuclear test_deex_levels test_deex_probs test_deex_models test_deex_breakup test_species test_chargeodd test_coulomb_scattering test_precompound test_capture test_wiring test_isotopes test_ion_msc test_bic_nucleus test_bic_apply test_electron_hi test_ftf_params test_ftf_lund test_ftf_strings test_bic_imr test_ftf_model test_bertini_data test_bertini_collide test_bertini_cascade test_bertini_deex test_bertini_apply test_stopping test_ftf_entry test_emextra_config test_emextra_xs test_emextra_models test_rand_gauss_q test_inelastic_models test_bic_1h1 test_emextra_wiring test_bic_void test_strange test_gamma_general_tables test_ion_corrections test_anti_nucleon test_anti_handover test_ion_delta test_ftfp_tape test_ion_elastic test_ion_arm test_ion_gun test_mu_radiative test_lepton_lambda
+set TESTS=test_core test_geometry test_navigation test_solids test_voxels test_mesh test_gamma_xs test_electron test_photoelectric test_brems test_rayleigh test_rayleigh_angular test_cuts test_general test_msc test_annihilation test_brems_rel test_hadron test_hadron_range test_hadron_delta test_fluctuation test_density_effect test_corrections test_muon test_hadron_radiative test_wentzel test_bragg test_ion_charge test_constants test_icru90 test_mott test_material_build test_all_materials test_nuclear_stopping test_wentzel_msc test_icru73qo test_nucleon_xs test_ion_fluctuation test_urban_general test_gun_position test_vs_oracle test_track_arena test_hadronic_process test_elastic_models test_decay test_hadronic_xs test_particlexs test_deex_nuclear test_deex_levels test_deex_probs test_deex_models test_deex_breakup test_species test_chargeodd test_coulomb_scattering test_precompound test_capture test_wiring test_isotopes test_ion_msc test_bic_nucleus test_bic_apply test_electron_hi test_ftf_params test_ftf_lund test_ftf_strings test_bic_imr test_ftf_model test_bertini_data test_bertini_collide test_bertini_cascade test_bertini_deex test_bertini_apply test_stopping test_ftf_entry test_emextra_config test_emextra_xs test_emextra_models test_rand_gauss_q test_inelastic_models test_bic_1h1 test_emextra_wiring test_bic_void test_strange test_gamma_general_tables test_ion_corrections test_anti_nucleon test_anti_handover test_ion_delta test_ftfp_tape test_ion_elastic test_ion_arm test_ion_gun test_mu_radiative test_lepton_lambda test_hadron_lambda test_mfp_energy test_pair_tape test_element_selector test_isotope_selector test_loss_fluct test_settings test_wentzel_steps test_loss_tables test_wentzel_sampling test_em_sampling test_lepton_steps test_gamma_steps test_hadron_steps test_bic_calls test_nn_collisions test_interaction_rate test_run_notices test_seeds test_rng_layout test_ftf_zero_product test_used_slot
 
 rem Tests that launch real kernels rather than calling __host__ __device__ code on the
 rem host. They need the arch flag: StepTally reduces with atomicAdd on a double, which
 rem does not exist before sm_60, and %NV% has no -arch so it defaults below that. This is
 rem how that was found - the test would not compile until it was built like the engine.
-set TESTS_GPU=test_step_hook test_neutron test_step_hadron test_capture_device test_ion_transport test_neutron_general test_lepton_transport test_inelastic_transport test_emextra_transport test_strange_tracks test_ion_primary test_bic_flat test_blir_flat test_npool_nucleus test_tail_flat
+set TESTS_GPU=test_step_hook test_neutron test_step_hadron test_capture_device test_ion_transport test_neutron_general test_lepton_transport test_inelastic_transport test_emextra_transport test_strange_tracks test_ion_primary test_bic_flat test_blir_flat test_npool_nucleus test_tail_flat test_stop
 
 echo --- drivers ---
 rem /IMPLIB keeps the import library and its .exp out of the project root. They are a
@@ -129,6 +129,9 @@ if "%MODE%"=="test" exit /b 0
 
 echo.
 echo --- dose vs Geant4, 2M events ---
+rem Every number below is held against Geant4 11.1.1 as released, so the port takes its loss tables too, whatever the
+rem beam (docs/RISK.md V1057). The tests above ran at the default, 11.1.2's repair of them.
+set G4GPU_LOSS_TABLES=11.1.1
 "%~dp0b1_gpu_sched.exe" 2000000 > "%TEMP%\g4gpu_%RUNID%_dose.txt" 2>&1 || exit /b 1
 findstr /C:"FATAL" "%TEMP%\g4gpu_%RUNID%_dose.txt" >nul 2>&1
 if not errorlevel 1 (
@@ -150,6 +153,15 @@ rem printing it into a log for a person to read is not a test of it, and a drift
 rem would have passed here and been reported as ALL OK.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\check_sigma.ps1" ^
   -Log "%TEMP%\g4gpu_%RUNID%_b1.txt" || exit /b 1
+rem The memory plan keeps a fixed place for the stepping kernels' code, which CUDA loads as a run goes. When the
+rem kernels outgrow it, a run longer than a batch is refused at its first reaction (docs/RISK.md V1006).
+set G4GPU_CHECK_KERNEL_CODE=1
+"%~dp0examples\B1\exampleB1.exe" -n 100 > "%TEMP%\g4gpu_%RUNID%_code.txt" 2>&1 || (
+  findstr /C:"kernel code" /C:"FATAL" "%TEMP%\g4gpu_%RUNID%_code.txt"
+  exit /b 1
+)
+set G4GPU_CHECK_KERNEL_CODE=
+findstr /C:"kernel code" "%TEMP%\g4gpu_%RUNID%_code.txt" || exit /b 1
 
 echo.
 rem The same example, in batch and driven by a macro, must give the same answer.
@@ -191,6 +203,22 @@ rem what this asserts, against the scorer, which counts the same energy by a dif
 rem A hook that quietly missed a class of steps would still produce plausible-looking output,
 rem which is why this is checked rather than assumed.
 "%~dp0g4dose.exe" -verify-step-hook -n 20000 || exit /b 1
+
+echo.
+echo --- a number that is not finite ends the run ---
+rem One NaN deposit in a million events used to print "-nan(ind) picoGy" and exit 0 (docs/RISK.md
+rem V1121). The knob writes one into one event's score; the run must end with code 4 and no dose.
+rem tests\test_nonfinite.cu (build_extras) does the same for every other sum the engine keeps.
+set G4GPU_TEST_NONFINITE=score:1234
+"%~dp0g4dose.exe" -n 20000 > "%TEMP%\g4gpu_%RUNID%_nan.txt" 2>&1
+set "NAN_RC=%ERRORLEVEL%"
+set G4GPU_TEST_NONFINITE=
+if not "%NAN_RC%"=="4" (
+  type "%TEMP%\g4gpu_%RUNID%_nan.txt"
+  echo FATAL: a NaN score ended with exit code %NAN_RC%, not 4
+  exit /b 1
+)
+findstr /C:"event 1234 of this run" "%TEMP%\g4gpu_%RUNID%_nan.txt" || exit /b 1
 
 echo.
 echo --- the pool size does not change the answer, odd or even ---
@@ -276,8 +304,8 @@ rem five ion names are off on BOTH sides rather than on Geant4's alone - the por
 rem in ten of an ion's interactions and disposes of each by killing the ion where the refusal
 rem happened, which moves the deposit upstream of its range - and `SetHadronicStage(kFinal)` so
 rem the neutron actually HAS an inelastic sub-process and a stopped negative hadron is actually
-rem captured. The engine default is `kStage1`, in which neither is true, and nothing in this
-rem repository selected anything else before P15.
+rem captured. The engine started in `kStage1`, in which neither is true, until V1126;
+rem `G4RunManager` selects the final stage now, and this program says so itself.
 rem
 rem THE FOUR NUMBERS MOVED AND THE CONSERVATION CHECK CHANGED SHAPE. With inelastic processes
 rem active on both sides a 100 MeV proton makes NEUTRONS, and a neutron leaves a 150 mm

@@ -72,7 +72,7 @@ void Serve(seats::Service& s, const std::vector<Primary<double>>& prim, int pdg,
       seats::Track t = Submitted(prim[static_cast<std::size_t>(next)], pdg, next);
       if (next == swapped) { t.serial = static_cast<std::uint64_t>(next) ^ 1u; }
       if (keyed > 0) {  // the same key said outright, by a newborn that carries its parent's step number
-        t.key = seed ^ static_cast<unsigned int>(next);
+        t.key = primary_rng_key(static_cast<std::uint32_t>(next));
         t.step = 5;
         t.has_state = (keyed == 2);  // what reading `step` without asking would do: must be caught
       }

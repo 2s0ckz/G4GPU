@@ -134,6 +134,16 @@ __host__ __device__ inline real_t wentzel_cos_max_elec(const ParticleDef<real_t>
   return cos_max;
 }
 
+/// `G4WentzelOKandVIxSection::SetupKinematic`: the largest angle of multiple scattering in the material, isCombined
+/// true. It is the value G4WentzelVIModel keeps for a step; `SetupTarget` returns another for a proton on hydrogen,
+/// which holds for that element alone.
+template <typename real_t>
+__host__ __device__ inline real_t wentzel_cos_tet_max_nuc(const ParticleDef<real_t>& pd, real_t tkin, real_t inv_a23,
+                                                          real_t cos_theta_lim) {
+  const real_t mom2 = tkin * (tkin + real_t(2) * pd.mass);
+  return fmax(cos_theta_lim, real_t(1) - wentzel_factor_a2<real_t>() * inv_a23 / mom2);
+}
+
 /// SetupKinematic followed by SetupTarget, for one element.
 /// Verbatim from G4WentzelOKandVIxSection, with isCombined true (which is how
 /// G4WentzelVIModel constructs it).
@@ -155,8 +165,7 @@ __host__ __device__ inline WentzelState<real_t> wentzel_setup(const ParticleDef<
   s.fact_b = spin / s.inv_beta2;
   // isCombined: the nuclear cut-off angle is the tighter of the model limit and the
   // form-factor limit.
-  s.cos_tet_max_nuc =
-      fmax(cos_theta_lim, real_t(1) - wentzel_factor_a2<real_t>() * inv_a23 / s.mom2);
+  s.cos_tet_max_nuc = wentzel_cos_tet_max_nuc(pd, tkin, inv_a23, cos_theta_lim);
 
   const int zt = (z < 99) ? z : 99;
   const WentzelElement<real_t> el = wentzel_element<real_t>(zt);

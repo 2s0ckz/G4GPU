@@ -19,6 +19,7 @@
 #include "host/flat_drain.cuh"
 #include "host/seat_run.cuh"
 #include "host/track_place.cuh"
+#include "host/run_notices.cuh"
 
 namespace g4gpu::host {
 
@@ -65,6 +66,92 @@ inline int flat_wide_cap_() {
 inline bool flat_requested_() {
   const char* v = std::getenv("G4GPU_CASCADE_FLAT");
   return !(v != nullptr && v[0] == '0');
+}
+
+/// The flat Binary cascade's and the light-ion reaction's pools, as wide as the variables say. P36's code, out of
+/// Upload. Builds none where the lanes alone need more than @p room bytes.
+inline void flat_pools_build_(std::size_t room) {
+  int lanes = kFlatDefaultLanes;
+  int k = kFlatDefaultK;
+  if (const char* v = std::getenv("G4GPU_CASCADE_FLAT_LANES")) { lanes = std::atoi(v); }
+  if (const char* v = std::getenv("G4GPU_CASCADE_FLAT_K")) { k = std::atoi(v); }
+  if (lanes > 0) {
+    const std::size_t want = flat_binary_lane_bytes() * static_cast<std::size_t>(lanes);
+    if (want + flat_ion_lane_bytes() * static_cast<std::size_t>(kFlatIonDefaultLanes) > room) { return; }
+    size_t ff = 0, ft = 0;
+    cudaMemGetInfo(&ff, &ft);
+    host::PagingRequest r;
+    r.what = "the flat Binary cascade's pool";
+    r.asked = want;
+    r.free_bytes = ff;
+    r.total_bytes = ft;
+    r.card = host::select_device().prop.name;
+    host::refuse_if_paging(r);
+    flat_pool_() = flat_binary_pool_build(lanes, k, kFlatStragCap);
+    {
+      int il = kFlatIonDefaultLanes;
+      int ik = kFlatIonDefaultK;
+      if (const char* v = std::getenv("G4GPU_CASCADE_FLAT_ION_LANES")) { il = std::atoi(v); }
+      if (const char* v = std::getenv("G4GPU_CASCADE_FLAT_ION_K")) { ik = std::atoi(v); }
+      if (il > 0) {
+        size_t f2 = 0, t2 = 0;
+        cudaMemGetInfo(&f2, &t2);
+        host::PagingRequest r2;
+        r2.what = "the flat light-ion reaction's pool";
+        r2.asked = flat_ion_lane_bytes() * static_cast<std::size_t>(il);
+        r2.free_bytes = f2;
+        r2.total_bytes = t2;
+        r2.card = host::select_device().prop.name;
+        host::refuse_if_paging(r2);
+        flat_ion_pool_() = flat_ion_pool_build(il, ik, kFlatStragCap);
+        if (flat_ion_pool_().ok()) {
+          std::printf("flat light-ion reaction: %d lanes of %zu B, %.1f MB, K = %d "
+                      "(docs/RISK.md V310)\n",
+                      il, flat_ion_lane_bytes(), double(flat_ion_pool_().bytes) / 1048576.0,
+                      ik);
+        }
+      }
+    }
+    if (flat_pool_().ok()) {
+      std::printf("flat Binary cascade: %d lanes of %zu B (a record %zu B), %.1f MB, K = %d "
+                  "time steps (docs/RISK.md V308)\n",
+                  lanes, flat_binary_lane_bytes(), flat_pool_().record_bytes,
+                  double(flat_pool_().bytes) / 1048576.0, k);
+    }
+  }
+}
+
+/// Whether a beam with this primary gains by the flat pools. A RULE OF SPEED AND NOT OF PHYSICS: without them a Binary
+/// cascade or a light-ion reaction runs on the thread path, the exact transcription. Measured on the Titan V in B1's
+/// phantom, each beam with and without them (docs/RISK.md V1126).
+inline bool primary_wants_flat_pools_(ParticleType p, double ekin) {
+  switch (p) {
+    case ParticleType::kGamma:
+    case ParticleType::kElectron:
+    case ParticleType::kPositron:
+    case ParticleType::kMuonMinus:
+    case ParticleType::kMuonPlus:
+      return false;
+    // At 20 MeV they cost a neutron beam 8% and a proton beam 29%, at 40 they pay for the neutrons; a stopped pi- is
+    // captured, which is Bertini's.
+    case ParticleType::kNeutron:
+    case ParticleType::kProton:
+    case ParticleType::kPionPlus:
+    case ParticleType::kPionMinus:
+      return ekin > 30.0;
+    default:
+      return true;
+  }
+}
+
+/// P40's rule: only a run in the final hadronic stage has them, unless `G4GPU_CASCADE_FLAT_STAGE1=1` asks.
+inline bool flat_stage_(had::HadronicStage st) {
+  if (const char* env = std::getenv("G4GPU_HADRONIC_STAGE")) {
+    if (env[0] == 'f') { st = had::HadronicStage::kFinal; }
+    else if (env[0] == 's') { st = had::HadronicStage::kStage1; }
+  }
+  const char* s1 = std::getenv("G4GPU_CASCADE_FLAT_STAGE1");
+  return st == had::HadronicStage::kFinal || (s1 != nullptr && s1[0] == '1');
 }
 
 // ---- P41 (docs/RISK.md V328): the thread-path drains BESIDE the flat ones. Once the flat tails
@@ -138,6 +225,22 @@ inline P41DrainLanes& p41_drain_lanes_build_(const had::InteractionPool<double>*
               nf, nf, nf + nftf, nf + nftf, n_slots);
   return l;
 }
+
+/// The lanes are views of ONE interaction pool, and the next Upload builds another: a run after it would drain into freed
+/// memory. The streams and events hold nothing of it and are made anew with the views.
+inline void p41_drain_lanes_free_() {
+  P41DrainLanes& l = p41_drain_lanes_();
+  for (const had::InteractionPool<double>* p : {l.flat, l.ftf, l.bert}) {
+    cudaFree(const_cast<had::InteractionPool<double>*>(p));
+  }
+  for (cudaStream_t s : {l.s_ftf, l.s_bert}) {
+    if (s != nullptr) { cudaStreamDestroy(s); }
+  }
+  for (cudaEvent_t v : {l.fork, l.done_ftf, l.done_bert}) {
+    if (v != nullptr) { cudaEventDestroy(v); }
+  }
+  l = P41DrainLanes{};
+}
 // ---- end P41
 
 // P34's deferred drain (docs/RISK.md V294; see `drain_interactions` in BeamOn): how many
@@ -171,11 +274,11 @@ inline constexpr int kPendingCap = 16384;
 /// is not a cost worth designing around.
 /// Where in the seed's random stream a batch starts: the run's own offset plus the batch's.
 ///
-/// Wraps at 2^32, which is 4.3e9 primaries into a process's life and is the same wrap the key
-/// arithmetic has always had. Folded into one function because a repair pass has to use the
-/// same base as the attempt it repairs - re-transporting an event with a different key would
-/// give it a different shower, and the dose would depend on whether a batch had to be
-/// repaired.
+/// Wraps at 2^32, which is 4.3e9 primaries into a process's life: `BeamOn` ends a window there
+/// and puts what is above into the run key (`run_key_of`, P64). Folded into one function because a
+/// repair pass has to use the same base as the attempt it repairs - re-transporting an event with a
+/// different key would give it a different shower, and the dose would depend on whether a batch had
+/// to be repaired.
 inline unsigned int key_base_for(long long stream_pos, int batch_base) {
   return static_cast<unsigned int>(static_cast<unsigned long long>(stream_pos)
                                    + static_cast<unsigned long long>(batch_base));
@@ -185,8 +288,7 @@ template <typename real_t>
 __global__ void seed_from_primaries(TrackBuffer<real_t> pool,
                                     geom::Geometry<real_t> geometry,
                                     const Primary<real_t>* prim, int n, unsigned int key_base,
-                                    unsigned int seed, const int* only = nullptr,
-                                    int first = 0) {
+                                    const int* only = nullptr, int first = 0) {
   const int t = blockIdx.x * blockDim.x + threadIdx.x;
   if (t >= n) { return; }
   // `only` names the events to seed, for a repair pass that transports just the events
@@ -211,7 +313,7 @@ __global__ void seed_from_primaries(TrackBuffer<real_t> pool,
     return;
   }
 
-  seed_primary(*buf, slot, geometry, p, key_base, seed, i);
+  seed_primary(*buf, slot, geometry, p, key_base, i);
 }
 
 
@@ -464,6 +566,61 @@ std::size_t TransportEngine<real_t, StepHook>::InteractionStackBytes(std::size_t
   return std::max(want, stepping_stack_bytes());
 }
 
+/// THE KERNELS' OWN CODE IS DEVICE MEMORY, and CUDA loads each at its first use (lazy loading, the default since
+/// 11.7-12.2). What is loaded after somebody has asked for the free memory and allocated by the answer was in nobody's
+/// account: 68 MB for a kaon beam and 116 MB for an electron beam, and sixteen runs that had planned for the stack
+/// raise were refused at it (docs/RISK.md V1006). So the plans below leave kStepCodeBytes free. Loading them all
+/// first gives the exact number, but takes 0.5 s of every run, of which a short one lasts 5. cudaFuncGetAttributes
+/// loads a kernel without launching it; one that this program was linked without cannot be launched either.
+template <typename real_t, typename StepHook>
+void TransportEngine<real_t, StepHook>::CheckStepCode() {
+  std::size_t before = 0, after = 0, total = 0;
+  cudaMemGetInfo(&before, &total);
+  const auto load = [](auto* kernel) {
+    cudaFuncAttributes a;
+    if (cudaFuncGetAttributes(&a, kernel) != cudaSuccess) { cudaGetLastError(); }
+  };
+  load(run_step_gamma<real_t, StepHook>);
+  load(run_step_lepton<real_t, false, StepHook>);
+  load(run_step_lepton<real_t, true, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kProton, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kAlpha, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kMuonMinus, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kMuonPlus, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kPionPlus, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kPionMinus, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kKaonPlus, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kKaonMinus, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kAntiProton, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kDeuteron, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kTriton, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kHe3, StepHook>);
+  load(run_step_hadron<real_t, ParticleType::kGenericIon, StepHook>);
+  load(run_step_neutral<real_t, ParticleType::kNeutron, StepHook>);
+  load(run_step_neutral<real_t, ParticleType::kPiZero, StepHook>);
+  load(run_step_strange<real_t, true, StepHook>);
+  load(run_step_strange<real_t, false, StepHook>);
+  cudaMemGetInfo(&after, &total);
+  const double used = static_cast<double>(before - after) / 1048576.0, plan = kStepCodeBytes / 1048576.0;
+  std::printf("kernel code: the stepping kernels take %.0f MB of the %.0f planned for them\n", used, plan);
+  if (used > plan - 16.0) {
+    std::printf("FATAL: raise kStepCodeBytes (host/transport_run.cuh), or a long run is refused at its first "
+                "reaction (docs/RISK.md V1006).\n");
+    std::exit(3);
+  }
+}
+
+/// `G4GPU_MEMORY_MARKS=1` prints what is free at the points of a run where something is taken, and when.
+inline void memory_mark(const char* where) {
+  static const bool on = std::getenv("G4GPU_MEMORY_MARKS") != nullptr;
+  if (!on) { return; }
+  std::size_t f = 0, t = 0;
+  cudaMemGetInfo(&f, &t);
+  static const auto t0 = std::chrono::steady_clock::now();
+  std::printf("  memory: %.1f MB free %s, %.1f ms\n", static_cast<double>(f) / 1048576.0, where,
+              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+}
+
 template <typename real_t, typename StepHook>
 std::size_t TransportEngine<real_t, StepHook>::StackRaiseBytes() {
   std::size_t have = 0;
@@ -479,7 +636,9 @@ void TransportEngine<real_t, StepHook>::RaiseStackForInteractions() {
   if (stack_raised_) { return; }
   stack_raised_ = true;
   std::size_t need = 0;
+  memory_mark("at the first reaction");
   const std::size_t want = InteractionStackBytes(&need);
+  memory_mark("at the raise of the stack");
   std::size_t have = 0;
   cudaDeviceGetLimit(&have, cudaLimitStackSize);
   stack_reserved_ = std::max(want, have);
@@ -752,8 +911,17 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     // approach in `step_lepton`. On the scene's materials and elements, like the brems tables.
     cudaFree(d_lepton_lambda_);
     d_lepton_lambda_ =
-        upload_lepton_lambda<real_t>(default_sb_dir(), h_mats_.data(), n_materials_, zs);
+        upload_lepton_lambda<real_t>(default_sb_dir(), h_mats_.data(), n_materials_, zs,
+                                     static_cast<real_t>(scene.range_cut_mm));
     // ---- end P44
+    // P52 (docs/RISK.md V1041): the same for muons, hadrons and ions, in `step_hadron`.
+    cudaFree(d_hadron_lambda_);
+    d_hadron_lambda_ = upload_hadron_lambda<real_t>(h_mats_.data(), n_materials_,
+                                                    static_cast<real_t>(scene.range_cut_mm));
+    // P52 (docs/RISK.md V1053): and which element they happen on, in every run.
+    cudaFree(d_elements_);
+    d_elements_ = upload_element_selectors<real_t>(h_mats_.data(), n_materials_,
+                                                   static_cast<real_t>(scene.range_cut_mm));
 
     // hadElastic's device tables, beside the hadron range table and for the same reason: a run
     // that will carry a charged hadron needs them before the first primary is seeded. The
@@ -840,6 +1008,8 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
                            static_cast<real_t>(scene.range_cut_mm),
                            -1,         processes_};
     scene_.lepton_lambda = d_lepton_lambda_;  // P44: null is the pre-P44 arithmetic
+    scene_.hadron_lambda = d_hadron_lambda_;  // P52
+    scene_.elements = d_elements_;            // P52
 
     // ---- how big a batch, and who decided.
     //
@@ -847,80 +1017,19 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     // track_arena_half_bytes() in core/track_buffer.cuh turns that into bytes by dry-running
     // the same allocator the carve then walks. One function, so the number that picks the
     // batch and the number that is consumed cannot disagree.
-    // ---- P36: the flat Binary cascade's pool (docs/RISK.md V308, V311), BEFORE the batch, so
-    // the track buffers are sized from what it leaves. `G4GPU_CASCADE_FLAT_LANES=n` sets its
-    // width; `G4GPU_CASCADE_FLAT_K` the straggler bound. A hook project's engine keeps the
-    // thread path (its interaction units are its own), and so does a run that asks for it.
+    // ---- P36, P40, P64: NO FLAT POOL YET. They take 1.4 GB from the tracks, and which beam will be fired is not known
+    // here: `BeamOn` builds them for a beam that gains by them (docs/RISK.md V1126). Pools of an earlier Upload go, so
+    // that this one sizes its batch from the same memory as the first.
     if constexpr (std::is_same<StepHook, StepTap<double>>::value &&
                   std::is_same<real_t, double>::value) {
-      // ---- P40 (docs/RISK.md V316): the flat pools only for a run in the FINAL hadronic stage.
-      // The 2M-photon gate - and every gate - runs in `kStage1`, where no gate's digits see a
-      // Binary cascade or a light-ion reaction (V309), and paid 0.79 GB of track buffers for
-      // pools it never drained (V311: 9.72M -> 8.04M live slots, 431 -> 465 ms on integ/p36's
-      // P36 alone). A kBinary or kLightIon entry of a stage-1 run runs on the thread path, the
-      // exact transcription, so this moves no stage-1 digit and only the photon beam's clock.
-      // `G4GPU_CASCADE_FLAT_STAGE1=1` builds them in stage 1 as well, for the comparison.
-      const bool p40_flat_stage = [&] {
-        had::HadronicStage st = had_stage_;
-        if (const char* env = std::getenv("G4GPU_HADRONIC_STAGE")) {
-          if (env[0] == 'f') { st = had::HadronicStage::kFinal; }
-          else if (env[0] == 's') { st = had::HadronicStage::kStage1; }
-        }
-        const char* s1 = std::getenv("G4GPU_CASCADE_FLAT_STAGE1");
-        return st == had::HadronicStage::kFinal || (s1 != nullptr && s1[0] == '1');
-      }();
-      // ---- end P40
-      if (flat_requested_() && p40_flat_stage && !flat_pool_().ok()) {
-        int lanes = kFlatDefaultLanes;
-        int k = kFlatDefaultK;
-        if (const char* v = std::getenv("G4GPU_CASCADE_FLAT_LANES")) { lanes = std::atoi(v); }
-        if (const char* v = std::getenv("G4GPU_CASCADE_FLAT_K")) { k = std::atoi(v); }
-        if (lanes > 0) {
-          const std::size_t want = flat_binary_lane_bytes() * static_cast<std::size_t>(lanes);
-          size_t ff = 0, ft = 0;
-          cudaMemGetInfo(&ff, &ft);
-          host::PagingRequest r;
-          r.what = "the flat Binary cascade's pool";
-          r.asked = want;
-          r.free_bytes = ff;
-          r.total_bytes = ft;
-          r.card = host::select_device().prop.name;
-          host::refuse_if_paging(r);
-          flat_pool_() = flat_binary_pool_build(lanes, k, kFlatStragCap);
-          {
-            int il = kFlatIonDefaultLanes;
-            int ik = kFlatIonDefaultK;
-            if (const char* v = std::getenv("G4GPU_CASCADE_FLAT_ION_LANES")) { il = std::atoi(v); }
-            if (const char* v = std::getenv("G4GPU_CASCADE_FLAT_ION_K")) { ik = std::atoi(v); }
-            if (il > 0) {
-              size_t f2 = 0, t2 = 0;
-              cudaMemGetInfo(&f2, &t2);
-              host::PagingRequest r2;
-              r2.what = "the flat light-ion reaction's pool";
-              r2.asked = flat_ion_lane_bytes() * static_cast<std::size_t>(il);
-              r2.free_bytes = f2;
-              r2.total_bytes = t2;
-              r2.card = host::select_device().prop.name;
-              host::refuse_if_paging(r2);
-              flat_ion_pool_() = flat_ion_pool_build(il, ik, kFlatStragCap);
-              if (flat_ion_pool_().ok()) {
-                std::printf("flat light-ion reaction: %d lanes of %zu B, %.1f MB, K = %d "
-                            "(docs/RISK.md V310)\n",
-                            il, flat_ion_lane_bytes(), double(flat_ion_pool_().bytes) / 1048576.0,
-                            ik);
-              }
-            }
-          }
-          if (flat_pool_().ok()) {
-            std::printf("flat Binary cascade: %d lanes of %zu B (a record %zu B), %.1f MB, K = %d "
-                        "time steps (docs/RISK.md V308)\n",
-                        lanes, flat_binary_lane_bytes(), flat_pool_().record_bytes,
-                        double(flat_pool_().bytes) / 1048576.0, k);
-          }
-        }
-      }
+      if (flat_pool_().ok()) { flat_binary_pool_free(flat_pool_()); }
+      if (flat_ion_pool_().ok()) { flat_ion_pool_free(flat_ion_pool_()); }
+      p41_drain_lanes_free_();
     }
     long long seat_pool = 0;  // P49: places for tracks when the seat scheduler runs, else 0
+    memory_mark("before the track buffers");
+    window_kept_ = 0;
+    int first_slots = 128;  // the interaction pool as first built; fewer where the card is short of memory
     {
       size_t free_b = 0, total_b = 0;
       const cudaError_t mem_err = cudaMemGetInfo(&free_b, &total_b);
@@ -928,11 +1037,11 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
       // P49: THE SEAT TABLE NEEDS NO SIZE FROM THE BATCH, and the interaction kernels' stack comes first: sized
       // the other way round, the raise was short by 2 to 30 MB of 1.9 GB in sixteen runs of P59's sweep and
       // the run ended there. A run that never meets a hadron leaves that memory unused, which costs it nothing:
-      // it keeps to its working set (seat_rules.hh).
+      // it keeps to its working set (seat_rules.hh). The kernels' code is loaded into the same place (V1006).
       if (seats_selected()) {
-        const std::size_t stack = StackRaiseBytes();
+        const std::size_t stack = StackRaiseBytes() + kStepCodeBytes;
         if (mem_err != cudaSuccess || free_b <= stack) {
-          std::printf("\nFATAL: %.2f GB of the card is free, and the interaction kernels' stack alone takes %.2f GB.\n",
+          std::printf("\nFATAL: %.2f GB of the card is free, and the interaction kernels' stack and the kernels' code alone take %.2f GB.\n",
                       double(free_b) / 1073741824.0, double(stack) / 1073741824.0);
           seats::leave(2);
         }
@@ -945,7 +1054,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
         seat_pool = lo;
         if (batch_ <= 0) { batch_ = 1048576; }
         std::printf("seats: %.2f GB of tracks, %.0f%% of %.2f GB free less %.2f GB for the interaction kernels' "
-                    "stack; windows of %d events or more\n", double(track_arena_half_bytes<real_t>(lo) * 2) / 1073741824.0,
+                    "stack and the kernels' code; windows of %d events or more\n", double(track_arena_half_bytes<real_t>(lo) * 2) / 1073741824.0,
                     mem_fraction_ * 100.0, double(free_b) / 1073741824.0, double(stack) / 1073741824.0, batch_);
       } else if (batch_ <= 0) {
         if (mem_err != cudaSuccess || free_b == 0) {
@@ -957,19 +1066,76 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
           // P36 (docs/RISK.md V308): the flat pool's bytes come out of the track buffers' share,
           // so the interaction slots below are sized from the same free memory as before.
           const size_t flat_b = flat_pool_().bytes + flat_ion_pool_().bytes;
-          const double share = static_cast<double>(free_b + flat_b) * mem_fraction_;
+          // The stepping kernels' code comes out of it too, so that the slots and the event window keep their room:
+          // without a window a run of more than a batch has no refill, and 3,000,000 photons took 9% longer.
+          const double share =
+              static_cast<double>(free_b + flat_b) * mem_fraction_ - static_cast<double>(kStepCodeBytes);
           const size_t budget =
               (share > static_cast<double>(flat_b)) ? static_cast<size_t>(share) - flat_b : 0;
-          long long lo = 1024, hi = 4194304;
-          while (lo < hi) {
-            const long long mid = lo + (hi - lo + 1) / 2;
-            if (track_arena_half_bytes<real_t>(static_cast<long long>(mid * live_per_event_)) * 2 <= budget) {
-              lo = mid;
+          const auto largest = [&](const auto& fits) {
+            long long lo = 1024, hi = 4194304;
+            while (lo < hi) {
+              const long long mid = lo + (hi - lo + 1) / 2;
+              if (fits(mid)) { lo = mid; } else { hi = mid - 1; }
+            }
+            return lo;
+          };
+          const auto tracks_b = [&](long long b) {
+            return track_arena_half_bytes<real_t>(static_cast<long long>(b * live_per_event_)) * 2;
+          };
+          batch_ = static_cast<int>(largest([&](long long b) { return tracks_b(b) <= budget; }));
+          // AND NOT WHAT THE FIRST NUCLEAR REACTION NEEDS (P64, docs/RISK.md V1127). It raises the device stack for every
+          // thread the card can hold, and where the tracks had taken that memory the run was refused there: a share of what is
+          // free knows neither the card's processors nor its other users. A card with room keeps its batch.
+          //
+          // What does not grow with the batch: the raise, the kernels' code, the pending queue, the interaction slots (2.29 MB
+          // with FTFP's workspace, measured; the pool comes later and its type is opaque here, V233), and 192 MB for
+          // Upload's small buffers, 0.10 GB on the Titan V from 0.4 to 2.4 million events, and what the driver rounds up.
+          // A scored voxel grid is a sum over the run and is allocated last.
+          std::size_t grid = 0;
+          for (const auto& v : scene.volumes) {
+            if (v.score_per_voxel) { grid = sizeof(double) * scene.pool.voxel_cells.size(); }
+          }
+          constexpr int kFewSlots = 32;
+          const auto beside_the_batch = [&](int slots) {
+            return StackRaiseBytes() + kStepCodeBytes + (std::size_t(192) << 20)
+                   + sizeof(had::PendingInteraction<real_t>) * static_cast<std::size_t>(kPendingCap + 2048)
+                   + static_cast<std::size_t>(slots) * 2350000u + grid;
+          };
+          // What does, without the tracks: the dispatch lists, the secondaries' buffer, two queues, scores, carried energy,
+          // the drop list and the primaries.
+          const auto beside_the_tracks = [&](long long b) {
+            const std::size_t live = static_cast<std::size_t>(b * live_per_event_);
+            const std::size_t waiting = live / max_secondaries_per_step(kSpeciesProton)
+                                        + live / (10 * max_secondaries_per_step(kSpeciesGamma));
+            return live * 4 * sizeof(int) + waiting * (sizeof(had::PendingInteraction<real_t>) + sizeof(int))
+                   + static_cast<std::size_t>(b) * (sizeof(double) * (n_scorers_ + 1) + sizeof(Primary<real_t>) + 1);
+          };
+          std::size_t need = beside_the_batch(128);
+          const auto fits = [&](long long b) { return tracks_b(b) + beside_the_tracks(b) + need <= free_b; };
+          if (!fits(batch_)) {
+            const int by_share = batch_;
+            if (interaction_slots_request_ <= 0 && need + (std::size_t(512) << 20) > free_b) {
+              first_slots = kFewSlots;  // 0.2 GB for the tracks, and reactions wait for a slot more often
+              need = beside_the_batch(first_slots);
+            }
+            if (fits(1024)) {
+              batch_ = static_cast<int>(largest(fits));
+              std::printf("batch: %d events and not %d, because a nuclear reaction needs %.2f GB beside the tracks, "
+                          "%.2f GB of it device stack (docs/RISK.md V1127)\n",
+                          batch_, by_share, double(need) / 1073741824.0, double(StackRaiseBytes()) / 1073741824.0);
             } else {
-              hi = mid - 1;
+              first_slots = 128;
+              std::printf("batch: THIS CARD HAS NO ROOM FOR A NUCLEAR REACTION: %.2f GB are free and it needs %.2f GB, "
+                          "%.2f GB of it device stack for all %d processors. A beam that makes none runs; one that "
+                          "makes one is refused there. More free memory on this card, or another card, is the only "
+                          "help: a smaller batch is not (docs/RISK.md V1127)\n",
+                          double(free_b) / 1073741824.0,
+                          double(beside_the_batch(kFewSlots) + tracks_b(1024) + beside_the_tracks(1024))
+                              / 1073741824.0,
+                          double(StackRaiseBytes()) / 1073741824.0, host::select_device().prop.multiProcessorCount);
             }
           }
-          batch_ = static_cast<int>(lo);
           std::printf("batch: %d events (auto) - %.2f GB of track buffers, %.0f%% of %.2f GB "
                       "free\n",
                       batch_,
@@ -1091,7 +1257,9 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
       G4GPU_CUDA_CHECK(cudaMalloc(&d_dropped_, sizeof(int) * dropped_capacity_));
       G4GPU_CUDA_CHECK(cudaMalloc(&d_dropped_count_, sizeof(int)));
       G4GPU_CUDA_CHECK(cudaMemset(d_dropped_count_, 0, sizeof(int)));
+      G4GPU_CUDA_CHECK(cudaMalloc(&d_nonfinite_, sizeof(NonFiniteTrack)));
       for (int i = 0; i < 2; ++i) {
+        tracks_[i].view.nonfinite = d_nonfinite_;
         tracks_[i].view.dropped_event = d_dropped_;
         tracks_[i].view.dropped_count = d_dropped_count_;
         tracks_[i].view.dropped_capacity = dropped_capacity_;
@@ -1115,6 +1283,8 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
                                 sizeof(int) * static_cast<int>(ParticleType::kNumTypes)));
     G4GPU_CUDA_CHECK(cudaMalloc(&d_refused_e_,
                                 sizeof(double) * static_cast<int>(ParticleType::kNumTypes)));
+    missing_radiative_ = host::make_missing_radiative<real_t>(h_mats_.data(), n_materials_);
+    G4GPU_CUDA_CHECK(cudaMalloc(&d_missing_radiative_, sizeof(MissingRadiative)));
     {
       const int nr = static_cast<int>(had::HadronicRefusal::kNumHadronicRefusals);
       G4GPU_CUDA_CHECK(cudaMalloc(&d_had_refused_n_, sizeof(int) * nr));
@@ -1217,7 +1387,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     // share what remains. The run prints how deep the queue actually got, so
     // `SetInteractionSlots` can be raised against a measurement rather than a hope - and a
     // shortage costs launches, not interactions.
-    n_interaction_slots_ = (interaction_slots_request_ > 0) ? interaction_slots_request_ : 128;
+    n_interaction_slots_ = (interaction_slots_request_ > 0) ? interaction_slots_request_ : first_slots;
     // P32: `G4GPU_INTERACTION_SLOTS=n` overrides it for any program, for the reason
     // `G4GPU_LIVE_PER_EVENT` exists - examples/B1 has no UI command that reaches the setter, and
     // the question "is the drain bound by its width" cannot be asked of a program that cannot
@@ -1348,7 +1518,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
         constexpr int kMaxAutoSlots = 2048;
         size_t pf = 0, pt = 0;
         cudaMemGetInfo(&pf, &pt);
-        const std::size_t reserve = raise + kMargin;
+        const std::size_t reserve = raise + kMargin + kStepCodeBytes;
         const long long extra =
             (pf > reserve && per_slot > 0) ? static_cast<long long>((pf - reserve) / per_slot) : 0;
         const int target = static_cast<int>(
@@ -1365,10 +1535,10 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
           }
         }
         std::printf("interaction slots: %d, sized to the card - %.2f GB free before the pool, "
-                    "%.2f GB kept for the stack raise (%zu B a thread x %zu threads) and %.2f GB "
-                    "of margin (docs/RISK.md V285)\n",
+                    "%.2f GB kept for the stack raise (%zu B a thread x %zu threads), %.2f GB for the kernels' "
+                    "code and %.2f GB of margin (docs/RISK.md V285, V1006)\n",
                     n_interaction_slots_, double(pf) / 1073741824.0, double(raise) / 1073741824.0,
-                    want, threads, double(kMargin) / 1073741824.0);
+                    want, threads, double(kStepCodeBytes) / 1073741824.0, double(kMargin) / 1073741824.0);
       }
       interaction_bytes_ += interaction_pool_.bytes;
 
@@ -1483,6 +1653,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     // The upload ends when the card has done it. With the seats' table 150 ms of it were left over and passed for
     // the start of the first run, whose clock then compared two different things with the two-copy loop.
     G4GPU_CUDA_CHECK(cudaStreamSynchronize(0));
+    if (std::getenv("G4GPU_CHECK_KERNEL_CODE") != nullptr) { CheckStepCode(); }
   }
 
 
@@ -1714,6 +1885,7 @@ template <typename real_t, typename StepHook>
 void TransportEngine<real_t, StepHook>::WireLaunch(had::HadronicWiring<real_t>& had_wiring,
                                                    EmitterBooks& books, double* carried) {
     books = EmitterBooks{carried, d_carried_n_, d_refused_, d_refused_e_};
+    books.missing_radiative = d_missing_radiative_;
     // P23a's study knob: `G4GPU_STRANGE_TRACKS=0` refuses the sixteen strange species at
     // emission as the port did before they had kernels - see `EmitterBooks::refuse_strange`.
     if (const char* env = std::getenv("G4GPU_STRANGE_TRACKS")) {
@@ -1834,7 +2006,7 @@ void TransportEngine<real_t, StepHook>::WireLaunch(had::HadronicWiring<real_t>& 
 /// The engine's tables, books and arena, for a seat table to work with (host/seat_table.cuh).
 template <typename real_t, typename StepHook>
 void TransportEngine<real_t, StepHook>::LendSeats(SeatEngine<real_t, StepHook>* e, double* score,
-                                                  double* carried, int stride, unsigned int seed) {
+                                                  double* carried, int stride) {
   e->scene = scene_;
   e->hook = hook_;
   WireLaunch(e->wiring, e->books, carried);
@@ -1852,7 +2024,6 @@ void TransportEngine<real_t, StepHook>::LendSeats(SeatEngine<real_t, StepHook>* 
   e->arena = d_track_arena_;
   e->arena_bytes = 2 * arena_half_;
   e->threads = threads_;
-  e->seed = seed;
 }
 
 /// The table for somebody else's events: a host program submits tracks and serves reactions through
@@ -1875,14 +2046,17 @@ std::shared_ptr<seats::Service> TransportEngine<real_t, StepHook>::Serve(const s
   if (d_carried_away_ != nullptr) {
     G4GPU_CUDA_CHECK(cudaMemset(d_carried_away_, 0, sizeof(double) * batch_));
   }
-  LendSeats(&e, d_score_, d_carried_away_, config.open_events, static_cast<unsigned int>(config.seed));
+  LendSeats(&e, d_score_, d_carried_away_, config.open_events);
+  // An event's numbers begin again in the next run, so the run's number goes where a window's position above 32 bits does.
+  e.scene.run_key = run_key_of(config.seed, std::uint64_t{config.run} << 32);
+  G4GPU_CUDA_CHECK(arm_stop_word());  // before the first kernel (core/stop.cuh)
   if (config.sum_non_ionizing) { e.books.non_ionizing_rows = n_scorers_; }
   return serve_seats(e, config);
 }
 
 template <typename real_t, typename StepHook>
 RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<real_t>& feed,
-                                         unsigned int seed,
+                                         unsigned long long seed,
                                          std::vector<double>& score_sum,
                                          std::vector<double>& score_sum_sq,
                                          vis::TrajectoryBuffer traj, EventSink* sink,
@@ -1896,6 +2070,10 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
     RunStats st;
     RunClock run_clock;
     run_clock.caught_up("the upload");
+    const RunPosition run_pos{seed, stream_pos};  // P64: what a non-finite number is named with
+    if (d_nonfinite_ != nullptr) {
+      G4GPU_CUDA_CHECK(cudaMemset(d_nonfinite_, 0, sizeof(NonFiniteTrack)));
+    }
     if (d_status_warn_ != nullptr) {
       G4GPU_CUDA_CHECK(cudaMemset(d_status_warn_, 0, sizeof(int)));
     }
@@ -1909,6 +2087,10 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       G4GPU_CUDA_CHECK(cudaMemset(d_carried_n_, 0, kTypeBytes));
     }
     if (d_refused_ != nullptr) { G4GPU_CUDA_CHECK(cudaMemset(d_refused_, 0, kTypeBytes)); }
+    if (d_missing_radiative_ != nullptr) {
+      G4GPU_CUDA_CHECK(cudaMemcpy(d_missing_radiative_, &missing_radiative_, sizeof(MissingRadiative),
+                                  cudaMemcpyHostToDevice));
+    }
     if (d_refused_e_ != nullptr) {
       G4GPU_CUDA_CHECK(cudaMemset(d_refused_e_, 0,
                                   sizeof(double) * static_cast<size_t>(ParticleType::kNumTypes)));
@@ -2017,6 +2199,123 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
     }
     };
 
+    // ---- P64: THE FLAT POOLS, NOW THAT THE BEAM IS KNOWN (docs/RISK.md V1126). One primary that gains by them is enough,
+    // so a mixed beam and one read from a file have them. The track arena is given back, the pools are built, and the arena is
+    // made again in what is left: the memory that was free stays free, because the interaction kernels' stack and the
+    // score window still come out of it. The batch shrinks with the arena; what else was sized by it is only wider than
+    // needed. A tenth of the interaction slots comes on top, for some 2% of the tracks: Upload gave a run with pools as many,
+    // and without them Fe56 at 1 GeV per nucleon took 1.3% longer. The pools stay until the next Upload. A card with no
+    // room for them keeps the thread path.
+    if constexpr (std::is_same<StepHook, StepTap<double>>::value &&
+                  std::is_same<real_t, double>::value) {
+      if (flat_requested_() && flat_stage_(had_stage_) && !flat_pool_().ok()) {
+        const char* always = std::getenv("G4GPU_CASCADE_FLAT");
+        int who = (always != nullptr && always[0] == '1') ? 0 : -1;
+        // The run's primaries come a window at a time (PrimaryFeed), so its first batch decides. A beam that changes to
+        // hadrons later has no pools: slower, the same physics.
+        run_clock.at(RunClock::kSetUp);
+        int n_seen = 0;
+        const Primary<real_t>* primaries = feed.Take(0, std::min(n_events, batch_), &n_seen);
+        run_clock.at(RunClock::kPrimaries);
+        for (int i = 0; i < n_seen && who < 0; ++i) {
+          if (primary_wants_flat_pools_(primaries[i].particle, primaries[i].ekin)) { who = i; }
+        }
+        static int said = 0;  // one line, and again only when the choice changes
+        if (n_seen <= 0) {
+          // Nothing to run; the loop below finds that out.
+        } else if (who < 0) {
+          if (said != 1) {
+            std::printf("flat cascade pools: not built, this beam makes too few nuclear reactions to gain by them (%s)\n",
+                        particle_name(primaries[0].particle));
+          }
+          said = 1;
+        } else {
+          size_t before = 0, total = 0;
+          cudaMemGetInfo(&before, &total);
+          const std::size_t arena = arena_half_ * 2;
+          const std::size_t reserve =
+              StackRaiseBytes() + sizeof(had::PendingInteraction<real_t>) * static_cast<std::size_t>(kPendingCap)
+              + (std::size_t(768) << 20);  // the score window's 256 MB and Upload's own margin of 512
+          for (int i = 0; i < 2; ++i) { tracks_[i].free_all(); }
+          cudaFree(d_track_arena_);
+          d_track_arena_ = nullptr;
+          const std::size_t spoken = std::min(before, reserve) + arena / 4;  // a quarter of the tracks at the least
+          flat_pools_build_(before + arena > spoken ? before + arena - spoken : 0);
+          const std::size_t flat_b = flat_pool_().bytes + flat_ion_pool_().bytes;
+          const std::size_t have = before + arena;
+          const int full = batch_;
+          const bool slots_by_caller =
+              interaction_slots_request_ > 0 || std::getenv("G4GPU_INTERACTION_SLOTS") != nullptr;
+          int slots = n_interaction_slots_;
+          if (!slots_by_caller && interaction_pool_.ok) { slots = std::min(slots + slots / 10, 2048); }
+          const std::size_t slots_b =
+              static_cast<std::size_t>(std::max(slots - n_interaction_slots_, 0)) * interaction_pool_.slot_bytes;
+          // Their code is loaded at the first cascade, when the stack has been raised (V1006).
+          const std::size_t kept = flat_b + slots_b + std::min(before, reserve) + kFlatCodeBytes;
+          const std::size_t budget = std::min(arena, have > kept ? have - kept : 0);
+          const bool seats = seats_selected();  // P49: the seats' table takes the arena as it is, whatever the batch
+          if (flat_pool_().ok() && budget >= arena / 4) {
+            if (seats) {
+              long long a = 1024, b = pool_;
+              while (a < b) {
+                const long long mid = a + (b - a + 1) / 2;
+                if (track_arena_half_bytes<real_t>(mid) * 2 <= budget) { a = mid; } else { b = mid - 1; }
+              }
+              pool_ = a;
+            }
+            int lo = seats ? batch_ : 1, hi = batch_;
+            while (lo < hi) {
+              const int mid = lo + (hi - lo + 1) / 2;
+              if (track_arena_half_bytes<real_t>(static_cast<long long>(mid * live_per_event_)) * 2 <= budget) {
+                lo = mid;
+              } else {
+                hi = mid - 1;
+              }
+            }
+            batch_ = lo;
+            if (slots > n_interaction_slots_) {
+              interaction_bytes_ -= interaction_pool_.bytes;
+              had::free_interaction_pool<real_t>(interaction_pool_);
+              n_interaction_slots_ = slots;
+              interaction_pool_ = had::build_interaction_pool<real_t>(n_interaction_slots_, level_storage_.view(),
+                                                                      /*verbose=*/false);
+              if (!interaction_pool_.ok) {
+                std::printf("\nFATAL: the interaction pool (%d slots) could not be built; see "
+                            "host/interaction_pool_build.cuh.\n", n_interaction_slots_);
+                std::exit(1);
+              }
+              interaction_bytes_ += interaction_pool_.bytes;
+            }
+            std::printf("flat cascade pools: built for this beam (%s of %g MeV); batch %d events instead of %d, %.2f GB of "
+                        "track buffers, %d interaction slots\n",
+                        particle_name(primaries[who].particle), static_cast<double>(primaries[who].ekin), batch_, full,
+                        double(budget) / 1073741824.0, n_interaction_slots_);
+          } else {
+            if (flat_pool_().ok()) { flat_binary_pool_free(flat_pool_()); }
+            if (flat_ion_pool_().ok()) { flat_ion_pool_free(flat_ion_pool_()); }
+            if (said != 3) {
+              std::printf("flat cascade pools: no room beside the tracks on this card; nuclear reactions run one a thread, "
+                          "which is slower and the same physics\n");
+            }
+          }
+          said = flat_pool_().ok() ? 2 : 3;
+          if (!seats) { pool_ = static_cast<long long>(batch_ * live_per_event_); }
+          arena_half_ = track_arena_half_bytes<real_t>(pool_);
+          G4GPU_CUDA_CHECK(cudaMalloc(&d_track_arena_, arena_half_ * 2));
+          for (int i = 0; i < 2; ++i) {
+            TrackSlab slab;
+            slab.base = d_track_arena_ + arena_half_ * i;
+            slab.capacity = arena_half_;
+            tracks_[i].alloc(static_cast<int>(pool_), &slab);
+            tracks_[i].view.nonfinite = d_nonfinite_;
+            tracks_[i].view.dropped_event = d_dropped_;
+            tracks_[i].view.dropped_count = d_dropped_count_;
+            tracks_[i].view.dropped_capacity = dropped_capacity_;
+          }
+        }
+      }
+    }
+
     // The primaries, uploaded a batch at a time. Sized once for the batch rather than for the
     // run: a ten-million-event run would otherwise want half a gigabyte resident for
     // something the device reads once.
@@ -2076,6 +2375,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       const std::size_t per_event = sizeof(double) * static_cast<std::size_t>(n_scorers_)
                                     + ((d_carried_away_ != nullptr) ? sizeof(double) : 0)
                                     + sizeof(Primary<real_t>);
+      memory_mark("before the event window");
       size_t wf = 0, wt = 0;
       cudaMemGetInfo(&wf, &wt);
       std::size_t budget = std::min<std::size_t>(std::size_t(256) << 20, wf / 8);
@@ -2084,10 +2384,15 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       // short of 1.875 GB beside a window of 256 MB. The pending queue below comes out of the same memory. A
       // narrower window only refills more often; where the stack would not fit without a window either, nothing
       // changes.
+      // The kernels' code comes out of it as well. A later run finds some of that loaded and the stack raised, and
+      // cannot tell how much; it may have the window an earlier one had, where an eighth of what the raise has left gave it
+      // none and with that no refill.
       const std::size_t later = StackRaiseBytes()
                                 + sizeof(had::PendingInteraction<real_t>) * static_cast<std::size_t>(kPendingCap)
-                                + (std::size_t(16) << 20);
+                                + (std::size_t(16) << 20) + kStepCodeBytes
+                                + (flat_pool_().ok() ? kFlatCodeBytes : 0);
       if (wf > later) { budget = std::min(budget, wf - later); }
+      if (window_kept_ + (std::size_t(16) << 20) <= wf) { budget = std::max(budget, window_kept_); }
       const long long fit = static_cast<long long>(budget / per_event);
       const long long want = std::min<long long>(n_events, std::max<long long>(fit, batch_));
       if (want > batch_) {
@@ -2099,8 +2404,10 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
         }
         G4GPU_CUDA_CHECK(cudaMalloc(&d_win_prim, sizeof(Primary<real_t>) * win_cap));
         win_owned = true;
+        window_kept_ = std::max(window_kept_, per_event * static_cast<std::size_t>(win_cap));
       }
     }
+    memory_mark("with the event window");
     // The score array's stride - its column count - is the window's, and every kernel indexes
     // `score[slot * stride + event]` with it (the kernels' `batch` argument has only ever been
     // that stride).
@@ -2460,7 +2767,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       const bool hadrons = seat_env("G4GPU_SEATS_HADRONS", 0) != 0;
       seats_take_all = hadrons;
       SeatEngine<real_t, StepHook> e;
-      LendSeats(&e, d_win_score, d_win_carried, stride, seed);
+      LendSeats(&e, d_win_score, d_win_carried, stride);
       e.traj = traj;
       if (hadrons && d_queue_ != nullptr && interaction_pool_.ok) {
         e.hadronic = [&](const had::PendingInteraction<real_t>* items, int n, TrackBuffer<real_t> out,
@@ -2480,9 +2787,20 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       // `n_first` how many of them are seeded at its first iteration. Without a window wider
       // than the batch (one batch, refill off, or no memory for one) the two are equal and this
       // is the batch loop it was, a retry's halving included.
+      //
+      // P64 (V1122): the seed goes into the generators' own key, with the part of the position
+      // that the primary's 32-bit track key cannot hold; so a window ends where that part changes.
+      const unsigned long long at =
+          static_cast<unsigned long long>(stream_pos) + static_cast<unsigned long long>(base);
+      const unsigned long long to_wrap = 0x100000000ull - (at & 0xffffffffull);
+      const int most = static_cast<int>(
+          std::min<unsigned long long>(to_wrap, (win_cap > batch_) ? win_cap : try_batch));
       int n_batch = 0;
-      const Primary<real_t>* primaries = feed.Take(base, (win_cap > batch_) ? win_cap : try_batch, &n_batch);
+      const Primary<real_t>* primaries = feed.Take(base, most, &n_batch);
       if (n_batch <= 0) { break; }
+      G4GPU_CUDA_CHECK(arm_stop_word());  // before the run's first kernel (core/stop.cuh)
+      scene_.run_key = run_key_of(seed, at);
+      scene_.event_base = static_cast<uint32_t>(at);  // V1123
       check(primaries, base, n_batch);
       if (seat_run && !seats_take_all) {
         for (int i = 0; i < n_batch; ++i) {
@@ -2515,8 +2833,14 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
                                   sizeof(Primary<real_t>) * n_batch, cudaMemcpyHostToDevice));
       run_clock.at(RunClock::kWindow);
       if (seat_run) {
+        if (base == 0 && test_nonfinite_at("track") >= 0) {  // a test's: the first primary
+          const real_t bad = std::nan("");
+          G4GPU_CUDA_CHECK(cudaMemcpy(&d_win_prim->ekin, &bad, sizeof bad, cudaMemcpyHostToDevice));
+        }
         const auto began = seat_run->ledger().steps;
-        if (!seat_run->window(d_win_prim, n_batch, key_base_for(stream_pos, base))) {
+        if (!seat_run->window(d_win_prim, n_batch, key_base_for(stream_pos, base), scene_.run_key,
+                               scene_.event_base)) {
+          check_tracks(seat_run->nonfinite(), run_pos, base);
           std::printf("\nFATAL: the seat scheduler stopped: %s\n", seat_run->why().c_str());
           seats::leave(3);
         }
@@ -2536,9 +2860,13 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
         seats::leave(3);
       }
       seed_from_primaries<real_t><<<(n_first + threads_ - 1) / threads_, threads_>>>(
-          tracks_[cur].view, geom_, d_win_prim, n_first, key_base_for(stream_pos, base),
-          seed);
+          tracks_[cur].view, geom_, d_win_prim, n_first, key_base_for(stream_pos, base));
       G4GPU_CUDA_CHECK(cudaGetLastError());
+      if (base == 0 && test_nonfinite_at("track") >= 0) {  // a test's: the pool's first track
+        const real_t bad = std::nan("");
+        G4GPU_CUDA_CHECK(cudaMemcpy(tracks_[cur].view.ekin, &bad, sizeof bad,
+                                    cudaMemcpyHostToDevice));
+      }
       int next = n_first;    // the window's next unseeded event
       int last_seed = 0;     // the iteration the youngest track's event was seeded in
 
@@ -2575,8 +2903,8 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
         if (next < n_batch && n_live < try_batch) {
           const int k = std::min(n_batch - next, try_batch - n_live);
           seed_from_primaries<real_t><<<(k + threads_ - 1) / threads_, threads_>>>(
-              tracks_[cur].view, geom_, d_win_prim, k, key_base_for(stream_pos, base), seed,
-              nullptr, next);
+              tracks_[cur].view, geom_, d_win_prim, k, key_base_for(stream_pos, base), nullptr,
+              next);
           G4GPU_CUDA_CHECK(cudaGetLastError());
           prof.launch();
           next += k;
@@ -2746,7 +3074,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
           tracks_[cur].reset();
           seed_from_primaries<real_t><<<(n_repair + threads_ - 1) / threads_, threads_>>>(
               tracks_[cur].view, geom_, d_win_prim, n_repair,
-              key_base_for(stream_pos, base), seed, d_dropped_);
+              key_base_for(stream_pos, base), d_dropped_);
           last_seed = iteration;  // the repaired events start their tracks afresh
           G4GPU_CUDA_CHECK(cudaGetLastError());
           continue;  // drain again, this time carrying only the repaired events
@@ -3218,16 +3546,33 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       }  // the two-copy loop's window
       run_clock.at(RunClock::kLoop);
 
+      // P64 (docs/RISK.md V1121): is every number of this window one? Asked before any of them is
+      // added to a sum or shown to a user action. The tracks first: a NaN score is their NaN,
+      // and they know the particle and the step. host/nonfinite.cuh says what is looked at where.
+      if (d_nonfinite_ != nullptr) {
+        NonFiniteTrack bad;
+        G4GPU_CUDA_CHECK(cudaMemcpy(&bad, d_nonfinite_, sizeof bad, cudaMemcpyDeviceToHost));
+        check_tracks(bad, run_pos, base);
+      }
+      if (const long long e = test_nonfinite_at("score") - base; e >= 0 && e < n_batch) {
+        const double bad = std::nan("");
+        G4GPU_CUDA_CHECK(cudaMemcpy(d_win_score + static_cast<size_t>(n_scorers_ - 1) * stride + e,
+                                    &bad, sizeof bad, cudaMemcpyHostToDevice));
+      }
       G4GPU_CUDA_CHECK(cudaMemcpy(h_score.data(), d_win_score,
                                   sizeof(double) * n_scorers_ * stride,
                                   cudaMemcpyDeviceToHost));
-      // P49: every event's scores as doubles, to compare two schedulers event by event and not by a sum.
+      for (int sc = 0; sc < n_scorers_; ++sc) {
+        check_events(("the energy deposit of scorer " + std::to_string(sc)).c_str(),
+                     h_score.data() + static_cast<size_t>(sc) * stride, n_batch, run_pos, base);
+      }
+      // P49: every event's scores as doubles, to compare two runs event by event and not by a sum.
       if (const char* dump = std::getenv("G4GPU_EVENT_SCORES"); dump != nullptr && dump[0] != '\0') {
-        if (std::FILE* f = std::fopen(dump, base == 0 ? "wb" : "ab")) {
+        if (std::FILE* out = std::fopen(dump, base == 0 ? "wb" : "ab")) {
           for (int sc = 0; sc < n_scorers_; ++sc) {
-            std::fwrite(h_score.data() + static_cast<size_t>(sc) * stride, sizeof(double), n_batch, f);
+            std::fwrite(h_score.data() + static_cast<size_t>(sc) * stride, sizeof(double), n_batch, out);
           }
-          std::fclose(f);
+          std::fclose(out);
         }
       }
       // The carried-away ledger, brought back with the scores. Only its sum is kept: an entry an event grew with
@@ -3236,6 +3581,10 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
         std::vector<double> h_nu(static_cast<size_t>(n_batch));
         G4GPU_CUDA_CHECK(cudaMemcpy(h_nu.data(), d_win_carried, sizeof(double) * n_batch,
                                     cudaMemcpyDeviceToHost));
+        if (const long long e = test_nonfinite_at("carried") - base; e >= 0 && e < n_batch) {
+          h_nu[static_cast<size_t>(e)] = std::nan("");
+        }
+        check_events("the energy carried away by neutrinos", h_nu.data(), n_batch, run_pos, base);
         for (int e = 0; e < n_batch; ++e) {
           st.carried_away_total += h_nu[e];
         }
@@ -3269,6 +3618,11 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       h_voxel_score_.resize(static_cast<std::size_t>(n_voxel_cells_));
       G4GPU_CUDA_CHECK(cudaMemcpy(h_voxel_score_.data(), d_voxel_score_,
                                   sizeof(double) * n_voxel_cells_, cudaMemcpyDeviceToHost));
+      if (const long long c = test_nonfinite_at("voxel"); c >= 0 && c < n_voxel_cells_) {
+        h_voxel_score_[static_cast<std::size_t>(c)] = std::nan("");
+      }
+      check_sums("the energy deposit of voxel cells", h_voxel_score_.data(), h_voxel_score_.size(),
+                 [](std::size_t i) { return "cell " + std::to_string(i); });
     }
 
     G4GPU_CUDA_CHECK(cudaEventRecord(t1));
@@ -3359,6 +3713,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       }
       cudaFree(d_pending);
     }
+    memory_mark("at the end of the run");
     // The window's own arrays, when it was wider than the batch; the batch-sized ones Upload
     // made are the engine's and stay.
     if (win_owned) {
@@ -3436,6 +3791,18 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
                                     cudaMemcpyDeviceToHost));
       }
 
+      // P64: the energies are sums over the run; an infinite or undefined one would make every
+      // statement below it false.
+      if (const long long t = test_nonfinite_at("refused"); t >= 0 && t < kNT) {
+        st.refused_energy_by_species[t] = std::nan("");
+      }
+      if (test_nonfinite_at("neutron") >= 0) { st.neutron_killed_energy = std::nan(""); }
+      check_sums("the energy of refused secondaries", &st.refused_energy_by_species[0],
+                 static_cast<std::size_t>(kNT),
+                 [](std::size_t i) { return particle_name(static_cast<ParticleType>(i)); });
+      check_sums("the neutron time cut's energy", &st.neutron_killed_energy, 1,
+                 [](std::size_t) { return "neutron"; });
+
       if (st.carried_away_n > 0) {
         std::printf("carried away: %lld particles, %.6g MeV total (not deposited, not"
                     " transported)\n", st.carried_away_n, st.carried_away_total);
@@ -3491,6 +3858,13 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       }
     }
 
+    host::print_loss_tables<real_t>(st.peak_live);
+    if (d_missing_radiative_ != nullptr) {
+      MissingRadiative mr{};
+      G4GPU_CUDA_CHECK(cudaMemcpy(&mr, d_missing_radiative_, sizeof mr, cudaMemcpyDeviceToHost));
+      host::print_missing_radiative<real_t>(mr, h_mats_.data(), n_materials_);
+    }
+
     // ---- P8's per-process refusals.
     //
     // Separate from the species ledger above and NOT foldable into it: that one is "this
@@ -3515,6 +3889,13 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
         st.had_refused_energy[r] = he[r];
         st.had_refused_total += hn[r];
       }
+      if (const long long r = test_nonfinite_at("hadronic"); r >= 0 && r < kNR) {
+        st.had_refused_energy[r] = std::nan("");
+      }
+      check_sums("the energy of refused hadronic interactions", &st.had_refused_energy[0],
+                 static_cast<std::size_t>(kNR), [](std::size_t i) {
+                   return had::hadronic_refusal_name(static_cast<had::HadronicRefusal>(i));
+                 });
       if (st.had_refused_total > 0) {
         std::printf("\n*** %lld HADRONIC INTERACTIONS WITH NO FINAL STATE IN THIS PORT ***\n\n"
                     "    Stage: %s\n"
@@ -3726,6 +4107,8 @@ void TransportEngine<real_t, StepHook>::Free() {
     cudaFree(d_carried_n_);
     cudaFree(d_refused_);
     cudaFree(d_refused_e_);
+    cudaFree(d_missing_radiative_);
+    d_missing_radiative_ = nullptr;
     cudaFree(d_had_refused_n_);
     cudaFree(d_had_refused_e_);
     cudaFree(d_killed_energy_);
@@ -3769,6 +4152,10 @@ void TransportEngine<real_t, StepHook>::Free() {
     cudaFree(d_wv_);
     cudaFree(d_lepton_lambda_);  // P44
     d_lepton_lambda_ = nullptr;
+    cudaFree(d_hadron_lambda_);  // P52
+    d_hadron_lambda_ = nullptr;
+    cudaFree(d_elements_);
+    d_elements_ = nullptr;
     cudaFree(d_score_);
     cudaFree(d_status_warn_);
     d_status_warn_ = nullptr;
@@ -3776,6 +4163,8 @@ void TransportEngine<real_t, StepHook>::Free() {
     d_track_arena_ = nullptr;
     cudaFree(d_dropped_);
     cudaFree(d_dropped_count_);
+    cudaFree(d_nonfinite_);
+    d_nonfinite_ = nullptr;
     d_dropped_ = nullptr;
     d_dropped_count_ = nullptr;
     cudaFree(sec_.entry);

@@ -81,8 +81,6 @@ namespace g4gpu::physics::hadronic::bert {
 /// What a cascade step could not do. Every one is reported by name, never absorbed.
 enum class FateRefusal : int {
   kNone = 0,
-  kNegativePath,            ///< getPathToTheNextZone returned < -small: "something wrong"
-  kEmptyPartnerList,        ///< generateParticleFate's own "got empty interaction-partners list"
   kTrajectoryDegenerate,    ///< choosePointAlongTraj: fewer than two zone crossings on the chord
   kTrajectoryNoWeight,      ///< choosePointAlongTraj: the CDF's last entry is not positive
   kTrajectorySampleOffEnd,  ///< choosePointAlongTraj: upper_bound ran off the end
@@ -324,7 +322,9 @@ __host__ __device__ inline void nm_generate_interaction_partners(NucleiModel& m,
                                            r_out, moving_in);
   cp.moving_in = moving_in;    // getPathToTheNextZone SETS movingIn as a side effect
 
-  if (path < -kNmSmall) { refusal = FateRefusal::kNegativePath; return; }
+  // "something wrong": Geant4 returns with the partner list EMPTY, and so does this. What follows
+  // from it is `nm_generate_particle_fate`'s note.
+  if (path < -kNmSmall) { return; }
 
   if (std::fabs(path) < kNmSmall) {         // not moving, or exactly at a boundary
     if (g4gpu::mag(cp.momentum.v) > kNmSmall) {
@@ -498,7 +498,14 @@ __host__ __device__ inline void nm_generate_particle_fate(NucleiModel& m,
 
   nm_generate_interaction_partners(m, p, cp, ws, rng, refusal);
   if (refusal != FateRefusal::kNone) { return; }
-  if (ws.n_partners == 0) { refusal = FateRefusal::kEmptyPartnerList; return; }
+  // "smth. is wrong -> needs special treatment", says Geant4, and gives it none: it returns with
+  // no outgoing particle. The cascader has already popped this one, sees a list whose size is not
+  // 1, takes the INTERACTION branch, puts nothing back and counts the previous collision's
+  // nucleons as holes once more. The particle is gone; the recoil, which is what is left over,
+  // takes its energy and charge, and is de-excited. A defined outcome, so it is Geant4's to have:
+  // until P58 it was refused by name and the whole projectile energy deposited on the spot, in
+  // 0.2-0.4% of the kaon interactions below 300 MeV in lead (docs/RISK.md V1085).
+  if (ws.n_partners == 0) { return; }
 
   const int npart = ws.n_partners;
 

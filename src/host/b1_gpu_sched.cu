@@ -8,6 +8,7 @@
 // Compare src/host/b1_gpu.cu, the thread-per-event version: 108 registers, ~19% occupancy,
 // a private 128-deep secondary stack per thread.
 #include <cstdio>
+#include "host/element_selectors_upload.cuh"
 #include "host/device_select.cuh"
 #include <cstdlib>
 #include <cmath>
@@ -277,6 +278,7 @@ int main(int argc, char** argv) {
                      brem.table, brem.sb,  d_ray, d_msc,
                      d_wv,       nullptr,  real_t(0.7),
                      kShape2};
+  scene.elements = host::upload_element_selectors<real_t>(h_mats, data::kNumMaterials, real_t(0.7));
 
   // Capacities are multiples of the batch; peak occupancy is reported so they can be tuned.
   DeviceBuffer gamma[2], electron[2], positron[2];
@@ -360,6 +362,10 @@ int main(int argc, char** argv) {
     CUDA_CHECK(cudaMemcpy(h_edep.data(), d_edep, sizeof(double) * n_batch,
                           cudaMemcpyDeviceToHost));
     for (int i = 0; i < n_batch; ++i) {
+      if (!std::isfinite(h_edep[i])) {  // P64: as the engine does, docs/RISK.md V1121
+        printf("\n*** EVENT %lld SCORED %g MeV: NOT A FINITE NUMBER ***\n", (long long)base + i, h_edep[i]);
+        return 4;
+      }
       sum += h_edep[i];
       sum_sq += h_edep[i] * h_edep[i];
     }

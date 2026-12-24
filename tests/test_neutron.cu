@@ -48,6 +48,7 @@
 
 #include "core/track_buffer.cuh"
 #include "physics/stepper.cuh"
+#include "stop_report.cuh"
 
 using namespace g4gpu;
 using real_t = double;
@@ -218,6 +219,7 @@ __global__ void PushDispositions(TrackBuffer<real_t> pool, SecondaryArena arena,
 }  // namespace
 
 int main() {
+  report_stops();  // a kernel that stops says why
   // THE DEVICE STACK, WHICH IS NOT OPTIONAL AND IS NOT THE DEFAULT.
   //
   // `TransportEngine::Upload` does this and the reason is not stated there, so it is stated

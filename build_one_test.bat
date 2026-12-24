@@ -17,7 +17,8 @@ for %%P in (test_custom_hook test_voxel_scoring) do (
   )
 )
 pushd "%~dp0"
-nvcc -std=c++17 -O2 -I "%~dp0src" -I "%~dp0src\g4" -o tests\%1.exe tests\%1.cu
+rem The architectures are setupenv.bat's, as in build_all.bat: nvcc's own default has no atomicAdd for double.
+nvcc -std=c++17 -O2 %G4GPU_ARCH% -I "%~dp0src" -I "%~dp0src\g4" -o tests\%1.exe tests\%1.cu
 set RC=%errorlevel%
 popd
 exit /b %RC%

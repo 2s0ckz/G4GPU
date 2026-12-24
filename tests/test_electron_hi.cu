@@ -479,20 +479,15 @@ int main() {
         }
       }
       std::printf("  %d nodes compared\n", n);
-      // Above 1 MeV the two are the same table at the same points, so this is exact and the
-      // limit says so. Below it the limits are the measured worst case rounded up, and the
-      // reason they are not zero is in the printed worst point: it is `collision_dedx`'s
-      // low-energy extrapolation, which is the model and not the table.
+      // The same table at the same points: exact in every band since the radiative loss ends at 1 keV as Geant4's
+      // does (P52, docs/RISK.md V1062). Until then 0.1-1 keV had limits of 3% and 5%.
       for (int p = 0; p < 2; ++p) {
-        if (dw[p][3] > 1e-8 || rw[p][3] > 1e-8) {
-          std::printf("  FAIL: %s is not exact at the nodes above 1 MeV (dE/dx %.3e, range "
-                      "%.3e)\n", (p == 1) ? "e+" : "e-", dw[p][3], rw[p][3]);
-          ++fails;
-        }
-        if (dw[p][0] > 0.03 || rw[p][0] > 0.05) {
-          std::printf("  FAIL: %s in 0.1-1 keV is dE/dx %.4f%% range %.4f%%, limits 3%% and "
-                      "5%%\n", (p == 1) ? "e+" : "e-", 100 * dw[p][0], 100 * rw[p][0]);
-          ++fails;
+        for (int i = 0; i < 4; ++i) {
+          if (dw[p][i] > 1e-8 || rw[p][i] > 1e-8) {
+            std::printf("  FAIL: %s, %s: not exact at the nodes (dE/dx %.3e, range %.3e)\n", (p == 1) ? "e+" : "e-",
+                        nb[i].label, dw[p][i], rw[p][i]);
+            ++fails;
+          }
         }
       }
     }
@@ -908,13 +903,9 @@ int main() {
         }
         std::printf("  at exactly 100 MeV Geant4's msc model is URBAN: worst %.4f%% over %d "
                     "rows  %s\n", 100 * uworst, un, uwhere.c_str());
-        // A recorded measurement and not a tolerance: the port's Urban table is a 240-point
-        // LINEAR grid from 1 keV where Geant4's is 43 points from 100 eV with a spline, so the
-        // two disagree by their interpolation even where the model agrees exactly
-        // (tests/test_urban_general.cu, 41,952 points at 6.7e-16). docs/RISK.md V80. What this
-        // row establishes is which MODEL answers at the boundary, and a WentzelVI answer would
-        // be 5% away rather than a fraction of a per cent.
-        if (un == 0 || uworst > 0.01) {
+        // 100 MeV is the last node of both, so the row agrees to rounding. A WentzelVI answer would
+        // be 5% away. tests/test_msc.cu holds the table between its nodes (docs/RISK.md V80, V922).
+        if (un == 0 || uworst > 1e-9) {
           std::printf("  FAIL: the 100 MeV msc row is not Urban's, %d rows, worst %.4f%%\n", un,
                       100 * uworst);
           ++fails;

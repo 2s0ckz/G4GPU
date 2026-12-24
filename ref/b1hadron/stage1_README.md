@@ -22,7 +22,8 @@ inactivated on the Geant4 side any more except processes this port does not have
 the plan's staged method asks for (docs/HADRONIC_PLAN.md section 4) and what makes the first
 column below the like-for-like one.
 
-The port runs in `HadronicStage::kStage1`, whose one effect is that a stopped pi-, K- or mu-
+The port runs in `HadronicStage::kStage1`, which since V1126 has to be asked for (`G4GPU_HADRONIC_STAGE=stage1`;
+`stage1_compare.ps1` sets it). Beside the neutron's two separate processes its one effect is that a stopped pi-, K- or mu-
 DECAYS: on the Geant4 side its at-rest capture has just been switched off and `G4Decay` is the
 only at-rest process it has left, so both sides decay it. In the final configuration neither
 does, and the port refuses the capture by name - see `physics/hadronic/wiring.cuh`.

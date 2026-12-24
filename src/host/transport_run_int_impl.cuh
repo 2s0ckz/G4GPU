@@ -91,9 +91,9 @@ __device__ __forceinline__ void run_interaction_entry(
   }
 
   // A fourth RNG purpose, keyed by the same `(rng_key, step)` the stepper used. See
-  // `had::kInteractionRngPurpose`: Philox cannot resume a partly consumed stream, so the
+  // `RngPurpose::kInteraction`: Philox cannot resume a partly consumed stream, so the
   // interaction opens its own rather than pretending to continue one.
-  Philox<real_t> rng(p.rng_key, p.step, had::kInteractionRngPurpose);
+  Philox<real_t> rng = track_rng<real_t>(scene, p, RngPurpose::kInteraction);
 
   StepReport<real_t> srep{};
   srep.true_length = q.true_length;
@@ -318,8 +318,12 @@ __device__ __forceinline__ void run_interaction_entry(
   // `step_neutral` cleared it before queuing; it is written again here as constants so that the
   // two fields copied out of `q.track` are dead in this kernel and cost it no registers - the
   // primary's species is a runtime value here, so `TrackBuffer::append` cannot fold its test.
+  // P52 (docs/RISK.md V1041): a surviving CHARGED hadron keeps the energies its processes last
+  // computed a cross section at in these two fields (`TrackState::mfp_inelastic`, `mfp_elastic`), and
+  // <= 0 is Geant4's DBL_MAX, "none": this process's PostStepDoIt clears its own. The neutron does
+  // not read `ngp_prev_step` after a count of -1, so zero serves both.
   p.ngp_left = real_t(-1);
-  p.ngp_prev_step = srep.true_length;
+  p.ngp_prev_step = real_t(0);
   if (edep != real_t(0) && q.score_slot >= 0) {
     atomicAdd(&score[static_cast<size_t>(q.score_slot) * batch + p.event],
               static_cast<double>(edep));
@@ -368,7 +372,7 @@ __device__ __forceinline__ void run_interaction_entry(
   if (status_warn != nullptr && is_unsupported_track_status(p.status)) {
     atomicAdd(status_warn, 1);
   }
-  if (requeue) { out.append(p); }
+  if (requeue) { out.append(p); } else { out.end(p); }
 }
 
 /// The kernel: this bucket's `n` entries from `base`, each thread walking them with a stride of
@@ -473,9 +477,9 @@ __global__ void run_emextra_drain(Scene<real_t> scene, const had::PendingInterac
       }
     }
 
-    // `had::kInteractionRngPurpose`, keyed by the step as `run_interaction` keys it. The two
+    // `RngPurpose::kInteraction`, keyed by the step as `run_interaction` keys it. The two
     // drains never see the same (key, step): a track queues at most one interaction per step.
-    Philox<real_t> rng(p.rng_key, p.step, had::kInteractionRngPurpose);
+    Philox<real_t> rng = track_rng<real_t>(scene, p, RngPurpose::kInteraction);
 
     const had::EmExtraProcess process = had::emextra_process_of(q.species);
     StepReport<real_t> srep{};
@@ -613,7 +617,7 @@ __global__ void run_emextra_drain(Scene<real_t> scene, const had::PendingInterac
     if (status_warn != nullptr && is_unsupported_track_status(p.status)) {
       atomicAdd(status_warn, 1);
     }
-    if (requeue) { out.append(p); }
+    if (requeue) { out.append(p); } else { out.end(p); }
   }
 }
 

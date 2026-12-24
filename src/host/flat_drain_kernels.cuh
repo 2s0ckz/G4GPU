@@ -170,7 +170,7 @@ __global__ void flat_claim(FlatArgs<Pol> a, Scene<double> scene,
   const had::PendingInteraction<double>& q = a.q[en.qi];
   const TrackState<double>& p = q.track;
   // The generator `run_interaction_entry` makes, from the same key.
-  Philox<double> rng(p.rng_key, p.step, had::kInteractionRngPurpose);
+  Philox<double> rng = track_rng<double>(scene, p, RngPurpose::kInteraction);
   const fhp::HadProjectile<double> proj = flat_projectile(q);
   const int pz = (q.species == ParticleType::kGenericIon) ? ion_z_of(p.ion_za) : 0;
   const int pa = (q.species == ParticleType::kGenericIon) ? ion_a_of(p.ion_za) : 0;
@@ -430,8 +430,12 @@ __device__ __noinline__ void flat_emit(
   ++p.step;
   p.advance(srep.true_length, q.ekin_pre, track_mass);
   p.flags &= ~kFirstStepInVolume;
+  // P52 (docs/RISK.md V1041): a surviving CHARGED hadron keeps the energies its processes last
+  // computed a cross section at in these two fields (`TrackState::mfp_inelastic`, `mfp_elastic`), and
+  // <= 0 is Geant4's DBL_MAX, "none": this process's PostStepDoIt clears its own. The neutron does
+  // not read `ngp_prev_step` after a count of -1, so zero serves both.
   p.ngp_left = real_t(-1);
-  p.ngp_prev_step = srep.true_length;
+  p.ngp_prev_step = real_t(0);
   if (edep != real_t(0) && q.score_slot >= 0) {
     atomicAdd(&score[static_cast<size_t>(q.score_slot) * batch + p.event],
               static_cast<double>(edep));
@@ -472,7 +476,7 @@ __device__ __noinline__ void flat_emit(
   if (status_warn != nullptr && is_unsupported_track_status(p.status)) {
     atomicAdd(status_warn, 1);
   }
-  if (requeue) { out.append(p); }
+  if (requeue) { out.append(p); } else { out.end(p); }
 }
 
 /// `run_inelastic`'s step 6 and its `CheckResult` re-entry, and the K0 mixing, on a final state
@@ -484,10 +488,10 @@ __device__ inline bool flat_check_and_mix(bf::FlatCascade<N, P, C>& c,
                                           FlatEntry& en,
                                           const had::PendingInteraction<double>& q,
                                           physics::hadronic::HadFinalState<double, kCap>& fs,
-                                          double* pdg_mass) {
+                                          double* pdg_mass, int test_p58) {
   using real_t = double;
   for (int i = 0; i < fs.n_secondaries; ++i) {
-    pdg_mass[i] = had::definition_mass_of<real_t>(fs.secondaries[i]);
+    pdg_mass[i] = had::definition_mass_of<real_t>(fs.secondaries[i], test_p58);
   }
   const fhp::HadProjectile<real_t> proj = flat_projectile(q);
   const fhp::FatalEnergyCheckLevels<real_t> levels{};
@@ -566,7 +570,7 @@ __global__ void flat_tail(FlatArgs<Pol> a, Scene<double> scene, TrackBuffer<doub
       return;  // back to the flat stages, or handed to the thread path
     }
     if (!flat_check_and_mix<Pol, had::kInteractionSecondaryCap>(c, en, q, slot->fs,
-                                                                 slot->pdg_mass)) {
+                                                                 slot->pdg_mass, had.level_data.test_p58)) {
       return;
     }
     outc = flat_outcome<Pol>(en, slot->fs.n_secondaries);
@@ -646,7 +650,7 @@ __device__ __noinline__ int flat_grow_tail(typename Pol::Big& b, FlatEntry& en,
   }
   if (!Pol::big_pack(b, *slot, pool, had.level_data, pws)) { return 2; }
   if (!flat_check_and_mix<Pol, had::kInteractionSecondaryCap>(b.c, en, q, slot->fs,
-                                                              slot->pdg_mass)) {
+                                                              slot->pdg_mass, had.level_data.test_p58)) {
     return (b.c.stage == bf::kStThread) ? 2 : 1;
   }
   const had::InteractionOutcome outc = flat_outcome<Pol>(en, slot->fs.n_secondaries);
@@ -784,7 +788,10 @@ __global__ void flat_tail_pool(FlatArgs<Pol> a, TailArgs<Pol> t, had::HadronicWi
   auto& fa = deex::flat::tail_fs(e);
   had::copy_final_state<double>(e.model_fs, fa.fs);
   const had::PendingInteraction<double>& q = a.q[en.qi];
-  if (!flat_check_and_mix<Pol, Pol::Tail::caps::kFs>(c, en, q, fa.fs, fa.pdg_mass)) { return; }
+  if (!flat_check_and_mix<Pol, Pol::Tail::caps::kFs>(c, en, q, fa.fs, fa.pdg_mass,
+                                                     had.level_data.test_p58)) {
+    return;
+  }
   e.ready = deex::flat::kTailFinalState;
 }
 

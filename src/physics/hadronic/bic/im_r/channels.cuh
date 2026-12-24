@@ -143,6 +143,8 @@ __host__ __device__ inline const int* deltastar_mass_list() {
 /// sections in it, and `BufferCrossSection` sums in it. Within a `MakeNNTo*` the order is the
 /// GROUPn's, and across multiplets it is the constructor's call order.
 inline constexpr int kConcreteChannelCount = 306;
+/// The most channels of one component that one pair of nucleons can enter: 15 N* times two charge states.
+inline constexpr int kMaxInCharge = 30;
 
 __host__ __device__ inline int build_concrete_channels(ConcreteChannel* out, int capacity) {
   int n = 0;

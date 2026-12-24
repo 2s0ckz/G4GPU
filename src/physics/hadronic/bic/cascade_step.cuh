@@ -280,7 +280,7 @@ struct TimeStepReport {
 /// `miss_nucleus` and `gone_out` among the ones that were OUTSIDE are appended to the final state
 /// as well - those are the ones that missed the nucleus altogether or passed straight through.
 template <typename Prop, typename FindColl>
-__host__ __device__ inline TimeStepReport do_time_step(BicCascadeState& st,
+__host__ __device__ __noinline__ inline TimeStepReport do_time_step(BicCascadeState& st,
                                                        imr::CollisionList& collisions,
                                                        Prop& propagator, double time_step,
                                                        double proton_mass, double neutron_mass,

@@ -216,6 +216,7 @@ Outcome_ RunCase(const Case& c, const Rules& rules) {
   config.scoring = c.hits ? Scoring::kHits : Scoring::kSums;
   for (Side& s : config.side) { s = c.side; }
   toy::ToyTable table(c.physics, c.sizes, c.tuning, c.open, c.seed);
+  table.per_event_ = c.primaries;
   table.score_hits = c.hits;
   SeatService::Limits limits;
   limits.hits = c.host_hits;
@@ -935,6 +936,43 @@ struct BreakingTable : toy::ToyTable {
   }
 };
 
+/// A sum that is not a number is found when an event's scores are read, after the last beat that touched it: the event must
+/// not be handed out, not even until the next beat finds the table broken.
+struct BadSum : toy::ToyTable {
+  using toy::ToyTable::ToyTable;
+  bool bad = false;
+  void scores(EventSlot e, double* out) override {
+    toy::ToyTable::scores(e, out);
+    bad = true;
+  }
+  const char* broken() const override { return bad ? "a sum is not a number" : toy::ToyTable::broken(); }
+};
+void SumsAreLookedAt() {
+  Case c;
+  Config config;
+  config.open_events = 1;
+  for (Side& s : config.side) { s = Side::kDeviceOnly; }
+  BadSum table(c.physics, c.sizes, c.tuning, 1, c.seed);
+  SeatService s(table, config, c.tuning, SeatService::Limits{}, false);
+  EventSlot e = kNoEvent;
+  s.open_event(17, &e);
+  Track t;
+  t.pdg = 22;
+  t.ekin = 100;
+  int got = 0;
+  const char* why = "";
+  s.submit(e, &t, 1, &got, &why);
+  s.no_more_tracks(e);
+  EventDone d;
+  Answer a = Answer::kNothing;
+  for (int beat = 0; beat < 100000 && a == Answer::kNothing; ++beat) {
+    s.pump();
+    a = s.event_done(e, &d);
+  }
+  Check(a == Answer::kFinished && s.stop_reason().event_user == 17 && std::string(s.stop_reason().text) == "a sum is not a number",
+        "an event whose sum is not a number stops the run and is not handed out");
+}
+
 /// The engine fails in beat `at` while callers wait as the hybrid's threads do: each stays in its loop until its event
 /// is done or the service says that the run is over, and asks nothing else. All must be out within seconds.
 /// Returns how many were not, or -1 when nothing broke. `beats` tells a caller how long the run is.
@@ -1340,6 +1378,7 @@ void Waiting() {
     Check(none + none2 == 0, "with the voice off nothing is said");
   }
   Threads();
+  SumsAreLookedAt();
   StopsWakeEverybody();
   Stuck();
   const std::string on = WaitsForRoomAlone(Rules{});
@@ -1420,6 +1459,7 @@ int main(int argc, char** argv) {
   }
   if (argc > 1 && std::string(argv[1]) == "stop") {
     g_talk = argc > 2;
+    SumsAreLookedAt();
     StopsWakeEverybody();
     return g_fails;
   }

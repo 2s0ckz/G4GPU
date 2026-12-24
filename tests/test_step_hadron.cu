@@ -48,10 +48,12 @@
 #include "data/isotope_abundance.hh"
 #include "data/materials.cuh"
 #include "data/natural_isotopes.hh"
+#include "host/element_selectors_upload.cuh"
 #include "host/hadronic_upload.cuh"
 #include "physics/em/hadron_range.cuh"
 #include "physics/scene.cuh"
 #include "physics/stepper.cuh"
+#include "stop_report.cuh"
 
 using real_t = double;
 using namespace g4gpu;
@@ -206,13 +208,15 @@ __global__ void RunElasticApply(had::ElasticTables<real_t> t, const data::Materi
   out[i] = f;
 }
 
-__global__ void RunCoulombFire(const data::Material<real_t>* m, const ParticleType* types,
+__global__ void RunCoulombFire(const data::Material<real_t>* m,
+                               const em::EmElementSelectors<real_t>* els, const ParticleType* types,
                                const real_t* ekins, int n, FinalState* out) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= n) { return; }
   Philox<real_t> rng(4242u + static_cast<unsigned int>(i), 0u, 0xC01Bu);
   const auto r = em::coulomb_fire<real_t>(*m, types[i], ekins[i], Vec3<real_t>{0, 0, 1},
-                                          em::coulomb_secondary_cut(real_t(0.7)), rng);
+                                          em::coulomb_secondary_cut(real_t(0.7)), rng,
+                                          els->coul_hadron[em::hadron_coul_row(types[i])][data::kWater]);
   FinalState f{};
   f.dx = r.dir.x; f.dy = r.dir.y; f.dz = r.dir.z;
   f.energy = r.final_t;
@@ -312,6 +316,7 @@ int compare(const Outcome& h, const Outcome& d, const char* tag, int idx, double
 }  // namespace
 
 int main() {
+  report_stops();  // a kernel that stops says why
   // See tests/test_neutron.cu: the solid engine recurses, so the kernels need a real stack and
   // CUDA's 1 KB default is not enough. `run_step_hadron`'s frame is measured at 3696 bytes.
   const cudaError_t lim = cudaDeviceSetLimit(cudaLimitStackSize, 16384);
@@ -345,6 +350,7 @@ int main() {
   // THE HADRON RANGE TABLE - the thing no test in this tree had ever built, and the reason
   // `step_hadron` had no device coverage. Built for every B1 material, as the engine builds it.
   auto* h_hrt = new em::HadronRangeTable<real_t>();
+  auto* h_wv = new em::WentzelLeptonTable<real_t>();
   {
     std::vector<real_t> cuts(data::kNumMaterials);
     for (int i = 0; i < data::kNumMaterials; ++i) { cuts[i] = mats[i].cut_electron; }
@@ -352,10 +358,14 @@ int main() {
     em::build_shell_tables(shell);
     em::build_hadron_range_table<real_t>(mats, cuts.data(), *h_hrt, &shell,
                                          data::kNumMaterials);
+    em::build_wentzel_lepton_table<real_t>(mats, data::kNumMaterials, *h_wv);
   }
   em::HadronRangeTable<real_t>* d_hrt = nullptr;
   cudaMalloc(&d_hrt, sizeof(*h_hrt));
   cudaMemcpy(d_hrt, h_hrt, sizeof(*h_hrt), cudaMemcpyHostToDevice);
+  em::WentzelLeptonTable<real_t>* d_wv = nullptr;
+  cudaMalloc(&d_wv, sizeof(*h_wv));
+  cudaMemcpy(d_wv, h_wv, sizeof(*h_wv), cudaMemcpyHostToDevice);
 
   // hadElastic's tables, for the elements water is made of. The host side reads the same
   // numbers out of host memory; the device side reads the uploaded copy - so the comparison
@@ -409,16 +419,24 @@ int main() {
     host_owner.view.he_bnd = bd;
   }
 
+  static em::EmElementSelectors<real_t> elements;
+  if (!host::make_element_selectors<real_t>(mats, data::kNumMaterials, real_t(0.7), elements)) { return 1; }
+  em::EmElementSelectors<real_t>* d_elements =
+      host::upload_element_selectors<real_t>(mats, data::kNumMaterials, real_t(0.7));
   Scene<real_t> dscene{};
   dscene.geometry = geom::Geometry<real_t>{d_vols, 1, 0};
   dscene.materials = d_mats;
+  dscene.elements = d_elements;
   dscene.hadron_range = d_hrt;
+  dscene.wv_lepton = d_wv;
   dscene.range_cut = real_t(0.7);
   dscene.scoring_volume = 0;
   Scene<real_t> hscene = dscene;
   hscene.geometry = geom::Geometry<real_t>{vols, 1, 0};
   hscene.materials = mats;
+  hscene.elements = &elements;
   hscene.hadron_range = h_hrt;
+  hscene.wv_lepton = h_wv;
 
   // ---------------------------------------------------------------- the tracks
   //
@@ -861,7 +879,7 @@ int main() {
         RunElasticApply<<<(n + 63) / 64, 64>>>(owner.view, d_mats + data::kWater, d_types,
                                                d_ekins, d_zas, n, d_fs);
       } else {
-        RunCoulombFire<<<(n + 63) / 64, 64>>>(d_mats + data::kWater, d_types, d_ekins, n,
+        RunCoulombFire<<<(n + 63) / 64, 64>>>(d_mats + data::kWater, d_elements, d_types, d_ekins, n,
                                               d_fs);
       }
       const cudaError_t e = cudaDeviceSynchronize();
@@ -919,7 +937,8 @@ int main() {
           Philox<real_t> rng(4242u + static_cast<unsigned int>(i), 0u, 0xC01Bu);
           const auto r = em::coulomb_fire<real_t>(mats[data::kWater], types[i], ekins[i],
                                                   Vec3<real_t>{0, 0, 1},
-                                                  em::coulomb_secondary_cut(real_t(0.7)), rng);
+                                                  em::coulomb_secondary_cut(real_t(0.7)), rng,
+                                                  elements.coul_hadron[em::hadron_coul_row(types[i])][data::kWater]);
           h.dx = r.dir.x; h.dy = r.dir.y; h.dz = r.dir.z;
           h.energy = r.final_t; h.edep = r.edep; h.sec_ekin = r.ion_ekin;
           h.sdx = r.ion_dir.x; h.sdy = r.ion_dir.y; h.sdz = r.ion_dir.z;
@@ -1042,6 +1061,7 @@ int main() {
   cudaFree(d_vols);
   cudaFree(d_mats);
   cudaFree(d_hrt);
+  cudaFree(d_wv);
   host::free_elastic_tables<real_t>(owner);
   delete h_hrt;
 

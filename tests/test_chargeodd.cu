@@ -170,6 +170,7 @@ void note(Worst& w, double dev, const char* fmt, ...) {
 }  // namespace
 
 int main() {
+  em::loss_tables_choice() = em::LossTables::k11_1_1;  // the reference is 11.1.1 as released (V1057)
   data::Material<real_t> mats[data::kNumMaterials];
   data::build_b1_materials<real_t>(mats);
   static em::ShellTables<real_t> shell;

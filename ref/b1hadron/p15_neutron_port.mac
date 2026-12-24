@@ -7,10 +7,10 @@
 #
 #   G4GPU_HADRONIC_STAGE=final    `G4NeutronGeneralProcess` as QBBC builds it: one interaction
 #                                 length from the combined table, then elastic, inelastic or
-#                                 capture from its cumulative partials. The engine's DEFAULT is
+#                                 capture from its cumulative partials. The DEFAULT was, until V1126,
 #                                 `kStage1`, where a neutron has `hadElastic` and `nCapture` as
 #                                 separate processes and NO INELASTIC AT ALL - so without this
-#                                 variable the run measures the hole P15 closed rather than the
+#                                 variable a program from before V1126 measures the hole P15 closed rather than the
 #                                 physics it wired. docs/RISK.md V194.
 #
 # `G4GPU_ION_INELASTIC=0` was the second one until P9e's `Interact` landed; it must be UNSET

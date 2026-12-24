@@ -341,20 +341,37 @@ struct CascadeBalance {
 
   __host__ __device__ LV delta_lv() const { return final_lv - initial; }
   __host__ __device__ double delta_e() const { return final_lv.e - initial.e; }
+  /// G4CascadeCheckBalance::tolerance, "How small is zero?" - 1e-6 in GeV.
+  static constexpr double kTolerance = 1.0e-6;
+
+  // THE THREE RELATIVE MEASURES ARE 0 BELOW THE TOLERANCE AND 1 OVER A ZERO INITIAL VALUE
+  // (G4CascadeCheckBalance.hh:126-142), and the 1 is not a formality: it fails every limit. A
+  // projectile AT REST has no initial momentum, so any imbalance above 1 keV/c makes relativeP 1,
+  // the event fails `okay()` and G4CascadeInterface regenerates it. Until P58 this returned the
+  // imbalance itself, which passed, and the port kept every event Geant4 discards: a stopped K- on
+  // lead gave 5% fewer pi0 and 3-4% more neutrons than Geant4, on tungsten 27 sigma more
+  // conversion electrons. Bertini's own de-excitation balances to better than 1 keV/c and never
+  // showed it; PreCompound's products do not. docs/RISK.md V1084.
   __host__ __device__ double relative_e() const {
-    return (initial.e == 0.0) ? delta_e() : delta_e() / initial.e;
+    return (std::fabs(delta_e()) < kTolerance) ? 0.0
+           : (initial.e < kTolerance)          ? 1.0
+                                               : delta_e() / initial.e;
   }
   __host__ __device__ double delta_ke() const {
     return (final_lv.e - final_lv.mag()) - (initial.e - initial.mag());
   }
   __host__ __device__ double relative_ke() const {
     const double ki = initial.e - initial.mag();
-    return (ki == 0.0) ? delta_ke() : delta_ke() / ki;
+    return (std::fabs(delta_ke()) < kTolerance) ? 0.0
+           : (ki < kTolerance)                  ? 1.0
+                                                : delta_ke() / ki;
   }
   __host__ __device__ double delta_p() const { return g4gpu::mag(delta_lv().v); }
   __host__ __device__ double relative_p() const {
     const double pi = g4gpu::mag(initial.v);
-    return (pi == 0.0) ? delta_p() : delta_p() / pi;
+    return (std::fabs(delta_p()) < kTolerance) ? 0.0
+           : (pi < kTolerance)                 ? 1.0
+                                               : delta_p() / pi;
   }
   __host__ __device__ int delta_b() const { return final_baryon - initial_baryon; }
   __host__ __device__ int delta_q() const { return final_charge - initial_charge; }

@@ -48,6 +48,12 @@
 
 #include "host/device_select.cuh"
 #include "host/paging_guard.cuh"
+#ifndef G4GPU_ENGINE_KERNELS_ONLY
+// The unit with the engine's host code says what the sizes are, whoever's it is: transport_run.cu, a project with its own
+// step hook, a test that is linked alone. A kernel unit asks (core/layout_tag.cuh).
+#define G4GPU_DEFINES_LAYOUT
+#endif
+#include "core/layout_tag.cuh"
 #include "host/transport_run.cuh"
 
 namespace g4gpu::host {
@@ -143,7 +149,7 @@ __device__ __forceinline__ StepEnd one_step_gamma(const Scene<real_t>& scene, co
   }
 
   StepReport<real_t> srep;
-  Philox<real_t> rng(p.rng_key, p.step, 0u);
+  Philox<real_t> rng = track_rng<real_t>(scene, p, RngPurpose::kGamma);
   // kSpecies is here rather than below the emitter because the emitter needs the mass: a
   // secondary is born at the POST-step point's time, which is `parent_time + length/velocity`
   // on the PRE-step velocity, and push() computes it from parent_velocity. See
@@ -172,7 +178,7 @@ __device__ __forceinline__ StepEnd one_step_gamma(const Scene<real_t>& scene, co
     return {Fate::kGivenBack, 0};
   }
   if (queued) {
-    out.settle_filed(idx[i], p.event, em.born);
+    out.settle_filed(idx[i], p, em.born);
     return {Fate::kFiled, em.born};
   }
   ++p.step;
@@ -288,7 +294,7 @@ __device__ __forceinline__ StepEnd one_step_lepton(const Scene<real_t>& scene, c
   }
 
   StepReport<real_t> srep;
-  Philox<real_t> rng(p.rng_key, p.step, 0x5A5Au);
+  Philox<real_t> rng = track_rng<real_t>(scene, p, RngPurpose::kLepton);
   // See run_step_gamma: the emitter needs the species' mass, for the POST-step birth time.
   constexpr ParticleType kSpecies =
       kIsPositron ? ParticleType::kPositron : ParticleType::kElectron;
@@ -316,7 +322,7 @@ __device__ __forceinline__ StepEnd one_step_lepton(const Scene<real_t>& scene, c
     return {Fate::kGivenBack, 0};
   }
   if (queued) {
-    out.settle_filed(idx[i], p.event, em.born);
+    out.settle_filed(idx[i], p, em.born);
     return {Fate::kFiled, em.born};
   }
   ++p.step;
@@ -418,6 +424,7 @@ __device__ __forceinline__ StepEnd one_step_hadron(const Scene<real_t>& scene, c
     if (!out.grants.on()) { out.append(p); }  // with seats it is where it was
     return {};
   }
+  note_missing_radiative<kType>(books.missing_radiative, p.step, static_cast<double>(p.ekin));
   const int slot = (p.volume >= 0) ? scene.geometry.volumes[p.volume].score_index : -1;
 
   // See the note in run_step_gamma: the cell the step *starts* in.
@@ -436,7 +443,7 @@ __device__ __forceinline__ StepEnd one_step_hadron(const Scene<real_t>& scene, c
   // A third purpose value, so a hadron's stream is independent of the gamma and lepton streams
   // a track of the same key would have drawn.
   StepReport<real_t> srep;
-  Philox<real_t> rng(p.rng_key, p.step, 0xB19Du);
+  Philox<real_t> rng = track_rng<real_t>(scene, p, RngPurpose::kHadron);
   // See run_step_gamma: the emitter needs the species' mass, for the POST-step birth time.
   constexpr ParticleType kSpecies = kType;
   // ...AND FOR `kGenericIon` THE SPECIES' MASS IS NOT THE TRACK'S. `particle_def(kGenericIon)`
@@ -472,7 +479,7 @@ __device__ __forceinline__ StepEnd one_step_hadron(const Scene<real_t>& scene, c
     return {Fate::kGivenBack, 0};
   }
   if (queued) {
-    out.settle_filed(idx[i], p.event, em.born);
+    out.settle_filed(idx[i], p, em.born);
     return {Fate::kFiled, em.born};
   }
   ++p.step;
@@ -601,7 +608,7 @@ __device__ __forceinline__ StepEnd one_step_neutral(const Scene<real_t>& scene, 
   // A fourth purpose value, so a neutral hadron's stream is independent of the gamma, lepton
   // and charged-hadron streams a track of the same key would have drawn.
   StepReport<real_t> srep;
-  Philox<real_t> rng(p.rng_key, p.step, 0x4E7Au);
+  Philox<real_t> rng = track_rng<real_t>(scene, p, RngPurpose::kNeutral);
   // See run_step_gamma: the emitter needs the species' mass, for the POST-step birth time.
   constexpr ParticleType kSpecies = kType;
   BufferEmitter<real_t> em{out, p.pos, p.volume, p.event, p.rng_key, p.step,
@@ -628,7 +635,7 @@ __device__ __forceinline__ StepEnd one_step_neutral(const Scene<real_t>& scene, 
     return {Fate::kGivenBack, 0};
   }
   if (queued) {
-    out.settle_filed(idx[i], p.event, em.born);
+    out.settle_filed(idx[i], p, em.born);
     return {Fate::kFiled, em.born};
   }
   ++p.step;
@@ -749,7 +756,8 @@ __device__ __forceinline__ StepEnd one_step_strange(const Scene<real_t>& scene, 
   }
 
   StepReport<real_t> srep;
-  Philox<real_t> rng(p.rng_key, p.step, kCharged ? 0xB19Du : 0x4E7Au);
+  Philox<real_t> rng =
+      track_rng<real_t>(scene, p, kCharged ? RngPurpose::kHadron : RngPurpose::kNeutral);
   const ParticleType species = p.species;
   const real_t track_mass = particle_def<real_t>(species).mass;
   BufferEmitter<real_t> em{out, p.pos, p.volume, p.event, p.rng_key, p.step,
@@ -780,7 +788,7 @@ __device__ __forceinline__ StepEnd one_step_strange(const Scene<real_t>& scene, 
     return {Fate::kGivenBack, 0};
   }
   if (queued) {
-    out.settle_filed(idx[i], p.event, em.born);
+    out.settle_filed(idx[i], p, em.born);
     return {Fate::kFiled, em.born};
   }
   ++p.step;

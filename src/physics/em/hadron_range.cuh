@@ -32,6 +32,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <vector>
 
 namespace g4gpu::em {
@@ -68,7 +69,8 @@ template <typename real_t> __host__ __device__ constexpr real_t kHadronFacRange(
 }
 
 /// G4EmParameters::MuHadLateralDisplacement, which is *false* where the electron's
-/// LateralDisplacement is true. A proton's MSC deflects it but does not shift it sideways.
+/// LateralDisplacement is true. No displacement from Urban, and none of WentzelVI's random part;
+/// the rest of WentzelVI's stays, so a proton's MSC does shift it sideways (docs/RISK.md V1066).
 template <typename real_t> __host__ __device__ constexpr bool kHadronLateralDisplacement() {
   return false;
 }
@@ -121,18 +123,20 @@ __host__ __device__ inline bool is_bragg_family(HadronIoniModel m) {
   return m == HadronIoniModel::kBragg || m == HadronIoniModel::kBraggIon;
 }
 
-/// Restricted ionisation dE/dx, MeV/mm, from whichever model applies.
+/// Restricted ionisation dE/dx, MeV/mm, from ONE NAMED model at an energy that need not be its own:
+/// the join of the two models in `build_hadron_range_table` asks both at the boundary (P52).
 ///
 /// @param cut the electron production threshold for this material, MeV. Energy transferred
 ///            above it leaves as a delta ray and is not part of this number.
 template <typename real_t>
-__host__ __device__ inline real_t hadron_ioni_dedx(const data::Material<real_t>& m,
-                                                   ParticleType type, real_t kinetic,
-                                                   real_t cut,
-                                                   const ShellTables<real_t>* shell) {
+__host__ __device__ inline real_t hadron_ioni_dedx_of(HadronIoniModel model,
+                                                      const data::Material<real_t>& m,
+                                                      ParticleType type, real_t kinetic,
+                                                      real_t cut,
+                                                      const ShellTables<real_t>* shell) {
   const ParticleDef<real_t> pd = particle_def<real_t>(type);
   if (pd.mass <= real_t(0) || kinetic <= real_t(0)) { return real_t(0); }
-  switch (hadron_ioni_model(type, pd, kinetic)) {
+  switch (model) {
     case HadronIoniModel::kMuBetheBloch:
       // `shell`, WHICH THIS DID NOT PASS. mu_bethe_bloch_dedx defaults it to null, and a null
       // shell pointer switches off two things inside it: the shell correction, which
@@ -166,6 +170,16 @@ __host__ __device__ inline real_t hadron_ioni_dedx(const data::Material<real_t>&
     default:
       return bragg_dedx(m, type, kinetic, cut);
   }
+}
+
+/// Restricted ionisation dE/dx, MeV/mm, from whichever model applies.
+template <typename real_t>
+__host__ __device__ inline real_t hadron_ioni_dedx(const data::Material<real_t>& m,
+                                                   ParticleType type, real_t kinetic,
+                                                   real_t cut,
+                                                   const ShellTables<real_t>* shell) {
+  return hadron_ioni_dedx_of(hadron_ioni_model(type, particle_def<real_t>(type), kinetic), m, type,
+                             kinetic, cut, shell);
 }
 
 /// Total dE/dx for the *range table*: ionisation only.
@@ -316,7 +330,26 @@ __host__ __device__ inline ParticleType hadron_species_particle(HadronSpecies s)
 /// that switches the interpolation. It has to reproduce the interpolation anyway: the
 /// interpolation rule is what the transport reads, and it is worth 4-9% where the value it
 /// omits is worth 5e-5.
-__host__ __device__ inline bool hadron_table_uses_spline(HadronSpecies s) {
+///
+/// **Which Geant4 (V1057).** All of the above is Geant4's problem 2531, in 11.0 to 11.1.1. 11.1.2 took the two
+/// `SetSpline(false)` out, and the port follows it by default: every table is splined, and range and inverse range are
+/// integrated from the splined dE/dx. `G4GPU_LOSS_TABLES=11.1.1` brings the release back for a comparison with it. The
+/// tables carry the difference in their second derivatives, so no kernel knows of it.
+enum class LossTables : int { kRepaired, k11_1_1 };
+
+/// What this process builds. Read once from the environment; a test sets it.
+__host__ inline LossTables& loss_tables_choice() {
+  static LossTables choice = [] {
+    const char* v = std::getenv("G4GPU_LOSS_TABLES");
+    if (v == nullptr || *v == 0 || std::strcmp(v, "repaired") == 0) { return LossTables::kRepaired; }
+    if (std::strcmp(v, "11.1.1") == 0) { return LossTables::k11_1_1; }
+    std::printf("FATAL: G4GPU_LOSS_TABLES=%s: it is 11.1.1 or repaired (docs/RISK.md V1057)\n", v);
+    std::exit(2);
+  }();
+  return choice;
+}
+__host__ inline bool hadron_table_uses_spline(HadronSpecies s, LossTables which = loss_tables_choice()) {
+  if (which == LossTables::kRepaired) { return true; }
   switch (s) {
     // part2 of a G4EmBuilder charge pair, sharing a radiative process constructed before its
     // own ionisation process.
@@ -555,15 +588,13 @@ __host__ __device__ inline SteppedHadron<real_t> stepped_ion(int z, int a) {
 
 /// `G4VEnergyLossProcess::massRatio` for the particle being stepped.
 ///
-/// For a real ion the base particle is `G4GenericIon` - forced, in `G4EmCalculator::
-/// UpdateParticle` and in `G4VEnergyLossProcess::StartTracking`'s `isIon` branch alike
-/// (`massRatio = proton_mass_c2/newmass` there, and G4GenericIon's mass IS the literal
-/// 0.9382723 GeV, which is not `units::proton_mass_c2`; the two differ by 3e-7 and
-/// core/particle.cuh keeps them apart deliberately).
+/// For a real ion that is `proton_mass_c2/newmass`: `G4VEnergyLossProcess::StartTracking`'s `isIon` branch, where
+/// GenericIon's own process has no base particle. `G4EmCalculator::UpdateParticle` has G4GenericIon's mass there, the
+/// literal 0.9382723 GeV, 3e-7 more; this function did too until V1066 held it to a running track.
 template <typename real_t>
 __host__ __device__ inline real_t hadron_mass_ratio(const SteppedHadron<real_t>& h) {
   if (h.is_real_ion()) {
-    return particle_def<real_t>(ParticleType::kGenericIon).mass / h.def.mass;
+    return units::proton_mass_c2<real_t>() / h.def.mass;
   }
   const ParticleType base = hadron_base_particle(h.type);
   if (base == h.type) { return real_t(1); }
@@ -844,8 +875,27 @@ __host__ inline void build_hadron_range_table(const data::Material<real_t>* mats
       const real_t cut = (cuts != nullptr) ? cuts[m] : real_t(0.99e-3);
 
       // ---- dE/dx on Geant4's grid, and its spline.
+      //
+      // THE TWO MODELS ARE JOINED (P52, docs/RISK.md V1043). They disagree at the energy where one
+      // hands over to the other - an alpha's by 1.5% in water, GenericIon's by 2% - and
+      // `G4EmModelManager::FillDEDXVector` multiplies the upper one by `1 + del/e`,
+      // `del = (low/high - 1)*elow`, so that the table is continuous there and the shift dies as
+      // 1/e. A node AT the boundary belongs to the lower model (`e <= LowEdgeEnergy(k)`).
+      const ParticleDef<real_t> pd = particle_def<real_t>(pt);
+      const real_t elow = ioni_model_boundary<real_t>(pt, pd);
+      const HadronIoniModel high = hadron_ioni_model(pt, pd, elow);
+      const HadronIoniModel low = hadron_ioni_model(pt, pd, elow * real_t(0.5));
+      auto at_boundary = [&](HadronIoniModel k) {
+        return static_cast<double>(hadron_ioni_dedx_of(k, mats[m], pt, elow, cut, shell));
+      };
+      const double d_low = at_boundary(low), d_high = at_boundary(high);
+      const double join = (d_high > 0.0) ? (d_low / d_high - 1.0) * static_cast<double>(elow) : 0.0;
       for (int b = 0; b < kHadronRangeBins; ++b) {
-        y[b] = static_cast<double>(hadron_total_dedx(mats[m], pt, t.energy[b], cut, shell));
+        const double e = x[b];
+        const bool below = (e <= static_cast<double>(elow));
+        const double model = static_cast<double>(
+            hadron_ioni_dedx_of(below ? low : high, mats[m], pt, t.energy[b], cut, shell));
+        y[b] = below ? model : (1.0 + join / e) * model;
       }
       // Geant4 skips leading zero bins and rebuilds the vector on a shorter grid. That would be
       // a different table from this one, so a zero is refused rather than worked around - if a

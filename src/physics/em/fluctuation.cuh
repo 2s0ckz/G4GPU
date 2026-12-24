@@ -1,4 +1,4 @@
-// Energy-loss fluctuations: G4UniversalFluctuation.
+// Energy-loss fluctuations: G4UrbanFluctuation, and G4UniversalFluctuation for G4IonFluctuations.
 //
 // The stopping power is a mean. A real particle crossing a real step loses a *sample* from a
 // distribution whose mean is that number, and the width of that distribution is what gives a
@@ -7,11 +7,17 @@
 // Geant4's had the peak in the right place, the plateau right to a per cent, and a falloff
 // three bins wide against Geant4's twelve.
 //
-// Transcribed from G4UniversalFluctuation::SampleFluctuations and ::SampleGlandz (11.1.1),
-// which is the Urban model - a two-component picture where the loss is a sum over excitations
-// at fixed energies plus an ionisation term sampled from a 1/E^2 spectrum between e0 and the
-// production cut. G4EmParameters' default FluctuationType is fUniversalFluctuation, so this is
-// what a stock physics list runs; G4UrbanFluctuation is the opt-in variant and is not here.
+// Transcribed from G4UniversalFluctuation::SampleFluctuations and the two forms of ::SampleGlandz
+// (11.1.1): the loss is a sum over excitations at fixed energies plus an ionisation term sampled
+// from a 1/E^2 spectrum between e0 and the production cut.
+//
+// WHICH OF THE TWO. G4EmParameters' default is fUniversalFluctuation, and until V929 this port used
+// that model for everything. But G4EmStandardPhysics' constructor (line 93, QBBC's EM physics) sets
+// fUrbanFluctuation - and so do option3, option4, Livermore and Penelope - and
+// G4EmStandUtil::ModelOfFluctuations hands G4UrbanFluctuation to eIoni, muIoni and hIoni. It is a
+// G4UniversalFluctuation with its own SampleGlandz: two excitation levels in place of one, and a
+// narrower low side in thin layers. `sample_fluctuation` is that model. The universal one remains
+// for the only place in QBBC that has it: G4IonFluctuations.cc:80 makes one for its fast ions.
 //
 // Two things this file needs that the transport did not already have: a Poisson deviate and a
 // Gamma deviate. Both are below, and both are transcriptions rather than inventions - G4Poisson
@@ -178,18 +184,57 @@ __host__ __device__ inline void fluc_sample_gauss(real_t eav, real_t esig2, real
   eloss += x;
 }
 
+/// The ionisation part, the same in both SampleGlandz: a Poisson number of transfers drawn from 1/E^2 between w3 and
+/// tcut, with the bulk of them replaced by a Gaussian once there are more than nmaxCont.
+///
+/// @param alone  there was no excitation part, and this one carries the whole mean
+template <typename real_t, typename Rng>
+__host__ __device__ inline real_t fluc_ionisation(real_t mean_loss, real_t tcut, bool alone, Rng& rng) {
+  const real_t e0 = kFlucE0<real_t>();
+  const real_t rate = kFlucRate<real_t>();
+  const real_t w1 = tcut / e0;
+  real_t a3 = rate * mean_loss * (tcut - e0) / (e0 * tcut * log(w1));
+  if (alone) { a3 /= rate; }
+  real_t loss = real_t(0);
+  if (!(a3 > real_t(0))) { return loss; }
+  real_t emean = real_t(0), sig2e = real_t(0);
+  real_t p3 = a3;
+  real_t alfa = real_t(1);
+  if (a3 > kFlucNmaxCont<real_t>()) {
+    const real_t nmax = kFlucNmaxCont<real_t>();
+    alfa = w1 * (nmax + a3) / (w1 * nmax + a3);
+    const real_t alfa1 = alfa * log(alfa) / (alfa - real_t(1));
+    const real_t namean = a3 * w1 * (alfa - real_t(1)) / ((w1 - real_t(1)) * alfa);
+    emean += namean * e0 * alfa1;
+    sig2e += e0 * e0 * namean * (alfa - alfa1 * alfa1);
+    p3 = a3 - namean;
+  }
+
+  const real_t w3 = alfa * e0;
+  if (tcut > w3) {
+    const real_t w = (tcut - w3) / tcut;
+    // Geant4 draws the whole Poisson count; here it is capped. The cap is not a physics
+    // choice - it bounds a device thread's work, and p3 is at most nmaxCont plus the
+    // Poisson tail, so 512 is far beyond anything a step produces.
+    int nnb = g4_poisson(p3, rng);
+    if (nnb > 512) { nnb = 512; }
+    for (int k = 0; k < nnb; ++k) { loss += w3 / (real_t(1) - w * rng.uniform()); }
+  }
+  if (sig2e > real_t(0)) { fluc_sample_gauss(emean, sig2e, loss, rng); }
+  return loss;
+}
+
 /// G4UniversalFluctuation::SampleGlandz.
 ///
 /// @param mean_loss  already divided by `scaling` by the caller, as the model does.
 template <typename real_t, typename Rng>
 __host__ __device__ inline real_t fluc_sample_glandz(real_t mean_loss, real_t tcut,
                                                      real_t ipot, Rng& rng) {
-  const real_t e0 = kFlucE0<real_t>();
   const real_t rate = kFlucRate<real_t>();
   const real_t fw = kFlucFw<real_t>();
   const real_t a0 = kFlucA0<real_t>();
 
-  real_t a1 = real_t(0), a3 = real_t(0);
+  real_t a1 = real_t(0);
   real_t loss = real_t(0);
   real_t e1 = ipot;
 
@@ -205,46 +250,50 @@ __host__ __device__ inline real_t fluc_sample_glandz(real_t mean_loss, real_t tc
     }
   }
 
-  const real_t w1 = tcut / e0;
-  a3 = rate * mean_loss * (tcut - e0) / (e0 * tcut * log(w1));
-  if (a1 <= real_t(0)) { a3 /= rate; }
-
   real_t emean = real_t(0), sig2e = real_t(0);
-
-  // Excitation.
   if (a1 > real_t(0)) { fluc_add_excitation(a1, e1, emean, loss, sig2e, rng); }
   if (sig2e > real_t(0)) { fluc_sample_gauss(emean, sig2e, loss, rng); }
-
-  // Ionisation: a Poisson number of transfers drawn from 1/E^2 between w3 and tcut, with the
-  // bulk of them replaced by a Gaussian once there are more than nmaxCont.
-  if (a3 > real_t(0)) {
-    emean = real_t(0);
-    sig2e = real_t(0);
-    real_t p3 = a3;
-    real_t alfa = real_t(1);
-    if (a3 > kFlucNmaxCont<real_t>()) {
-      const real_t nmax = kFlucNmaxCont<real_t>();
-      alfa = w1 * (nmax + a3) / (w1 * nmax + a3);
-      const real_t alfa1 = alfa * log(alfa) / (alfa - real_t(1));
-      const real_t namean = a3 * w1 * (alfa - real_t(1)) / ((w1 - real_t(1)) * alfa);
-      emean += namean * e0 * alfa1;
-      sig2e += e0 * e0 * namean * (alfa - alfa1 * alfa1);
-      p3 = a3 - namean;
-    }
-
-    const real_t w3 = alfa * e0;
-    if (tcut > w3) {
-      const real_t w = (tcut - w3) / tcut;
-      // Geant4 draws the whole Poisson count; here it is capped. The cap is not a physics
-      // choice - it bounds a device thread's work, and p3 is at most nmaxCont plus the
-      // Poisson tail, so 512 is far beyond anything a step produces.
-      int nnb = g4_poisson(p3, rng);
-      if (nnb > 512) { nnb = 512; }
-      for (int k = 0; k < nnb; ++k) { loss += w3 / (real_t(1) - w * rng.uniform()); }
-    }
-    if (sig2e > real_t(0)) { fluc_sample_gauss(emean, sig2e, loss, rng); }
-  }
+  loss += fluc_ionisation<real_t>(mean_loss, tcut, a1 <= real_t(0), rng);
   return loss;
+}
+
+/// G4UrbanFluctuation::SampleGlandz: the excitations are of two kinds, and the ionisation part is the universal one's.
+///
+/// @param mean_loss  already divided by `scaling` by the caller, as the model does.
+/// @param w2         SampleFluctuations' ln(2 m beta^2 gamma^2) - beta^2, or 0 for a cut below the mean excitation
+template <typename real_t, typename Rng>
+__host__ __device__ inline real_t fluc_sample_glandz_urban(real_t mean_loss, real_t tcut,
+                                                           const data::Material<real_t>& m, real_t w2,
+                                                           Rng& rng) {
+  const real_t rate = kFlucRate<real_t>();
+  const real_t fw = kFlucFw<real_t>();
+  const real_t a0 = kFlucA0<real_t>();
+
+  real_t a1 = real_t(0), a2 = real_t(0);
+  real_t loss = real_t(0);
+  real_t e1 = m.e1_fluct;
+  if (tcut > m.mean_excitation && w2 > m.log_excitation) {
+    if (w2 > m.log_e2_fluct) {
+      const real_t c = mean_loss * (real_t(1) - rate) / (w2 - m.log_excitation);
+      a1 = c * m.f1_fluct * (w2 - m.log_e1_fluct) / m.e1_fluct;
+      a2 = c * m.f2_fluct * (w2 - m.log_e2_fluct) / m.e2_fluct;
+    } else {
+      a1 = mean_loss * (real_t(1) - rate) / e1;
+    }
+    if (a1 < a0) {
+      const real_t fwnow = real_t(0.5) + (fw - real_t(0.5)) * sqrt(a1 / a0);
+      a1 /= fwnow;
+      e1 *= fwnow;
+    } else {
+      a1 /= fw;
+      e1 *= fw;
+    }
+  }
+  real_t emean = real_t(0), sig2e = real_t(0);
+  if (a1 > real_t(0)) { fluc_add_excitation(a1, e1, emean, loss, sig2e, rng); }
+  if (a2 > real_t(0)) { fluc_add_excitation(a2, m.e2_fluct, emean, loss, sig2e, rng); }
+  if (sig2e > real_t(0)) { fluc_sample_gauss(emean, sig2e, loss, rng); }
+  return loss + fluc_ionisation<real_t>(mean_loss, tcut, a1 + a2 <= real_t(0), rng);
 }
 
 /// The sampled loss for one step, given the mean the stopping power predicted.
@@ -262,8 +311,10 @@ __host__ __device__ inline real_t fluc_sample_glandz(real_t mean_loss, real_t tc
 /// ptxas died with an access violation rather than diagnosing anything. Not inlining it is the
 /// smallest change that compiles; it costs a call per step, against a kernel whose limit is
 /// already register pressure.
-template <typename real_t, typename Rng>
-__host__ __device__ G4GPU_NOINLINE inline real_t sample_fluctuation(
+///
+/// kUrban: G4UrbanFluctuation; without it G4UniversalFluctuation, for G4IonFluctuations alone.
+template <bool kUrban, typename real_t, typename Rng>
+__host__ __device__ G4GPU_NOINLINE inline real_t sample_loss_fluctuation(
     const data::Material<real_t>& m, const ParticleDef<real_t>& pd, real_t kinetic, real_t tcut,
     real_t tmax, real_t length, real_t mean_loss, real_t charge_square, Rng& rng) {
   if (mean_loss < kFlucMinLoss<real_t>()) { return mean_loss; }
@@ -302,7 +353,31 @@ __host__ __device__ G4GPU_NOINLINE inline real_t sample_fluctuation(
   // The small-cut width correction, and it is applied to the *mean* before sampling and undone
   // on the result - the model widens the distribution by narrowing what it samples around.
   const real_t scaling = fmin(real_t(1) + real_t(0.5) * real_t(1e-3) / tcut, real_t(1.5));
-  return fluc_sample_glandz(mean_loss / scaling, tcut, m.mean_excitation, rng) * scaling;
+  if constexpr (kUrban) {
+    const real_t gam = kinetic / pd.mass + real_t(1);
+    const real_t w2 = (tcut > m.mean_excitation)
+                          ? log(real_t(2) * units::electron_mass_c2<real_t>() * beta2 * gam * gam) - beta2
+                          : real_t(0);
+    return fluc_sample_glandz_urban(mean_loss / scaling, tcut, m, w2, rng) * scaling;
+  } else {
+    return fluc_sample_glandz(mean_loss / scaling, tcut, m.mean_excitation, rng) * scaling;
+  }
+}
+
+/// eIoni, hIoni and muIoni: G4UrbanFluctuation.
+template <typename real_t, typename Rng>
+__host__ __device__ inline real_t sample_fluctuation(
+    const data::Material<real_t>& m, const ParticleDef<real_t>& pd, real_t kinetic, real_t tcut,
+    real_t tmax, real_t length, real_t mean_loss, real_t charge_square, Rng& rng) {
+  return sample_loss_fluctuation<true>(m, pd, kinetic, tcut, tmax, length, mean_loss, charge_square, rng);
+}
+
+/// The G4UniversalFluctuation that G4IonFluctuations holds.
+template <typename real_t, typename Rng>
+__host__ __device__ inline real_t sample_universal_fluctuation(
+    const data::Material<real_t>& m, const ParticleDef<real_t>& pd, real_t kinetic, real_t tcut,
+    real_t tmax, real_t length, real_t mean_loss, real_t charge_square, Rng& rng) {
+  return sample_loss_fluctuation<false>(m, pd, kinetic, tcut, tmax, length, mean_loss, charge_square, rng);
 }
 
 }  // namespace g4gpu::em

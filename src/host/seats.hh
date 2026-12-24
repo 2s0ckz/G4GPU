@@ -72,7 +72,7 @@
 
 namespace g4gpu::seats {
 
-inline constexpr int kInterfaceVersion = 4;
+inline constexpr int kInterfaceVersion = 5;
 
 // ---------------------------------------------------------------- what travels
 
@@ -429,6 +429,9 @@ struct Config {
   };
   const HostAbove* host_above = nullptr;
   int n_host_above = 0;
+  /// The run's number (G4Run::GetRunID). A caller that keeps its seed and counts its events from 0 in every run would
+  /// otherwise see the same showers again; one that draws a new seed for each run may leave it.
+  std::uint32_t run = 0;
 };
 
 /// The ledger as text, for the end of a run. Zero lines are left out, except the one `config` asked for
@@ -525,6 +528,8 @@ class Service {
   // ---- events and tracks
 
   /// Opens an event with a hold on it. `kNoRoomNow` when `open_events` are open.
+  /// `event_user` is the event's number in the run: with the run's seed it names the event's random numbers, whatever slot
+  /// it gets. Below 2^32; a larger one stops the run by name.
   virtual Answer open_event(std::uint64_t event_user, EventSlot* out) = 0;
 
   /// Takes the first `*taken` of `n` tracks, in order. `kOk` when all of them, `kNoRoomNow` when fewer

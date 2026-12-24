@@ -46,6 +46,7 @@
 #include "data/isotope_abundance.hh"
 #include "data/materials.cuh"
 #include "data/natural_isotopes.hh"
+#include "host/element_selectors_upload.cuh"
 #include "physics/em/hadron_range.cuh"
 #include "physics/scene.cuh"
 #include "physics/stepper.cuh"
@@ -147,14 +148,18 @@ int main() {
 
   data::Material<real_t> mats[data::kNumMaterials];
   data::build_b1_materials<real_t>(mats);
+  static em::EmElementSelectors<real_t> elements;
+  if (!host::make_element_selectors<real_t>(mats, data::kNumMaterials, real_t(0.7), elements)) { return 1; }
 
   auto* hrt = new em::HadronRangeTable<real_t>();
+  auto* wv = new em::WentzelLeptonTable<real_t>();
   {
     std::vector<real_t> cuts(data::kNumMaterials);
     for (int i = 0; i < data::kNumMaterials; ++i) { cuts[i] = mats[i].cut_electron; }
     static em::ShellTables<real_t> shell;
     em::build_shell_tables(shell);
     em::build_hadron_range_table<real_t>(mats, cuts.data(), *hrt, &shell, data::kNumMaterials);
+    em::build_wentzel_lepton_table<real_t>(mats, data::kNumMaterials, *wv);
   }
 
   // One water cube as the world: what is under test is the step, and a nested geometry would
@@ -168,7 +173,9 @@ int main() {
   Scene<real_t> scene{};
   scene.geometry = geom::Geometry<real_t>{vols, 1, 0};
   scene.materials = mats;
+  scene.elements = &elements;
   scene.hadron_range = hrt;
+  scene.wv_lepton = wv;
   scene.range_cut = real_t(0.7);
   scene.scoring_volume = 0;
 
@@ -355,12 +362,12 @@ int main() {
         fail("%s: charge %.17g is_ion %d is_alpha %d", n.name, double(pd.charge),
              int(pd.is_ion), int(pd.is_alpha));
       }
-      // The mass ratio is G4GenericIon's own literal over the nuclide's - NOT
-      // units::proton_mass_c2 over it. The two differ by 3e-7 and core/particle.cuh keeps them
-      // apart on purpose.
+      // While an ion is tracked the ratio is CLHEP::proton_mass_c2 over its mass, as
+      // G4VEnergyLossProcess::StartTracking writes it: GenericIon's process has no base particle.
+      // G4GenericIon's own mass there, which G4EmCalculator uses, is 3e-7 more (docs/RISK.md V1066).
       const real_t mr = em::hadron_mass_ratio<real_t>(em::stepped_ion<real_t>(n.z, n.a));
-      if (mr != particle_def<real_t>(ParticleType::kGenericIon).mass / want) {
-        fail("%s massRatio is not m(G4GenericIon)/m(ion)", n.name);
+      if (mr != units::proton_mass_c2<real_t>() / want) {
+        fail("%s massRatio is not proton_mass_c2/m(ion)", n.name);
       }
     }
     // The five nuclides that are NOT GenericIon, so that a recoil of one of them is stepped as
@@ -586,11 +593,12 @@ int main() {
       }
       // dE/dx and range are the table's own accuracy times the effective charge's, and
       // `tests/test_hadron_range.cu` already bounds GenericIon's own row against Geant4 (0.001%
-      // at 1-10 keV, worse in the bands its own table reports). The limit here is what the
-      // SCALING adds on top of that, so it is the same order as that file's cells rather than
-      // machine precision. `q2_eff` IS machine precision: it is one closed-form function of
-      // (Z, A, material, E) with no table under it.
-      const double limit[3] = {0.05, 0.05, 1e-12};
+      // at 1-10 keV, worse in the bands its own table reports). The limit here was 5%
+      // until P52, "what the scaling adds on top", and 3.7% and 2.0% of it were the join of the two
+      // ionisation models that the table lacked (docs/RISK.md V1043). The scaling adds nothing.
+      // `q2_eff` IS machine precision: it is one closed-form function of (Z, A, material, E) with no
+      // table under it.
+      const double limit[3] = {3e-5, 3e-5, 1e-12};
       static const char* qn[3] = {"dE/dx", "range", "q2_eff"};
       for (int k = 0; k < 3; ++k) {
         std::printf("  worst %-7s %11.4e   %s\n", qn[k], worst[k], where[k]);
@@ -616,8 +624,9 @@ int main() {
   //
   // So the geometry here is that: a water world, and a box of water or bone whose face is 1 um
   // ahead. The assertions are the tape's: every track takes a 1 um Transportation step first, the
-  // envelope keeps the 1 um's loss (Geant4's three tracks are 4.97-5.10 MeV and 0.71-0.75 MeV; the
-  // mean here must be within 5% of their mean), and the box receives the rest. With the floor
+  // envelope keeps the 1 um's loss (Geant4's mean over 182 and 181 such tracks, P52: 5.1140 +/- 0.0055
+  // and 0.7594 +/- 0.0020 MeV; the mean here must be within 1.5% of it, four standard errors for C12.
+  // The three tracks above had stood for that mean, read 1.3% and 2.8% low, and needed 5%), and the box receives the rest. With the floor
   // back the box receives NOTHING and every row fails by 100%.
   std::printf("\n-- 7. a nucleus fired 1 um before a boundary crosses it --\n");
   {
@@ -628,11 +637,11 @@ int main() {
          data::kWater, /*score_index=*/0},
     };
     struct Row { int z, a; const char* name; real_t ekin; int mat; double g4_env; };
-    // Geant4's envelope loss, the mean of the tape's three tracks.
+    // Geant4's envelope loss: b1mat, /tracking/verbose 1, the primaries that meet the face.
     const Row rows[] = {
-        {26, 56, "Fe56 water", real_t(56), data::kWater, (5.097 + 4.972 + 5.064) / 3.0},
-        {26, 56, "Fe56 bone", real_t(56), data::kBoneCompact, (5.097 + 4.972 + 5.064) / 3.0},
-        {6, 12, "C12 water", real_t(12), data::kWater, (0.7521 + 0.7132 + 0.7417) / 3.0},
+        {26, 56, "Fe56 water", real_t(56), data::kWater, 5.1140},
+        {26, 56, "Fe56 bone", real_t(56), data::kBoneCompact, 5.1140},
+        {6, 12, "C12 water", real_t(12), data::kWater, 0.7594},
     };
     constexpr int kN = 200;
     for (const Row& r : rows) {
@@ -682,7 +691,7 @@ int main() {
         fail("%s: %d of %d tracks did not end their first step on the boundary 1 um ahead",
              r.name, first_not_boundary, kN);
       }
-      if (std::fabs(env / r.g4_env - 1.0) > 0.05) {
+      if (std::fabs(env / r.g4_env - 1.0) > 0.015) {
         fail("%s: the 1 um before the face kept %.4f MeV and Geant4's tape %.4f MeV", r.name,
              env, r.g4_env);
       }

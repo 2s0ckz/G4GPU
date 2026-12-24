@@ -19,10 +19,14 @@
 #include <memory>
 #include <vector>
 #include "core/step_hook.cuh"
+#include "core/stop.cuh"
 #include "g4/G4Flatten.hh"
 #include "host/hadronic_upload.cuh"
 #include "host/level_upload.cuh"
 #include "host/neutron_upload.cuh"
+#include "host/element_selectors_upload.cuh"  // P52
+#include "host/hadron_lambda_upload.cuh"  // P52
+#include "host/nonfinite.cuh"  // P64
 #include "host/lepton_lambda_upload.cuh"  // P44
 #include "host/pe_upload.cuh"
 #include "host/seats.hh"
@@ -45,6 +49,8 @@ namespace g4gpu::host {
       char why__[512];                                                                     \
       std::snprintf(why__, sizeof why__, "CUDA error %s at %s:%d",                         \
                     cudaGetErrorString(err__), __FILE__, __LINE__);                        \
+      std::printf("%s\n", why__);                                                         \
+      ::g4gpu::exit_if_stopped(err__);                                                     \
       ::g4gpu::seats::fatal(why__, 1);                                                     \
     }                                                                                      \
   } while (0)
@@ -404,14 +410,16 @@ class TransportEngine {
   /// Source description instead, which was faster and closed the set of possible primaries to
   /// whatever distributions the gun offered - a Gaussian beam spot could not be written.
   ///
-  /// @p seed keys the per-track RNG, so a given seed reproduces a run's showers.
+  /// @p seed keys the per-track RNG, so a given seed reproduces a run's showers, and two different
+  /// seeds are independent runs (docs/RISK.md V1122). Its low word is the first number of
+  /// `/random/setSeeds`, its high word the second.
   /// A non-empty @p traj captures trajectory segments for the first `traj.max_event` events.
   /// A non-null @p sink is called once per event with that event's scores.
   /// @param stream_pos where in the seed's random stream this run's first primary sits. Zero
   ///        replays the start of the stream, which is what a freshly started process wants;
   ///        G4RunManager advances it by one per primary so that a second BeamOn in the same
   ///        process is an independent sample rather than a repeat of the first.
-  RunStats BeamOn(int n_events, const Primary<real_t>* primaries, unsigned int seed,
+  RunStats BeamOn(int n_events, const Primary<real_t>* primaries, unsigned long long seed,
                   std::vector<double>& score_sum, std::vector<double>& score_sum_sq,
                   vis::TrajectoryBuffer traj = vis::TrajectoryBuffer{},
                   EventSink* sink = nullptr, long long stream_pos = 0) {
@@ -419,7 +427,7 @@ class TransportEngine {
     return BeamOn(all.size, all, seed, score_sum, score_sum_sq, traj, sink, stream_pos);
   }
   /// The same from a feed, whose end is the run's: `n_events` is what to expect, and sizes the windows.
-  RunStats BeamOn(int n_events, PrimaryFeed<real_t>& feed, unsigned int seed,
+  RunStats BeamOn(int n_events, PrimaryFeed<real_t>& feed, unsigned long long seed,
                   std::vector<double>& score_sum, std::vector<double>& score_sum_sq,
                   vis::TrajectoryBuffer traj = vis::TrajectoryBuffer{},
                   EventSink* sink = nullptr, long long stream_pos = 0);
@@ -604,6 +612,8 @@ class TransportEngine {
   /// instead of the whole batch. See the repair block in BeamOn.
   int* d_dropped_ = nullptr;
   int* d_dropped_count_ = nullptr;
+  /// P64: the first track with a number that is not finite. See TrackBuffer::nonfinite.
+  NonFiniteTrack* d_nonfinite_ = nullptr;
   int dropped_capacity_ = 0;
   /// Bytes in each half of the arena; the two halves ping-pong.
   size_t arena_half_ = 0;
@@ -628,6 +638,10 @@ class TransportEngine {
   /// P44: eIoni's and eBrem's lambda tables for the e+- integral approach; null with
   /// `G4GPU_EM_INTEGRAL=0`. See host/lepton_lambda_upload.cuh.
   em::LeptonLambdaTables<real_t>* d_lepton_lambda_ = nullptr;
+  /// P52: the muons', hadrons' and ions' tables. See host/hadron_lambda_upload.cuh.
+  em::HadronLambdaTables<real_t>* d_hadron_lambda_ = nullptr;
+  /// P52: which element of a compound. See host/element_selectors_upload.cuh.
+  em::EmElementSelectors<real_t>* d_elements_ = nullptr;
   /// Built only when the scene can actually see a hadron - it is 256 bins x 2 species x
   /// every material, and a photon run has no use for it. Null in Scene when not built.
   em::HadronRangeTable<real_t>* d_hrt_ = nullptr;
@@ -690,6 +704,9 @@ class TransportEngine {
   int* d_carried_n_ = nullptr;
   int* d_refused_ = nullptr;
   double* d_refused_e_ = nullptr;
+  /// Thresholds, counts and highest energies of `note_missing_radiative` (V1058).
+  MissingRadiative* d_missing_radiative_ = nullptr;
+  MissingRadiative missing_radiative_{};  ///< as uploaded: thresholds of this scene, no counts
   /// P8's per-refusal ledgers: one count and one energy per `had::HadronicRefusal`.
   int* d_had_refused_n_ = nullptr;
   double* d_had_refused_e_ = nullptr;
@@ -805,8 +822,15 @@ class TransportEngine {
   /// Device bytes the raise will take, 0 once it is done.
   std::size_t StackRaiseBytes();
   void WireLaunch(had::HadronicWiring<real_t>& had_wiring, EmitterBooks& books, double* carried);
-  void LendSeats(SeatEngine<real_t, StepHook>* e, double* score, double* carried, int stride,
-                 unsigned int seed);
+  void LendSeats(SeatEngine<real_t, StepHook>* e, double* score, double* carried, int stride);
+  /// Device memory for the code of the stepping kernels, which CUDA loads one by one as a run first uses them.
+  /// MEASURED, AND KEPT TRUE BY THE GATE: 122 MB on the Titan V on 2026-12-24. With G4GPU_CHECK_KERNEL_CODE=1
+  /// Upload loads them all, which takes half a second, and ends the program with 3 when less than 16 MB of this
+  /// are left; build_all.bat runs it so (docs/RISK.md V1006).
+  static constexpr std::size_t kStepCodeBytes = std::size_t(160) << 20;
+  void CheckStepCode();
+  /// The flat cascades' code on top of it, 51 MB by their ELF headers. Kept when their pools are built, from the tracks.
+  static constexpr std::size_t kFlatCodeBytes = std::size_t(64) << 20;
 
   /// How many interactions the run queued, and the largest number any one launch produced.
   /// The second is what a slot count is chosen against; see the report.
@@ -843,6 +867,9 @@ class TransportEngine {
   /// The two drain kernels' `localSizeBytes`, read at Upload (docs/RISK.md V210).
   std::size_t emx_frame_photo_ = 0;
   std::size_t emx_frame_lepto_ = 0;
+  /// The widest event window a run has had since Upload, in bytes. It stood beside all that `later` in BeamOn keeps, so
+  /// a later run may have as much without asking what of that has been taken by now.
+  std::size_t window_kept_ = 0;
 };
 
 

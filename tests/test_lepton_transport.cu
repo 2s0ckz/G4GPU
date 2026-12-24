@@ -48,12 +48,17 @@
 //     step. Which model answers at the boundary is `tests/test_electron_hi.cu`'s question and
 //     whether it is dispatched at all is `em::kWentzelLeptonMscWired` - TRUE since P14d, so the
 //     column this block prints is the WentzelVI one and the numbers above are both recorded.
+//  6. The angle at which a 14 MeV e+ and e- leave 1.1 mm of lead, against Geant4 11.1.1: the one place where the
+//     Urban table before docs/RISK.md V922 was 25% wrong, and what decides that change.
 //  5. A 20 MeV e- and e+ through 4 m of `G4_Galactic`, which is the world every depth-dose
 //     harness in this repository fires its beam through. Blocks 1-4 all run in water, where the
 //     range is centimetres and every arithmetic in the continuous loss is well conditioned; the
 //     range in a vacuum is 9.4e26 mm and `range - step_len` is a no-op in double, which is
 //     docs/RISK.md V84 - the defect that killed every lepton on its first step and that nothing
 //     here could see, because nothing here had ever left the water.
+//
+//  7. The direction of an e- or e+ after it gave a bremsstrahlung photon: what the photon left of its momentum, as in
+//     both of Geant4's models (docs/RISK.md V930). Before, the direction stayed.
 //
 // THE TOLERANCE IS FLOATING POINT AND NOT PHYSICS. Everything in the balance is added in
 // double; the only rounding is the accumulation order, so the limit is 1e-12 of the primary
@@ -64,18 +69,22 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "core/rng.cuh"
 #include "core/track_buffer.cuh"
 #include "data/brems_data.cuh"
 #include "data/materials.cuh"
+#include "host/element_selectors_upload.cuh"
 #include "physics/em/electron_processes.cuh"
 #include "physics/em/urban_msc.cuh"
 #include "physics/em/wentzel_msc.cuh"
 #include "physics/scene.cuh"
 #include "physics/stepper.cuh"
 #include "render/trajectory.cuh"
+#include "lepton_exit.cuh"
+#include "stop_report.cuh"
 
 using real_t = double;
 using namespace g4gpu;
@@ -190,6 +199,82 @@ __global__ void Follow(Scene<real_t> scene, bool is_positron, real_t ekin0, int 
   out[i] = b;
 }
 
+/// Block 7. An emitter that keeps the last photon, and a track followed without multiple scattering until its first
+/// one: the direction it had is then the one it started with.
+struct PhotonEmitter {
+  EmitterBooks books{};
+  Vec3<real_t> pos{};
+  int volume = 0;
+  int event = 0;
+  unsigned int child_count = 0u;
+  Vec3<real_t> gamma_dir{};
+  real_t gamma = 0;
+  bool other = false;
+  __device__ int push(ParticleType t, const Vec3<real_t>& dir, real_t ekin, int, unsigned short = 0) {
+    ++child_count;
+    if (t == ParticleType::kGamma && !other) {
+      gamma_dir = dir;
+      gamma = ekin;
+    } else {
+      other = true;  // a delta ray came first and has turned the track
+    }
+    return 0;
+  }
+  __device__ int push_nucleus(int, int, const Vec3<real_t>&, real_t, int) {
+    ++child_count;
+    other = true;
+    return 0;
+  }
+};
+struct Recoil {
+  double off = -1;   ///< |direction - the one of the momentum balance|, or -1: no photon before anything else
+  double turn = 0;   ///< 1 - cosine between before and after
+};
+__global__ void AfterPhoton(Scene<real_t> scene, bool is_positron, real_t e0, int n, Recoil* out, EmitterBooks books) {
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= n) { return; }
+  scene.processes.multiple_scattering = false;
+  TrackState<real_t> p{};
+  p.species = is_positron ? ParticleType::kPositron : ParticleType::kElectron;
+  const Vec3<real_t> dir{0, 0, 1};
+  p.pos = Vec3<real_t>{0, 0, 0};
+  p.dir = dir;
+  p.ekin = e0;
+  p.volume = 0;
+  p.event = 0;
+  p.rng_key = 0x93000000u + static_cast<unsigned int>(i);
+  p.step = 0u;
+  p.begin(p.pos, dir, e0, 0, p.rng_key, ProcessId::fNotDefined, real_t(0), real_t(1));
+  PhotonEmitter em;
+  em.books = books;
+  Recoil r;
+  for (int k = 0; k < 200 && em.child_count == 0; ++k) {
+    StepReport<real_t> rep{};
+    Philox<real_t> rng(p.rng_key, p.step, 0xB19Du);
+    em.pos = p.pos;
+    em.volume = p.volume;
+    real_t edep = 0;
+    const bool alive = step_lepton(scene, p, is_positron, rng, em, edep, rep, vis::no_capture());
+    ++p.step;
+    if (!alive || p.volume == geom::kOutsideWorld) { break; }
+  }
+  if (em.gamma > real_t(0) && !em.other && em.child_count == 1 && p.ekin > real_t(0)) {
+    const real_t t = p.ekin + em.gamma, me = units::electron_mass_c2<real_t>();
+    const Vec3<real_t> want = normalize(sqrt(t * (t + real_t(2) * me)) * dir - em.gamma * em.gamma_dir);
+    const Vec3<real_t> d = p.dir - want;
+    r.off = sqrt(static_cast<double>(dot(d, d)));
+    r.turn = 1.0 - static_cast<double>(dot(p.dir, dir));
+  }
+  out[i] = r;
+}
+
+/// Block 6: tests/lepton_exit.cuh's passage through a lead slab, one track a thread.
+__global__ void PassSlab(Scene<real_t> scene, bool is_positron, int n, unsigned int key0,
+                         lepton_exit::Exit* out, EmitterBooks books) {
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < n) { out[i] = lepton_exit::follow(scene, is_positron, key0 + static_cast<unsigned int>(i), books); }
+}
+
 struct Totals {
   double edep = 0, secondary = 0, secondary_gamma = 0, escaped = 0, path = 0;
   int steps = 0, steps_wv = 0, refused = 0, escapes = 0, n = 0;
@@ -200,6 +285,7 @@ struct Totals {
 }  // namespace
 
 int main() {
+  report_stops();  // a kernel that stops says why
   std::printf("== a lepton on the device: where every MeV went ==\n\n");
 
   int dev = 0;
@@ -284,6 +370,7 @@ int main() {
   Scene<real_t> scene{};
   scene.geometry = geom::Geometry<real_t>{d_vols, 1, 0};
   scene.materials = d_mats;
+  scene.elements = host::upload_element_selectors<real_t>(mats, data::kNumMaterials, real_t(0.7));
   scene.range_table = d_rt;
   scene.brems = d_bt;
   scene.sb = d_sb;
@@ -570,6 +657,7 @@ int main() {
 
     Scene<real_t> vscene = scene;
     vscene.materials = d_vmats;
+    vscene.elements = host::upload_element_selectors<real_t>(vmats, data::kNumMaterials, real_t(0.7));
     vscene.range_table = d_vrt;
     vscene.brems = d_vbt;
     vscene.msc = d_vurban;
@@ -604,21 +692,13 @@ int main() {
       std::printf("  %s 20 MeV: escaped %.6f%%  deposited %.6e of E0  secondaries %.6f%%  "
                   "%.1f steps per track\n", pos ? "e+" : "e-", 100.0 * esc / e0,
                   edep / e0, 100.0 * sec / e0, double(steps) / kTracks);
-      // THE POSITRON'S 5.11% OF SECONDARIES IS A SECOND DEFECT, AND IT IS PINNED RATHER THAN
-      // TOLERATED: docs/RISK.md V97. `step_lepton`'s dying block is reached both by a track
-      // that fell below its cut and by one that LEFT THE WORLD, and it annihilates a positron
-      // in either case - so a positron that escapes emits two 511 keV photons it did not
-      // stop to make, outside the world, from rest mass that is still on the track. 1.022 MeV
-      // on a 20 MeV positron is exactly the 5.109989% printed above. It is not fixed here
-      // because it is not this package's change and it would move the same gate the continuous
-      // loss is being judged on; the number is asserted so that fixing it has to come through
-      // this line. Nothing scores outside the world, so it costs dose nowhere and work
-      // everywhere.
-      const double want_sec = pos ? kTracks * 2.0 * double(em::units_me<real_t>()) : 0.0;
-      if (std::fabs(sec - want_sec) > 1e-9 * e0) {
-        fail("%s through a vacuum made %.10g MeV of secondaries, expected %.10g - see "
-             "docs/RISK.md V97 for what the positron's 1.022 MeV per track is",
-             pos ? "e+" : "e-", sec, want_sec);
+      // A lepton that leaves the world makes nothing on the way out (docs/RISK.md V97, V1064 no. 4):
+      // G4SteppingManager::Stepping asks AtRest processes only of a track that is fStopButAlive. Until V1064 a positron
+      // was annihilated out there, 1.022 MeV a track. That one which stops in a medium still makes its pair is held
+      // by block 1, whose balance per track is E0 + 2 m_e c^2.
+      if (sec != 0.0) {
+        fail("%s through a vacuum made %.10g MeV of secondaries, expected none (docs/RISK.md V97, V1064)",
+             pos ? "e+" : "e-", sec);
       }
       // A positron that reaches the boundary carries its energy out exactly as an electron
       // does; it only annihilates if it STOPS, which in a vacuum it must not.
@@ -639,6 +719,92 @@ int main() {
     cudaFree(d_vwv);
     delete h_vurban;
     delete h_vwv;
+  }
+
+  // ============================== 6. through a lead slab, docs/RISK V922: the criterion is there
+  std::printf("\n-- 6. 14 MeV leptons through 1.1 mm of G4_Pb, port / Geant4 11.1.1 (standard deviations) --\n");
+  {
+    namespace le = lepton_exit;
+    const char* env = std::getenv("G4GPU_ORACLE");
+    const std::string path = std::string(env != nullptr ? env : "ref/oracle") + "/exit_angle.csv";
+    const char* sb_env = std::getenv("G4GPU_SB_DIR");
+    le::Set set;
+    le::Sums ref[2];
+    if (!le::read_reference(path, ref)) {
+      fail("cannot read %s - run ref/urban/run.bat", path.c_str());
+    } else if (!set.build(sb_env != nullptr ? sb_env
+                                            : "D:/Documents/Geant4/Windows/geant4-v11.1.1-install/share/"
+                                              "Geant4/data/G4EMLOW8.2/brem_SB")) {
+      fail("the tables of lead were not built");
+    } else {
+      const auto up = [](const auto& host) {
+        std::remove_cv_t<std::remove_reference_t<decltype(host)>>* d = nullptr;
+        if (cudaMalloc(&d, sizeof host) != cudaSuccess) { std::exit(1); }
+        cudaMemcpy(d, &host, sizeof host, cudaMemcpyHostToDevice);
+        return d;
+      };
+      Scene<real_t> slab{};
+      slab.geometry = geom::Geometry<real_t>{&(*up(set.vols))[0], 2, 0};
+      slab.materials = up(*set.table)->m;
+      slab.range_table = up(*set.rt);
+      slab.brems = up(*set.bt);
+      slab.sb = up(*set.sb);
+      slab.msc = up(*set.urban);
+      slab.wv_lepton = up(*set.wv);
+      slab.lepton_lambda = up(*set.lambda);
+      slab.elements = host::upload_element_selectors<real_t>(set.mats, 2, real_t(0.7));
+      slab.range_cut = real_t(0.7);
+      constexpr int kBatch = 1 << 17, kBatches = 8;
+      le::Exit* d_exit = nullptr;
+      cudaMalloc(&d_exit, sizeof(le::Exit) * kBatch);
+      std::vector<le::Exit> exits(kBatch);
+      for (int p = 1; p >= 0; --p) {
+        le::Sums sums;
+        for (int b = 0; b < kBatches; ++b) {
+          PassSlab<<<kBatch / 64, 64>>>(slab, p == 1, kBatch, 0x92200000u + unsigned(b) * kBatch, d_exit,
+                                        books);
+          if (cudaDeviceSynchronize() != cudaSuccess) {
+            fail("slab kernel: %s", cudaGetErrorString(cudaGetLastError()));
+            break;
+          }
+          cudaMemcpy(exits.data(), d_exit, sizeof(le::Exit) * kBatch, cudaMemcpyDeviceToHost);
+          for (const le::Exit& x : exits) { le::add(sums, x); }
+        }
+        if (sums.n != static_cast<long long>(kBatch) * kBatches || sums.through == 0) {
+          fail("%s: %lld tracks followed, %lld through", p ? "e+" : "e-", sums.n, sums.through);
+          continue;
+        }
+        const int bad = le::compare(p ? "e+" : "e-", sums, ref[p]);
+        if (bad != 0) { fail("%s: %d of 3 numbers are more than 3.5 standard deviations off", p ? "e+" : "e-", bad); }
+      }
+    }
+  }
+
+  std::printf("\n-- 7. the direction after a bremsstrahlung photon (docs/RISK.md V930) --\n");
+  {
+    constexpr int kN = 1 << 14;
+    Recoil* d_rec = nullptr;
+    cudaMalloc(&d_rec, sizeof(Recoil) * kN);
+    std::vector<Recoil> rec(kN);
+    for (const double e0 : {5.0, 3000.0}) {  // Seltzer-Berger, and the relativistic model above 1 GeV
+      for (int pos = 0; pos < 2; ++pos) {
+        AfterPhoton<<<kN / 64, 64>>>(scene, pos == 1, real_t(e0), kN, d_rec, books);
+        if (cudaDeviceSynchronize() != cudaSuccess) { fail("block 7: %s", cudaGetErrorString(cudaGetLastError())); break; }
+        cudaMemcpy(rec.data(), d_rec, sizeof(Recoil) * kN, cudaMemcpyDeviceToHost);
+        int photons = 0;
+        double worst = 0, turn = 0;
+        for (const Recoil& r : rec) {
+          if (r.off < 0) { continue; }
+          ++photons;
+          worst = std::max(worst, r.off);
+          turn += r.turn;
+        }
+        std::printf("  %s %6g MeV: %d photons, mean 1-cos %.3e, worst difference from the momentum balance %.2e\n",
+                    pos ? "e+" : "e-", e0, photons, photons ? turn / photons : 0.0, worst);
+        if (photons < 100 || !(turn > 0) || !(worst < 1e-9)) { fail("the direction after a photon is not what the photon left"); }
+      }
+    }
+    cudaFree(d_rec);
   }
 
   cudaFree(d_vols);

@@ -159,6 +159,7 @@ __host__ __device__ inline LowEGammaResult low_e_gamma_apply(
     s.pdg = product_pdg(p);
     const double mass = product_pdg_mass(p);
     s.mass = static_cast<real_t>(mass);
+    s.definition_mass = static_cast<real_t>(mass);
     const double ekin = p.momentum.e - mass;
     s.kin_energy = static_cast<real_t>((ekin > 0.0) ? ekin : 0.0);
     if (ekin > 0.0) {

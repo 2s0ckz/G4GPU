@@ -1,0 +1,42 @@
+# The settings of the running QBBC, one line each (P52, docs/RISK.md V1055). Any Geant4 from 11.1 on:
+#   cmake -S ref/settings -B <build> -DGeant4_DIR=<install>/lib/cmake/Geant4 ; cmake --build <build> --config Release
+#   run.bat <install> <build>/Release/settings.exe a.txt ; perl compare.pl a.txt b.txt   between two versions
+cmake_minimum_required(VERSION 3.16)
+project(settings)
+find_package(Geant4 REQUIRED)
+include(${Geant4_USE_FILE})
+add_executable(settings settings.cc repair2531.cc)
+target_link_libraries(settings ${Geant4_LIBRARIES})
+
+# The steps of its G4WentzelVIModel (V1056): run.bat <install> <build>/Release/msc_steps.exe wentzel_steps.csv
+add_executable(msc_steps msc_steps.cc repair2531.cc)
+target_link_libraries(msc_steps ${Geant4_LIBRARIES})
+
+# dE/dx, range and the muon's radiative rates (V1057), with the tables of 11.1.1 or, with "repair", of 11.1.2
+add_executable(loss_tables loss_tables.cc repair2531.cc)
+target_link_libraries(loss_tables ${Geant4_LIBRARIES})
+# With "share" the same program writes hadron_losses.csv: what hBrems and hPairProd are of a hadron's loss (V1058)
+# With "lambda" lambda_between.csv: the cross sections of the discrete EM processes read between their nodes (V1061)
+
+# What the models sample, on a given sequence of random numbers (V1063): em_sampling.csv
+add_executable(em_sampling em_sampling.cc repair2531.cc)
+target_link_libraries(em_sampling ${Geant4_LIBRARIES})
+
+# Whole steps of e- and e+ (V1064): lepton_steps.csv; "metals" as third argument, here and below: *_steps_metals.csv (V1071)
+add_executable(lepton_steps lepton_steps.cc repair2531.cc)
+target_link_libraries(lepton_steps ${Geant4_LIBRARIES})
+# The same of photons: gamma_steps.csv
+add_executable(gamma_steps gamma_steps.cc repair2531.cc)
+target_link_libraries(gamma_steps ${Geant4_LIBRARIES})
+# The same of muons, charged hadrons and ions (V1066): hadron_steps_kept.csv, its last beams and column V1068
+add_executable(hadron_steps hadron_steps.cc repair2531.cc)
+target_link_libraries(hadron_steps ${Geant4_LIBRARIES})
+# Whole calls of the Binary cascade of p, n and pions (V957): bic_calls.exe <directory>, two files; run.bat takes the directory as output
+add_executable(bic_calls bic_calls.cc)
+target_link_libraries(bic_calls ${Geant4_LIBRARIES})
+# One collision of two hadrons in it (V960): nn_collisions.exe <directory>, nn_collisions.csv
+add_executable(nn_collisions nn_collisions.cc)
+target_link_libraries(nn_collisions ${Geant4_LIBRARIES})
+# The spread of a pencil beam in water (V1066): pencil <particle> <MeV> <events> <seed> <depth mm>...
+add_executable(pencil pencil.cc)
+target_link_libraries(pencil ${Geant4_LIBRARIES})

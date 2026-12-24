@@ -119,6 +119,9 @@ class Table {
   virtual void scores(EventSlot e, double* out) = 0;
   virtual double carried_away(EventSlot e) = 0;
   virtual void clear_event(EventSlot e) = 0;
+  /// The slot is this event's from here on, by the number `open_event` was given. Before its first track is admitted. Its random
+  /// numbers go by it, so that they are the same whichever slot it got.
+  virtual void name_event(EventSlot, std::uint64_t) {}
 
   // ---- what the engine can take, and the tracks that will not end
   virtual bool accepts(const Track& t, const char** why) = 0;

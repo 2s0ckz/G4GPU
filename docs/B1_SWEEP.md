@@ -103,6 +103,7 @@ one to quote, and it says: same answer, one GPU against one core, 11 to 39 times
   measurement of what it does to the gamma gate; the photon and low-energy electron rows above
   carry that too. **The measurement was taken by P8e and the branch is on** (RISK V66): it moves
   the 2,000,000-event gamma gate by 0.0004 pGy on the mean of five seeds, so these rows stand.
+  (Those five seeds shared their showers, V1122.)
 - e+- above 100 MeV are scattered by Urban where Geant4 uses WentzelVI, with a transport mean
   free path clamped at 100 MeV (RISK V83: the model and its table are transcribed and oracled,
   and `transport_run.cu` does not survive ptxas with the branch instantiated - V63 again). The
@@ -228,7 +229,8 @@ through a shower rather than anything on the lepton path. docs/RISK.md V95.
 **And what the loss change was worth here: -14.2 pGy, -0.060%, which is NOT resolved on one
 seed.** Two port runs of 1,000,000 events differ by 34 pGy of sampling noise, so 0.42 σ; the
 change is real and deterministic but this row cannot measure it, and the place it IS resolved is
-the gamma gate's five seeds (-0.0710 ± 0.0045 pGy, RISK V96). The row ships at **-0.391%,
+the gamma gate's five seeds (-0.0710 ± 0.0045 pGy, RISK V96; the five
+shared their showers, V1122). The row ships at **-0.391%,
 -2.75 σ**, and the direction is the same one the gate sees: the linear form takes slightly less
 per short step than the inversion it replaces. What this row says about that is only that it is
 small.
@@ -638,6 +640,7 @@ docs/RISK.md V246):
 
 +0.140 +/- 0.045 pGy (+0.033%), towards Geant4's 427.385 +/- 0.870: 1.1915 sigma at the default
 seed before, 1.1045 after. V225's scratch read of the totals alone measured +0.153 +/- 0.013.
+Those seeds shared their showers (V1122), so neither +/- is that of five independent pairs.
 
 **The ion's correction** (`G4VEmModel::CorrectionsAlongStep` under `isIon`, V247) acts on He3 and
 real nuclei only, never on the alpha or deuteron primaries - so the alpha_840, alpha_4000 and
@@ -1090,8 +1093,9 @@ V360 (tiers 3-4), V361 (the count, the timing), V362 (closed); every row in
 | mu- 300 MeV, lead | +0.19% | +3.0 | +1.7 | P52 |
 
 No cause is established for any of them; the package is where to look. Three things the table hides:
-- **Lead's hadron dose is high in general**, 27 of the 30 rows from pi+ to the triton (+0.8%, +1.9% and
-  +1.0% at 300 MeV, 1 and 10 GeV, weighted), while aluminium and polyethylene average zero; V359 has every row.
+- **Lead's hadron dose is high in general**, 27 of the 30 rows from pi+ to the triton: +0.79 +- 0.14%, +1.90 +- 0.22%
+  and +1.00 +- 0.45% at 300 MeV, 1 and 10 GeV, weighted (the errors corrected by V1091; V359 had +- 0.08, 0.14, 0.29), so 10 GeV is
+  2.2 sigma. Aluminium and polyethylene average zero within 0.11 to 0.17%; V359 has every row.
 - **The kaons in lead are not Bertini's refusals**, as V356 and the P43 section above say: the refused
   energy is 0.1 to 4% of the excess.
 - **"Before" and "after" share one seed** and one Geant4 row, so a sigma that did not move is not a

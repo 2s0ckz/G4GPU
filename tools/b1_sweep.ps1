@@ -156,6 +156,9 @@ function New-Macro([hashtable]$b, [string]$side, [int]$n) {
   }
   $lines += "/gun/particle $($b.Particle)"
   $lines += "/gun/energy $($b.Energy) $($b.Unit)"
+  # Its own seeds for every beam and side, from their names: rows on one seed share their primaries (docs/RISK.md V1091).
+  $h = [Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes("$($b.Name)|$side"))
+  $lines += "/random/setSeeds $(1 + [BitConverter]::ToUInt32($h, 0) % 2147483646) $(1 + [BitConverter]::ToUInt32($h, 4) % 2147483646)"
   $lines += "/run/printProgress $([math]::Max(1000, [int]($n / 10)))"
   $lines += "/run/beamOn $n"
   $path = Join-Path $tmp "$($b.Name)_$side.mac"
@@ -251,15 +254,17 @@ foreach ($b in $beams) {
   Remove-Item Env:\G4GPU_ION_INELASTIC -ErrorAction SilentlyContinue
   # AND THE NEUTRON'S SIDE OF THE SAME RULE. The Geant4 column above does NOT inactivate
   # `NeutronGeneralProc`, so its secondary neutrons scatter, capture AND react inelastically.
-  # The port's default hadronic stage is `kStage1`, where a neutron has `hadElastic` and
+  # The port's default hadronic stage was `kStage1` until V1126, where a neutron has `hadElastic` and
   # `nCapture` as separate processes and no inelastic sibling at all - so a proton beam compared
   # in the default configuration is a port whose secondary neutrons cannot react against a
   # Geant4 whose can. `kFinal` is `G4NeutronGeneralProcess` as QBBC actually builds it, and P15
   # is what made it reachable: nothing in this repository selected it before. docs/RISK.md V194.
   $env:G4GPU_HADRONIC_STAGE = "final"
+  # Loss tables of 11.1.1 as released, the version of the other column (RISK V1057).
+  $env:G4GPU_LOSS_TABLES = "11.1.1"
   $mac = New-Macro $b "port" $n
   $r = Invoke-Run { & $portExe $mac 2>&1 | ForEach-Object { "$_" } }
-  Remove-Item Env:\G4GPU_HADRONIC_STAGE -ErrorAction SilentlyContinue
+  Remove-Item Env:\G4GPU_HADRONIC_STAGE, Env:\G4GPU_LOSS_TABLES -ErrorAction SilentlyContinue
   Remove-Item Env:\G4GPU_ION_INELASTIC -ErrorAction SilentlyContinue
   Remove-Item Env:\G4GPU_LIVE_PER_EVENT -ErrorAction SilentlyContinue
   $d = Get-Dose $r.Out

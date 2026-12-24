@@ -285,9 +285,7 @@ int main(int argc, char** argv) {
   auto* rm = G4RunManagerFactory::CreateRunManager(G4RunManagerType::Serial);
 
   // QBBC on both sides. On the port's side that is its own QBBC shim, whose hadronic component
-  // is whatever it has wired - `HadronicStage::kStage1`, decay, hadElastic and CoulombScat all
-  // on, which is the engine's default and the configuration every stage-1 number is measured
-  // in. On Geant4's side it is the real one, and the block after Initialize() is what makes the
+  // is whatever it has wired, in the final stage (set below). On Geant4's side it is the real one, and the block after Initialize() is what makes the
   // two comparable.
   auto* phys = new QBBC();
   phys->SetDefaultCutValue(range_cut * mm);
@@ -350,9 +348,9 @@ int main(int argc, char** argv) {
 
   // AND THE NEUTRON'S SIDE OF THE SAME RULE, which is the other half of what P15 changed here.
   // `NeutronGeneralProc` came OFF `inactivate()`'s list because the port wires the inelastic
-  // sub-process now - but the engine's DEFAULT stage is `kStage1`, where a neutron carries
+  // sub-process now - but the engine's default stage was `kStage1` until V1126, where a neutron carries
   // `hadElastic` and `nCapture` as separate processes and has no inelastic sibling at all.
-  // Leaving the default in place would compare a port whose secondary neutrons cannot react
+  // Leaving that in place would have compared a port whose secondary neutrons cannot react
   // against a Geant4 whose can, which is the same one-sided-configuration defect as the ions
   // and in the opposite direction. `kFinal` is `G4NeutronGeneralProcess` as QBBC builds it.
   // docs/RISK.md V194.

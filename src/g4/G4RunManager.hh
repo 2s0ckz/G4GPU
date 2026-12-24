@@ -87,6 +87,11 @@ class G4RunManager {
   /// do, and last writer wins. Doing it in Initialize() would silently outrank that.
   G4RunManager() {
     engine_ = new g4gpu::host::TransportEngine<G4double, G4StepHook>();
+    // QBBC AS IT SHIPS, since V1126. The engine's own member still starts in stage 1, the comparison partner from the
+    // time before the neutron's inelastic reaction and the captures at rest existed: a neutron does not react
+    // inelastically there and a stopped pi-, K- or mu- decays. Every program's engine is made here, so this is the
+    // default that a user meets; the member itself is in a header that every kernel unit reads.
+    engine_->SetHadronicStage(g4gpu::had::HadronicStage::kFinal);
     Instance() = this;
     G4Random::setTheSeed(static_cast<long>(seed_));
   }
@@ -185,12 +190,18 @@ class G4RunManager {
   /// Both, because half of it is worse than neither. Reseeding the showers and not the
   /// primaries gives a run that repeats one and not the other, which is neither a repeat nor
   /// an independent sample, and nothing in the output says which.
-  void SetRandomSeed(unsigned int s) {
-    seed_ = s;
+  void SetRandomSeed(unsigned int s) { SetRandomSeeds(s, 0u); }
+  /// `/random/setSeeds s1 s2`. Both numbers count (P64, docs/RISK.md V1122): each is one key word
+  /// of the device generator, so runs with different pairs share no shower, whatever the numbers
+  /// are - 1 and 2 are as good as any. A second number of 0 is the same as none.
+  void SetRandomSeeds(unsigned int s1, unsigned int s2) {
+    seed_ = s1;
+    seed2_ = s2;
     stream_pos_ = 0;
-    G4Random::setTheSeed(static_cast<long>(s));
+    G4Random::setBothSeeds(static_cast<long>(s1), s2);
   }
   unsigned int GetRandomSeed() const { return seed_; }
+  unsigned int GetSecondRandomSeed() const { return seed2_; }
   /// How far into the seed's stream the next run will start. Advances by one per primary.
   /// Exposed so a test can assert that it moved, which is the observable behind "two runs in
   /// one process are not the same run".
@@ -477,6 +488,7 @@ class G4RunManager {
   /// translation unit which CONSTRUCTS a run manager must define the same hook as the one that
   /// instantiated the engine - see the note at the top of transport_run_impl.cuh.
   g4gpu::host::TransportEngine<G4double, G4StepHook>* engine_ = nullptr;
+  bool stage_env_warned_ = false;  ///< a value of G4GPU_HADRONIC_STAGE that means nothing is named once
   g4gpu::host::RunStats last_stats_;
   G4Run run_;
   G4ParticleGun* gun_ = nullptr;
@@ -494,6 +506,7 @@ class G4RunManager {
   G4int verbose_ = 0;
   G4int print_progress_ = 0;
   unsigned int seed_ = 0xF00Du;
+  unsigned int seed2_ = 0u;
   /// Where the next run starts in the seed's random stream, in primaries.
   ///
   /// Zero at construction, so a process that runs N events gets the same N events every time
@@ -713,11 +726,34 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
     UploadSpectrum(s);
   }
 
+  // Stage 1 is a partner for comparisons and not Geant4's QBBC, so a run in it says so where its answer is read.
+  // The variable's first letter decides, as in the engine; any other value is not passed over in silence, because
+  // the run would carry the label of physics that it did not have.
+  {
+    using g4gpu::had::HadronicStage;
+    HadronicStage stage = engine_->GetHadronicStage();
+    const char* env = std::getenv("G4GPU_HADRONIC_STAGE");
+    if (env != nullptr && env[0] == 'f') {
+      stage = HadronicStage::kFinal;
+    } else if (env != nullptr && env[0] == 's') {
+      stage = HadronicStage::kStage1;
+    } else if (env != nullptr && env[0] != '\0' && !stage_env_warned_) {
+      std::printf("WARNING: G4GPU_HADRONIC_STAGE=\"%s\" is neither final nor stage1; the program's setting (%s) is used\n",
+                  env, stage == HadronicStage::kFinal ? "final" : "stage1");
+      stage_env_warned_ = true;
+    }
+    if (stage == HadronicStage::kStage1) {
+      std::printf("HADRONIC STAGE 1, NOT GEANT4'S QBBC: neutrons do not react inelastically, and a stopped pi-, K- or mu- "
+                  "decays instead of being captured\n");
+    }
+  }
+
   // stream_pos_, and then advanced by what this run consumed. This is the whole of what makes
   // a second BeamOn in one process an independent sample rather than a repeat: the device
   // streams carry on from where the last run left them, exactly as CLHEP's engine does for the
   // primaries on the host. See the note on stream_pos_.
-  stats = engine_->BeamOn(n_events, feed, seed_, sums, sums_sq, traj, sink.get(), stream_pos_);
+  stats = engine_->BeamOn(n_events, feed, (static_cast<unsigned long long>(seed2_) << 32) | seed_, sums,
+                          sums_sq, traj, sink.get(), stream_pos_);
   stream_pos_ += feed.made();
   const std::vector<double>& v = engine_->voxel_scores();
   if (!v.empty()) { run_voxel_scores_ = v; }

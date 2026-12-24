@@ -27,8 +27,10 @@ inline seats::Tuning seat_tuning() {
 class SeatWindows {
  public:
   virtual ~SeatWindows() = default;
-  virtual bool window(const void* primaries, int n, unsigned int key_base) = 0;
+  virtual bool window(const void* primaries, int n, unsigned int key_base, const RunKey& run_key,
+                      std::uint32_t event_base) = 0;
   virtual std::string why() const = 0;
+  virtual const NonFiniteTrack& nonfinite() const = 0;
   virtual const seats::Ledger& ledger() const = 0;
   virtual long long beats() const = 0;
 };
@@ -39,10 +41,12 @@ template <typename real_t, typename StepHook>
 class SeatRun final : public SeatWindows, public seats::Outside {
  public:
   explicit SeatRun(const SeatEngine<real_t, StepHook>& e)
-      : tune_(seat_tuning()), table_(e, tune_, fraction(), 0), loop_(table_, *this, config(e.seed), tune_) {}
+      : tune_(seat_tuning()), table_(e, tune_, fraction(), 0), loop_(table_, *this, config(), tune_) {}
 
   /// Runs `n` events to their end. False when it stopped; `why` says at what.
-  bool window(const void* primaries, int n, unsigned int key_base) override {
+  bool window(const void* primaries, int n, unsigned int key_base, const RunKey& run_key,
+              std::uint32_t event_base) override {
+    table_.run_key(run_key, event_base);
     prim_ = static_cast<const Primary<real_t>*>(primaries);
     n_ = n;
     next_ = 0;
@@ -57,6 +61,10 @@ class SeatRun final : public SeatWindows, public seats::Outside {
       }
     }
     table_.flush_deposits();
+    if (!table_.finite()) {
+      stuck_ = table_.broken();
+      return false;
+    }
     table_.books.events_opened += static_cast<std::uint64_t>(n);
     table_.books.events_closed += static_cast<std::uint64_t>(n);
     if (!table_.books.closes()) {
@@ -66,6 +74,7 @@ class SeatRun final : public SeatWindows, public seats::Outside {
     table_.report_profile();
     return true;
   }
+  const NonFiniteTrack& nonfinite() const override { return table_.nonfinite(); }
   std::string why() const override { return stuck_.empty() ? stop_text(loop_.stop()) : stuck_; }
   const seats::Ledger& ledger() const override { return table_.books; }
   long long beats() const override { return loop_.beats(); }
@@ -93,10 +102,9 @@ class SeatRun final : public SeatWindows, public seats::Outside {
     const char* v = std::getenv("G4GPU_SEAT_FRACTION");
     return (v != nullptr && v[0] != '\0') ? std::atof(v) : 1.0;
   }
-  static seats::Config config(unsigned int seed) {
+  static seats::Config config() {
     seats::Config c;
     for (seats::Side& s : c.side) { s = seats::Side::kDeviceOnly; }
-    c.seed = seed;
     return c;
   }
   static std::string stop_text(const seats::StopReport& s) { return s.text; }

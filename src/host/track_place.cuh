@@ -38,10 +38,12 @@ template <typename real_t>
 __device__ __forceinline__ void seed_primary(TrackBuffer<real_t>& pool, int slot,
                                              const geom::Geometry<real_t>& geometry,
                                              const Primary<real_t>& p, unsigned int key_base,
-                                             unsigned int seed, int i) {
-  // The per-track RNG key comes from the run's seed and the primary's position in the random
-  // stream, so the shower a primary produces is reproducible for a given seed even though the
-  // primary itself was generated on the host from Geant4's engine.
+                                             int i) {
+  // The per-track RNG key is the primary's position in the run's random stream, so the shower a
+  // primary produces is reproducible for a given seed even though the primary itself was generated
+  // on the host from Geant4's engine. THE SEED IS NOT IN IT (P64, docs/RISK.md V1122): it was,
+  // as `seed ^ position`, and two seeds that differed in low bits ran the same showers. It is the
+  // generator's own key, `scene.run_key`.
   //
   // key_base is a position in the WHOLE stream, not in this batch and not in this run. Two
   // things fold into it and both were bugs before they were folded in:
@@ -62,7 +64,13 @@ __device__ __forceinline__ void seed_primary(TrackBuffer<real_t>& pool, int slot
   // Note `event[slot] = i` below: the SCORING index stays batch-local, because it indexes the
   // per-event score array. Only the key is global. Conflating the two is what made the first
   // of those two bugs invisible.
-  const unsigned int key = seed ^ (key_base + static_cast<unsigned int>(i));
+  const unsigned int key = primary_rng_key(key_base + static_cast<unsigned int>(i));
+  // P64: a generator can hand over a NaN as well as the physics can (a sqrt of a negative in the
+  // user's own GeneratePrimaries).
+  if (pool.nonfinite != nullptr && !finite_track(p.pos, p.dir, p.ekin, p.t0)) {
+    note_nonfinite(pool.nonfinite, i, static_cast<int>(p.particle), 0, 0u, key,
+                   static_cast<double>(p.ekin));
+  }
   pool.x[slot] = p.pos.x;   pool.y[slot] = p.pos.y;   pool.z[slot] = p.pos.z;
   pool.dx[slot] = p.dir.x;  pool.dy[slot] = p.dir.y;  pool.dz[slot] = p.dir.z;
   pool.ekin[slot] = p.ekin;

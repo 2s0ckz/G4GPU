@@ -53,6 +53,11 @@ for %%P in ("G4_WATER 40000000 1.5" "G4_WATER 40000000 11.2" "G4_WATER 40000000 
   call "%~dp0..\gammagp\run.bat" %%~P >> "%~dp0gammagp_counts.csv" || exit /b 1
 )
 
+rem V80: the e+- Urban transport length as the msc process reads it, seven materials with lead.
+rem tests\test_msc.cu holds the port's table to it.
+call "%~dp0..\urban\build.bat" || exit /b 1
+call "%~dp0..\urban\run.bat" "%~dp0urban_transport.csv" || exit /b 1
+
 rem `run.bat tables` stops here: every table dump above, none of the transport run below. The
 rem tables take minutes; the proton depth-dose run below takes much longer, builds under
 rem D:\g4gpu\ref\protonbuild rather than under this worktree, and is not what a package

@@ -390,6 +390,10 @@ class ToyTable : public Table {
   }
   void admit(const EventSlot* event, const Track* t, ll n) override {
     for (ll i = 0; i < n; ++i) {
+      number_.resize(live_.size(), -1);
+      const ll whose = number_[static_cast<std::size_t>(event[i])];
+      Check(whose >= 0, "a track before its event was named");
+      Check(per_event_ == 0 || static_cast<ll>(t[i].user) / per_event_ == whose, "an event under another one's number");
       Track x = t[i];
       derive_key(&x);
       ++live(event[i]);
@@ -579,7 +583,15 @@ class ToyTable : public Table {
     out[1] = static_cast<double>(path_[static_cast<std::size_t>(e)]);
   }
   double carried_away(EventSlot) override { return 0; }
+  ll per_event_ = 0;  ///< if set, `Track::user` is the event's number times this, and the track's place in it
+  void name_event(EventSlot e, std::uint64_t number) override {
+    number_.resize(live_.size(), -1);
+    Check(number_[static_cast<std::size_t>(e)] < 0, "a slot named twice");
+    number_[static_cast<std::size_t>(e)] = static_cast<ll>(number);
+  }
   void clear_event(EventSlot e) override {
+    number_.resize(live_.size(), -1);
+    number_[static_cast<std::size_t>(e)] = -1;
     Check(live(e) == 0, "an event is closed with live tracks");
     dose_[static_cast<std::size_t>(e)] = path_[static_cast<std::size_t>(e)] = 0;
   }
@@ -765,6 +777,7 @@ class ToyTable : public Table {
   std::vector<Track> buffer_;
   EventSlot buffer_event_ = kNoEvent;
   std::vector<ll> live_, dose_, path_;
+  std::vector<ll> number_;  ///< the event a slot was named for; -1: not named since the last one was closed
 };
 
 }  // namespace toy

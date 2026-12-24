@@ -186,8 +186,9 @@ int main() {
   {
     const auto rows = read_csv(dir + "/ion_delta.csv");
     int n = 0, bad = 0, nmc = 0, badmc = 0, nopen = 0;
-    double worst = 0, worst_q2 = 0, worst_table = 0, chi2 = 0, worst_z = 0;
-    std::string where, where_table, where_z;
+    int nmean = 0;
+    double worst = 0, worst_q2 = 0, worst_table = 0, chi2 = 0, worst_z = 0, chi2m = 0, worst_zm = 0;
+    std::string where, where_table, where_z, where_zm;
     for (const auto& r : rows) {
       if (r.size() < 12) { continue; }
       const int mi = material_of(r[0]);
@@ -219,7 +220,13 @@ int main() {
       }
       const double q2p = em::hadron_charge_sq_ratio(mats[mi], h, e);
       worst_q2 = std::fmax(worst_q2, rel(q2p, q2));
-      const double ours = em::ion_delta_xs(mats[mi], h, real_t(e), real_t(cut), real_t(1e30));
+      // The file has the model at E * m(G4GenericIon) / M, as G4EmCalculator scales; a track is scaled with
+      // proton_mass_c2 / M, 3e-7 less (docs/RISK.md V1066). So the port is asked at the energy that ITS ratio takes
+      // to the same scaled energy, and the charge is taken at e as in the file. The ratio itself is held
+      // by test_ion_transport and, on running tracks, by test_hadron_steps.
+      const double e_file = e * (gi.mass / units::proton_mass_c2<real_t>());
+      const double ours = em::ion_delta_xs(mats[mi], h, real_t(e_file), real_t(cut), real_t(1e30))
+                          * (q2p / em::hadron_charge_sq_ratio(mats[mi], h, real_t(e_file)));
       const double d = (xs == 0) ? std::fabs(ours) : rel(ours, xs);
       if (xs > 0) { ++nopen; }
       if (d > worst) {
@@ -241,22 +248,37 @@ int main() {
         Philox<real_t> rng(static_cast<uint32_t>(mi * 1009 + z * 31 + a),
                            static_cast<uint32_t>(e * 16), 26026u);
         long prod = 0;
-        double sum = 0;
+        double sum = 0, sum2 = 0;
         for (long k = 0; k < mc_n; ++k) {
           const auto dr = em::sample_ion_delta<real_t>(h, real_t(e), real_t(cut),
                                                        Vec3<real_t>{0, 0, 1}, rng);
           if (dr.produced) {
             ++prod;
             sum += dr.delta_ekin;
+            sum2 += double(dr.delta_ekin) * double(dr.delta_ekin);
           }
         }
         // The produced fraction is 1 - O(1e-5) at these energies, so a binomial on the FAILURES.
         const double fg = 1.0 - double(mc_prod) / mc_n, fp = 1.0 - double(prod) / mc_n;
         const double var = (fg * (1 - fg) + fp * (1 - fp)) / mc_n;
         const double zf = (var > 0) ? (fp - fg) / std::sqrt(var) : (fp == fg ? 0.0 : 99.0);
-        // The mean transfer: the 1/T^2 spectrum's variance, estimated from the port's draws is
-        // not kept, so a conservative 1/sqrt(N) of the mean relative is used as the scale.
+        // The mean transfer in standard errors. The spectrum's variance is the port's draws' own, for
+        // both sides: the dump kept the sum and not the sum of squares, and it is one spectrum if the
+        // test passes. Until P52 this was a fixed 5% and nothing was printed (docs/RISK.md V1045).
         const double mg = (mc_prod > 0) ? mc_sum / mc_prod : 0, mp = (prod > 0) ? sum / prod : 0;
+        const double vt = (prod > 0) ? sum2 / prod - mp * mp : 0;
+        const double sem = (vt > 0 && mc_prod > 0) ? std::sqrt(vt * (1.0 / prod + 1.0 / mc_prod)) : 0;
+        // No electron on either side (the window is shut there): nothing to compare.
+        const double zm = (prod == 0 && mc_prod == 0) ? 0.0 : (sem > 0) ? (mp - mg) / sem : 99.0;
+        if (prod > 0) { ++nmean; }
+        chi2m += zm * zm;
+        if (std::fabs(zm) > std::fabs(worst_zm)) {
+          worst_zm = zm;
+          char b[200];
+          std::snprintf(b, sizeof b, "(%d,%d) %.4g MeV in %s: port %.6g, G4 %.6g +- %.2g MeV (%+.3f%%)",
+                        z, a, e, r[0].c_str(), mp, mg, sem, 100 * (mp / mg - 1));
+          where_zm = b;
+        }
         chi2 += zf * zf;
         if (std::fabs(zf) > std::fabs(worst_z)) {
           worst_z = zf;
@@ -265,8 +287,8 @@ int main() {
                         z, a, e, r[0].c_str(), mc_prod, mc_n, prod, mg, mp);
           where_z = b;
         }
-        if (std::fabs(zf) > 5 || (mg > 0 && rel(mp, mg) > 0.05)) {
-          if (badmc++ < 5) { std::printf("  FAIL: %s\n", where_z.c_str()); }
+        if (std::fabs(zf) > 5 || !(std::fabs(zm) < 4.5)) {
+          if (badmc++ < 5) { std::printf("  FAIL: %s; %s\n", where_z.c_str(), where_zm.c_str()); }
         }
       }
     }
@@ -284,7 +306,9 @@ int main() {
     std::printf("\n== 5. the sampler by Monte Carlo, a million calls a point ==\n");
     std::printf("  %d points, chi2 %.1f for %d (failures to produce, binomial), worst z %+.2f %s\n",
                 nmc, chi2, nmc, worst_z, where_z.c_str());
-    if (nmc == 0 || badmc != 0) {
+    std::printf("  the mean transfer: chi2 %.1f for %d, worst z %+.2f (limit 4.5) %s\n", chi2m, nmean, worst_zm,
+                where_zm.c_str());
+    if (nmc == 0 || nmean == 0 || badmc != 0) {
       std::printf("  FAIL\n");
       ++fails;
     }

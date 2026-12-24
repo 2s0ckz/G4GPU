@@ -48,12 +48,15 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$env:G4GPU_LOSS_TABLES = "11.1.1"  # Geant4 as released is the other side (docs/RISK.md V1057)
 
 # Serial, forced, for the reason tools\compare_b1_beams.ps1 gives at length: the install is a
 # multithreaded build and G4RunManagerFactory would otherwise hand B1 a G4TaskRunManager, which
 # makes every worker print its own "End of Local Run" block holding its slice of the events.
 # Reading the first dose line in that output reads one thread's share.
 $env:G4FORCE_RUN_MANAGER_TYPE = "Serial"
+# The port's column is stage 1 by definition, and since V1126 that is no longer what the port does by itself.
+$env:G4GPU_HADRONIC_STAGE = "stage1"
 
 $here = $PSScriptRoot
 $root = Split-Path -Parent (Split-Path -Parent $here)

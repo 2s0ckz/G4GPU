@@ -56,7 +56,8 @@ shift.
 the transport translation unit and turned on the two switches it had been holding shut - the
 ion's `G4UrbanMscModel` and the electron's `extremesmallstep` branch. The gate was re-taken on
 five seeds after each: 425.847 +/- 0.86768 pGy, **1.25195 sigma**, against 1.25138 before, with
-426.195 / 426.917 / 427.489 / 427.288 on the other four. docs/RISK.md V65 and V66.
+426.195 / 426.917 / 427.489 / 427.288 on the other four. docs/RISK.md V65 and V66. (Seeds 1 to 4,
+which ran the default seed's showers from other start points: not independent runs, V1122.)
 
 **425.860 since P14d, and this is the number that ships.** Two figures above it are now history
 and are kept because the history is the point. P14c's rebuilt e+- tables moved the gate to

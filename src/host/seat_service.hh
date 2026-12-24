@@ -102,6 +102,7 @@ class SeatService final : public Service, private Outside {
       if (e.state != EventState::kFree) { continue; }
       e.state = EventState::kOpen;
       e.user = event_user;
+      e.named = false;
       e.holds = 1;
       e.more = true;
       e.owner = std::this_thread::get_id();
@@ -519,6 +520,7 @@ class SeatService final : public Service, private Outside {
     std::uint64_t user = 0;
     ll holds = 0;
     bool more = false, told = false;
+    bool named = false;  ///< the table knows whose the slot is
     std::thread::id owner;  ///< the thread that opened it, whose waits are told of its host tracks
     double carried = 0;
     std::vector<double> score;
@@ -800,7 +802,10 @@ class SeatService final : public Service, private Outside {
         const Primary& p = primaries_.front();
         admit_event_.push_back(p.event);
         admit_track_.push_back(p.track);
-        --events_[static_cast<std::size_t>(p.event)].holds;
+        Event& e = events_[static_cast<std::size_t>(p.event)];
+        --e.holds;
+        if (!e.named) { t.name_event(p.event, e.user); }
+        e.named = true;
         primaries_.pop_front();
       }
       callers_.notify_all();
@@ -961,6 +966,14 @@ class SeatService final : public Service, private Outside {
           && t.event_empty(slot)) {
         t.scores(slot, e.score.data());
         e.carried = t.carried_away(slot);
+        if (t.broken() != nullptr) {  // a sum that is not a number is never handed out
+          StopReport s;
+          s.stop = Stop::kInternal;
+          s.event_user = e.user;
+          std::snprintf(s.text, sizeof s.text, "%s", t.broken());
+          stop_all(s);
+          return;
+        }
         e.state = EventState::kDone;
         done_.push_back(slot);
         told = true;
