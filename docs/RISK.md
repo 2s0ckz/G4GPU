@@ -22958,6 +22958,58 @@ taken in until the test gives up.
 **The mark.** The engine keeps 32 bits of `Track::user`; everything made of a track carries them, with
 `kBornInEngine`. In the 240 random runs 89,764 tracks came to the host, none with a wrong mark.
 
+### V1004: The scheduler's ledger could not fail; now 22 planted losses stop the run by name (P49)
+
+**What was wrong.** The ledger of the seat table said "closes" over a run that had lost a fifth of its steps (10,917,090 of
+13,629,295, 347,142 doses wrong). "Ended" was the difference of the other counts, so it took up every loss.
+
+**What it is now.** Two parties count the same tracks. The step kernels say what became of each track they read:
+ended, goes on, filed for a reaction, given back for want of seats, and how many children it left. The scan, which only sees
+seats, says what is there. At every scan:
+
+- tracks read = tracks launched
+- tracks read = ended + going on + filed + given back
+- filed = entries in the reaction queues
+- children made = children found
+- seats before + children - ended - filed = seats in use
+- of every kind of request: filed and not answered on the card = handed out + the captain's + waiting
+
+The captain's single step has the same equalities of its own. The first that fails stops the run with both sides printed.
+
+**It is tested by losing things.** `tests/test_seat_ledger.cu` runs a build in which one track, one child, one count or
+one request is lost at a place given by number (`-DG4GPU_SEATS_SABOTAGE`; nothing of it is in an ordinary build). Each case is also
+run without its loss, which must pass. 22 of 22 are caught by the ledger alone. Three more need a reaction and
+wait for a build with the interaction units.
+
+The first run on the card was 26 of 29, and each of the three had a lesson:
+
+- A check that fails with nothing lost proves nothing. The energy balance did, for two reasons of its own (below).
+- A child of the captain's that was lost was stopped by another rule: the move into the table copied the empty seat's bytes, and
+  the scan counted them. An empty seat now brings nothing. The rule on unknown species stays as a second net.
+- An ended track that keeps its seat is no loss in a flowing launch of the whole table: the places left are
+  outside the table afterwards. The loss there is a track that takes a place at the head.
+
+**What the ledger cannot see: a track counted as ended that still had energy.** `tests/test_seat_energy.cu` records every step
+of 3,000 events (photons, e- and e+ of 6 and 100 MeV, water, lead and air) and demands of each event: kinetic energy in, with 2 m for a
+primary e+, equals the deposits plus what left the world. On four tables, 187,476 steps each, the worst event is off by
+1.6e-13 MeV. One track ended with 0.316 MeV left is found. Nuclear reactions are off in it.
+Two things had to be learnt for it: a step's deposit is computed only in a scored volume, so every volume of the test is
+scored; and `step_lepton` ends an e- or e+ that has left the world with `fStopAndKill` instead of `fWorldBoundary`, so what left is
+known by the volume.
+
+**What is proven by what.** That no track is lost or doubled between the parts: the ledger, in every run. That a track
+ends only without its energy: the energy test, on that beam. That each step is the right one: neither, but
+the comparison of every event with the two-copy loop, which draws the same numbers. On 2026-12-24, reactions off, 0 events beyond 1e-9:
+
+| beam | events | flowing | in place | 1% of the seats |
+|---|--:|--:|--:|--:|
+| e+ 100 MeV, water | 500,000 | 7.4e-16 | 7.4e-16 | 9.9e-16 |
+| photons 6 MeV, water | 2,000,000 | 6.7e-16 | 5.4e-16 | 7.4e-16 |
+| e- 10 GeV, lead | 2,000 | 4.5e-15 | 4.4e-15 | 1.0e-14 |
+
+(worst relative difference of an event's dose). A NaN energy is in none of the three: such a track counts as ended
+(P64's check, not yet in the seat kernels).
+
 ### V1005: Three ways the loop could stand still or turn for ever with nothing broken, and one voice for what no rule can end (P49, P61)
 
 Found by going through every place where a thread of the seat service may sleep. The loop's own thread sleeps when a beat has
