@@ -63,17 +63,18 @@ call "%~dp0..\urban\build.bat" || exit /b 1
 call "%~dp0..\urban\run.bat" "%~dp0urban_transport.csv" || exit /b 1
 
 :recorders
-rem Whole calls of the hadronic models on given random numbers (docs/RISK.md V957, V960, V961, V963, V970), 15 minutes, most of it dump_ftfp, which repeats
+rem Whole calls of the hadronic models on given random numbers (docs/RISK.md V957, V960, V961, V963, V970, V974), 20 minutes, most of it dump_ftfp, which repeats
 rem 10,000 calls with the beam's last digits moved:
 rem   bic_calls       bic_calls_cases.csv, bic_calls_products.csv                    tests\test_bic_calls.cu
 rem   nn_collisions   nn_collisions.csv, resonance_decays.csv                        tests\test_nn_collisions.cu
 rem   dump_bert       bert_calls_cases.csv, bert_calls_products.csv                  tests\test_bert_calls.cu
 rem   dump_ftfp       ftfp_calls_cases.csv, ftfp_calls_products.csv, ftfp_calls_moved.csv   tests\test_ftfp_calls.cu
+rem   dump_stopping   stopping_calls_cases.csv, stopping_calls_products.csv          tests\test_stopping_calls.cu
 rem They change with Geant4 and with these programs only. A gate that has the files may leave them: the tests say which one is missing.
 rem The programs take the directory without a backslash at its end, hence the dot.
 call "%~dp0..\settings\build.bat" || exit /b 1
 setlocal
-for %%P in (bic_calls nn_collisions dump_bert dump_ftfp) do (
+for %%P in (bic_calls nn_collisions dump_bert dump_ftfp dump_stopping) do (
   call "%~dp0..\settings\run.bat" "%G4BASE%" "%~dp0..\..\out\settingsbuild\Release\%%P.exe" "%REC%" || exit /b 1
 )
 endlocal

@@ -1409,7 +1409,7 @@ __host__ __device__ inline bool flat_tail_precompound(FlatCascade<N, P, C>& c,
     s.pdg = p.pdg;
     s.z = p.z;
     s.a = p.a;
-    s.time = 0.0;
+    s.time = p.time;
     s.weight = 1.0;
     s.creator_model_id = -1;
     const double pdg_mass =
@@ -1446,7 +1446,7 @@ __host__ __device__ inline bool flat_pack_nucleon(FlatCascade<N, P, C>& c,
     s.pdg = p.pdg;
     s.z = p.nucleus_z;
     s.a = p.nucleus_a;
-    s.time = 0.0;
+    s.time = p.time;
     s.weight = 1.0;
     s.creator_model_id = p.creator_model_id;
     capture::set_four_momentum(s, p.momentum, p.pdg_mass);

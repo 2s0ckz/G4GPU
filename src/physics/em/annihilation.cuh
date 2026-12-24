@@ -48,6 +48,12 @@ struct AnnihilationResult {
   real_t energy1, energy2;
 };
 
+/// The mean life of a stopped positron, G4eplusAnnihilation.cc:73 of 11.5.0; 11.1.1 has none and lets it annihilate at once.
+template <typename real_t>
+__host__ __device__ constexpr real_t kTauParaPositronium() {
+  return real_t(0.12);  // ns
+}
+
 /// Two photons from a positron annihilating at rest: back to back, isotropic.
 template <typename real_t, typename Rng>
 __host__ __device__ inline AnnihilationResult<real_t> sample_annihilation_at_rest(Rng& rng) {

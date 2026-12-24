@@ -1009,14 +1009,20 @@ __host__ __device__ __noinline__ InteractionOutcome run_at_rest(
 /// code, and a code `core/particle.cuh` has no row for is booked under
 /// `kInelasticSecondarySpecies` rather than dropped.
 ///
+/// A product's `time` is its delay after the reaction: how long a level of the residual lived, or a captured muon in
+/// its atom (docs/RISK.md V954). The callers give `fill_result_into` 0 for the track's own time, because a delay of
+/// 0.01 ns added to a float clock and taken off again is lost from 100 us on.
+///
 /// @return the number of secondaries that became tracks or bookings.
 template <typename real_t, typename Emitter>
 __host__ __device__ inline int emit_interaction_result(
     const physics::hadronic::HadronicStepResult<real_t, kInteractionSecondaryCap>& r,
     Emitter& em, const HadronicRefusalBooks& books) {
   int emitted = 0;
+  const real_t clock = em.parent_time;
   for (int i = 0; i < r.n_secondaries; ++i) {
     const physics::hadronic::HadSecondary<real_t>& q = r.secondaries[i];
+    em.parent_time = clock + q.time;
     // A HYPERON IS NOT A NUCLEUS, and until P23a this loop sent it down the nucleus path.
     // Bertini's `G4CascadeInterface` fills every secondary's baryon number off
     // `G4InuclElementaryParticle` - `inucl_names_baryon` is 1 for the lambda, the three sigmas,
@@ -1049,6 +1055,7 @@ __host__ __device__ inline int emit_interaction_result(
     em.push(t, q.direction, q.kin_energy, 0);
     ++emitted;
   }
+  em.parent_time = clock;
   if (r.secondary_overflow > 0) {
     book_refusal<real_t>(books, HadronicRefusal::kInelasticSecondaryOverflow, real_t(0));
   }

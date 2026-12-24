@@ -25145,7 +25145,7 @@ but those of hyperons, at 0.1 to 0.3 ns. **An action that gates by time sees the
    `parent_time`. G4Decay keeps the lengths left from the track's start and takes the flight off; without memory a new draw has the same law. It moves the random
    numbers of every stopped mu+, pi+ and K+, so digits of their rows, not their law. The only piece that was wrong physics. `test_strange_tracks`: 40,000
    decays each of mu+, pi+, K+, lambda and K0S at rest, mean and mean square of the wait against the mean lives in Geant4's particle classes: within
-   2.01 sigma. Without the draw all five fail. Whole steps of hadrons (`test_hadron_steps`) as before. Not compiled for the card.
+   2.01 sigma. Without the draw all five fail. Whole steps of hadrons (`test_hadron_steps`) as before. The device compile (ptxas) was not run here, only nvcc's front end.
 2. *The status of a track without a process at rest.* `rep.status` is no longer overwritten where it dies; the kill is said by
    `GetTrackStatus()`. No draw, no energy. Actions that ask for `fStopAndKill` of the step find none: a change of the interface, for the README.
 3. *The step at rest.* For particles with one: a second step report, length 0, `fAtRestDoItProc`, with the at-rest products as its secondaries.
@@ -25154,3 +25154,39 @@ but those of hyperons, at 0.1 to 0.3 ns. **An action that gates by time sees the
    step count of a run then goes up by one for each such track, as in Geant4.
    Test: the whole-step recorders write the at-rest step too.
 
+
+### V974: the products of every reaction, capture and orbit decay are born when Geant4's are, levels' lives included (P62; V954's rest)
+
+V1075 gave decays at rest their wait. What else carries one in Geant4, and was computed or drawn here and then lost:
+
+| product of | Geant4 | was |
+|---|---|---|
+| Binary cascade, FTFP | G4PhotonEvaporation::GenerateGamma adds `-ltime log(u)` to the nucleus's time and gives it to photon and nucleus; the generator hands it on | number drawn, delay thrown away |
+| a neutron's capture | the same | computed, not given to the track |
+| a mu- captured | the wait in the K shell and the levels, less 1 ns: G4CascadeInterface sets no time, a G4HadSecondary's is then -1 ns, and G4HadronStoppingProcess adds it; not below 0 | wait computed, not given to the track |
+| a mu- decaying in its orbit | the wait, to electron and neutrinos (G4MuonMinusBoundDecay.cc:161-174) | 0, with a comment that said so |
+| Bertini in flight, light ions | none | none |
+| a positron at rest, 11.5.0 only | `-0.12 ns log(u)`, drawn last (G4eplusAnnihilation.cc:201, 238) | 0 |
+
+**How.** `emit_interaction_result` and `neutron_capture_apply` put the product's delay on the emitter's clock (`parent_time`) before each push and take it off after the last.
+`fill_result_into` is given 0 for the track's time, or its clock would count twice; and a difference of two large floats would lose the delay. The levels' time travels in
+`Fragment::creation_time`, `DeexProduct::time` and `CascadeProduct::time`, floats in what was padding: no record grows, no slot, and no random number is added in the 1110
+engine, so every other number of a run is the same.
+
+**Against Geant4, whole calls on given random numbers, each product's time**, 11.1.1 (`ref/settings/bic_calls.cc`, `dump_ftfp.cc`, `dump_stopping.cc` write it now):
+
+| test | calls | products later than 0.1 ps | not Geant4's |
+|---|--:|--:|--:|
+| `test_bic_calls` | 14,000 | 5,420 | 0 |
+| `test_ftfp_calls`, events equal to 1e-9 | 12,000 | 1,586 | 0 |
+| `test_stopping_calls` | 10,000 | 13,600 later than 0 | 0 |
+| `test_capture`, against the model | 4,000 | 165 | 0 |
+
+The first run found two faults of this change itself: products of the cascade without a time kept that of the event before in the slot (790 wrong), and FTFP's hadrons gave their
+string's formation time, which G4GeneratorPrecompoundInterface does not hand on (1,850 wrong).
+
+**Broken:** without the levels' delay 8,110 and 2,280 products of the two cascades' tests are at another time; without the orbit decay's wait, or without the 1 ns,
+`test_stopping_calls` fails; with the clock not put back `test_strange_tracks` (first product at 5000 ns, not 5080.5) and `test_capture` (282 products) fail.
+
+**Size.** Photons after a 200 MeV proton's reaction come 0.002 ns (O) to 0.02 ns (Fe) late on the mean, a mu-'s products 80 ns (Pb) to 1.8 us (O, C). No dose moves;
+a result in a time window does. A float has 0.25 ns left at 3 ms, a slow neutron's age: a delay of 0.1 ns is lost there. Not compiled for the card.

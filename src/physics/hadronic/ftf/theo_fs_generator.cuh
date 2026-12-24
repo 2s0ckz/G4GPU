@@ -714,7 +714,7 @@ __host__ __device__ inline void ftf_emit_tracks(const preco::CascadeTrack* track
       def_mass = deex::nuclear_mass(s.a, s.z);
     }
     g4gpu::physics::hadronic::capture::set_four_momentum(s, t.momentum, def_mass);
-    s.time = static_cast<real_t>((t.formation_time > 0.0) ? t.formation_time : 0.0);
+    s.time = real_t(0);  // neither sets a time: the string's formation time stays behind on the track
     s.creator_model_id = t.creator_model_id;
     if (!out.add_secondary(s)) { ws->report.secondary_overflow = true; }
   }
@@ -851,7 +851,7 @@ __host__ __device__ __noinline__ void ftf_deexcite_residual(
     s.pdg = p.pdg;
     s.z = p.z;
     s.a = p.a;
-    s.time = real_t(0);  // a G4ReactionProduct's formation time is 0; the process adds its own
+    s.time = real_t(p.time);
     s.weight = real_t(1);
     s.creator_model_id = -1;
     const double def_mass =

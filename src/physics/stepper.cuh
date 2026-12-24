@@ -1329,6 +1329,9 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
       const auto a = (p.ekin > real_t(0))
                          ? em::sample_annihilation_in_flight(p.ekin, p.dir, rng)
                          : em::sample_annihilation_at_rest<real_t>(rng);
+#if G4GPU_G4_PHYSICS >= 1150
+      if (!(p.ekin > real_t(0))) { em.parent_time -= em::kTauParaPositronium<real_t>() * log(rng.uniform()); }  // V954
+#endif
       em.pos = p.pos;
       em.volume = p.volume;
       em.event = p.event;
@@ -1414,6 +1417,9 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
   if (p.volume >= 0 && s.geometry.volumes[p.volume].score_index >= 0) { edep += p.ekin; }
   if (is_positron && p.volume != geom::kOutsideWorld) {  // one that left the world alive does not stop there
     const auto a = em::sample_annihilation_at_rest<real_t>(rng);
+#if G4GPU_G4_PHYSICS >= 1150
+    em.parent_time -= em::kTauParaPositronium<real_t>() * log(rng.uniform());  // V954
+#endif
     em.pos = p.pos;
     em.volume = p.volume;
     em.event = p.event;
@@ -3095,7 +3101,7 @@ __host__ __device__ inline bool step_neutral(const Scene<real_t>& s, TrackState<
   }
   {
     const auto cr = had::neutron_capture_apply<real_t>(
-        *had.neutron.capture, s.materials[mat], p.ekin, loge, p.dir, p.global_time, p.weight,
+        *had.neutron.capture, s.materials[mat], p.ekin, loge, p.dir, p.weight,
         had.level_data, mxs_cap, rng, em, p.event);
     if (cr.edep > real_t(0) && scores) { edep += cr.edep; }
     if (cr.overflow > 0) {

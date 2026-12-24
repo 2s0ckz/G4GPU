@@ -926,6 +926,7 @@ __host__ __device__ __noinline__ int bic_deexcite_fragment(
     const deex::DeexProduct& p = ws.products[i];
     out[n] = CascadeProduct{};
     out[n].pdg = p.pdg;
+    out[n].time = p.time;
     // The same two-branch mass rule `deex::deex_kinetic_energy` uses: for a nucleus the table
     // mass plus whatever excitation P3 left on it, for A = 0 the electron's mass or nothing.
     const double pdg_mass =

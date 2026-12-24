@@ -407,7 +407,7 @@ __device__ __noinline__ void flat_emit(
     alive = (p.ekin > em::kHadronTrackingCut<real_t>() && p.volume != geom::kOutsideWorld);
   } else if (outc.ran) {
     had::fill_result_into<real_t, kCap, had::kInteractionSecondaryCap>(
-        fs, p.dir, p.global_time, p.weight,
+        fs, p.dir, /*track_global_time=*/real_t(0), p.weight,
         /*has_at_rest_processes=*/had::has_at_rest_arm(q.species), pdg_mass, filled);
     edep += filled.local_energy_deposit;
     srep.non_ionizing += filled.non_ionizing_energy_deposit;
