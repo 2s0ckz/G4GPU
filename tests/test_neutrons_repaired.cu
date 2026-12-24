@@ -1,7 +1,7 @@
 // The neutron without the two faults of Geant4 11.1.1 (docs/RISK.md V977), as far as a host program can hold it: the tables, the switch, the line.
 //
-//   1. the three tables below 20 MeV that begin at 1e-5 eV are those G4NeutronGeneralProcess of 11.1.1 builds itself when it is told
-//      SetMinEnergyLimit(1e-5 eV), node for node, in ten materials; the two above are untouched
+//   1. the three tables below 20 MeV that begin at 1e-10 eV are those G4NeutronGeneralProcess of 11.1.1 builds itself when it is told
+//      SetMinEnergyLimit(1e-10 eV), node for node, in ten materials; the two above are untouched
 //   2. read between the nodes they give the cross sections of the three separate processes, of 11.1.1 itself and of 11.4 on: total, elastic, inelastic and capture.
 //      Below 0.1 eV, and in the four light materials below 1 keV, to 6e-5 of the total. What is left elsewhere has a name: resonances
 //      between nodes 2.3% apart (iodine from 20 to 300 eV, 10% too much in the mean), and above 20 MeV the ten nodes a decade of table 3. Both
@@ -95,7 +95,7 @@ struct Tables {
 template <typename R>
 void check_tables(const char* precision, double tolerance) {
   auto* t = new Tables<R>();
-  check(t->mats.size() == 10 && t->repaired.n_low == 1201 && t->released.n_low == 401 && t->repaired.n_high == 71, "ten materials, 1201 and 71 nodes");
+  check(t->mats.size() == 10 && t->repaired.n_low == 1701 && t->released.n_low == 401 && t->repaired.n_high == 71, "ten materials, 1701 and 71 nodes");
 
   // 1
   double worst_e = 0, worst_v = 0;
@@ -115,8 +115,8 @@ void check_tables(const char* precision, double tolerance) {
     ++n;
     low += table <= 2;
   });
-  std::printf("%s: %d nodes of G4NeutronGeneralProcess from 1e-5 eV, energies to %.2g, values to %.2g\n", precision, n, worst_e, worst_v);
-  check(n == 10 * (3 * 1201 + 2 * 71) && low == 10 * 3 * 1201, "every node of the five tables");
+  std::printf("%s: %d nodes of G4NeutronGeneralProcess from 1e-10 eV, energies to %.2g, values to %.2g\n", precision, n, worst_e, worst_v);
+  check(n == 10 * (3 * 1701 + 2 * 71) && low == 10 * 3 * 1701, "every node of the five tables");
   check(worst_e < tolerance && worst_v < tolerance, "the tables are the class's own");
 
   // 2 and 3
@@ -124,7 +124,7 @@ void check_tables(const char* precision, double tolerance) {
   struct Region { const char* name; double limit, mean_limit; double worst[4] = {}, sum[4] = {}; int n = 0; };
   Region regions[] = {{"below 0.1 eV", 6e-5, 4e-5}, {"0.1 eV to 1 keV, light", 6e-5, 1e-5}, {"0.1 eV to 1 keV, Al and heavier", 1e9, 0.05},
                       {"1 keV to 20 MeV", 1e9, 5e-3}, {"above 20 MeV", 0.03, 2e-3}};
-  double thermal_repaired = 0, thermal_released = 0;
+  double thermal_repaired = 0, thermal_released = 0, cold = 0;
   rows("neutron_separate_xs.csv", [&](const char* name, const char* rest) {
     double e = 0, g4[4] = {};
     if (std::sscanf(rest, "%lf,%lf,%lf,%lf", &e, &g4[1], &g4[2], &g4[3]) != 4) { return; }
@@ -144,6 +144,7 @@ void check_tables(const char* precision, double tolerance) {
         share[2] = hxs::phys_vec_log_value(x.t4[m], k, lk), share[1] = 1 - share[2];
       }
       if (std::strcmp(name, "G4_WATER") == 0 && e > 2.4e-8 && e < 2.45e-8) { (which == 0 ? thermal_repaired : thermal_released) = total * share[3] / g4[3]; }
+      if (which == 0 && std::strcmp(name, "G4_WATER") == 0 && e > 0.98e-12 && e < 1.02e-12) { cold = total * share[3] / g4[3]; }
       if (which == 1) { continue; }
       const bool light = std::strcmp(name, "G4_WATER") == 0 || std::strcmp(name, "G4_BONE_COMPACT_ICRU") == 0 || std::strcmp(name, "G4_AIR") == 0
                          || std::strcmp(name, "G4_POLYETHYLENE") == 0;
@@ -167,6 +168,8 @@ void check_tables(const char* precision, double tolerance) {
   }
   std::printf("  capture in water at 0.024 eV over Geant4's separate process: %.6f, with the release's tables %.6f\n", thermal_repaired, thermal_released);
   check(std::fabs(thermal_repaired - 1) < 1e-4, "thermal capture");
+  std::printf("  and at 1e-6 eV, below the data files: %.6f\n", cold);
+  check(std::fabs(cold - 1) < 1e-4, "capture of a neutron colder than the data files");
   check(thermal_released > 0 && thermal_released < 0.01, "and the release's is the fault");
   delete t;
 }
@@ -216,11 +219,11 @@ int main(int argc, char** argv) {
 
   // 5
   using Order = had::NeutronGeneralOrder;
-  check(printed(Order::kReordered, 1201, true).find("neutrons: repaired") == 0, "the default's line");
+  check(printed(Order::kReordered, 1701, true).find("neutrons: repaired") == 0, "the default's line");
   check(printed(Order::kGeant4_11_1_1, 401, true).find("neutrons: of Geant4 11.1.1 as released") == 0, "the switch's line");
-  check(printed(Order::kGeant4_11_1_1, 1201, true).find("the step up to a boundary as released") != std::string::npos, "one of the two");
+  check(printed(Order::kGeant4_11_1_1, 1701, true).find("the step up to a boundary as released") != std::string::npos, "one of the two");
   check(printed(Order::kReordered, 401, false).find("capture below 1 keV as released") != std::string::npos, "the other");
-  check(printed(Order::kReordered, 1201, false).find("none in this run") != std::string::npos, "no neutron is said too");
+  check(printed(Order::kReordered, 1701, false).find("none in this run") != std::string::npos, "no neutron is said too");
   std::printf("%s\n", g_fails == 0 ? "PASS" : "FAILED");
   return g_fails == 0 ? 0 : 1;
 }

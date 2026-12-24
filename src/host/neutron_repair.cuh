@@ -46,10 +46,11 @@ inline had::NeutronGeneralOrder neutron_order_of(Neutrons which) {
   return which == Neutrons::kRepaired ? had::NeutronGeneralOrder::kReordered : had::NeutronGeneralOrder::kGeant4_11_1_1;
 }
 
-/// Where the repaired tables begin, MeV: 1e-5 eV, where the evaluated data of G4PARTICLEXS begin. Slower neutrons read the first node, as before;
-/// in water half of them are captured at their next collision anyhow.
+/// Where the repaired tables begin, MeV: 1e-10 eV, the last point of G4NeutronCaptureXS (its `elimit`), below which its capture is constant too. The
+/// files of G4PARTICLEXS end at 1e-5 eV and the class goes on as 1/v from there. Neutrons do get there: QBBC's elastic scattering has targets at rest,
+/// so a neutron cools below room temperature. Tables from 1e-5 eV gave 99 captures between 1e-6 and 1e-5 eV where 168 were due (V977).
 template <typename real_t>
-constexpr real_t repaired_min_energy() { return real_t(1e-11); }
+constexpr real_t repaired_min_energy() { return real_t(1e-16); }
 
 /// G4NeutronGeneralProcess's three tables below 20 MeV from @p e_min on, with the 100 bins per decade its PreparePhysicsTable
 /// gives them: what the class builds after `SetMinEnergyLimit(e_min)`. @p t has all five tables already.
@@ -60,7 +61,10 @@ inline void ngp_extend_low(const hadronic::xs::PxsDataSet<real_t>& el, const had
   namespace hxs = hadronic::xs;
   const real_t e_max = hxs::ngp_middle_energy<real_t>();
   const int bins = 100 * static_cast<int>(std::lrint(std::log10(double(e_max) / double(e_min))));
-  hxs::ngp_build_log_grid<real_t>(e_min, e_max, bins, t.e_low);
+  // The grid in double also for float: added up in float over 17 decades its last nodes are off by 4e-6, and beside a resonance the value there by 7e-4.
+  std::vector<double> grid;
+  hxs::ngp_build_log_grid<double>(double(e_min), double(e_max), bins, grid);
+  t.e_low.assign(grid.begin(), grid.end());
   const std::size_t n = t.e_low.size();
   t.n_low = static_cast<int>(n);
   for (auto* v : {&t.t0, &t.t1, &t.t2}) { v->assign(n * n_mat, real_t(0)); }

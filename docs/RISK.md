@@ -24551,8 +24551,8 @@ as the range tables are (V1057). Every other fault of 11.1.1 stays copied.
 **What is repaired, and where.** `src/host/neutron_repair.cuh`, included by the engine's host unit alone: of the 28 dependency files of the units only
 `transport_run.d` names a file that changed, so no unit with a physics kernel is compiled again.
 
-- the three tables below 20 MeV begin at 1e-5 eV. They are what the class builds itself after `SetMinEnergyLimit(1e-5*eV)`: 1,201 nodes instead of 401. They are put in
-  the place of those `upload_neutron_tables` has just made; the kernels read a table's length from the table. 19 kB more a material in single precision, 38 in double;
+- the three tables below 20 MeV begin at 1e-10 eV. They are what the class builds itself after `SetMinEnergyLimit(1e-10*eV)`: 1,701 nodes instead of 401. They are put in
+  the place of those `upload_neutron_tables` has just made; the kernels read a table's length from the table. 31 kB more a material in single precision, 62 in double;
 - the order is `NeutronGeneralOrder::kReordered`, set by `Upload`. The kernels have both orders since P22 (V230);
 - `G4GPU_NEUTRONS`: unset or `repaired`, `11.1.1`; anything else ends the program and is named. No macro command, as for the range tables. `G4GPU_NEUTRON_GP_ORDER` stays
   for tools that want one fault without the other (`ref/b1ngp/rows.ps1`), and the line of the run says so;
@@ -24570,9 +24570,17 @@ the total cross section, tables read as the transport reads them against `Comput
 | above 1 GeV | 0.4% at most | 0.3% at most |
 
 So the repaired neutron is the class of 11.1.1 without its two faults and not the three processes of 11.4. The one place where that is large is epithermal neutrons in iodine (contrast media,
-scintillators), tungsten and uranium. It is the class's own grid, it was there above 1 keV before, and it is not one of the two repairs. Below 1e-5 eV the first node is read, as before below 1 keV.
+scintillators), tungsten and uranium. It is the class's own grid, it was there above 1 keV before, and it is not one of the two repairs.
 
-`tests/test_neutrons_repaired.cu` holds the tables to the class's (1.1e-13), their reading to the separate processes, the switch and the line. Broken on purpose: a floor of 1e-9 MeV fails the node
+**The lower end, corrected by the proof.** The first version (de379c0) began at 1e-5 eV. The data files of capture begin at 1 eV in water and `G4NeutronCaptureXS` goes on as 1/v down to 1e-10 eV, where it stops;
+elastic scattering is constant below its files' first point (1 keV for H and O), inelastic below 0.96 eV. QBBC's elastic scattering has targets at rest, so a neutron cools below room temperature, in 10 us in water
+down to 1e-6 eV. Counted step by step in the slab, thermal beam in water, port against Geant4: 99 captures between 1e-6 and 1e-5 eV where 168 were due, 5.1 sigma, 0.7% of all captures. From 1e-10 eV
+nothing is left out: below, both sides hold everything constant. Differences from the separate processes below 0.1 eV are 5.1e-5 at most down to there.
+
+**What is not repaired and was found here:** `G4NeutronInelasticXS` holds the reactions of He3, Li6, B10 and N14 constant below 0.96 eV, 6.2 times too small at thermal energy (docs/G4_FINDINGS.md 20). The separate processes
+have it too, and the port has copied it.
+
+`tests/test_neutrons_repaired.cu` holds the tables to the class's (1.1e-13), their reading to the separate processes, the switch and the line. Broken on purpose: a floor of 1e-11 MeV fails the node count and capture at 1e-6 eV, one of 1e-9 MeV the node
 count and capture below 0.1 eV; `t2` without the inelastic part fails inelastic and capture; a switch that does not hear 11.1.1, and the two orders exchanged, fail by name.
 
 **The gate.** `build_all.bat` sets `G4GPU_NEUTRONS=11.1.1` beside `G4GPU_LOSS_TABLES=11.1.1` before the doses it holds to 11.1.1, so none of its references moves. So do `tools/b1_sweep.ps1`, `tools/compare_b1_beams.ps1`,
@@ -24607,6 +24615,17 @@ All inside. With `G4GPU_NEUTRONS=11.1.1` dose, error and step count of n 100 MeV
 The three slow rows missed the 4% that was asked for and lie on one side: together +5.1 +- 2.7%. **They get ten times the events on both sides. What decides, written before they ran:** each row, first events kept in the sum,
 passes within three standard deviations; the mean of the three is quoted, and if it stays on one side by more than two, the cause is looked for in elastic scattering at thermal energy, the yield of the
 2.2 MeV photon and the depth of the captures. Most of a slow neutron's fate here is the class's time limit: 1.76 of 2 million thermal ones end at 10 us, in Geant4 as in the port.
+
+**The tenfold runs: the lean is gone.** 22 million events a side and row, first ones in the sum, dose of an event in 1e-15 Gy:
+
+| beam | Geant4 11.1.1, separate | port, default | difference | sigma |
+|---|--:|--:|--:|--:|
+| n 0.0253 eV | 0.07176(64) | 0.07145(64) | -0.4 +- 1.3% | -0.3 |
+| n 1 eV | 0.06501(61) | 0.06547(62) | +0.7 +- 1.3% | 0.5 |
+| n 1 keV | 0.05469(57) | 0.05428(57) | -0.8 +- 1.5% | -0.5 |
+
+The three together -0.13 +- 0.78%, the new events alone -0.64 +- 0.81%. All pass, inside the 4% too. P52 counted captures apart from this: 400,000 neutrons of 1 MeV in 1.4 m of water on the
+host, 34,062 captures against 33,903 +- 184 from 1/v and the time flown; the class as released gives 74 of 60,000 where 5,601 are expected.
 
 **The gate has one row that runs the default** (`examples/B1/neutron_default.mac`, `tools/check_neutrons.ps1`): 100 MeV neutrons in B1 without either variable, 200,000 events, against 2634.8 +- 7.5 pGy per 10,000 from 2 M events of the
 separate processes, limit 4 sigma, and the line `neutrons: repaired`. First run 2659.4 +- 23.8. The dose of the release, 4574.7, fails it by 43 sigma; so does a missing line.
