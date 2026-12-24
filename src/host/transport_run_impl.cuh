@@ -81,7 +81,8 @@ namespace g4gpu::host {
 //               gets exactly the number the scorer gets. tests/test_step_hook.cu asserts
 //               that equality rather than trusting this comment.
 /// Rebuilds the per-species index lists from the pool.
-/// One step of one photon.
+/// One step of one photon. As the other step kernels: the step itself, which says what became of its track, and a kernel
+/// around it that sums that up over the warp for the table's ledger (core/track_buffer.cuh, StepBooks).
 ///
 /// @param had P19: the hadronic wiring, for `photonNuclear` - the photon's first hadronic
 ///        process, and why this kernel takes the struct `run_step_hadron` has always taken. A
@@ -94,14 +95,14 @@ namespace g4gpu::host {
 ///        6 MeV gate spends its time in. With the qualifier the address is the parameter
 ///        bank's own and nothing is copied (docs/RISK.md V210 has the gate before and after).
 template <typename real_t, typename StepHook>
-__global__ void run_step_gamma(Scene<real_t> scene, TrackBuffer<real_t> in, const int* idx,
-                               TrackBuffer<real_t> out, int n, int batch, double* score,
+__device__ __forceinline__ StepEnd one_step_gamma(const Scene<real_t>& scene, const TrackBuffer<real_t>& in, const int* idx,
+                               TrackBuffer<real_t>& out, int n, int batch, double* score,
                                double* voxel_score, int n_step,
-                               const __grid_constant__ had::HadronicWiring<real_t> had,
-                               vis::TrajectoryBuffer traj, int* status_warn,
-                               SecondaryArena sec, EmitterBooks books, StepHook hook) {
+                               const had::HadronicWiring<real_t>& had,
+                               const vis::TrajectoryBuffer& traj, int* status_warn,
+                               const SecondaryArena& sec, const EmitterBooks& books, StepHook& hook) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= n) { return; }
+  if (i >= n) { return {}; }
   // Beyond the throttle this track is not stepped; it is written on unchanged and waits for
   // the next iteration.
   //
@@ -121,7 +122,7 @@ __global__ void run_step_gamma(Scene<real_t> scene, TrackBuffer<real_t> in, cons
   in.load(idx[i], p);
   if (i >= n_step) {
     if (!out.grants.on()) { out.append(p); }  // with seats it is where it was
-    return;
+    return {};
   }
   const int slot = (p.volume >= 0) ? scene.geometry.volumes[p.volume].score_index : -1;
 
@@ -168,11 +169,11 @@ __global__ void run_step_gamma(Scene<real_t> scene, TrackBuffer<real_t> in, cons
   const bool alive = step_gamma(scene, p, rng, em, edep, srep, traj, &had, &queued);
   if (em.short_of_seats()) {
     em.give_back(idx[i], queued);
-    return;
+    return {Fate::kGivenBack, 0};
   }
   if (queued) {
     out.settle_filed(idx[i], p.event, em.born);
-    return;
+    return {Fate::kFiled, em.born};
   }
   ++p.step;
   // The clocks, from the PRE-step energy: see TrackState::advance, transcribed from
@@ -234,19 +235,31 @@ __global__ void run_step_gamma(Scene<real_t> scene, TrackBuffer<real_t> in, cons
     atomicAdd(status_warn, 1);
   }
   out.settle(idx[i], p, requeue, em.born);
+  return {requeue ? Fate::kAlive : Fate::kEnded, em.born};
+}
+template <typename real_t, typename StepHook>
+__global__ void run_step_gamma(Scene<real_t> scene, TrackBuffer<real_t> in, const int* idx,
+                               TrackBuffer<real_t> out, int n, int batch, double* score,
+                               double* voxel_score, int n_step,
+                               const __grid_constant__ had::HadronicWiring<real_t> had,
+                               vis::TrajectoryBuffer traj, int* status_warn,
+                               SecondaryArena sec, EmitterBooks books, StepHook hook) {
+  book_steps(out.grants.books, blockIdx.x * blockDim.x + threadIdx.x < n,
+             one_step_gamma<real_t>(scene, in, idx, out, n, batch, score, voxel_score, n_step, had,
+                                    traj, status_warn, sec, books, hook));
 }
 
 /// One step of one electron or positron. `had` is P19's, for `electronNuclear` and
 /// `positronNuclear`, and `__grid_constant__` for the reason `run_step_gamma` gives.
 template <typename real_t, bool kIsPositron, typename StepHook>
-__global__ void run_step_lepton(Scene<real_t> scene, TrackBuffer<real_t> in, const int* idx,
-                                TrackBuffer<real_t> out, int n, int batch, double* score,
+__device__ __forceinline__ StepEnd one_step_lepton(const Scene<real_t>& scene, const TrackBuffer<real_t>& in, const int* idx,
+                                TrackBuffer<real_t>& out, int n, int batch, double* score,
                                 double* voxel_score, int n_step,
-                                const __grid_constant__ had::HadronicWiring<real_t> had,
-                                vis::TrajectoryBuffer traj, int* status_warn,
-                                SecondaryArena sec, EmitterBooks books, StepHook hook) {
+                                const had::HadronicWiring<real_t>& had,
+                                const vis::TrajectoryBuffer& traj, int* status_warn,
+                                const SecondaryArena& sec, const EmitterBooks& books, StepHook& hook) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= n) { return; }
+  if (i >= n) { return {}; }
   // Through the index list: `i` walks this species' run, `idx[i]` is where that track
   // actually lives in the pool. The list is what keeps a warp's threads on one physics
   // path now that the pool holds every species together.
@@ -255,7 +268,7 @@ __global__ void run_step_lepton(Scene<real_t> scene, TrackBuffer<real_t> in, con
   if (i >= n_step) {
     // See run_step_gamma: not stepped, written on unchanged.
     if (!out.grants.on()) { out.append(p); }  // with seats it is where it was
-    return;
+    return {};
   }
   const int slot = (p.volume >= 0) ? scene.geometry.volumes[p.volume].score_index : -1;
 
@@ -299,11 +312,11 @@ __global__ void run_step_lepton(Scene<real_t> scene, TrackBuffer<real_t> in, con
       step_lepton(scene, p, kIsPositron, rng, em, edep, srep, traj, &had, &queued);
   if (em.short_of_seats()) {
     em.give_back(idx[i], queued);
-    return;
+    return {Fate::kGivenBack, 0};
   }
   if (queued) {
     out.settle_filed(idx[i], p.event, em.born);
-    return;
+    return {Fate::kFiled, em.born};
   }
   ++p.step;
   // The clocks, from the PRE-step energy: see TrackState::advance, transcribed from
@@ -365,6 +378,18 @@ __global__ void run_step_lepton(Scene<real_t> scene, TrackBuffer<real_t> in, con
     atomicAdd(status_warn, 1);
   }
   out.settle(idx[i], p, requeue, em.born);
+  return {requeue ? Fate::kAlive : Fate::kEnded, em.born};
+}
+template <typename real_t, bool kIsPositron, typename StepHook>
+__global__ void run_step_lepton(Scene<real_t> scene, TrackBuffer<real_t> in, const int* idx,
+                                TrackBuffer<real_t> out, int n, int batch, double* score,
+                                double* voxel_score, int n_step,
+                                const __grid_constant__ had::HadronicWiring<real_t> had,
+                                vis::TrajectoryBuffer traj, int* status_warn,
+                                SecondaryArena sec, EmitterBooks books, StepHook hook) {
+  book_steps(out.grants.books, blockIdx.x * blockDim.x + threadIdx.x < n,
+             one_step_lepton<real_t, kIsPositron>(scene, in, idx, out, n, batch, score, voxel_score,
+                                                  n_step, had, traj, status_warn, sec, books, hook));
 }
 
 /// One step of one proton or alpha.
@@ -373,14 +398,14 @@ __global__ void run_step_lepton(Scene<real_t> scene, TrackBuffer<real_t> in, con
 /// lepton kernel is templated on kIsPositron: a buffer holds exactly one species, so the type
 /// is a compile-time constant and no thread in a warp diverges on it.
 template <typename real_t, ParticleType kType, typename StepHook>
-__global__ void run_step_hadron(Scene<real_t> scene, TrackBuffer<real_t> in, const int* idx,
-                                TrackBuffer<real_t> out, int n, int batch, double* score,
+__device__ __forceinline__ StepEnd one_step_hadron(const Scene<real_t>& scene, const TrackBuffer<real_t>& in, const int* idx,
+                                TrackBuffer<real_t>& out, int n, int batch, double* score,
                                 double* voxel_score, int n_step,
-                                had::HadronicWiring<real_t> had,
-                                vis::TrajectoryBuffer traj, int* status_warn,
-                                SecondaryArena sec, EmitterBooks books, StepHook hook) {
+                                had::HadronicWiring<real_t>& had,
+                                const vis::TrajectoryBuffer& traj, int* status_warn,
+                                const SecondaryArena& sec, const EmitterBooks& books, StepHook& hook) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= n) { return; }
+  if (i >= n) { return {}; }
   // Through the index list: `i` walks this species' run, `idx[i]` is where that track
   // actually lives in the pool. The list is what keeps a warp's threads on one physics
   // path now that the pool holds every species together.
@@ -389,7 +414,7 @@ __global__ void run_step_hadron(Scene<real_t> scene, TrackBuffer<real_t> in, con
   if (i >= n_step) {
     // See run_step_gamma: not stepped, written on unchanged.
     if (!out.grants.on()) { out.append(p); }  // with seats it is where it was
-    return;
+    return {};
   }
   const int slot = (p.volume >= 0) ? scene.geometry.volumes[p.volume].score_index : -1;
 
@@ -442,11 +467,11 @@ __global__ void run_step_hadron(Scene<real_t> scene, TrackBuffer<real_t> in, con
   const bool alive = step_hadron(scene, p, kType, had, rng, em, edep, srep, traj, &queued);
   if (em.short_of_seats()) {
     em.give_back(idx[i], queued);
-    return;
+    return {Fate::kGivenBack, 0};
   }
   if (queued) {
     out.settle_filed(idx[i], p.event, em.born);
-    return;
+    return {Fate::kFiled, em.born};
   }
   ++p.step;
   // The clocks, from the PRE-step energy: see TrackState::advance, transcribed from
@@ -508,6 +533,18 @@ __global__ void run_step_hadron(Scene<real_t> scene, TrackBuffer<real_t> in, con
     atomicAdd(status_warn, 1);
   }
   out.settle(idx[i], p, requeue, em.born);
+  return {requeue ? Fate::kAlive : Fate::kEnded, em.born};
+}
+template <typename real_t, ParticleType kType, typename StepHook>
+__global__ void run_step_hadron(Scene<real_t> scene, TrackBuffer<real_t> in, const int* idx,
+                                TrackBuffer<real_t> out, int n, int batch, double* score,
+                                double* voxel_score, int n_step,
+                                had::HadronicWiring<real_t> had,
+                                vis::TrajectoryBuffer traj, int* status_warn,
+                                SecondaryArena sec, EmitterBooks books, StepHook hook) {
+  book_steps(out.grants.books, blockIdx.x * blockDim.x + threadIdx.x < n,
+             one_step_hadron<real_t, kType>(scene, in, idx, out, n, batch, score, voxel_score, n_step,
+                                            had, traj, status_warn, sec, books, hook));
 }
 
 /// One step of one neutral hadron - a neutron or a pi0.
@@ -526,22 +563,22 @@ __global__ void run_step_hadron(Scene<real_t> scene, TrackBuffer<real_t> in, con
 ///        is not a deposit and not an escape, so it cannot ride on `edep` or on the emitter's
 ///        ledger; it is a third kind of loss and it gets its own two words. See step_neutral.
 template <typename real_t, ParticleType kType, typename StepHook>
-__global__ void run_step_neutral(Scene<real_t> scene, TrackBuffer<real_t> in, const int* idx,
-                                 TrackBuffer<real_t> out, int n, int batch, double* score,
+__device__ __forceinline__ StepEnd one_step_neutral(const Scene<real_t>& scene, const TrackBuffer<real_t>& in, const int* idx,
+                                 TrackBuffer<real_t>& out, int n, int batch, double* score,
                                  double* voxel_score, int n_step,
                                  const had::NeutronGeneralXs<real_t>* neutron_xs,
-                                 had::HadronicWiring<real_t> had,
+                                 had::HadronicWiring<real_t>& had,
                                  double* killed_energy, int* killed_n,
-                                 vis::TrajectoryBuffer traj, int* status_warn,
-                                 SecondaryArena sec, EmitterBooks books, StepHook hook) {
+                                 const vis::TrajectoryBuffer& traj, int* status_warn,
+                                 const SecondaryArena& sec, const EmitterBooks& books, StepHook& hook) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= n) { return; }
+  if (i >= n) { return {}; }
   TrackState<real_t> p;
   in.load(idx[i], p);
   if (i >= n_step) {
     // See run_step_gamma: not stepped, written on unchanged.
     if (!out.grants.on()) { out.append(p); }  // with seats it is where it was
-    return;
+    return {};
   }
   const int slot = (p.volume >= 0) ? scene.geometry.volumes[p.volume].score_index : -1;
 
@@ -585,11 +622,11 @@ __global__ void run_step_neutral(Scene<real_t> scene, TrackBuffer<real_t> in, co
       step_neutral(scene, p, kType, neutron_xs, had, rng, em, edep, srep, traj, &queued);
   if (em.short_of_seats()) {
     em.give_back(idx[i], queued);
-    return;
+    return {Fate::kGivenBack, 0};
   }
   if (queued) {
     out.settle_filed(idx[i], p.event, em.born);
-    return;
+    return {Fate::kFiled, em.born};
   }
   ++p.step;
   // The clocks, from the PRE-step energy: see TrackState::advance. This is the one that decides
@@ -646,6 +683,21 @@ __global__ void run_step_neutral(Scene<real_t> scene, TrackBuffer<real_t> in, co
     atomicAdd(status_warn, 1);
   }
   out.settle(idx[i], p, requeue, em.born);
+  return {requeue ? Fate::kAlive : Fate::kEnded, em.born};
+}
+template <typename real_t, ParticleType kType, typename StepHook>
+__global__ void run_step_neutral(Scene<real_t> scene, TrackBuffer<real_t> in, const int* idx,
+                                 TrackBuffer<real_t> out, int n, int batch, double* score,
+                                 double* voxel_score, int n_step,
+                                 const had::NeutronGeneralXs<real_t>* neutron_xs,
+                                 had::HadronicWiring<real_t> had,
+                                 double* killed_energy, int* killed_n,
+                                 vis::TrajectoryBuffer traj, int* status_warn,
+                                 SecondaryArena sec, EmitterBooks books, StepHook hook) {
+  book_steps(out.grants.books, blockIdx.x * blockDim.x + threadIdx.x < n,
+             one_step_neutral<real_t, kType>(scene, in, idx, out, n, batch, score, voxel_score, n_step,
+                                             neutron_xs, had, killed_energy, killed_n, traj,
+                                             status_warn, sec, books, hook));
 }
 
 /// P23a: one step of one STRANGE track - a GROUP kernel, the first in this engine.
@@ -665,19 +717,19 @@ __global__ void run_step_neutral(Scene<real_t> scene, TrackBuffer<real_t> in, co
 /// `run_step_hadron`'s for the charged group and `run_step_neutral`'s for the neutral one: a
 /// track has one species, so no two tracks of one key can draw the same stream either way.
 template <typename real_t, bool kCharged, typename StepHook>
-__global__ void run_step_strange(Scene<real_t> scene, TrackBuffer<real_t> in, const int* idx,
-                                 TrackBuffer<real_t> out, int n, int batch, double* score,
+__device__ __forceinline__ StepEnd one_step_strange(const Scene<real_t>& scene, const TrackBuffer<real_t>& in, const int* idx,
+                                 TrackBuffer<real_t>& out, int n, int batch, double* score,
                                  double* voxel_score, int n_step,
-                                 had::HadronicWiring<real_t> had,
-                                 vis::TrajectoryBuffer traj, int* status_warn,
-                                 SecondaryArena sec, EmitterBooks books, StepHook hook) {
+                                 had::HadronicWiring<real_t>& had,
+                                 const vis::TrajectoryBuffer& traj, int* status_warn,
+                                 const SecondaryArena& sec, const EmitterBooks& books, StepHook& hook) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= n) { return; }
+  if (i >= n) { return {}; }
   TrackState<real_t> p;
   in.load(idx[i], p);
   if (i >= n_step) {
     if (!out.grants.on()) { out.append(p); }  // with seats it is where it was
-    return;
+    return {};
   }
   const int slot = (p.volume >= 0) ? scene.geometry.volumes[p.volume].score_index : -1;
   int vcell = -1;
@@ -721,11 +773,11 @@ __global__ void run_step_strange(Scene<real_t> scene, TrackBuffer<real_t> in, co
   }
   if (em.short_of_seats()) {
     em.give_back(idx[i], queued);
-    return;
+    return {Fate::kGivenBack, 0};
   }
   if (queued) {
     out.settle_filed(idx[i], p.event, em.born);
-    return;
+    return {Fate::kFiled, em.born};
   }
   ++p.step;
   p.advance(srep.true_length, ekin_pre, track_mass);
@@ -770,6 +822,18 @@ __global__ void run_step_strange(Scene<real_t> scene, TrackBuffer<real_t> in, co
     atomicAdd(status_warn, 1);
   }
   out.settle(idx[i], p, requeue, em.born);
+  return {requeue ? Fate::kAlive : Fate::kEnded, em.born};
+}
+template <typename real_t, bool kCharged, typename StepHook>
+__global__ void run_step_strange(Scene<real_t> scene, TrackBuffer<real_t> in, const int* idx,
+                                 TrackBuffer<real_t> out, int n, int batch, double* score,
+                                 double* voxel_score, int n_step,
+                                 had::HadronicWiring<real_t> had,
+                                 vis::TrajectoryBuffer traj, int* status_warn,
+                                 SecondaryArena sec, EmitterBooks books, StepHook hook) {
+  book_steps(out.grants.books, blockIdx.x * blockDim.x + threadIdx.x < n,
+             one_step_strange<real_t, kCharged>(scene, in, idx, out, n, batch, score, voxel_score,
+                                                n_step, had, traj, status_warn, sec, books, hook));
 }
 
 // ---------------------------------------------------------------- P15: the interaction kernel

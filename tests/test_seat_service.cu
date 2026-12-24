@@ -4,12 +4,16 @@
 //
 //   test_seat_service [events]        G4GPU_SEATS_GRANT=1 and G4GPU_SEAT_FRACTION reach it as they reach B1
 //
+// `-host` instead: electrons above 4 MeV belong to the host, so each of the 8 MeV ones is handed out at birth, slowed
+// down there and given back. Every one must make the trip and the ledger must close.
+//
 // Anti-vacuity: `-wrong` submits one event with another event's number, and `-parent-step` lets the newborns of
 // the third row start at the step number they carry. Both must be reported.
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <atomic>
 #include <thread>
 #include <vector>
 
@@ -53,9 +57,10 @@ seats::Track Submitted(const Primary<double>& p, int pdg, int serial) {
 void Serve(seats::Service& s, const std::vector<Primary<double>>& prim, int pdg, int me, int of, int open,
            bool hits, int keyed, unsigned int seed, const std::vector<int>& scorer_of, int scorers, int swapped,
            std::vector<double>* dose,
-           std::vector<int>* bad_marks) {
+           std::vector<int>* bad_marks, std::atomic<long long>* trips) {
   const int n = static_cast<int>(prim.size());
-  const seats::Consumer c = s.attach(0, seats::Order{});
+  const seats::Consumer c = s.attach(trips != nullptr ? seats::bit(seats::Work::kHostTrack) : 0u, seats::Order{});
+  std::vector<seats::Track> away(256);
   std::vector<seats::EventSlot> mine;
   std::vector<int> number;
   int next = me;
@@ -90,6 +95,19 @@ void Serve(seats::Service& s, const std::vector<Primary<double>>& prim, int pdg,
       next += of;
     }
     bool any = false;
+    for (std::size_t i = 0; trips != nullptr && i < mine.size(); ++i) {
+      seats::Branch b;
+      while (s.take_branch(c, mine[i], false, away.data(), static_cast<int>(away.size()), &b) == seats::Answer::kOk) {
+        for (int k = 0; k < b.n; ++k) { away[static_cast<std::size_t>(k)].ekin *= 0.5; }
+        seats::BranchResult r;
+        r.id = b.id;
+        r.back = away.data();
+        r.n_back = b.n;
+        s.give_branch(c, r);
+        *trips += b.n;
+        any = true;
+      }
+    }
     for (std::size_t i = 0; i < mine.size();) {
       seats::EventDone d;
       double* row = dose->data() + static_cast<std::size_t>(number[i]) * scorers;
@@ -134,6 +152,7 @@ void Serve(seats::Service& s, const std::vector<Primary<double>>& prim, int pdg,
     if (!any && !mine.empty()) {
       seats::WaitFor w;
       w.any_event = true;
+      if (trips != nullptr) { w.work = seats::bit(seats::Work::kHostTrack); }
       w.seconds = 0.01;
       s.wait(c, w);
     }
@@ -145,12 +164,14 @@ void Serve(seats::Service& s, const std::vector<Primary<double>>& prim, int pdg,
 
 int main(int argc, char** argv) {
   int n = 20000;
-  bool wrong = false, parent_step = false;
+  bool wrong = false, parent_step = false, host = false;
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "-wrong") == 0) {
       wrong = true;
     } else if (std::strcmp(argv[i], "-parent-step") == 0) {
       parent_step = true;
+    } else if (std::strcmp(argv[i], "-host") == 0) {
+      host = true;
     } else {
       n = std::atoi(argv[i]);
     }
@@ -169,6 +190,7 @@ int main(int argc, char** argv) {
   constexpr unsigned int kSeed = 16777216u * 49u;
   int bad = 0;
   for (const Beam& b : beams) {
+    if (host && b.type != ParticleType::kElectron) { continue; }
     std::vector<Primary<double>> prim(static_cast<std::size_t>(n));
     for (int i = 0; i < n; ++i) {
       Primary<double>& p = prim[static_cast<std::size_t>(i)];
@@ -184,6 +206,34 @@ int main(int argc, char** argv) {
     int swapped = -1;
     for (std::size_t i = 0; wrong && swapped < 0 && i < keep.dose.size(); ++i) {
       if (keep.dose[i] > 0) { swapped = static_cast<int>(i) / keep.scorers; }
+    }
+    if (host) {
+      const seats::Config::HostAbove above{11, 4.0};
+      seats::Config c;
+      c.open_events = 4096;
+      c.seed = kSeed;
+      c.host_above = &above;
+      c.n_host_above = 1;
+      for (seats::Side& s : c.side) { s = seats::Side::kDeviceOnly; }
+      std::vector<double> dose(keep.dose.size(), 0.0);
+      std::vector<int> marks(4, 0);
+      std::atomic<long long> trips{0};
+      seats::Ledger ledger;
+      {
+        auto service = engine.Serve(c);
+        std::vector<std::thread> t;
+        for (int k = 0; k < 4; ++k) {
+          t.emplace_back(Serve, std::ref(*service), std::cref(prim), b.pdg, k, 4, 1000, false, 0, kSeed,
+                         std::cref(scorer_of), keep.scorers, -1, &dose, &marks, &trips);
+        }
+        for (std::thread& x : t) { x.join(); }
+        service->finish(&ledger);
+      }
+      const bool fine = ledger.closes() && trips >= n;
+      std::printf("%-16s host: %d events, %lld trips to the host and back, the ledger %s\n", b.name, n, trips.load(),
+                  ledger.closes() ? "closes" : "does not close");
+      if (!fine) { ++bad; }
+      continue;
     }
     for (const int way : {0, 1, 2}) {
       const bool hits = way == 1;
@@ -201,7 +251,7 @@ int main(int argc, char** argv) {
         std::vector<std::thread> t;
         for (int k = 0; k < 4; ++k) {
           t.emplace_back(Serve, std::ref(*service), std::cref(prim), b.pdg, k, 4, 1000, hits, keyed, kSeed,
-                         std::cref(scorer_of), keep.scorers, swapped, &dose, &marks);
+                         std::cref(scorer_of), keep.scorers, swapped, &dose, &marks, nullptr);
         }
         for (std::thread& x : t) { x.join(); }
         service->finish(&ledger);

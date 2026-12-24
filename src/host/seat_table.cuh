@@ -16,6 +16,7 @@
 #include <cstring>
 #include <algorithm>
 #include <functional>
+#include <string>
 #include <type_traits>
 #include <unordered_map>
 #include <vector>
@@ -334,9 +335,7 @@ class SeatTable final : public seats::Table {
     fresh_ = false;
     std::fill(n_of_, n_of_ + kNumTrackSpecies, 0);
     count_steps(p);
-    used_before_ = top_ - low_ - h_.n_free;
-    loose_ = 0;
-    due_ = -1;
+    sabotage();
     if (!open_flow(p.n, placing)) {
       fresh_tracks_ = placing;
       ll seats = placing;
@@ -363,7 +362,7 @@ class SeatTable final : public seats::Table {
     }
   }
   void list_steps() {
-    h_layout_.flow = {static_cast<int>(flow_.start + flow_.placing), 0, 0};
+    h_layout_.flow = {static_cast<int>(flow_.start + flow_.placing), 0};
     G4GPU_CUDA_CHECK(cudaMemcpy(d_layout_, &h_layout_, sizeof h_layout_, cudaMemcpyHostToDevice));
     prof_.begin();
     seat_layout<real_t><<<blocks(top_ - low_), kBlock>>>(table_.view, static_cast<int>(low_), static_cast<int>(top_),
@@ -377,6 +376,7 @@ class SeatTable final : public seats::Table {
     seated_ += n;
     upload(d_captain_list_, reserve_seats, n);
     seat_move<real_t><<<blocks(n), kBlock>>>(table_.view, d_captain_list_, 0, true, table_.view, grant(n), n, 0);
+    lose_placed(25, n);
     G4GPU_CUDA_CHECK(cudaStreamSynchronize(0));  // the list is used again within the beat
   }
 
@@ -388,6 +388,7 @@ class SeatTable final : public seats::Table {
     seat_move<real_t><<<blocks(n), kBlock>>>(staging_.view, nullptr, static_cast<int>(staged_), false,
                                             table_.view, grant(n), static_cast<int>(n), 0);
     prof_.end(SeatProfile::kSeated, n);
+    lose_placed(27, n);
     set_staged();
   }
 
@@ -414,6 +415,7 @@ class SeatTable final : public seats::Table {
     seat_seed<real_t><<<blocks(n), kBlock>>>(table_.view, grant(n), e_.scene.geometry, prim, first,
                                             static_cast<int>(n), key_base, e_.seed);
     G4GPU_CUDA_CHECK(cudaGetLastError());
+    lose_placed(26, n);
     prof_.end(SeatProfile::kSeated, n);
     live_fresh_ = false;
   }
@@ -454,7 +456,7 @@ class SeatTable final : public seats::Table {
       launch(r.sp, d_wide_list_ + r.first, r.n, g, quiet, redo_books(), vis::TrajectoryBuffer{}, 0);
     }
     prof_.end(SeatProfile::kWide, n);
-    loose_ += n;
+    launched_ += n;
   }  // counted in `books.steps` by their first attempt
 
   void step(const seats::StepPlan& p) override {
@@ -472,7 +474,7 @@ class SeatTable final : public seats::Table {
         g.top = -1;  // SeatGrants::flowing
         g.per = std::min(flow_children_, kFlowChildren);
         g.live = d_live_;
-        g.fault = &d_block_->fault;
+        g.books = &d_block_->books;
       } else {
         g = grant(static_cast<ll>(n) * tune_.grant[sp]);
         g.per = tune_.grant[sp];
@@ -488,6 +490,7 @@ class SeatTable final : public seats::Table {
     prof_.end(SeatProfile::kSteps, p.n);
     prof_.steps = p.n;
     books.steps += static_cast<std::uint64_t>(p.n);
+    launched_ += p.n;
   }
   void report_profile() const {
     prof_.report();
@@ -503,19 +506,19 @@ class SeatTable final : public seats::Table {
       scan();
     }
     prof_.close(top_ - low_);
-    audit();
-    tally(std::min(h_.emx_cursor, e_.wiring.emx_queue.capacity)
-          + std::min(h_.queue_cursor, e_.wiring.queue.capacity));
-    if (h_.fault > 0) { broken_ = "a step filed a reaction and was short of seats"; }
+    tally(static_cast<ll>(h_.emx_cursor) + h_.queue_cursor);
+    if (h_.books.fault > 0) { broken_ = "a step filed a reaction and was short of seats"; }
     if (h_.unknown > 0) { broken_ = "a track of a species no kernel steps is in the table"; }
     if (h_.staging_overflow > 0) { broken_ = "the staging buffer overflowed"; }
     if (h_.hits_lost > 0) { broken_ = "the hit buffer overflowed"; }
     fetch(e_.wiring.emx_queue.items, h_.emx_cursor, e_.wiring.emx_queue.capacity);
     fetch(e_.wiring.queue.items, h_.queue_cursor, e_.wiring.queue.capacity);
+    lose_filed();
     if (h_.emx_cursor > 0 || h_.queue_cursor > 0) {
       G4GPU_CUDA_CHECK(cudaMemsetAsync(&d_block_->emx_cursor, 0, 2 * sizeof(int)));
     }
     take_host_tracks();
+    balance();
     pack();
   }
   const char* broken() const override { return broken_; }
@@ -593,6 +596,7 @@ class SeatTable final : public seats::Table {
         uncount(out[i].event, 1);
         host_tracks_.pop_back();
       }
+      handed_[static_cast<int>(w)] += n;
       if (h_.n_host > 0) { fresh_ = false; }  // there was no room for these before
       return n;
     }
@@ -604,10 +608,12 @@ class SeatTable final : public seats::Table {
       uncount(q.back().track.event, 1);
       q.pop_back();
     }
+    handed_[static_cast<int>(w)] += k;
     return k;
   }
   void refile(const seats::Request& r) override {
     filed_[static_cast<int>(r.work)].push_back(from_request(r));
+    --handed_[static_cast<int>(r.work)];
     uncount(r.event, -1);
   }
 
@@ -641,9 +647,12 @@ class SeatTable final : public seats::Table {
 
   seats::CaptainStep captain_step(int seat, const int* grants, int n) override {
     seats::CaptainStep r;
-    ++loose_;
     int word = 0;
     G4GPU_CUDA_CHECK(cudaMemcpy(&word, table_.view.species + seat, sizeof(int), cudaMemcpyDeviceToHost));
+    if (word < 0) {
+      unbalanced("a track of the captain's is not in its seat");
+      return r;
+    }
     const int sp = species_index(static_cast<ParticleType>(word & kSeatSpeciesMask));
     captain_host_ = false;
     if (host_.on && captain_leaves(seat)) {
@@ -652,6 +661,7 @@ class SeatTable final : public seats::Table {
       r.work = seats::Work::kHostTrack;
       if (seat < n_seats_) { --seated_; }
       ++books.queue[static_cast<int>(r.work)].filed;
+      captain_holds_[static_cast<int>(r.work)] = 1;
       return r;
     }
     // It has been tried before, here or as an ordinary wide step: its first attempt did the booking.
@@ -665,7 +675,7 @@ class SeatTable final : public seats::Table {
     g.free = d_captain_list_ + 1;
     g.n_free = g.per = n;
     g.live = d_live_;
-    g.fault = &d_block_->fault;
+    g.books = &d_captain_->books;
     launch(sp, d_captain_list_, 1, g, redo ? quieted(captain_wiring_) : captain_wiring_,
            redo ? redo_books() : e_.books, redo ? vis::TrajectoryBuffer{} : e_.traj, 0);
     seat_captain_report<real_t><<<1, 32>>>(table_.view, seat, d_captain_list_ + 1, n, d_captain_);
@@ -675,25 +685,30 @@ class SeatTable final : public seats::Table {
     live_fresh_ = false;
     r.species = sp;
     r.need = c.need;
+    // The same equalities as `tally`, for the one step: what its kernel says against what its seats show.
+    const StepCounts b = counts_between(StepBooks{}, c.books);
+    if (b.read != 1 || b.ended + b.alive + b.filed + b.back != 1 || b.back != (c.need > n ? 1 : 0)
+        || (b.back == 0 && b.alive != c.alive) || b.born != c.born || b.filed != c.emx_cursor + c.queue_cursor
+        || c.books.fault != 0) {
+      unbalanced("the captain's step and its seats do not agree");
+    }
     if (c.need > n) { return r; }
     r.born = c.born;
     r.alive = c.alive != 0;
-    books.born += static_cast<std::uint64_t>(c.born);
-    if (c.alive == 0) {
-      // In the reserve its end is counted here, in the table by the next scan, unless it filed.
-      const bool filed = c.emx_cursor + c.queue_cursor > 0;
-      if (seat >= n_seats_) {
-        books.ended += filed ? 0 : 1;
-      } else if (filed) {
-        --seated_;
-      }
-    }
+    books.born += static_cast<std::uint64_t>(b.born);
+    books.ended += static_cast<std::uint64_t>(b.ended);
+    if (c.alive == 0 && seat < n_seats_) { --seated_; }
+#ifdef G4GPU_SEATS_SABOTAGE
+    if (r.alive && lose_host_ == 23) { empty_seat(seat); }
+    if (r.born > 0 && lose_host_ == 24) { empty_seat(grants[0]); }
+#endif
     if (c.emx_cursor + c.queue_cursor > 0) {
       G4GPU_CUDA_CHECK(cudaMemcpy(&captain_item_, d_captain_items_ + (c.emx_cursor > 0 ? 0 : 1),
                                   sizeof captain_item_, cudaMemcpyDeviceToHost));
       r.filed = true;
       r.work = work_of(captain_item_);
       ++books.queue[static_cast<int>(r.work)].filed;
+      captain_holds_[static_cast<int>(r.work)] = 1;
     }
     return r;
   }
@@ -709,6 +724,7 @@ class SeatTable final : public seats::Table {
     uncount(captain_item_.track.event, 1 - c.staged);
     seats::Ledger::Queue& b = books.queue[static_cast<int>(w)];
     ++b.by_device;
+    captain_holds_[static_cast<int>(w)] = 0;
     b.products += static_cast<std::uint64_t>(c.staged);
     books.born += static_cast<std::uint64_t>(c.staged);
     ++books.ended;
@@ -717,10 +733,12 @@ class SeatTable final : public seats::Table {
   void captain_request(seats::Request* out) override {
     if (captain_host_) {
       *out = captain_track_;
+      captain_gives(seats::Work::kHostTrack);
       uncount(out->event, 1);
       return;
     }
     to_request(captain_item_, work_of(captain_item_), out);
+    captain_gives(work_of(captain_item_));
     uncount(captain_item_.track.event, 1);
   }
   void captain_seat(seats::EventSlot e, const seats::Track* t, const int* seats, int n) override {
@@ -1044,7 +1062,7 @@ class SeatTable final : public seats::Table {
     g.n_free = flow_.on ? 0 : h_.n_free;
     g.top = static_cast<int>(flow_.on ? flow_.start : top_);
     g.live = d_live_;
-    g.fault = &d_block_->fault;
+    g.books = &d_block_->books;
     return g;
   }
   /// The next `n` free seats.
@@ -1117,6 +1135,9 @@ class SeatTable final : public seats::Table {
     s.low = static_cast<int>(low_);
     s.top = static_cast<int>(top_);
     s.all = flow_.all;
+#ifdef G4GPU_SEATS_SABOTAGE
+    s.forget = lose_host_ == 29;
+#endif
     return s;
   }
   void close_flow(const FlowHead& head) {
@@ -1124,21 +1145,18 @@ class SeatTable final : public seats::Table {
     low_ = used.from;
     top_ = used.to;
     flow_.on = false;
-    // What must now be in use, from the launch's own cursor: the tracks that did not step, the new ones, the places
-    // taken and kept, and those that stayed. `audit` holds the scan against it.
     const ll places = std::min<ll>(head.next, flow_.end) - flow_.start - flow_.placing;
     if (flow_.steps > 0) {
       places_a_step_ = std::clamp(static_cast<double>(places) / static_cast<double>(flow_.steps), 0.5, 1.0 + kFlowChildren);
     }
     fresh_tracks_ = flow_.placing;
-    due_ = used_before_ - flow_.steps + flow_.placing + places - head.emptied + head.left;
   }
   /// The scan behind a flowing launch does not wait for the head: it reads it on the card, with blocks for the most
   /// places the launch can have taken. A large launch would have ten million of those, so there the head is
   /// fetched, which costs one trip of a beat that takes milliseconds.
   void scan_flow() {
     placed_ = 0;
-    FlowHead head{static_cast<int>(flow_.start + flow_.placing), 0, 0};
+    FlowHead head{static_cast<int>(flow_.start + flow_.placing), 0};
     if (flow_.steps == 0 || flow_.steps > 65536) {
       if (flow_.steps > 0) { G4GPU_CUDA_CHECK(cudaMemcpy(&head, &d_layout_->flow, sizeof head, cudaMemcpyDeviceToHost)); }
       close_flow(head);
@@ -1258,23 +1276,6 @@ class SeatTable final : public seats::Table {
     return true;
   }
 
-  /// The ledger's births and ends of a beat's steps, from what the scan found: a track that left its seat and
-  /// filed nothing has ended.
-  /// THE LEDGER'S SECOND COUNT. `ended` below is what is missing, so a track the table forgets is booked as one that
-  /// ended, and the ledger closed over 2,700,000 steps that a broken table never took. Here the places the
-  /// launch says it filled are held against the seats the scan finds taken. A wide step and the captain's may
-  /// free their own seat unseen, so by that many it may be less. A launch in place has no such count: its
-  /// kernels do not say how many tracks ended.
-  void audit() {
-    if (due_ < 0) { return; }
-    const ll used = top_ - low_ - h_.n_free;
-    if (used > due_ || used < due_ - loose_) {
-      std::printf("\nseat table: %lld seats in use where the last launch leaves %lld (or up to %lld fewer)\n", used, due_,
-                  loose_);
-      broken_ = "a track was lost or counted twice";
-    }
-    due_ = -1;
-  }
   /// THE WAY BACK FROM A SCATTERED TABLE. A launch in place leaves its children in holes all over, and then no end of the
   /// table has room for a flow until nearly all of them are gone: 30 beats of 4 to 1 million steps at 16 ns a
   /// step where 10 were possible (e+ of 100 MeV in water). When what is there would fit twice, the tracks
@@ -1299,24 +1300,126 @@ class SeatTable final : public seats::Table {
                                                      from);
     G4GPU_CUDA_CHECK(cudaGetLastError());
     G4GPU_CUDA_CHECK(cudaMemcpy(&p, d, sizeof p, cudaMemcpyDeviceToHost));
-    if (p.n_to != p.n_from) { broken_ = "the seats in use are not as many as the scan has counted"; }
+    if (p.n_to != p.n_from) { unbalanced("the seats in use are not as many as the scan has counted"); }
     if (p.root == 0 && p.n_to == p.n_from && p.n_to > 0) {
       seat_pack<real_t><<<blocks(p.n_to), kBlock>>>(table_.view, d_free_, from, p.n_to);
       G4GPU_CUDA_CHECK(cudaGetLastError());
       low_ = 0;
       top_ = used;
       ++packs_;
+#ifdef G4GPU_SEATS_SABOTAGE
+      if (lose_host_ == 28) { empty_seat(0); }
+#endif
     }
     prof_.end(SeatProfile::kPack, p.n_to);
     fresh_ = false;  // the free list is overwritten and every seat number of the scan is void
   }
-  void tally(ll filed) {
-    const ll used = top_ - low_ - h_.n_free;
-    books.born += static_cast<std::uint64_t>(new_);
-    books.ended += static_cast<std::uint64_t>(seated_ + new_ - filed - used);
-    seated_ = used;
-    new_ = 0;
+  /// What the step kernels say they did (core/track_buffer.cuh, StepBooks).
+  struct StepCounts {
+    ll read = 0, ended = 0, alive = 0, filed = 0, back = 0, born = 0;
+  };
+  static StepCounts counts_between(const StepBooks& a, const StepBooks& b) {
+    const unsigned long long re = b.read_ended - a.read_ended, af = b.alive_filed - a.alive_filed,
+                             bb = b.back_born - a.back_born;
+    const auto low = [](unsigned long long v) { return static_cast<ll>(v & 0xffffffffull); };
+    const auto high = [](unsigned long long v) { return static_cast<ll>(v >> 32); };
+    return {low(re), high(re), low(af), high(af), low(bb), high(bb)};
   }
+  /// THE LEDGER, HELD AGAINST THE TABLE AT EVERY SCAN. Two parties count the same tracks: the step kernels where a
+  /// track ends, goes on, files, is given back or has a child, and the scan, which only sees seats. `ended` was once
+  /// what is missing, and then no loss could show: the ledger closed over 2,700,000 steps never taken.
+  /// `filed`: entries the last launch left in the reaction queues.
+  void tally(ll filed) {
+    const StepCounts d = counts_between(seen_, h_.books);
+    seen_ = h_.books;
+    const ll used = top_ - low_ - h_.n_free, due = seated_ + d.born - d.ended - d.filed;
+    const char* wrong = nullptr;
+    if (d.read != launched_) {
+      wrong = "a launch did not read every track it was given";
+    } else if (d.read != d.ended + d.alive + d.filed + d.back) {
+      wrong = "a step has no end that is known";
+    } else if (d.filed != filed) {
+      wrong = "steps that filed a reaction and entries in the queues";
+    } else if (d.born != new_) {
+      wrong = "children made and children found";
+    } else if (used != due) {
+      wrong = "tracks that should be in the table and seats in use";
+    }
+    if (wrong != nullptr && broken_ == nullptr) {
+      std::printf("\nthe ledger at a scan: %lld launched, %lld read = %lld ended + %lld alive + %lld filed + %lld given back; %lld "
+                  "queue entries; %lld children made, %lld found; %lld seats in use where %lld are due\n",
+                  launched_, d.read, d.ended, d.alive, d.filed, d.back, filed, d.born, new_, used, due);
+      unbalanced(wrong);
+    }
+    books.born += static_cast<std::uint64_t>(d.born);
+    books.ended += static_cast<std::uint64_t>(d.ended);
+    seated_ = used;
+    new_ = launched_ = 0;
+  }
+  /// Every reaction and host track that was filed has been answered here, been handed out, or still waits.
+  void balance() {
+    for (int k = 0; k < seats::kNumWork; ++k) {
+      const ll wait = (k == static_cast<int>(seats::Work::kHostTrack)) ? static_cast<ll>(host_tracks_.size())
+                                                                       : static_cast<ll>(filed_[k].size());
+      const seats::Ledger::Queue& q = books.queue[k];
+      const ll due = static_cast<ll>(q.filed - q.by_device);
+      if (due != handed_[k] + captain_holds_[k] + wait && broken_ == nullptr) {
+        std::printf("\nthe ledger of queue %d: %lld filed and not answered here; %lld handed out, %d the captain's, %lld waiting\n",
+                    k, due, handed_[k], captain_holds_[k], wait);
+        unbalanced("what was filed and what became of it");
+      }
+    }
+  }
+  void captain_gives(seats::Work w) {
+    handed_[static_cast<int>(w)] += captain_holds_[static_cast<int>(w)];
+    captain_holds_[static_cast<int>(w)] = 0;
+  }
+  void unbalanced(const char* what) {
+    if (broken_ != nullptr) { return; }
+    broken_text_ = std::string("the ledger does not close: ") + what;
+    broken_ = broken_text_.c_str();
+  }
+
+  // Losses made on purpose, one for each place where a track could go missing: tests/test_seat_ledger.cu. In a
+  // build without G4GPU_SEATS_SABOTAGE there is nothing here.
+#ifdef G4GPU_SEATS_SABOTAGE
+  int lose_ = seat_env("G4GPU_SEATS_LOSE", 0), lose_at_ = seat_env("G4GPU_SEATS_LOSE_AT", 3), lose_host_ = 0;
+  void empty_seat(int seat) {
+    lose_host_ = 0;
+    G4GPU_CUDA_CHECK(cudaMemset(table_.view.species + seat, 0xff, sizeof(int)));
+  }
+  void sabotage() {
+    if (lose_ == 0 || --lose_at_ > 0) { return; }
+    if (lose_ >= 20) {
+      lose_host_ = lose_;
+    } else {
+      G4GPU_CUDA_CHECK(cudaMemcpy(&d_block_->books.lose, &lose_, sizeof(int), cudaMemcpyHostToDevice));
+    }
+    lose_ = 0;
+  }
+  void lose_placed(int what, ll n) {
+    if (lose_host_ != what) { return; }
+    const SeatGrants g = seat_source();
+    const ll k = placed_ - n;
+    int seat = g.top + static_cast<int>(k - g.n_free);
+    if (k < g.n_free) { G4GPU_CUDA_CHECK(cudaMemcpy(&seat, g.free + k, sizeof(int), cudaMemcpyDeviceToHost)); }
+    empty_seat(seat);
+  }
+  void lose_filed() {
+    if (lose_host_ != 22) { return; }
+    for (auto& q : filed_) {
+      if (!q.empty()) {
+        q.pop_back();
+        lose_host_ = 0;
+        return;
+      }
+    }
+  }
+#else
+  void sabotage() {}
+  void lose_placed(int, ll) {}
+  void lose_filed() {}
+#endif
   /// `behind_flow` seats at most, if it is the scan behind a flowing launch whose end is not known here yet.
   void scan(bool from_zero = false, ll behind_flow = 0) {
     const ll n = (behind_flow > 0) ? behind_flow : top_ - low_;
@@ -1461,7 +1564,12 @@ class SeatTable final : public seats::Table {
                                                  kHostTracks - static_cast<ll>(host_tracks_.size())}));
     if (n <= 0) { return false; }
     h_.n_host = 0;
+#ifdef G4GPU_SEATS_SABOTAGE
+    take_states(n, lose_host_ != 21, d_host_list_, true);
+    if (lose_host_ == 20) { h_states_.pop_back(); }
+#else
     take_states(n, true, d_host_list_, true);
+#endif
     for (const TrackState<real_t>& t : h_states_) {
       host_tracks_.emplace_back();
       host_request(t, &host_tracks_.back());
@@ -1706,7 +1814,11 @@ class SeatTable final : public seats::Table {
   ll low_ = 0;               ///< no seat below it is taken, and the scan does not see those
   bool flowing_ = seat_env("G4GPU_SEATS_FLOW", 1) != 0;
   ll flows_ = 0;
-  ll used_before_ = 0, due_ = -1, loose_ = 0;  ///< for `audit`
+  StepBooks seen_;            ///< the kernels' counts at the last tally
+  ll launched_ = 0;           ///< steps launched since then
+  ll handed_[seats::kNumWork] = {};           ///< given to the service and not put back
+  int captain_holds_[seats::kNumWork] = {};
+  std::string broken_text_;
   double places_a_step_ = 3;  ///< of the last flowing launch, for the room the next asks for
   ll fresh_tracks_ = 0;       ///< let in by the last beat, not stepped yet
   int scattered_ = 0, rest_ = 0;  ///< launches in place since the last pack, beats until the next may be

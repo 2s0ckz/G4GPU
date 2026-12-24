@@ -39,10 +39,10 @@ __device__ inline int belongs_to_host(const TrackBuffer<real_t>& t, const HostRu
   return 0;
 }
 
-/// Of a flowing launch: the next place at the head; the tracks that are still where they were, of steps given back or
-/// for want of a place; and the places that steps given back had taken. The kernels write the last two as one array.
+/// Of a flowing launch: the next place at the head, and the tracks that are still where they were, of steps given back
+/// or for want of a place.
 struct FlowHead {
-  int next, left, emptied;
+  int next, left;
 };
 
 /// What a flowing launch was given: places [start, end) of a table whose used part was [low, top). `all`: it stepped every
@@ -50,6 +50,9 @@ struct FlowHead {
 struct FlowSpan {
   int start = 0, end = 0, low = 0, top = 0;
   bool all = false;
+#ifdef G4GPU_SEATS_SABOTAGE
+  bool forget = false;  ///< the tracks that stayed behind
+#endif
 };
 struct SeatSpan {
   int from, to;
@@ -57,6 +60,9 @@ struct SeatSpan {
 /// The used part afterwards. The host and the scan both ask, so that the host need not wait for the head first.
 __host__ __device__ inline SeatSpan used_after(const FlowSpan& f, const FlowHead& h) {
   const int next = (h.next < f.end) ? h.next : f.end;
+#ifdef G4GPU_SEATS_SABOTAGE
+  if (f.all && f.forget) { return {f.start, next}; }
+#endif
   if (f.all && h.left == 0) { return {f.start, next}; }
   if (f.start < f.top) { return {0, f.top}; }  // it wrote below what is still in use
   return {f.low, next};
@@ -65,7 +71,8 @@ __host__ __device__ inline SeatSpan used_after(const FlowSpan& f, const FlowHead
 /// Everything one beat reads back, in one copy. The cursors are bumped by the step kernels, the rest is the
 /// scan's.
 struct SeatBlock {
-  int emx_cursor, queue_cursor, staged, staging_overflow, hits, hits_lost, fault, unknown;
+  int emx_cursor, queue_cursor, staged, staging_overflow, hits, hits_lost, unknown;
+  StepBooks books;
   FlowHead flow;
   int n_free, last_used, below_first, n_wide, n_new, n_host;
   int counts[kSeatBuckets];
@@ -77,6 +84,7 @@ struct CaptainBlock {
   int need, born, alive, species;
   unsigned long long best;  ///< the lowest energy's bits: positive doubles order as their bits do
   int seat, bucket;
+  StepBooks books;
 };
 
 /// Adds the warp's taking lanes to a counter each bucket has, and returns each lane's own place. ONE ATOMIC FOR

@@ -559,6 +559,52 @@ inline constexpr int kSeatNew = 1 << 25;
 /// Children of one flowing step whose places its emitter remembers, to empty them if the step is given back.
 inline constexpr int kFlowChildren = 4;
 
+/// WHAT BECAME OF THE TRACKS A LAUNCH READ, counted by the step kernels where it happens and held by the table against
+/// what its scan finds (host/seat_table.cuh, `tally`). Never cleared: the host takes differences, and those of a
+/// word with two counts in it are the two differences. A test build writes in `lose` what is to go wrong once.
+struct StepBooks {
+  int fault = 0;  ///< cannot happen: a step that filed a reaction and was short of seats
+  int lose = 0;
+  unsigned long long read_ended = 0, alive_filed = 0, back_born = 0;  ///< the first count in the low half
+};
+enum class Fate : int { kNone = 0, kEnded, kAlive, kFiled, kGivenBack };
+struct StepEnd {
+  Fate fate = Fate::kNone;
+  int born = 0;  ///< children that stand
+};
+#ifdef G4GPU_SEATS_SABOTAGE
+/// True once, for the first step that comes by after the table has asked for this loss (tests/test_seat_ledger.cu).
+__device__ inline bool lose_now(StepBooks* b, int what) {
+  return b != nullptr && b->lose == what && atomicCAS(&b->lose, what, 0) == what;
+}
+#endif
+/// One sum a warp. EVERY lane must come here, those without a track too.
+__device__ inline void book_steps(StepBooks* b, bool read, const StepEnd& e) {
+  if (b == nullptr) { return; }
+  const unsigned int all = 0xffffffffu;
+  unsigned long long n_read = __popc(__ballot_sync(all, read));
+  unsigned long long ended = __popc(__ballot_sync(all, e.fate == Fate::kEnded));
+  unsigned long long alive = __popc(__ballot_sync(all, e.fate == Fate::kAlive));
+  unsigned long long filed = __popc(__ballot_sync(all, e.fate == Fate::kFiled));
+  unsigned long long back = __popc(__ballot_sync(all, e.fate == Fate::kGivenBack));
+  unsigned long long born = 0;
+  for (int bit = 0; __any_sync(all, (e.born >> bit) != 0); ++bit) {
+    born += static_cast<unsigned long long>(__popc(__ballot_sync(all, ((e.born >> bit) & 1) != 0))) << bit;
+  }
+  if ((threadIdx.x & 31) != 0) { return; }
+#ifdef G4GPU_SEATS_SABOTAGE
+  if (b->lose == 10) { n_read = 0; }
+  if (b->lose == 11) { ended = 0; }
+  if (b->lose == 12) { alive = 0; }
+  if (b->lose == 13) { filed = 0; }
+  if (b->lose == 14) { back = 0; }
+  if (b->lose == 15) { born = 0; }
+#endif
+  if (n_read != 0) { atomicAdd(&b->read_ended, n_read | (ended << 32)); }
+  if ((alive | filed) != 0) { atomicAdd(&b->alive_filed, alive | (filed << 32)); }
+  if ((back | born) != 0) { atomicAdd(&b->back_born, back | (born << 32)); }
+}
+
 /// The seats one launch may fill: item i of it owns the granted places [first + i per, first + (i + 1) per),
 /// or [offset[i], offset[i + 1]) where the items' numbers differ. Place k is `free[k]`, and past the end
 /// of that list the seats above every seat ever used, which need no list. Off (`free` null) for the
@@ -572,8 +618,7 @@ struct SeatGrants {
   const int* offset = nullptr;
   /// Live tracks of each open event, moved by the net change of a step before any child of it can run.
   int* live = nullptr;
-  /// Things that cannot happen, counted: a step that filed a reaction and was short of seats.
-  int* fault = nullptr;
+  StepBooks* books = nullptr;
   __host__ __device__ bool on() const { return free != nullptr; }
   /// THE OTHER WAY TO WRITE, while the table has room at its head (`top` < 0): every child and every survivor takes
   /// the next place there, up to `capacity`, and the step's own seat is freed. No holes, so the tracks lie as
@@ -787,6 +832,18 @@ struct TrackBuffer {
   __device__ void settle(int own, const TrackState<real_t>& t, bool alive, int born) {
     int slot = own;
     const bool flows = grants.flowing();
+#ifdef G4GPU_SEATS_SABOTAGE
+    if (grants.counted() && alive && lose_now(grants.books, 1)) {
+      species[own] = kFreeSeat;
+      return;
+    }
+    if (grants.counted() && !alive && lose_now(grants.books, 2)) { return; }
+    if (flows && alive && lose_now(grants.books, 4)) {
+      species[own] = kFreeSeat;
+      atomicAdd(count, 1);
+      return;
+    }
+#endif
     if (grants.counted()) {
       if (!alive) { species[own] = kFreeSeat; }
       const int net = born - (alive ? 0 : 1);
@@ -1280,13 +1337,12 @@ struct BufferEmitter {
     for (int k = 0; k < granted; ++k) { out.species[place_of(k)] = kFreeSeat; }
     const int need = (born < kSeatNeedMask) ? born : kSeatNeedMask;
     out.species[own] = (out.species[own] & (kSeatSpeciesMask | kSeatCaptain)) | (need << kSeatNeedShift);
-    if (filed && out.grants.fault != nullptr) { atomicAdd(out.grants.fault, 1); }
+    if (filed && out.grants.books != nullptr) { atomicAdd(&out.grants.books->fault, 1); }
     // Of a flowing launch the overflow counts the tracks that stayed in their old seats.
-    // Beside that counter, the places it had taken and now leaves empty: the table's books need both.
-    if (out.grants.flowing()) {
-      atomicAdd(out.overflow, 1);
-      if (granted > 0) { atomicAdd(out.overflow + 1, granted); }
-    }
+    if (out.grants.flowing()) { atomicAdd(out.overflow, 1); }
+#ifdef G4GPU_SEATS_SABOTAGE
+    if (lose_now(out.grants.books, 5)) { out.species[own] = kFreeSeat; }
+#endif
   }
 
   /// The global time a secondary created by this step starts at: the POST-step point's.
@@ -1400,6 +1456,9 @@ struct BufferEmitter {
     }
     out.put(slot, t);
     if (out.grants.counted()) { out.species[slot] = static_cast<int>(type) | kSeatNew; }
+#ifdef G4GPU_SEATS_SABOTAGE
+    if (lose_now(out.grants.books, 3)) { out.species[slot] = kFreeSeat; }
+#endif
     if (arena.entry != nullptr) {
       const int at = atomicAdd(arena.cursor, 1);
       if (at < arena.capacity) {

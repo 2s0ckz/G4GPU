@@ -3,8 +3,9 @@
 // two. It must finish at the default settings, and give every event the same dose with a table of one
 // hundredth of the seats and with one seat a step for children. docs/RISK.md V1000, V1004.
 //
-//   test_rare_shower [events] [-old] [-rare N] [-gev E]
+//   test_rare_shower [events] [-old] [-rare N] [-gev E] [-way K]
 //
+// `-way K`: only the K-th of the three tables, from 0, for tests/test_seat_ledger.cu.
 // `-old` runs the two-copy loop at its default settings instead, for the comparison.
 #include <cmath>
 #include <cstdio>
@@ -63,6 +64,7 @@ void Set(const char* name, const char* value) { _putenv_s(name, value); }
 int main(int argc, char** argv) {
   int n = 1000000, rare = 100000;
   double gev = 10;
+  int only = -1;
   bool old = false;
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "-old") == 0) {
@@ -71,6 +73,8 @@ int main(int argc, char** argv) {
       rare = std::atoi(argv[++i]);
     } else if (std::strcmp(argv[i], "-gev") == 0 && i + 1 < argc) {
       gev = std::atof(argv[++i]);
+    } else if (std::strcmp(argv[i], "-way") == 0 && i + 1 < argc) {
+      only = std::atoi(argv[++i]);
     } else {
       n = std::atoi(argv[i]);
     }
@@ -108,6 +112,7 @@ int main(int argc, char** argv) {
   std::vector<double> first;
   int bad = 0;
   for (int w = 0; w < n_ways; ++w) {
+    if (only >= 0 && w != only) { continue; }
     const Way& way = old ? two_copies : ways[w];
     Set("G4GPU_SCHED", way.sched);
     Set("G4GPU_SEAT_FRACTION", way.fraction);
@@ -120,7 +125,7 @@ int main(int argc, char** argv) {
     for (double s : sum) { std::printf(" %.10g", s); }
     std::printf("\n");
     if (st.abandoned > 0) { ++bad; }
-    if (w == 0) {
+    if (first.empty()) {
       first = keep.dose;
       continue;
     }
