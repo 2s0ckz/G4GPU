@@ -25302,6 +25302,18 @@ number is wrong by it; Windows backs the card with system memory and the run cra
   1,780: no printed number differs. A user who asks for 2,048 slots (G4GPU_INTERACTION_SLOTS) with protons of 1 GeV on a 12 GB card leaves the flat pools no room; the program says so, all
   reactions take the thread path, whose random numbers fall otherwise, and it is 18% slower: dose 78.80 +- 0.42 against 78.72 +- 0.42 nGy.
 
+**Plan: the reserve back at 16,384 B with the flat pools too** (1.8 GB of the Titan V, now taken from slots and tracks). Three flat kernels stand above it, by ptxas's own count:
+
+| kernel | light ions | Binary | what of it is arrays that need not be on the stack |
+|---|---|---|---|
+| flat_setup | 21,624 B | 16,920 | the nucleus's set-up, 9,408: `mom` 1,536, `fermi_p` 512, `sums` 2,560, `flat_block` 4,800 |
+| flat_solo | 26,064 | 21,208 | the same 9,408, and `FlatScratch`, the step's lists |
+| flat_grow | 27,280 | - | both, `FlatScratch` for 256 secondaries, 12,344 |
+
+One pool of 2,048 such scratch entries (21,752 B each, 45 MB) that the three share, each launched no wider than that and striding over its list as the thread drains do (V295): none of them runs beside another.
+All three fall below 16,384 B then. What it can give in time is small on this card: p 1 GeV in lead ran 2% faster with 1,024 slots than with 764, one run each, because 640 cascades are resident at
+most. It gives larger batches and room on cards of 8 GB. Not begun.
+
 ### V1180: CUDA 12.8 to 13.2.1 can leave stale values in registers where branches are nested, and says nothing; nothing of it is seen in this engine on sm_70 (P61)
 
 **The source.** Release notes of CUDA 13.2 Update 2, resolved issues of the compiler, number 6111901
