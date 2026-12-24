@@ -144,8 +144,7 @@ int main(int argc, char** argv) {
       auto* em = dynamic_cast<G4VEmProcess*>((*pv)[static_cast<G4int>(ip)]);
       auto* loss = dynamic_cast<G4VEnergyLossProcess*>((*pv)[static_cast<G4int>(ip)]);
       const std::string name = (*pv)[static_cast<G4int>(ip)]->GetProcessName();
-      if ((em == nullptr && loss == nullptr) || name == "CoulombScat" || name == "nuclearStopping" || name == "hBrems"
-          || name == "hPairProd") {
+      if ((em == nullptr && loss == nullptr) || name == "CoulombScat" || name == "nuclearStopping") {
         continue;
       }
       for (const char* mn : kNames) {

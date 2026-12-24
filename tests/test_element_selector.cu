@@ -3,8 +3,7 @@
 //
 // ref/dump/dump_element_selector.cc gives, at 41 energies per model, the uniform at which SelectTargetAtom of
 // QBBC's own model passes from one element to the next. The port's selector is asked the same question, by the
-// same bisection on the function the stepper calls. pi, K and p hBrems and hPairProd are in the file and not
-// here: the port does not transport them (docs/PORTED.md 1.4).
+// same bisection on the function the stepper calls.
 //
 // Then the refusal (V1053): a table without one of its selectors is turned down by name, whichever it is, and an
 // interaction in a scene without the table stops the program - in a process of its own, since it ends there.
@@ -70,7 +69,7 @@ static int wiring(const data::Material<real_t>* mats, real_t range_cut, em::EmEl
     const int z = static_cast<int>(m.z[i] + 0.5);
     t.each([&](const char*, em::EmElementSelector<real_t>* row) { force(row[im], i); });
     force(t.rayl[im], (i + 1) % m.n_elements);
-    const em::EmElementSelector<real_t>& one = t.mu_pair[im];
+    const em::EmElementSelector<real_t>& one = t.rad_pair[0][im];
     for (int k = 0; k < 200; ++k) {
       Philox<real_t> u(0x5E1u + 7919u * static_cast<unsigned int>(k), 0u, 0xB19Du);
       const real_t x = u.uniform();
@@ -96,7 +95,7 @@ static int wiring(const data::Material<real_t>* mats, real_t range_cut, em::EmEl
         const real_t e = 30000;
         const auto g = em::mu_radiative_sample<real_t>(*pair_table, m, pair == 1, e, mu, m.cut_gamma,
                                                        m.cut_positron, dir, a,
-                                                       pair ? t.mu_pair[im] : t.mu_brem[im]);
+                                                       pair ? t.rad_pair[0][im] : t.rad_brem[0][im]);
         b.uniform();
         const auto w = pair ? em::sample_mu_pair<real_t>(*pair_table, z, e, mu, m.cut_positron, dir, b)
                             : em::sample_mu_brem<real_t>(z, e, mu, m.cut_gamma, dir, b);
@@ -175,7 +174,10 @@ int main(int argc, char** argv) {
       {"pi+,CoulombScat,0", coul(ParticleType::kPionPlus)},
       {"kaon+,CoulombScat,0", coul(ParticleType::kKaonPlus)},
       {"proton,CoulombScat,0", coul(ParticleType::kProton)},
-      {"mu-,muBrems,0", t->mu_brem},      {"mu-,muPairProd,0", t->mu_pair}};
+      {"mu-,muBrems,0", t->rad_brem[0]},      {"mu-,muPairProd,0", t->rad_pair[0]},
+      {"pi+,hBrems,0", t->rad_brem[1]},     {"pi+,hPairProd,0", t->rad_pair[1]},
+      {"kaon+,hBrems,0", t->rad_brem[2]},   {"kaon+,hPairProd,0", t->rad_pair[2]},
+      {"proton,hBrems,0", t->rad_brem[3]},  {"proton,hPairProd,0", t->rad_pair[3]}};
   struct Seen { int rows = 0, bad = 0; double worst = 0, e = 0; };
   std::map<std::string, Seen> seen;
   char line[512], part[16], proc[32], mat[64];

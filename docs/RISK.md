@@ -23979,6 +23979,8 @@ K- and pbar, 16 strange and anti-nuclear ones, the 22 of mu+ where above 100 MeV
 
 ### V1058: a run says what it leaves out of a fast hadron's energy loss, which loss tables it used, and names taus and hypernuclei (P52)
 
+*(The two processes are there since V1072, and the line about them is gone; the other two stand.)*
+
 QBBC gives pions, kaons, protons and antiprotons hBrems and hPairProd. The port has their cross sections and losses,
 tested, but not the processes (P53). Until now a run said nothing about it. The share of the energy loss that is
 missing, in bone, the worst of B1's materials:
@@ -24410,3 +24412,48 @@ photoelectric effect, Rayleigh scattering). It changes no distribution; the test
 - The range in lead agrees to 6e-7, in water and bone to 1e-7.
 
 **Broken:** the grid from 1 keV, 64,271 steps of e- and e+ and 1,588 of hadrons fail, and `test_cuts` in six materials.
+
+### V1072: hBrems and hPairProd: pions, kaons, protons and antiprotons radiate as in Geant4, 53,684 and 53,862 whole steps (P53)
+
+What V1058 announced at the end of a run is in the transport now, and the announcement is gone. For pi+-, K+-, p and pbar, and
+for no other particle here (G4EmBuilder gives the light ions, GenericIon and the hyperons neither process):
+
+- **the loss.** The restricted losses of both processes are in the dE/dx table, summed at each node as `BuildDEDXTable` does, below
+  the photon cut for the photons and the POSITRON cut for the pairs; the muon's were left out until now as well. With cuts of 0.7 mm
+  this is 1e-9 of the loss: a pair has at least 4 electron masses, so below a positron cut of 2.04 MeV every pair is a secondary.
+  With cuts of 50 mm the pairs are 0.25% of the loss at 100 TeV. A deuteron, a triton and a hyperon read the proton's or
+  antiproton's table of the IONISATION, which is therefore kept apart (`HadronRangeTable::ioni`).
+- **the rates.** One pair of tables for each mass (`radiative_row`: mu, pi, K, p), as the particle and its antiparticle share the
+  process. They begin at the process's 100 and 850 MeV although the model of the pairs begins at 8 m (3.9 GeV for a kaon, 7.5 GeV
+  for a proton): the line of `G4MuPairProduction` that raises the limit to 8 m runs only where the process makes its model itself,
+  and G4hPairProduction hands it a finished one. So those tables begin with several zeros.
+- **the final states.** The muon's, with the hadron's mass, one table for sampling the pairs per mass, 3.4 MB together, and
+  G4hBremsstrahlungModel's own differential cross section, the only function that model overrides; it reads the spin.
+- **the integral approach.** Each process keeps the energy of its majorant (V1041) from step to step: two more numbers in a track
+  beside the four, `mfp_brem` and `mfp_pair`, 16 bytes a slot. The muon had them in fields that a hadron's two nuclear processes use.
+
+**Proof.** `test_loss_tables`: loss, range, energy and the rates of both processes to 100 TeV, both settings of the loss tables, and with
+cuts of 50 mm, 25,488 energies, worst 7.6e-9 (its first version did not have the third table and passed without the radiative losses). `test_hadron_lambda` (96 tables between their nodes), `test_element_selector`. `test_em_sampling`: 58,200 events of the two models,
+0.1 MeV to 10 TeV, the same uniforms on both sides: none differs, energies to 1e-10 and directions to 1e-8. `test_hadron_steps`: beams of 5 to
+50 GeV added to both recordings of V1066 and V1071, 335 and 812 steps end with hBrems, 234 and 320 with
+hPairProd; of 53,684 steps in air, water and bone and 53,862 in lead, aluminium and polyethylene none differs. (Run with
+P64's two lines of V1070 in the source.)
+
+**Three things the comparison showed.**
+- The kaon's mass was 493.677; G4KaonPlus.cc has `0.493677*GeV`, one bit less. In a pair's energy that bit is 1e-10 to 3e-9, by
+  the running sums of the sampling table. It is Geant4's now, and every result with a kaon moves in the last digits.
+- The model of muonNuclear leaves a muon below 0.67 GeV as it is, and the port asks it as well; the test took that for a rejection (3 steps).
+- He3's energy after a step agrees to 3e-7, the others' to 2e-7 or better: its range is the alpha's table, scaled.
+
+**What moves.** The steps of these six particles above 100 MeV, because two more numbers are
+drawn in each step. At 1 GeV a pion radiates once in 1.4 km of water, a proton once in 84 km: no row of the sweep, which ends at 1 GeV,
+moves by more than 1e-4. Above 5 GeV for pions, 23 for kaons and 45 for protons every older result was too low in loss by what V1058 lists.
+
+**Broken, one at a time:** the muon's differential cross section for a hadron (2,900 of 210,000 events of `test_em_sampling`); the
+muon's tables for all (599 steps more than without the break); the energy of the majorant not forgotten after a pair (128 more); no
+process for the hadrons (11,835 more); the radiative losses of the hadrons left out (`test_loss_tables`, 2.5e-3) and read by the
+sigma- as well (2.0e-3); the table of the pairs from the model's limit instead of 850 MeV (18 tables of `test_hadron_lambda`); the element's
+table from 850 MeV instead of the model's limit (1,919 comparisons of `test_element_selector`); the kaon's mass as it was (63 events).
+
+**Not done:** no kernel with this has been compiled for the card or run; the gates and rows above 1 GeV follow with the next full build.
+The recordings have names of their own, `*_rad.csv` and `loss_tables_cut50.csv`, so that the tests of the commits before this one keep theirs.

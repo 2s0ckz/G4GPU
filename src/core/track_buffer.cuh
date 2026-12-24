@@ -12,7 +12,6 @@
 #pragma once
 #include <cuda_runtime.h>
 
-#include "core/missing_radiative.cuh"
 #include "core/particle.cuh"
 #include "core/step_report.cuh"
 #include "core/units.cuh"
@@ -313,6 +312,14 @@ __host__ __device__ inline bool carries_step_state(ParticleType t) {
   return t != ParticleType::kGamma && t != ParticleType::kElectron && t != ParticleType::kPositron;
 }
 
+/// The species with hBrems and hPairProd BESIDE two hadronic processes, whose energies fill the two fields above: pions,
+/// kaons, protons and antiprotons carry `mfp_brem` and `mfp_pair` (P53). The muons do too, so that the pair has one home.
+__host__ __device__ inline bool carries_radiative_state(ParticleType t) {
+  return t == ParticleType::kMuonPlus || t == ParticleType::kMuonMinus || t == ParticleType::kPionPlus
+         || t == ParticleType::kPionMinus || t == ParticleType::kKaonPlus || t == ParticleType::kKaonMinus
+         || t == ParticleType::kProton || t == ParticleType::kAntiProton;
+}
+
 /// One track in flight.
 ///
 /// The first block is what transport needs. The second is G4Track state - provenance, timing,
@@ -402,6 +409,11 @@ struct TrackState {
   /// (`SetInitialStep`). Written by `step_neutral` on every step the neutron survives.
   real_t ngp_prev_step = real_t(0);
 
+  /// `mfpKinEnergy` of G4(Mu,h)Bremsstrahlung and of G4(Mu,h)PairProduction, <= 0 for none (`carries_radiative_state`).
+  /// Read and written through `mfp_brem()` and `mfp_pair()` only, so that the place can move.
+  real_t rad_word0 = real_t(0);
+  real_t rad_word1 = real_t(0);
+
   // ---- P52 (docs/RISK.md V1041): `mfpKinEnergy`, THE ENERGY EACH INTEGRAL-APPROACH PROCESS LAST
   // COMPUTED ITS CROSS SECTION AT. A muon, a hadron and an ion carry one per process from step to
   // step (`em::integral_energy` says what for); it is all of G4VEnergyLossProcess's,
@@ -425,9 +437,8 @@ struct TrackState {
   __host__ __device__ real_t& mfp_coulomb() { return msc_tlimit; }
   __host__ __device__ real_t& mfp_elastic() { return ngp_prev_step; }
   __host__ __device__ real_t& mfp_inelastic() { return ngp_left; }
-  /// A muon has neither hadronic process, and two radiative ones: G4MuBremsstrahlung and G4MuPairProduction keep theirs here.
-  __host__ __device__ real_t& mfp_mubrem() { return ngp_prev_step; }
-  __host__ __device__ real_t& mfp_mupair() { return ngp_left; }
+  __host__ __device__ real_t& mfp_brem() { return rad_word0; }
+  __host__ __device__ real_t& mfp_pair() { return rad_word1; }
   /// A step into another MATERIAL: `DefineMaterial` and `mat != currentMat` forget all of them.
   /// @p has_coulomb is false for an Urban species, whose `msc_tlimit` is not this file's to clear.
   __host__ __device__ void forget_mfp_energies(bool has_coulomb) {
@@ -435,6 +446,8 @@ struct TrackState {
     if (has_coulomb) { mfp_coulomb() = real_t(0); }
     mfp_elastic() = real_t(0);
     mfp_inelastic() = real_t(-1);
+    mfp_brem() = real_t(0);
+    mfp_pair() = real_t(0);
   }
 
   // ---------------------------------------------------------------- G4Track state
@@ -496,6 +509,8 @@ struct TrackState {
     // it is physics and not an accessor.
     ngp_left = real_t(-1);
     ngp_prev_step = real_t(0);
+    rad_word0 = real_t(0);
+    rad_word1 = real_t(0);
     if (!kFullTrackState) { return; }
     parent_key = parent;
     global_time = t_global;
@@ -620,6 +635,8 @@ struct TrackBuffer {
   /// positron - see `load` - whose slot holds whatever the last other species left.
   real_t* ngp_left;
   real_t* ngp_prev_step;
+  real_t* rad_word0;
+  real_t* rad_word1;
   // G4Track state; see TrackState.
   unsigned int* parent_key;
   real_t* global_time;
@@ -696,6 +713,9 @@ struct TrackBuffer {
       t.ngp_left = real_t(-1);
       t.ngp_prev_step = real_t(0);
     }
+    const bool radiates = carries_radiative_state(t.species);
+    t.rad_word0 = radiates ? rad_word0[i] : real_t(0);
+    t.rad_word1 = radiates ? rad_word1[i] : real_t(0);
     t.status = static_cast<TrackStatus>(status[i]);
     t.flags = flags[i];
     if (!kFullTrackState) { return; }
@@ -758,6 +778,10 @@ struct TrackBuffer {
     if (carries_step_state(t.species)) {
       ngp_left[slot] = t.ngp_left;
       ngp_prev_step[slot] = t.ngp_prev_step;
+    }
+    if (carries_radiative_state(t.species)) {
+      rad_word0[slot] = t.rad_word0;
+      rad_word1[slot] = t.rad_word1;
     }
     status[slot] = static_cast<int>(t.status);
     flags[slot] = t.flags;
@@ -873,6 +897,8 @@ inline cudaError_t allocate_track_buffer(TrackBuffer<real_t>& v, int capacity,
   get(reinterpret_cast<void**>(&v.msc_tlimitmin), nr);
   get(reinterpret_cast<void**>(&v.ngp_left), nr);
   get(reinterpret_cast<void**>(&v.ngp_prev_step), nr);
+  get(reinterpret_cast<void**>(&v.rad_word0), nr);
+  get(reinterpret_cast<void**>(&v.rad_word1), nr);
   get(reinterpret_cast<void**>(&v.status), ni);
   get(reinterpret_cast<void**>(&v.flags), nu);
   if (!kFullTrackState) {
@@ -983,6 +1009,7 @@ inline void free_track_buffer(TrackBuffer<real_t>& v) {
   cudaFree(v.rng_key); cudaFree(v.step);
   cudaFree(v.msc_tlimit); cudaFree(v.msc_tlimitmin);
   cudaFree(v.ngp_left); cudaFree(v.ngp_prev_step);
+  cudaFree(v.rad_word0); cudaFree(v.rad_word1);
   cudaFree(v.parent_key); cudaFree(v.global_time); cudaFree(v.local_time);
   cudaFree(v.proper_time); cudaFree(v.track_length);
   cudaFree(v.vx); cudaFree(v.vy); cudaFree(v.vz);
@@ -1021,6 +1048,8 @@ __host__ __device__ inline void seed_track_slot(TrackBuffer<real_t>& v, int slot
   // kernel does not branch on one and a primary neutron reads it on its first step.
   v.ngp_left[slot] = real_t(-1);
   v.ngp_prev_step[slot] = real_t(0);
+  v.rad_word0[slot] = real_t(0);
+  v.rad_word1[slot] = real_t(0);
   if (!kFullTrackState) { return; }
   v.parent_key[slot] = 0u;
   v.global_time[slot] = t0;
@@ -1118,8 +1147,6 @@ struct EmitterBooks {
   /// which is what lets ONE engine measure both the refusal counts the strange tracks retire
   /// and the share of the dose they carry (docs/RISK.md V240, V244). `G4GPU_STRANGE_TRACKS=0`.
   bool refuse_strange = false;
-  /// Hadrons above the energy where what they lose by radiation, which this port leaves out, passes 0.1% (V1058).
-  MissingRadiative* missing_radiative = nullptr;
 };
 
 /// Adapter giving the physics models the push() signature they already expect.

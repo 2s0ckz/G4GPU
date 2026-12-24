@@ -374,7 +374,6 @@ __global__ void run_step_hadron(Scene<real_t> scene, TrackBuffer<real_t> in, con
     out.append(p);
     return;
   }
-  note_missing_radiative<kType>(books.missing_radiative, p.step, static_cast<double>(p.ekin));
   const int slot = (p.volume >= 0) ? scene.geometry.volumes[p.volume].score_index : -1;
 
   // See the note in run_step_gamma: the cell the step *starts* in.
