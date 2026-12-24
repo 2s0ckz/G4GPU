@@ -23457,3 +23457,23 @@ chi2 from 305, 204 and 66 of 60 to within 60 +- 33, if this is the whole cause. 
 spread of 1.637 +- 0.006 and 1.652 +- 0.006 mm in steps of 1 mm, 1.659 and 1.650 in free steps, and ranges that differ by
 0.02 mm. Bohr's variance is the same in both. (4) V922's leads (14 MeV through 1.1 mm of lead) may close.
 
+
+### V930: an electron that gave a bremsstrahlung photon went on in its old direction
+
+Both of Geant4's models propose the direction of p - k (`G4SeltzerBergerModel.cc:302`,
+`G4eBremsstrahlungRelModel.cc:602`); `step_lepton` lowered the energy and left the direction. Now as there.
+`test_lepton_transport` block 7 follows electrons without scattering to their first photon and asks for that direction.
+
+The other processes in which the primary survives, read against their models, one by one; all turn it already:
+delta rays of e+- (Moller-Bhabha), of hadrons (Bethe-Bloch, Bragg, BraggIon, ICRU73QO) and of muons
+(`G4MuBetheBlochModel.cc:328`): p minus the electron's momentum; ions (Lindhard-Sorensen, `:424`): the same; muon and
+hadron bremsstrahlung (`G4MuBremsstrahlungModel.cc:396`): p - k; pair production by muons and hadrons
+(`G4MuPairProductionModel.cc:647`): p minus both; Coulomb and hadron elastic scattering: their sampled angle; Compton and
+Rayleigh: theirs; muon- and electronuclear: the direction the vertex gives.
+**Predicted**: at 2 MeV in water a photon turns the electron by less than the scattering of one 0.2 mm step, so no dose
+changes by more than 0.1%.
+
+**Run** (Titan V). Block 7: 5,510 to 8,813 photons a row (e- and e+ of 5 and 3,000 MeV), worst difference 4e-14. The same
+function compiled for the processor passes, and without the line it fails in all four rows (differences of 9e-4 to 0.07).
+Prediction (4) of V929, with both corrections: 14 MeV through 1.1 mm of lead, e+: through +0.8 sigma (V922: +2.3),
+mean cosine -1.5 (-1.4), energy -1.3; e-: +0.3, +1.0, -0.3; all chi2 within 0.3.

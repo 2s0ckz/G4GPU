@@ -57,6 +57,9 @@
 //     docs/RISK.md V84 - the defect that killed every lepton on its first step and that nothing
 //     here could see, because nothing here had ever left the water.
 //
+//  7. The direction of an e- or e+ after it gave a bremsstrahlung photon: what the photon left of its momentum, as in
+//     both of Geant4's models (docs/RISK.md V930). Before, the direction stayed.
+//
 // THE TOLERANCE IS FLOATING POINT AND NOT PHYSICS. Everything in the balance is added in
 // double; the only rounding is the accumulation order, so the limit is 1e-12 of the primary
 // energy and not a per cent. A balance test with a per-cent tolerance would have passed with
@@ -192,6 +195,75 @@ __global__ void Follow(Scene<real_t> scene, bool is_positron, real_t ekin0, int 
   b.secondary = em.secondary;
   b.secondary_gamma = em.secondary_gamma;
   out[i] = b;
+}
+
+/// Block 7. An emitter that keeps the last photon, and a track followed without multiple scattering until its first
+/// one: the direction it had is then the one it started with.
+struct PhotonEmitter {
+  EmitterBooks books{};
+  Vec3<real_t> pos{};
+  int volume = 0;
+  int event = 0;
+  unsigned int child_count = 0u;
+  Vec3<real_t> gamma_dir{};
+  real_t gamma = 0;
+  bool other = false;
+  __device__ int push(ParticleType t, const Vec3<real_t>& dir, real_t ekin, int, unsigned short = 0) {
+    ++child_count;
+    if (t == ParticleType::kGamma && !other) {
+      gamma_dir = dir;
+      gamma = ekin;
+    } else {
+      other = true;  // a delta ray came first and has turned the track
+    }
+    return 0;
+  }
+  __device__ int push_nucleus(int, int, const Vec3<real_t>&, real_t, int) {
+    ++child_count;
+    other = true;
+    return 0;
+  }
+};
+struct Recoil {
+  double off = -1;   ///< |direction - the one of the momentum balance|, or -1: no photon before anything else
+  double turn = 0;   ///< 1 - cosine between before and after
+};
+__global__ void AfterPhoton(Scene<real_t> scene, bool is_positron, real_t e0, int n, Recoil* out, EmitterBooks books) {
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= n) { return; }
+  scene.processes.multiple_scattering = false;
+  TrackState<real_t> p{};
+  p.species = is_positron ? ParticleType::kPositron : ParticleType::kElectron;
+  const Vec3<real_t> dir{0, 0, 1};
+  p.pos = Vec3<real_t>{0, 0, 0};
+  p.dir = dir;
+  p.ekin = e0;
+  p.volume = 0;
+  p.event = 0;
+  p.rng_key = 0x93000000u + static_cast<unsigned int>(i);
+  p.step = 0u;
+  p.begin(p.pos, dir, e0, 0, p.rng_key, ProcessId::fNotDefined, real_t(0), real_t(1));
+  PhotonEmitter em;
+  em.books = books;
+  Recoil r;
+  for (int k = 0; k < 200 && em.child_count == 0; ++k) {
+    StepReport<real_t> rep{};
+    Philox<real_t> rng(p.rng_key, p.step, 0xB19Du);
+    em.pos = p.pos;
+    em.volume = p.volume;
+    real_t edep = 0;
+    const bool alive = step_lepton(scene, p, is_positron, rng, em, edep, rep, vis::no_capture());
+    ++p.step;
+    if (!alive || p.volume == geom::kOutsideWorld) { break; }
+  }
+  if (em.gamma > real_t(0) && !em.other && em.child_count == 1 && p.ekin > real_t(0)) {
+    const real_t t = p.ekin + em.gamma, me = units::electron_mass_c2<real_t>();
+    const Vec3<real_t> want = normalize(sqrt(t * (t + real_t(2) * me)) * dir - em.gamma * em.gamma_dir);
+    const Vec3<real_t> d = p.dir - want;
+    r.off = sqrt(static_cast<double>(dot(d, d)));
+    r.turn = 1.0 - static_cast<double>(dot(p.dir, dir));
+  }
+  out[i] = r;
 }
 
 /// Block 6: tests/lepton_exit.cuh's passage through a lead slab, one track a thread.
@@ -708,6 +780,33 @@ int main() {
         if (bad != 0) { fail("%s: %d of 3 numbers are more than 3.5 standard deviations off", p ? "e+" : "e-", bad); }
       }
     }
+  }
+
+  std::printf("\n-- 7. the direction after a bremsstrahlung photon (docs/RISK.md V930) --\n");
+  {
+    constexpr int kN = 1 << 14;
+    Recoil* d_rec = nullptr;
+    cudaMalloc(&d_rec, sizeof(Recoil) * kN);
+    std::vector<Recoil> rec(kN);
+    for (const double e0 : {5.0, 3000.0}) {  // Seltzer-Berger, and the relativistic model above 1 GeV
+      for (int pos = 0; pos < 2; ++pos) {
+        AfterPhoton<<<kN / 64, 64>>>(scene, pos == 1, real_t(e0), kN, d_rec, books);
+        if (cudaDeviceSynchronize() != cudaSuccess) { fail("block 7: %s", cudaGetErrorString(cudaGetLastError())); break; }
+        cudaMemcpy(rec.data(), d_rec, sizeof(Recoil) * kN, cudaMemcpyDeviceToHost);
+        int photons = 0;
+        double worst = 0, turn = 0;
+        for (const Recoil& r : rec) {
+          if (r.off < 0) { continue; }
+          ++photons;
+          worst = std::max(worst, r.off);
+          turn += r.turn;
+        }
+        std::printf("  %s %6g MeV: %d photons, mean 1-cos %.3e, worst difference from the momentum balance %.2e\n",
+                    pos ? "e+" : "e-", e0, photons, photons ? turn / photons : 0.0, worst);
+        if (photons < 100 || !(turn > 0) || !(worst < 1e-9)) { fail("the direction after a photon is not what the photon left"); }
+      }
+    }
+    cudaFree(d_rec);
   }
 
   cudaFree(d_vols);
