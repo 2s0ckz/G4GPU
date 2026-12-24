@@ -627,10 +627,10 @@ std::size_t TransportEngine<real_t, StepHook>::InteractionStackBytes(std::size_t
       stack_kernel_ = kf.name;
     }
   }
-  // V190's rule: up to a 4 kB boundary, and one page of margin on top. Never below the
-  // stepping kernels' floor, because the stepping kernels run under the same limit and theirs
-  // is the one the driver cannot enforce for them.
-  std::size_t want = ((need + 4095u) / 4096u) * 4096u + 4096u;
+  // V190's margin of 4 kB on top of the frame, rounded up to 1 kB. It was 4 kB until V944, and every kB more is 160 MB
+  // of the Titan V, a hundred interaction slots. Never below the stepping kernels' floor, because the stepping kernels
+  // run under the same limit and theirs is the one the driver cannot enforce for them.
+  std::size_t want = ((need + 1023u) / 1024u) * 1024u + 4096u;
   if (frame != nullptr) { *frame = need; }
   return std::max(want, stepping_stack_bytes());
 }
@@ -1573,7 +1573,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
       // built, and a pool that took that memory would have the raise refused by name (V258).
       //
       // So the default is sized here, against what is free NOW minus what the raise WILL ask -
-      // read off the five kernels exactly as `RaiseStackForInteractions` reads it - minus a
+      //       // read off the five kernels by the same function (V944; it was a second copy of the rule) - minus a
       // margin for what Upload still allocates (the photo-/lepto-nuclear queue, the voxel
       // scores) and for the driver. The 128-slot pool just built tells us a slot's bytes (the
       // type is opaque here, V233), and when the card holds materially more the pool is rebuilt
@@ -1588,27 +1588,11 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
       if (!slots_by_caller) {
         // A slot's bytes and nothing for FTFP: its workspaces stay at the count set below.
         const std::size_t per_slot = interaction_pool_.slot_bytes;
-        cudaFuncAttributes ka[5] = {};
-        cudaFuncGetAttributes(&ka[0],
-                              run_interaction<real_t, had::InteractionBucket::kFtfp, StepHook>);
-        cudaFuncGetAttributes(&ka[1],
-                              run_interaction<real_t, had::InteractionBucket::kBertini, StepHook>);
-        cudaFuncGetAttributes(&ka[2],
-                              run_interaction<real_t, had::InteractionBucket::kBinary, StepHook>);
-        cudaFuncGetAttributes(&ka[3],
-                              run_interaction<real_t, had::InteractionBucket::kLightIon, StepHook>);
-        cudaFuncGetAttributes(&ka[4],
-                              run_interaction<real_t, had::InteractionBucket::kAtRest, StepHook>);
-        std::size_t need = 0;
-        for (const cudaFuncAttributes& a : ka) { need = std::max(need, a.localSizeBytes); }
-        std::size_t want = ((need + 4095u) / 4096u) * 4096u + 4096u;
-        want = std::max(want, stepping_stack_bytes());
-        std::size_t have = 0;
-        cudaDeviceGetLimit(&have, cudaLimitStackSize);
+        const std::size_t want = InteractionStackBytes(nullptr);
         const host::SelectedDevice& dev = host::select_device();
         const std::size_t threads = static_cast<std::size_t>(dev.prop.multiProcessorCount) *
                                     static_cast<std::size_t>(dev.prop.maxThreadsPerMultiProcessor);
-        const std::size_t raise = (want > have) ? (want - have) * threads : 0;
+        const std::size_t raise = StackRaiseBytes();
         constexpr std::size_t kMargin = std::size_t(512) << 20;
         constexpr int kMaxAutoSlots = 2048;
         size_t pf = 0, pt = 0;

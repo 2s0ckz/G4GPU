@@ -24990,6 +24990,13 @@ that every host test of a model would show a reader who came too late; on the ca
 **The same numbers.** 315,000 de-excitations from He5 to Pb208 at 2 to 450 MeV, 1,887,334 products: every bit of every product, and the random stream after each,
 are the same with the header before and after. tests/test_deex_breakup.cu also makes two holders meet and tries lists of 0 to 3 places.
 
+### V944: the device stack for the interaction kernels was rounded up to 4 KB, which is worth a hundred slots a KB; it is 1 KB now, and one function says it (P61)
+
+The reserve is the largest frame rounded up, plus V190's 4 KB of margin, and the slots are what is left. The rounding was to 4 KB in two places, the raise and a copy of
+the rule in the plan of the slots. The Titan V's driver takes a limit as it is given: 29,184 and 29,696 B a thread cost 2,000 and 2,080 MB more than
+16,384, exactly 163,840 threads times the difference. Now the rounding is 1 KB, the margin is as before, and the plan calls
+`InteractionStackBytes` and `StackRaiseBytes` like the raise and the batch (V1127) do. The counts of slots differ, no dose does (V283, V285).
+
 ### V942: the units that carry the hadronic models are compiled function by function, and that alone gave wrong jump tables without a word (P61, P64)
 
 **The need.** With the changes of integ/p65 plain nvcc no longer finished them: `transport_run_int_atrest` had 8,780 CPU seconds of `ptxas` and 21 GB and
