@@ -23151,6 +23151,27 @@ time; the table not read by `step_lepton` - the second, by 49 sigma.
 
 Z^2 remains under `G4GPU_EM_INTEGRAL=0`, which has no tables.
 
+**Predicted before any run with the fix.** B1's showers on the host with the port's own steppers, electromagnetic
+only: each event twice with the same seeds, once by Z^2 and once with the change of the shares enlarged L times;
+the dose difference divided by L. The program's Z^2 doses are the GPU's to -0.14 +- 0.11% (e- and e+ 100 MeV in
+water). L = 5 and 15 agree (e+ 100 MeV: +0.187 +- 0.005, +0.191 +- 0.003%), so the change is linear.
+
+| beam, Shape2 | L | dose change by the fix | sweep, port against Geant4 before it |
+|---|--:|--:|--:|
+| gamma 6 MeV, water | 15 | +0.011 +- 0.001% | 0.1 to 0.25% low |
+| gamma 6 MeV, bone | 4 | +0.009 +- 0.001% | |
+| gamma 100 MeV, water | 15 | +0.091 +- 0.002% | +0.06% (+0.4 sigma) |
+| gamma 1 GeV, water | 15 | -0.039 +- 0.002% | +0.17% (+1.1) |
+| e- 100 MeV, water | 15 | +0.208 +- 0.003% | -0.05% (-0.5) |
+| e- 100 MeV, bone | 4 | +0.274 +- 0.006% | -0.02% (-0.2) |
+| e+ 100 MeV, water | 15 | +0.191 +- 0.003% | |
+| e- 1 GeV, water | 15 | -0.075 +- 0.001% | +0.37% (+2.9) |
+
+So 6 MeV photons gain ten times too little to explain that they are low, and at 1 GeV a fifth of the electron's
+difference goes. P49's block (this same geometry, nuclear reactions off, port / Geant4 before the fix) should
+become: e- 100 MeV 0.9989 -> 1.0010 +- 0.0006, e+ 100 MeV 0.9973 -> 0.9992 +- 0.0007, e- 1 GeV 1.0009 -> 1.0001
++- 0.0008. The fix does not treat e+ and e- differently.
+
 ### V1051: every place where the port picks an element or an isotope, against Geant4 - six more G4EmElementSelector tables were missing, none of them worth a dose; conversion on hydrogen above 80 GeV was up to five times too frequent (P52)
 
 G4EmElementSelector is so coarse that its shares are not the cross sections at the energy: 14 bins from 0.1 keV
