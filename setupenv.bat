@@ -7,6 +7,29 @@ rem failure surfaces later as "nvcc fatal : Could not set up the environment for
 rem Visual Studio" - reported by nvcc, from a path it built by walking up out of its own
 rem install directory, with nothing pointing at the nested build script that actually caused
 rem it. Every build script here goes through this file so that nesting is safe.
+rem
+rem ---------------------------------------------------------------- where the compilers write
+rem
+rem nvcc, cl and ptxas write hundreds of MB to TEMP for one unit and leave them there when they are stopped; two dozen stopped compiles filled the system
+rem drive of the machine this is gated on. So they write to out\tmp of this checkout, where they can be seen and deleted, unless you say otherwise:
+rem G4GPU_TEMP names another folder, and a TEMP that is not Windows's own is yours and stays. This stands before the line that ends a second call, because
+rem a shell whose compiler was set up by something else needs it as well. A checkout with a blank in its path keeps Windows's TEMP.
+set "G4GPU_TMP_NEW="
+for %%T in ("%TEMP%") do for %%L in ("%LOCALAPPDATA%\Temp") do if /i "%%~sT"=="%%~sL" set "G4GPU_TMP_NEW=%~dp0out\tmp"
+if not defined TEMP set "G4GPU_TMP_NEW=%~dp0out\tmp"
+if defined G4GPU_TEMP set "G4GPU_TMP_NEW=%G4GPU_TEMP%"
+if not defined G4GPU_TMP_NEW goto :tmp_done
+if not defined G4GPU_TEMP if not "%G4GPU_TMP_NEW: =%"=="%G4GPU_TMP_NEW%" goto :tmp_done
+if not exist "%G4GPU_TMP_NEW%\" mkdir "%G4GPU_TMP_NEW%"
+if exist "%G4GPU_TMP_NEW%\" (
+  set "TEMP=%G4GPU_TMP_NEW%"
+  set "TMP=%G4GPU_TMP_NEW%"
+) else (
+  echo setupenv: cannot make %G4GPU_TMP_NEW% - the compilers write to %TEMP%
+)
+:tmp_done
+set "G4GPU_TMP_NEW="
+
 if defined VSINSTALLDIR exit /b 0
 
 rem ---------------------------------------------------------------- the CUDA toolkit

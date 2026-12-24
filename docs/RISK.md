@@ -25616,6 +25616,11 @@ the two tests with a launch got their kernel from the driver, out of the PTX.
   `step_lepton`'s refusal books call. `test_mfp_energy` and `test_lepton_steps`, both newer than the last full build, fail with compute_52 and compile with compute_70.
 - Beside a running compile it starts another only with 12 GB of memory free (`-MinFreeGB`).
 - What is lost: a plain test no longer shows that `ptxas` accepts its probe. The engine's own units show that for the code that runs.
+- The disk, the same afternoon: `nvcc`, `cl` and `ptxas` write to TEMP, up to hundreds of MB a unit, and what a stopped compile wrote stays; the system drive ran low.
+  `setupenv.bat` now sends TEMP and TMP to `out\tmp` of the checkout, before its return for a second call, unless TEMP is not Windows's own (then it is the user's) or
+  `G4GPU_TEMP` names a folder. Tried: Windows's TEMP, one of the user's, none, a named folder with a blank, a second call, a drive that does not exist (says so, keeps
+  TEMP), and a checkout with a blank in its path (keeps TEMP). The logs of a gate, `%TEMP%\g4gpu_*.txt`, stand in `out\tmp` then as well. Nothing empties it: delete it at will
+  when no build runs.
 
 ### V945: Fermi break-up kept its lists on the device stack, 6 KB in every function that de-excites, twice in one chain, and they are in the slot now (P61)
 
