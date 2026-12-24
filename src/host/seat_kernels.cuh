@@ -44,6 +44,23 @@ struct FlowHead {
   int next, left;
 };
 
+/// What a flowing launch was given: places [start, end) of a table whose used part was [low, top). `all`: it stepped every
+/// track there was, so that only those given back can still be where they were.
+struct FlowSpan {
+  int start = 0, end = 0, low = 0, top = 0;
+  bool all = false;
+};
+struct SeatSpan {
+  int from, to;
+};
+/// The used part afterwards. The host and the scan both ask, so that the host need not wait for the head first.
+__host__ __device__ inline SeatSpan used_after(const FlowSpan& f, const FlowHead& h) {
+  const int next = (h.next < f.end) ? h.next : f.end;
+  if (f.all && h.left == 0) { return {f.start, next}; }
+  if (f.start < f.top) { return {0, f.top}; }  // it wrote below what is still in use
+  return {f.low, next};
+}
+
 /// Everything one beat reads back, in one copy. The cursors are bumped by the step kernels, the rest is the
 /// scan's.
 struct SeatBlock {
@@ -80,14 +97,29 @@ __device__ inline int warp_places(bool take, int bucket, int* counter) {
   return place;
 }
 
-/// Scans seats [from, top): lists the free ones, counts the ready ones by launch order key, lists the wide ones.
+/// Writes the seats a launch steps, in launch order: a bucket's places are [cursor, end) and the tracks that
+/// come after `end` stay for the next beat. `flow` goes up with it and the launch bumps it.
+struct SeatLayout {
+  FlowHead flow;
+  int cursor[kSeatBuckets];
+  int end[kSeatBuckets];
+};
+
+/// Scans seats [from, top), or, behind a flowing launch (`span`), the used part it left: lists the free ones, counts the ready ones by launch order key, lists the wide ones.
 /// A track that belongs to the host is not ready: it is listed for the trip there.
 /// THE FREE LIST KEEPS THE LOW SEATS FIRST, near enough (blocks start in order): seats are filled from
 /// the bottom, so `last_used` comes down with the population and the scan stays short.
 template <typename real_t>
 __global__ void seat_scan(TrackBuffer<real_t> t, int from, int top, const geom::Volume<real_t>* volumes, int keyed,
                           SeatBlock* out, int* free, seats::WideItem* wide,
-                          HostRule<real_t> host, int* host_list, int host_max) {
+                          HostRule<real_t> host, int* host_list, int host_max, const SeatLayout* flowed,
+                          FlowSpan span) {
+  if (flowed != nullptr) {
+    const SeatSpan s = used_after(span, flowed->flow);
+    from = s.from;
+    top = s.to;
+    if (blockIdx.x == 0 && threadIdx.x == 0) { out->flow = flowed->flow; }
+  }
   const int lane32 = threadIdx.x & 31;
   const int i = from + blockIdx.x * blockDim.x + threadIdx.x;
   const bool in = i < top;
@@ -135,12 +167,6 @@ __global__ void seat_scan(TrackBuffer<real_t> t, int from, int top, const geom::
   warp_places(known && need == 0 && !away, sp * kSortKeys + key, out->counts);  // every lane comes here
 }
 
-/// Writes the seats a launch steps, in launch order: a bucket's places are [cursor, end) and the tracks that
-/// come after `end` stay for the next beat.
-struct SeatLayout {
-  int cursor[kSeatBuckets];
-  int end[kSeatBuckets];
-};
 template <typename real_t>
 __global__ void seat_layout(TrackBuffer<real_t> t, int from, int top, const geom::Volume<real_t>* volumes, int keyed,
                             SeatLayout* l, int* list, HostRule<real_t> host) {
@@ -152,30 +178,6 @@ __global__ void seat_layout(TrackBuffer<real_t> t, int from, int top, const geom
   const int b = (sp >= 0) ? sp * kSortKeys + sort_subkey(t, volumes, i, keyed) : 0;
   const int at = warp_places(sp >= 0, b, l->cursor);
   if (sp >= 0 && at < l->end[b]) { list[at] = i; }
-}
-
-/// Test only (G4GPU_SEATS_SHUFFLE): the tracks of seats [from, from + n) moved to [to, to + n) in a scattered order,
-/// and a launch list that names the same tracks in the same order: what the place of a track in memory costs.
-__device__ inline int shuffled(int i, int n) {
-  return static_cast<int>((static_cast<unsigned long long>(i) * 2654435761ull) % static_cast<unsigned long long>(n));
-}
-template <typename real_t>
-__global__ void seat_shuffle(TrackBuffer<real_t> t, int from, int n, int to) {
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= n) { return; }
-  const int a = from + i, b = to + shuffled(i, n), word = t.species[a];
-  if (word != kFreeSeat) {
-    TrackState<real_t> s;
-    t.load(a, s);
-    t.put(b, s);
-    t.species[a] = kFreeSeat;
-  }
-  t.species[b] = word;
-}
-template <typename index_t>
-__global__ void seat_shuffle_list(index_t* list, int n_list, int from, int n, int to) {
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < n_list) { list[i] = to + shuffled(list[i] - from, n); }
 }
 
 /// Test only (G4GPU_SEATS_SPREAD): the free list in a scattered order, so that tracks end up all over the
