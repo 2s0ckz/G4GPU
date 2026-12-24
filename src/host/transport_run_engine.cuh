@@ -611,7 +611,7 @@ void TransportEngine<real_t, StepHook>::CheckStepCode() {
   if (used > plan - 16.0) {
     std::printf("FATAL: raise kStepCodeBytes (host/transport_run.cuh), or a long run is refused at its first "
                 "reaction (docs/RISK.md V1006).\n");
-    std::exit(3);
+    seats::leave(3);
   }
 }
 
@@ -695,7 +695,7 @@ void TransportEngine<real_t, StepHook>::RaiseStackForInteractions() {
                     "       card. A beam that makes no nuclear reaction runs.\n");
       }
       std::printf("       docs/RISK.md V239, V258, V1127.\n");
-      std::exit(2);
+      seats::leave(2);
     }
     host::refuse_if_paging(r);
   }
@@ -2348,7 +2348,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
               if (!interaction_pool_.ok) {
                 std::printf("\nFATAL: the interaction pool (%d slots) could not be built; see "
                             "host/interaction_pool_build.cuh.\n", n_interaction_slots_);
-                std::exit(1);
+                seats::leave(1);
               }
               interaction_bytes_ += interaction_pool_.bytes;
             }

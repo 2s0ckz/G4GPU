@@ -100,7 +100,7 @@ __host__ __device__ inline void stop_run(StopReason reason, uint32_t event = 0u,
   __trap();
 #else
   print_stop(reason, event, purpose, track & 0xffffffu);
-  std::exit(stop_exit_code(reason));
+  seats::leave(stop_exit_code(reason));  // a reaction on a host thread of a Geant4 program too
 #endif
 }
 
