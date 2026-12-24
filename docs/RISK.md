@@ -25111,5 +25111,50 @@ of nested branches. **Not said there:** which architectures, which level of opti
 13.3.1, 13.5.1) have no entry for the jump tables of V942.
 
 **Looked for.** 480 random kernels in integers with up to five nested levels of if, else, loops with break, switch, early return and calls, the same functions on the
-host, 8,192 threads each on the Titan V: 0 wrong. They have the pattern: of 6,088 conditional branches in the finished code 77 have no BSSY/BSYNC pair where their two ways meet,
+host, 8,192 threads each on the Titan V, compiled plain and with V942's two switches: 0 wrong of 960. They have the pattern: of 6,088 conditional branches in the finished code 77 have no BSSY/BSYNC pair where their two ways meet,
 306 branches stand inside or around such a one (read from the disassembly by its flow graph).
+
+**What compares the card with the host here, step by step**, since a wrong register would show there first:
+
+| on the card | test | left out |
+|---|---|---|
+| the nine interaction units, the linked objects | test_unit_replay, 1,000 reactions each (V1128) | rounding: other events are held to the host's own number |
+| charged hadrons, mu-, C12 | test_step_hadron, every field of one step; test_ion_primary | mu+ and the other ions |
+| neutron, pi0 | test_neutron_general | |
+| photon | test_emextra_transport: length, process, whether queued | energies and directions |
+| e-, e+ | test_lepton_transport: the energy balance of whole tracks | every field |
+| neutral kaons, hyperons, antinuclei | none (test_strange_tracks runs on the host) | all |
+
+Geant4's recorded steps and calls (test_gamma_steps, test_lepton_steps, test_hadron_steps, test_wentzel_steps, test_em_sampling, the test_*_calls) run on the
+host only. And all but the first row compile a kernel of their own around the step function; the engine's stepping kernels are other code, held by the doses alone.
+
+### V1182: a slow kaon or hyperon in Bertini takes up to 2,000 cascades for one reaction, as in Geant4, and on the card a whole launch waits for it (P61, P49)
+
+**Found** by P49: 94 reactions of K+ of 3 MeV in bone took kBertini 31 to 37 s, where the program of the sweep took 2.1 s for 124. The digits are right; the time is new since
+the kaons and hyperons de-excite with Bertini's own evaporators (16ac86d), and it is Geant4's own.
+
+**How**, read in 11.1.1 and the same here:
+1. A slow kaon mostly crosses the nucleus or scatters off it. With one particle out, `G4IntraNucleiCascader::finishCascade` sets an excitation below 1 MeV to 0.
+2. `G4EquilibriumEvaporator::deExcite` has nothing to do below 0.1 MeV and returns the nucleus by `addRecoilFragment`, not as an outgoing nucleus.
+3. `G4InuclCollider::collide` then calls `removeRecoilFragment()`. The nucleus is gone, `setOnShell` cannot balance the kaon alone, and the cascade is made again: up to 100 times.
+4. After that the event is the kaon and the target as they were. `retryInelasticNucleus` takes that for an elastic one and starts over, up to 20 times.
+
+PreCompound hands back an outgoing nucleus, so step 3 is in order there and 20 is the limit. Going back to it is no way out: its fragments were 87 sigma off for these species.
+
+**Random numbers a call takes in Geant4 itself** (ref/oracle/bert_calls_cases.csv, A > 1, the evaporators; each call of the port takes the same number):
+
+| | below 5 MeV | 5 to 30 MeV | the most below 5 MeV |
+|---|---|---|---|
+| K+ | 23,400 | 2,300 | 135,368 |
+| K0S, K0L | 23,700 | 4,000 | 139,745 |
+| Sigma- | 33,500 | 3,500 | 106,515 |
+| Omega- | 12,900 | 2,800 | 45,960 |
+| Lambda, Sigma+, Xi0, Xi- | 3,700 to 5,700 | 2,800 to 8,900 | 14,229 |
+| K- (absorbed) | 1,300 | 3,800 | 2,568; at rest 5,900, the most 34,859 |
+
+10 to 20 calls a cell. One thread of the Titan V makes some 100,000 a second, a processor thread a few milliseconds of it. Protons, neutrons and pions meet Bertini only above
+1 GeV and with PreCompound, so they do not come here.
+
+**What a user sees.** Beams of kaons of a few MeV, and antiprotons, whose annihilations make kaons, run slower than before: antiprotons of 150 MeV in water spend 58% of the card's
+time on 151 such reactions, 2.4 times slower for it. Doses and spectra are Geant4's. **Open**, for the next build: the rounds on random streams of their own, so that idle threads
+can take them (V1183).
