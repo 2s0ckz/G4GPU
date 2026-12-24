@@ -25419,3 +25419,40 @@ of nested branches. **Not said there:** which architectures, which level of opti
 **Looked for.** 480 random kernels in integers with up to five nested levels of if, else, loops with break, switch, early return and calls, the same functions on the
 host, 8,192 threads each on the Titan V: 0 wrong. They have the pattern: of 6,088 conditional branches in the finished code 77 have no BSSY/BSYNC pair where their two ways meet,
 306 branches stand inside or around such a one (read from the disassembly by its flow graph).
+
+### V1076: a neutron that an elastic scattering stops decays in Geant4; the port killed it. Whole steps of neutrons, pi0, eta and the neutral strange hadrons are Geant4's (P52)
+
+**The fault.** An elastic scattering leaves the neutron the difference of two total energies, `e - m`, so less than some 6e-8 eV is 0 to
+the last bit. `G4HadronElasticProcess` then proposes `fStopButAlive`, because the neutron has G4Decay on its at-rest vector, and the next
+step is that decay: a proton, an electron and an antineutrino, 0.78 MeV, on average 880 s later. The port killed the neutron there, and its
+comment said the 10 us cut would end Geant4's track as well: that cut is asked for by G4NeutronGeneralProcess's length, and at rest nobody asks
+for it. In the recording Geant4 decays every one of the 81 it stopped, 2e10 to 4e12 ns later, 8.4e11 on average. Now the port does (`step_neutral`, `decay_at_rest_step`, which
+`step_neutral_strange` uses too; with it a pi0 at rest gets its 8.5e-8 ns). **How often:** one scattering on hydrogen in 90 at 5e-6 eV, in 18,000 at
+1e-3 eV, 5e-14 MeV over the energy (calculated with Geant4's formula, not counted in a run); on oxygen never. A dose: not measured; a neutron
+scatters a few times below 1 eV before the clock ends it, so I expect some 1e-5 of slow neutrons in water to do it, each 0.78 MeV where a capture leaves 2.2.
+
+**The comparison.** `ref/settings/neutral_steps.cc` records steps of the running QBBC with given random numbers, as `hadron_steps` does (V1066):
+neutrons of 5e-6 eV to 5 GeV, pi0, K0L, K0S, lambda, sigma0, xi0, eta, eta', anti-neutron, anti-lambda, anti-sigma0, anti-xi0, of 0 to 10 GeV, in air,
+water, bone, lead, aluminium and polyethylene. The neutron has 11.1.1's general process: its number of lengths and the step before it go in as
+Geant4 has them. The capture is one interaction in 20,000, so every seventh number that names the process is set just below 1. `test_neutral_steps`:
+
+| 43,117 steps, **0 different** | compared | the others within |
+|---|--:|--:|
+| process, whether the track goes on, whether it is handed to a model, count of random numbers | 43,117 | exact |
+| length, place, clock | 43,117 | 1e-12; what the last bit of `exp(-left)` allows (5e-5 at worst, decays of neutrons) |
+| lengths left and step before, handed to the next step | 16,218 | 3e-14 |
+| energy and direction after elastic scattering, the nucleus hit, its recoil | 3,530 recoils | 0 and 6e-16 |
+| products of captures: nuclide, energy, direction, birth (with V974) | 17,306 | 0, 6e-16, 1e-15 |
+| products of decays in flight and at rest: which, energy, direction, birth | 13,966 | 2e-13; neutrons 2e-9 (the last bit of 1 GeV), photons and neutrinos 3e-8 (V285) |
+| model of an inelastic reaction, outside 1-1.5 and 3-6 GeV | 4,836 | exact |
+
+Left out: 102 steps whose interaction was too near for the way the number goes in; the products of 30 eta' that go through a rho0 or omega, which the
+port decays at once and Geant4 in a step of its own. Nine sigma0 had a mass up to 6e-7 off a sigma0's from the reaction that made them: Geant4 decays them with it, the
+port with the particle's; they agree to that, 1e-5 of a photon of 100 MeV at most. **What this does not say:** where two models share an energy the port draws the model before the target and Geant4
+after, so the same numbers give another model there; what the models make is their own tests'; a K0 as such is no track in the port (mixed where it is made, V226).
+The step functions run on the host here; the card's are the host's by V1129.
+
+**It can fail.** Each of these alone does: the step before charged at its own length (V219's other order), 2,516 steps in one file; no 10 us cut, 198 and 200; the
+elastic target from other sums, 1,485 and 1,199; the capture's from the elastic table, 280 and 98; no delay at rest, all 161 neutrons at rest (80 of them born so) and 20 of each other;
+the
+order of elastic and inelastic turned; no decay at rest, all 161. Not compiled for the card.
