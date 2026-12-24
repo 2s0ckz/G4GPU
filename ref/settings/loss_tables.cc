@@ -4,7 +4,8 @@
 // With "share": the unrestricted losses by ionisation, bremsstrahlung and pair production of the six hadrons whose last
 // two the port leaves out (V1058).
 // With "lambda": the cross section per mm of every tabulated discrete EM process of a charged particle, GetLambda,
-// between the nodes (V1061).
+// between the nodes (V1061), and in the same columns dE/dx, range, the energy at half the range and the transport mean
+// free path of e- and e+ (V1062).
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -21,6 +22,8 @@
 #include "G4RunManager.hh"
 #include "G4VUserDetectorConstruction.hh"
 #include "G4VEmProcess.hh"
+#include "G4VMscModel.hh"
+#include "G4VMultipleScattering.hh"
 #include "G4VUserPrimaryGeneratorAction.hh"
 #include "repair2531.hh"
 
@@ -80,6 +83,28 @@ int main(int argc, char** argv) {
     const auto* couples = G4ProductionCutsTable::GetProductionCutsTable();
     for (const char* pn : {"e-", "e+", "mu-", "mu+", "pi-", "pi+", "kaon-", "kaon+", "anti_proton", "proton"}) {
       const G4ProcessVector* pv = G4ParticleTable::GetParticleTable()->FindParticle(pn)->GetProcessManager()->GetProcessList();
+      for (std::size_t i = 0; i < pv->size() && pn[0] == 'e'; ++i) {
+        auto* msc = dynamic_cast<G4VMultipleScattering*>((*pv)[static_cast<G4int>(i)]);
+        if (msc == nullptr) { continue; }
+        const auto* p = G4ParticleTable::GetParticleTable()->FindParticle(pn);
+        auto* loss = G4LossTableManager::Instance()->GetEnergyLossProcess(p);
+        for (const char* what : {"dedx", "range", "energy_at_half_range", "msc_mean_free_path"}) {
+          for (std::size_t k = 0; k < couples->GetTableSize(); ++k) {
+            const auto* c = couples->GetMaterialCutsCouple(static_cast<G4int>(k));
+            for (int j = 0; j <= 176; ++j) {
+              const double e = 1.03e-3 * std::pow(10.0, j / 16.0);
+              double x = what[0] == 'd' ? loss->GetDEDX(e, c) : loss->GetRange(e, c);
+              if (what[0] == 'e') { x = loss->GetKineticEnergy(0.5 * x, c); }
+              if (what[0] == 'm') {
+                G4VMscModel* model = msc->EmModel(e > 100 ? 1 : 0);
+                model->SetCurrentCouple(c);
+                x = model->GetTransportMeanFreePath(p, e);
+              }
+              std::fprintf(f, "%s,%s,%s,%.17g,%.17g\n", what, pn, c->GetMaterial()->GetName().c_str(), e, x);
+            }
+          }
+        }
+      }
       for (std::size_t i = 0; i < pv->size(); ++i) {
         auto* em = dynamic_cast<G4VEmProcess*>((*pv)[static_cast<G4int>(i)]);
         auto* loss = dynamic_cast<G4VEnergyLossProcess*>((*pv)[static_cast<G4int>(i)]);

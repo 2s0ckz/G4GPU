@@ -24,6 +24,7 @@
 #include "data/materials.cuh"
 #include "host/pe_upload.cuh"
 #include "physics/em/lepton_lambda.cuh"
+#include "physics/em/wentzel_msc.cuh"
 #include "lambda_between.cuh"
 
 using namespace g4gpu;
@@ -164,11 +165,22 @@ int main(int argc, char** argv) {
   }
   std::printf("majorant below the table inside [0.8E, E]: %d points, worst %.3e (E = %.4g MeV)\n",
               bad_major, worst_major, worst_major_e);
+  static em::RangeTable<real_t> rt;
+  em::build_range_table<real_t>(mats, rt, &sb, data::kNumMaterials);
+  static em::WentzelLeptonTable<real_t> wentzel;
+  em::build_wentzel_lepton_table<real_t>(mats, data::kNumMaterials, wentzel);
   fails += check_lambda_between(
-      (argc >= 3) ? argv[2] : "ref/oracle/lambda_between.csv", 2 * 3 * 3,
+      (argc >= 3) ? argv[2] : "ref/oracle/lambda_between.csv", 2 * 7 * 3,
       [&](const std::string& proc, const std::string& particle, int m, double e) {
         if (particle != "e-" && particle != "e+") { return -1.0; }
         const bool pos = particle == "e+";
+        if (proc == "dedx") { return rt.dedx_at(m, pos, e); }
+        if (proc == "range") { return rt.lookup(m, pos, e); }
+        if (proc == "energy_at_half_range") { return rt.energy_from_range(m, pos, 0.5 * rt.lookup(m, pos, e)); }
+        if (proc == "msc_mean_free_path") {
+          // To 100 MeV it is Urban's table, P61's own test (docs/RISK.md V80).
+          return (e > 100) ? static_cast<double>(wentzel.lambda_at(m, pos, e)) : -1.0;
+        }
         return proc == "eIoni"   ? t.ioni_post(m, pos, e)
                : proc == "eBrem" ? t.brem_post(m, pos, e)
                                  : t.coul_at(m, pos, e);

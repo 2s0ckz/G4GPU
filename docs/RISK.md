@@ -23050,7 +23050,7 @@ Still wider than the error, or not explained, largest first. Nothing below was c
 | `test_emextra_wiring`: 1 - P9 at Geant4's nodes | 0.5% | 0.43% | yes: the port's EM sum there is the models', Geant4's its lambda tables |
 | `test_electron_hi`: Wentzel mean free path between nodes | 0.5% | 0.20% | yes: a spline against its own model |
 | `test_electron_hi`: range inverse; `test_hadron_range` the same | 0.2%; to 1.5% | 0.048%; 1.30% | yes: two independent splines, or V46's chord |
-| `test_electron_hi`: e+- dE/dx, range, 0.1-1 keV | 3%, 5% | 0.005% | stale limit |
+| `test_electron_hi`: e+- dE/dx, range, 0.1-1 keV | 3%, 5%, now 1e-8 | 0.005% | V1062 |
 | `test_electron_hi`: Urban's mean free path at 100 MeV | 1% | under 0.0001% | V80, being fixed by P61 |
 | `test_electron_hi`: delta and brems rates against Geant4's lambda tables | NONE | 43-100% near threshold | yes, but stale: the stepper has read those tables since V351 (`test_lepton_lambda`) |
 | `test_electron`: ESTAR 10%, Bhabha 15%, range 5% | as said | 0.8%, -, under 0.01% | stale limits; `test_electron_hi` holds the same tables |
@@ -23526,3 +23526,17 @@ values against it to 3e-7. Until now only the nodes were compared. Broken: a spl
 FAIL lines; the table begun at 0.1 keV, the number of nodes.
 
 `build_lepton_lambda_tables` and `upload_lepton_lambda` take the range cut as a new argument.
+
+### V1062: Geant4's electron tables have no bremsstrahlung in the node at 1 keV; the port's had it there and below, 3 to 7e-5 of dE/dx (P52)
+
+`G4SeltzerBergerModel` returns zero below 1 keV, and the node of the 85-node table at 1 keV is, in its last bit, below 1
+keV (`edgeMin*G4Exp(i/invdBin)`). The port had no such limit and made its nodes with `pow(10, i/7)`. Both are Geant4's now.
+The dE/dx of e- at 1 keV was 6.8e-5 too large, the range 3.7e-5 off, from 10 keV on 2e-6; e+ less. No dose moves.
+
+It was found by asking the running QBBC between the nodes, as for V1061: `GetDEDX`, `GetRange`, `GetKineticEnergy` at half
+the range, and the transport mean free path above 100 MeV, 177 energies from 1 keV to 60 TeV, e- and e+ in water, bone and air.
+All now agree to 3e-7 (`test_lepton_lambda`, 42 tables with those of V1061). Urban's mean free path below 100 MeV
+is up to 1.2% (e-) and 3.4% (e+) off there on this branch: V80, which P61 has fixed on its own.
+
+`test_electron_hi` allowed 3% and 5% between 0.1 and 1 keV (on the list of V1045) and nothing at all to say between 1 keV and 1 MeV;
+now 1e-8 at every node. Broken: without the limit, and with the old nodes, 4 FAIL lines each.

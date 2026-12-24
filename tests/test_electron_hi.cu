@@ -479,20 +479,15 @@ int main() {
         }
       }
       std::printf("  %d nodes compared\n", n);
-      // Above 1 MeV the two are the same table at the same points, so this is exact and the
-      // limit says so. Below it the limits are the measured worst case rounded up, and the
-      // reason they are not zero is in the printed worst point: it is `collision_dedx`'s
-      // low-energy extrapolation, which is the model and not the table.
+      // The same table at the same points: exact in every band since the radiative loss ends at 1 keV as Geant4's
+      // does (P52, docs/RISK.md V1062). Until then 0.1-1 keV had limits of 3% and 5%.
       for (int p = 0; p < 2; ++p) {
-        if (dw[p][3] > 1e-8 || rw[p][3] > 1e-8) {
-          std::printf("  FAIL: %s is not exact at the nodes above 1 MeV (dE/dx %.3e, range "
-                      "%.3e)\n", (p == 1) ? "e+" : "e-", dw[p][3], rw[p][3]);
-          ++fails;
-        }
-        if (dw[p][0] > 0.03 || rw[p][0] > 0.05) {
-          std::printf("  FAIL: %s in 0.1-1 keV is dE/dx %.4f%% range %.4f%%, limits 3%% and "
-                      "5%%\n", (p == 1) ? "e+" : "e-", 100 * dw[p][0], 100 * rw[p][0]);
-          ++fails;
+        for (int i = 0; i < 4; ++i) {
+          if (dw[p][i] > 1e-8 || rw[p][i] > 1e-8) {
+            std::printf("  FAIL: %s, %s: not exact at the nodes (dE/dx %.3e, range %.3e)\n", (p == 1) ? "e+" : "e-",
+                        nb[i].label, dw[p][i], rw[p][i]);
+            ++fails;
+          }
         }
       }
     }
