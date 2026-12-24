@@ -1,4 +1,4 @@
-// What G4NeutronGeneralProcess of 11.1.1 reads with its lower limit put to 1e-5 eV, and what the three separate processes read, which Geant4 has
+// What G4NeutronGeneralProcess of 11.1.1 reads with its lower limit put to 1e-10 eV, and what the three separate processes read, which Geant4 has
 // had again by default since 11.4 (docs/RISK.md V977): the reference of the engine's repaired neutrons.
 //
 //   neutron_repaired <directory>            the general process, repaired: neutron_repaired_tables.csv   material,table,index,energy,value
@@ -65,7 +65,7 @@ class Physics : public QBBC {
     if (fSeparate) { return; }
     auto* p = dynamic_cast<G4NeutronGeneralProcess*>(G4PhysListUtil::FindNeutronGeneralProcess());
     if (p == nullptr) { G4Exception("Physics", "NREP001", FatalException, "no general neutron process"); }
-    p->SetMinEnergyLimit(1e-5 * eV);  // before the tables are built
+    p->SetMinEnergyLimit(1e-10 * eV);  // before the tables are built; G4NeutronCaptureXS's own last point
   }
 
  private:
@@ -107,8 +107,8 @@ int main(int argc, char** argv) {
     std::fprintf(f, "material,energy,elastic,inelastic,capture\n");
     for (const char* n : kNames) {
       const G4Material* m = nist->FindOrBuildMaterial(n);
-      for (int i = 0; i <= 19 * 137; ++i) {  // 137 a decade meets the tables' 97.5 and 10.4 at another place each time
-        const double e = std::fmin(1e8, 1e-11 * std::pow(10.0, i / 137.0));
+      for (int i = 0; i <= 24 * 137; ++i) {  // 137 a decade meets the tables' 97.5 and 10.4 at another place each time
+        const double e = std::fmin(1e8, 1e-16 * std::pow(10.0, i / 137.0));
         G4DynamicParticle dp(neutron, G4ThreeVector(0, 0, 1), e);
         std::fprintf(f, "%s,%.17g,%.17g,%.17g,%.17g\n", n, e, el->GetCrossSectionDataStore()->ComputeCrossSection(&dp, m) * mm,
                      in->GetCrossSectionDataStore()->ComputeCrossSection(&dp, m) * mm, cap->GetCrossSectionDataStore()->ComputeCrossSection(&dp, m) * mm);
