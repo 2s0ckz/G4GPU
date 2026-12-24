@@ -45,6 +45,7 @@ int g_fails = 0;
 em::EmElementSelectors<real_t> g_elements;
 
 struct CountingEmitter {
+  EmitterBooks books{};  // nvcc compiles the device half of step_lepton too, which books what it refuses
   Vec3<real_t> pos{};
   int volume = 0, event = 0;
   unsigned int child_count = 0u;

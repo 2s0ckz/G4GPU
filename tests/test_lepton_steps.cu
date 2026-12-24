@@ -138,6 +138,7 @@ __host__ __device__ WentzelScatterResult<double> wv_lepton_scatter<double, Tape>
 namespace {
 
 struct Emitter {
+  EmitterBooks books{};  // nvcc compiles the device half of step_lepton too, which books what it refuses
   Vec3<real_t> pos{};
   int volume = 0, event = 0;
   unsigned int child_count = 0u;
