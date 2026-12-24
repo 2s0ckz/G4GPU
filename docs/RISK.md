@@ -24542,3 +24542,28 @@ fault of Urban's limit that V1125 repairs; it was stopped. The binary must have 
 comparison will be 0.065 to 0.07%. Expected: 0 in each; what the stored rows had beyond it is V1050 (0.04 to 0.05% at 1 GeV) and
 chance. A row is closed below 2.5 sigma; the four together by their chi-square and their mean, which is allowed here because they
 share nothing. No piece is left out; one that crashes is named and run again with its seed.
+
+### V1074: where the electromagnetic side reads a table as Geant4 does and where it takes a formula, after V1040 to V1072 (P52, list)
+
+Geant4 samples a rate from a table with a spline or a line between its nodes, so a formula that is "more exact" differs from it. The
+lead asked for the places that are left.
+
+| quantity | Geant4 | port | largest difference, where measured |
+|---|---|---|---|
+| photon, all rates | G4GammaGeneralProcess' tables | the same tables | V246 |
+| eIoni, eBrem, annihil, lambda | tables | tables | V1050, V1065: whole steps, 0 different |
+| CoulombScat of e- and e+ | coarse table | table | V1061; it was 8% at 115 MeV |
+| dE/dx, range, inverse range of e- and e+ | tables | tables | V1062; it was 7e-5 |
+| ionisation, CoulombScat, radiation of muons and hadrons, lambda | tables | tables | 3e-7, 6e-7 in lead (V1041, V1072) |
+| dE/dx and range of muons, hadrons, ions | tables | tables | 7.6e-9 (V1043, V1072) |
+| WentzelVI's mean free path | table | table | V1056 |
+| Urban's mean free path of e- and e+ | table | P61 works on it | not compared here |
+| dE/dx in Urban's model | the loss table | the same | V1059; it was 0.53% |
+| element of a compound | G4EmElementSelector | the same grid | V1050, V1051, V1072 |
+| LPM functions | table, nodes 0.01 apart | the same | V1044; it was 0.11% at 100 TeV |
+| cube root in conversion | G4Pow's A13 | the same | V1048; it was 4e-6 |
+| energy of a muon's or hadron's pair | G4MuPairProduction's table | the same | V346, V1072 |
+| photonuclear and lepto-nuclear | tables | not compared by this package | - |
+
+A formula stays with a switch off only: `G4GPU_GAMMA_GENERAL_TABLES=0`, `G4GPU_PHOTON_NUCLEAR=0`, `G4GPU_EM_INTEGRAL=0`. These are
+not Geant4's runs to the last digits, and a comparison "on minus off" with them holds this difference too (V1069).
