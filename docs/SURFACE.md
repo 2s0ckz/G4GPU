@@ -123,4 +123,4 @@ For the next build of all units. The stepping kernels add `edep` to the one slot
 - **Number of steps**: 1 a step. Comparable with Geant4 only where the port ends its steps at the same places; that is to be tested first.
 - **More than one slot a volume** (energy, length, count): a mask of the wanted ones beside the slot, `G4Flatten` and `G4SDManager::SlotFor`, so that a volume that scores energy alone pays nothing.
 - **Filters by particle and energy** (`G4SDParticleFilter`): a mask of species a slot. The step tally does it today.
-- With it: a cut for each of the four particles.
+- Four cuts that differ, and regions: host code only from V1136 on.

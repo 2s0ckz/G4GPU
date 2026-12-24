@@ -327,7 +327,7 @@ __host__ inline double ion_ioni_min_primary(double cut, double mass, double me) 
 /// `find_hadronic_peaks` below, because they need the hadronic cross-section tables.
 template <typename real_t>
 __host__ inline bool build_hadron_lambda_tables(const data::Material<real_t>* mats, int n,
-                                                real_t range_cut, HadronLambdaTables<real_t>& out) {
+                                                HadronLambdaTables<real_t>& out) {
   out.n_materials = n;
   const double me = units::electron_mass_c2<double>();
   auto none = [](double) { return 0.0; };
@@ -363,7 +363,7 @@ __host__ inline bool build_hadron_lambda_tables(const data::Material<real_t>* ma
       auto xs = [&](double e) {
         return static_cast<double>(
             coulomb_xs_per_volume<real_t>(mat, t, static_cast<real_t>(e),
-                                          coulomb_secondary_cut(range_cut), real_t(-1), real_t(-1)));
+                                          coulomb_secondary_cut(mat.range_cut_proton), real_t(-1), real_t(-1)));
       };
       if (!build_heavy_lambda_vec<real_t>(
               static_cast<double>(coulomb_table_min_energy<real_t>(t, mass, mat.inv_a23)),

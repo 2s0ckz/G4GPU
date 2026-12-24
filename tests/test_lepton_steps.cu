@@ -202,8 +202,8 @@ int replay(const std::string& path, bool metals) {
   int zs[data::kMaxMaterials * data::kMaxElements], nz = 0;
   for (int j = 0; j < n_mats; ++j) { const auto& m = mats[j]; for (int i = 0; i < m.n_elements; ++i) { zs[nz++] = static_cast<int>(m.z[i] + 0.5); } }
   if (!data::load_sb_tables<real_t>(host::default_sb_dir(), zs, nz, sb)
-      || !host::make_element_selectors<real_t>(mats, n_mats, real_t(0.7), elements)
-      || !em::build_lepton_lambda_tables<real_t>(mats, n_mats, sb, real_t(0.7), *lt)) {
+      || !host::make_element_selectors<real_t>(mats, n_mats, elements)
+      || !em::build_lepton_lambda_tables<real_t>(mats, n_mats, sb, *lt)) {
     std::printf("FAIL: no Geant4 data\n");
     return 1;
   }
@@ -222,7 +222,6 @@ int replay(const std::string& path, bool metals) {
   scene.msc = urban.get();
   scene.wv_lepton = wv.get();
   scene.lepton_lambda = lt.get();
-  scene.range_cut = real_t(0.7);
 
   std::ifstream in(path);
   std::string line;

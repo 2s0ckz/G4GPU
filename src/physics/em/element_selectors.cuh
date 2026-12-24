@@ -76,7 +76,7 @@ static_assert(kNumHadCoulRows == 5 && kNumRadiativeRows == 4, "EmElementSelector
 template <typename real_t>
 __host__ inline bool build_element_selectors(const data::Material<real_t>* mats, int n,
                                              const data::SBTableSet<real_t>& sb,
-                                             const data::RayleighTable<real_t>& ray, real_t range_cut,
+                                             const data::RayleighTable<real_t>& ray,
                                              EmElementSelectors<real_t>& out) {
   if (n > data::kMaxMaterials) { return false; }
   out.n_materials = n;
@@ -105,11 +105,11 @@ __host__ inline bool build_element_selectors(const data::Material<real_t>* mats,
         out.rayl[m]);
     for (int p = 0; ok && p < 2; ++p) {
       ok = build_coulomb_selector<real_t>(mat, p == 0 ? ParticleType::kElectron : ParticleType::kPositron,
-                                          static_cast<double>(kMscEnergyLimit<real_t>()), range_cut,
+                                          static_cast<double>(kMscEnergyLimit<real_t>()),
                                           out.coul_lepton[p][m]);
     }
     for (int r = 0; ok && r < kNumHadCoulRows; ++r) {
-      ok = build_coulomb_selector<real_t>(mat, hadron_coul_row_species(r), kEmParamMinKinEnergy, range_cut,
+      ok = build_coulomb_selector<real_t>(mat, hadron_coul_row_species(r), kEmParamMinKinEnergy,
                                           out.coul_hadron[r][m]);
     }
     for (int r = 0; ok && r < kNumRadiativeRows; ++r) {

@@ -71,7 +71,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   static em::LeptonLambdaTables<real_t> t;
-  if (!em::build_lepton_lambda_tables<real_t>(mats, data::kNumMaterials, sb, real_t(0.7), t)) {
+  if (!em::build_lepton_lambda_tables<real_t>(mats, data::kNumMaterials, sb, t)) {
     std::printf("FAIL: build\n");
     return 1;
   }

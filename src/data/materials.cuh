@@ -63,6 +63,10 @@ struct Material {
   // Above them a transportable secondary is created; below, the energy is deposited
   // continuously. This is what makes dE/dx *restricted* rather than total.
   real_t cut_gamma, cut_electron, cut_positron;
+  /// The two cuts that the transport wants as ranges, mm: the electron's for WentzelVI's step limit (G4WentzelVIModel::ComputeTruePathLengthLimit
+  /// reads GetProductionCut(1)), the proton's for every recoiling nucleus, which is 100 keV a mm in every material. They stand in the row and not in
+  /// the scene because a G4Region has cuts of its own: its materials are rows of their own. Negative is "never set"; the engine refuses such a row.
+  real_t range_cut_electron = real_t(-1), range_cut_proton = real_t(-1);
 
   // The row of the 74-material PSTAR and ASTAR tables this material's low-energy heavy-
   // particle stopping power comes from, or -1 for none. Resolved from the material's name -
@@ -344,14 +348,15 @@ __host__ inline void set_sternheimer(Material<real_t>& m, real_t C, real_t x0, r
   m.delta0_density = d0;
 }
 
-/// Production thresholds for the default 1 mm range cut, from Geant4 11.1.1 itself
+/// Production thresholds of the range cut @p range_mm, from Geant4 11.1.1 itself
 /// (ref/oracle/cuts.csv). Air sits at the 990 eV floor because 1 mm of air is almost no
 /// material at all.
 template <typename real_t>
-__host__ inline void set_cuts(Material<real_t>& m, real_t g, real_t e, real_t p) {
+__host__ inline void set_cuts(Material<real_t>& m, real_t g, real_t e, real_t p, real_t range_mm = real_t(0.7)) {
   m.cut_gamma = g;
   m.cut_electron = e;
   m.cut_positron = p;
+  m.range_cut_electron = m.range_cut_proton = range_mm;
 }
 
 /// A scene's materials. `count` is a runtime value; `kMaxMaterials` only bounds storage.
@@ -446,6 +451,7 @@ __host__ inline int add_material(MaterialTable<real_t>& t, real_t density_g_cm3,
       convert_cut_electron<real_t>(range_cut_mm, m.n_elements, m.z, m.n_atoms, m.density);
   m.cut_positron = convert_cut_electron<real_t>(range_cut_mm, m.n_elements, m.z, m.n_atoms,
                                                 m.density, /*is_positron=*/true);
+  m.range_cut_electron = m.range_cut_proton = range_cut_mm;
 
   // Sternheimer parameters stay zeroed; callers with tabulated values call set_sternheimer,
   // otherwise compute_sternheimer supplies Geant4's analytic fallback.
