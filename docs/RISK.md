@@ -25132,6 +25132,7 @@ gives 1,000, 3,000, 6,000) and two guns with different tables. Without the fix a
 
 **What the numbers of the file mean** is this program's own rule, G4ParticleGun has no spectrum: a row's intensity is the probability of the interval that ends at its energy, and
 the first row's is added to the first interval. A file whose rows name the middle or the lower edge of a bin has to be shifted by the user.
+
 ### V945: Fermi break-up kept its lists on the device stack, 6 KB in every function that de-excites, twice in one chain, and they are in the slot now (P61)
 
 **Found** by the price of V942's form: `transport_run_int_lightion` came to 25,064 B of stack a thread, the reserve went from 28,672 to 32,768 B, and
