@@ -44,7 +44,8 @@ param(
   [string]$Gpu = "",
   [string]$Arch = "",
   [ValidateSet("build", "run", "all")][string]$Mode = "all",
-  [int]$Jobs = 6
+  [int]$Jobs = 6,
+  [double]$MinFreeGB = 12
 )
 $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path -LiteralPath $Root).Path
@@ -64,8 +65,11 @@ function New-Item2([string]$name, [bool]$isGpu) {
   $exe = Join-Path $Root "tests\$name.exe"
   $src = Join-Path $Root "tests\$name.cu"
   $d = Join-Path $deps "$name.d"
+  # A plain test gets PTX and no machine code (RISK V946). Its kernels are probes that show the code compiles for the device; the
+  # test calls the same functions on the host. nvcc's default turned them into sm_52 code, which no card this project supports can
+  # run - up to 12 GB and 10 minutes of ptxas for one test. The two that do launch a kernel get it from the driver, as before.
   $flags = "-std=c++17 -O2"
-  if ($isGpu) { $flags = "$flags $Arch" }
+  if ($isGpu) { $flags = "$flags $Arch" } else { $flags = "$flags -gencode arch=compute_52,code=compute_52" }
   $cmd = "$flags -I `"$Root\src`" -MD -MF `"$d`" -o `"$exe`" `"$src`""
   if ($isGpu) { $cmd = "$cmd -Xlinker /IMPLIB:out/$name.lib" }
   return [pscustomobject]@{ Name = $name; Gpu = $isGpu; Exe = $exe; Src = $src; Deps = $d
@@ -110,6 +114,8 @@ function Start-Proc([string]$File, [string]$ArgLine, [string]$Out, [string]$Err,
 }
 
 
+function Get-FreeGB { return (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB }
+
 function Invoke-Scheduled($queue, [scriptblock]$launch, [scriptblock]$onDone, [bool]$failFast) {
   $pending = [System.Collections.ArrayList]@($queue)
   $running = [System.Collections.ArrayList]@()
@@ -121,6 +127,8 @@ function Invoke-Scheduled($queue, [scriptblock]$launch, [scriptblock]$onDone, [b
       while ($i -lt $pending.Count -and $running.Count -lt $Jobs) {
         $it = $pending[$i]
         if ($it.Gpu -and $gpuBusy) { $i++; continue }
+        # Beside another compile a new one starts only with $MinFreeGB of memory free (RISK V946): its own need shows minutes later.
+        if ($MinFreeGB -gt 0 -and $running.Count -gt 0 -and (Get-FreeGB) -lt $MinFreeGB) { break }
         $pending.RemoveAt($i)
         $it.Started = Get-Date
         $it.Proc = & $launch $it

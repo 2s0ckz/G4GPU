@@ -25133,6 +25133,20 @@ gives 1,000, 3,000, 6,000) and two guns with different tables. Without the fix a
 **What the numbers of the file mean** is this program's own rule, G4ParticleGun has no spectrum: a row's intensity is the probability of the interval that ends at its energy, and
 the first row's is added to the first interval. A file whose rows name the middle or the lower edge of a bin has to be shifted by the user.
 
+### V946: the host tests were assembled for a card nobody has, up to 12 GB and ten minutes for one test
+
+On 2026-12-24 at 12:38 the PC had 1.1 GB of memory left. The full build compiled three host tests at once: `ptxas` took 11.9 GB for
+`test_bic_apply` and 5.0 and 3.6 GB, still growing, for `test_ftf_model` and `test_bertini_apply`; two programs beside it held 15 GB more. The memory
+watchdog stopped the largest, and the build failed on it.
+
+The plain tests of `build_all.bat` call the physics on the host. Their kernels are probes: they show that the code compiles for the device, and nothing launches
+them, except in `test_ftfp_tape` and `test_ion_arm`. No `-arch` was given, so nvcc made machine code for sm_52, which neither a Volta nor any later card can run;
+the two tests with a launch got their kernel from the driver, out of the PTX.
+
+- `tools/build_tests.ps1` now compiles plain tests with `-gencode arch=compute_52,code=compute_52`: the same PTX, no `ptxas`. `test_bic_apply`: 140 s instead of 622 to 644.
+- Beside a running compile it starts another only with 12 GB of memory free (`-MinFreeGB`).
+- What is lost: a plain test no longer shows that `ptxas` accepts its probe. The engine's own units show that for the code that runs.
+
 ### V945: Fermi break-up kept its lists on the device stack, 6 KB in every function that de-excites, twice in one chain, and they are in the slot now (P61)
 
 **Found** by the price of V942's form: `transport_run_int_lightion` came to 25,064 B of stack a thread, the reserve went from 28,672 to 32,768 B, and
