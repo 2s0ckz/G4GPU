@@ -1,4 +1,4 @@
-// EVERY WORD THAT A STEP CHANGES MUST BE WRITTEN BY `TrackBuffer::put_moved` (docs/RISK.md V1007). A survivor that keeps its
+// EVERY WORD THAT A STEP CHANGES MUST BE WRITTEN BY `TrackBuffer::put_moved`. A survivor that keeps its
 // seat under the seat scheduler is written back by that function alone; the two-copy loop writes the whole track. So a word
 // that stands only in `put_birth` keeps its old value there, in one scheduler and without a message.
 //
