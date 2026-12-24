@@ -216,27 +216,31 @@ struct HadronLambdaTables {
   /// `__noinline__`, these four and `hadronic_integral_energy`, for `had::inelastic_length`'s reason:
   /// step_hadron's frame is what kills ptxas (docs/RISK.md V55, V63).
   ///
-  /// `preStepLambda` of the ionisation, 1/mm. @p e is the KINETIC energy; @p cached the scaled
-  /// energy Geant4 keeps in `mfpKinEnergy`.
-  ///
-  /// The effective charge of an `isIon` particle is `fFactor` at the energy the value was computed
-  /// for, which is not always the energy carried: above the peak the table is read at
-  /// max(epeak, 0.8*e) and the charge at e. Recovered as cached/0.8 there, exact unless the peak
-  /// clamped it, where e was between epeak and epeak/0.8 and the charge is the bare one to 1e-5.
+  /// `mfpKinEnergy` of the ionisation, where the table was read, of the energy the track carries (`ioni_pre`): above the
+  /// peak max(epeak, 0.8*e), below it e. 0 stays 0, none.
+  __host__ __device__ real_t ioni_read_at(int row, int mat, real_t computed) const {
+    const real_t epeak = ioni_epeak[row][mat];
+    return (ioni_shape[row] == XsShape::kOnePeak && computed > epeak) ? fmax(epeak, computed * kLambdaFactor<real_t>())
+                                                                      : computed;
+  }
+  /// `preStepLambda` of the ionisation, 1/mm. @p e is the KINETIC energy; @p cached the scaled energy the value was
+  /// computed at. Not `mfpKinEnergy`, which is where the table was read then: the effective charge of an `isIon`
+  /// particle is `fFactor` at the energy it was computed at, and the other way round is no function between the peak and
+  /// 1.25 of it. Until V1068 the upper end was taken there, 2.9% too many proposals for C12 of 1 MeV per nucleon.
   __host__ __device__ __noinline__ real_t ioni_pre(const data::Material<real_t>& m,
                                       const SteppedHadron<real_t>& h, int row, int mat, real_t e,
                                       real_t& cached) const {
     const real_t ratio = hadron_mass_ratio(h);
     const real_t es = e * ratio;
     const real_t epeak = ioni_epeak[row][mat];
-    const real_t was = cached;
-    const real_t at =
-        integral_energy(ioni_shape[row], epeak, LepTwoPeaks<real_t>{}, es, real_t(0), cached);
+    const real_t was = ioni_read_at(row, mat, cached);
+    real_t at = was;
+    integral_energy(ioni_shape[row], epeak, LepTwoPeaks<real_t>{}, es, real_t(0), at);
+    const bool anew = at != was;
+    if (anew) { cached = es; }
     const real_t x = lam(ioni[row][mat], at);
     if (!(x > real_t(0))) { return real_t(0); }
-    const real_t eq = (cached != was) ? e
-                      : ((at >= epeak) ? at / kLambdaFactor<real_t>() : at) / ratio;
-    return x * hadron_charge_sq_ratio(m, h, eq);
+    return x * hadron_charge_sq_ratio(m, h, anew ? e : cached / ratio);
   }
   /// `lx` of the rejection. The charge is the PRE-step one: `fFactor` is refreshed in
   /// PostStepGetPhysicalInteractionLength and nowhere else.

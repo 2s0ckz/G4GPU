@@ -28,7 +28,7 @@ target_link_libraries(lepton_steps ${Geant4_LIBRARIES})
 # The same of photons: gamma_steps.csv
 add_executable(gamma_steps gamma_steps.cc repair2531.cc)
 target_link_libraries(gamma_steps ${Geant4_LIBRARIES})
-# The same of muons, charged hadrons and ions (V1066): hadron_steps.csv
+# The same of muons, charged hadrons and ions (V1066): hadron_steps_kept.csv, its last beams and column V1068
 add_executable(hadron_steps hadron_steps.cc repair2531.cc)
 target_link_libraries(hadron_steps ${Geant4_LIBRARIES})
 # The spread of a pencil beam in water (V1066): pencil <particle> <MeV> <events> <seed> <depth mm>...

@@ -24239,8 +24239,8 @@ port's `g4_gamma` is Marsaglia and Tsang's algorithm and CLHEP's is another for 
 eight shapes from 0.012 to 3.9 agree (chi-square 32 to 52 for 39).
 
 **Broken:** the displacement left out (3,151 steps differ), GenericIon's mass back (1,626 kept energies), muBrems not kept
-(568), the isotope's number always drawn (2). **The fourth change broken again does not fail**: no step of this table has
-Urban's limit between the two; it stands on the source alone.
+(568), the isotope's number always drawn (2). The fourth change broken again did not fail in this table; V1068 has
+the beams that show it.
 
 ### V1067: a charged track that left the world told a stepping action it had stopped, not fWorldBoundary (P49, P52)
 
@@ -24259,4 +24259,28 @@ action is one line per kernel in `transport_run_impl.cuh` and is not in these te
 with the ionisation, and says "stopped" in the track's status; a particle with an at-rest process then takes one more step,
 `fAtRestDoItProc`. The port makes one step of the two and reports `fStopAndKill` (docs/G4STEP.md). An action that counts
 `fAlongStepDoItProc` misses those.
+### V1068: the ionisation's majorant of a slow ion took the charge at up to 1.25 times the energy (P52)
 
+Above the peak of its table Geant4 reads the ionisation's majorant at max(peak, 0.8 E), keeps that energy (`mfpKinEnergy`) and
+the value, and multiplied the value by the effective charge squared at E when it computed it. The port carried the energy kept
+and got E back as 1.25 times it, which is wrong where the peak was the larger of the two: E is then anywhere from the peak to
+1.25 of it. The comment said the charge is the bare one there to 1e-5. It is not for carbon: 1.006 instead of 1.10 MeV per
+nucleon is 2.9% in the charge squared, so 2.9% too many proposals and flights 2.9% too short, each rejected with the right cross
+section; the accepted rate was right. The track now carries E, and where the table is read follows from it (`ioni_read_at`).
+
+**It changes no row.** The value is kept only if something else than the ionisation ends the step. A C12 of 24 MeV in air, 2,000
+histories with nuclear interactions off, gives the same deposit in every millimetre to its end as before, bit for bit (1,545.3
+steps and 654.58 delta rays each): the ionisation ended every step in which the energy was near the peak, 201,021 of 201,021 in
+300 histories. In water, and wherever the cut is above 2.4 keV, ions this slow make no delta ray at all. Against 11.1.1 (2,000
+histories) the 33 slices give chi-square 40.
+
+**The table for `test_hadron_steps`** is `hadron_steps_kept.csv`: the 31,182 steps of V1066 unchanged, a column with the energy
+the ionisation's value was computed at, and three beams whose elastic scattering is brought close. C12 of 12 MeV in the last
+0.01 mm of air, 0.1 to 2.5 micrometres away, shows the above. Alphas of 20 keV and C12 of 30 keV at 1 to 25 nm show the fourth change of V1066:
+Urban's limit is less than the loss's only where an ion scatters that much. Steps with an interaction at less than 1e-8 of its
+length are now compared in one point, whether Urban's limit was drawn. 30,714 steps, none differs.
+
+What an elastic scattering leaves below 1 keV Geant4 deposits in one more step and the port in the same one, at most a few nm
+away; the test adds the two.
+
+**Broken:** the charge at 1.25 times the kept energy, 8 steps fail; Urban's limit asked with the loss's limit alone, 265.

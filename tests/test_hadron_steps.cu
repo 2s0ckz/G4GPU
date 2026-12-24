@@ -368,7 +368,7 @@ struct Tally { int n = 0, bad = 0; double worst = 0; int shown = 0; };
 }  // namespace
 
 int main(int argc, char** argv) {
-  const std::string path = argc > 1 ? argv[1] : "ref/oracle/hadron_steps.csv";
+  const std::string path = argc > 1 ? argv[1] : "ref/oracle/hadron_steps_kept.csv";
   const int show = std::getenv("STEPS_SHOW") != nullptr ? std::atoi(std::getenv("STEPS_SHOW")) : 2;
   em::loss_tables_choice() = em::LossTables::k11_1_1;  // the running Geant4 is the released 11.1.1
   static data::Material<real_t> mats[data::kNumMaterials];
@@ -415,12 +415,12 @@ int main(int argc, char** argv) {
   std::map<std::string, int> seen, wrong_of;
   int steps = 0, wrong = 0, isomers = 0, rounded = 0;
   // What the port kept at the end of the last line's step, for the next line if it is the next step of that track.
-  struct { unsigned long long step = 0; std::string who; real_t kept[4] = {}; } last;
+  struct { unsigned long long step = 0; std::string who; real_t kept[4] = {}; int mat = 0; } last;
   while (std::getline(in, line)) {
     std::vector<std::string> f;
     std::stringstream ss(line);
     for (std::string c; std::getline(ss, c, ',');) { f.push_back(c); }
-    if (f.size() != 70) { continue; }
+    if (f.size() != 71) { continue; }
     auto v = [&](int i) { return std::strtod(f[i].c_str(), nullptr); };
     auto vec = [&](int i) { return Vec3<real_t>{v(i), v(i + 1), v(i + 2)}; };
     const unsigned long long step = std::strtoull(f[0].c_str(), nullptr, 10);
@@ -440,7 +440,7 @@ int main(int argc, char** argv) {
     const bool born_on = !face && !(geom::step_to_boundary(scene.geometry, p.volume, p.pos, p.dir, behind) > 0);
     if (born_on) { p.pos = p.pos + geom::kPushDistance<real_t>() * p.dir; }
     auto kept = [&](int slot) { return v(13 + 3 * slot); };
-    p.mfp_ioni() = kept(kIoni);
+    p.mfp_ioni() = v(70);  // the energy its majorant was computed at; kept_ioni is where the table was read (V1068)
     const bool muon = type == ParticleType::kMuonPlus || type == ParticleType::kMuonMinus;
     const int third = muon ? kMuBrem : kElastic, fourth = muon ? kMuPair : kInelastic;  // the two fields a muon uses for these
     p.mfp_elastic() = kept(third);
@@ -451,8 +451,9 @@ int main(int argc, char** argv) {
     t.step = step;
     for (int k = 0; k < kSlots; ++k) { if (v(14 + 3 * k) >= 0) { t.left[t.lengths++] = v(14 + 3 * k); } }
 
-    // The number of lengths goes in as exp(-left), and below 1e-8 the logarithm does not give it back to 1e-7.
-    if (std::any_of(t.left, t.left + t.lengths, [](double l) { return l < 1e-8; })) { ++rounded; continue; }
+    // The number of lengths goes in as exp(-left), and below 1e-8 the logarithm does not give it back to 1e-7. Those steps
+    // still show whether Urban's limit was drawn or cut off by the interaction in front of it, which no other step does.
+    const bool near = std::any_of(t.left, t.left + t.lengths, [](double l) { return l < 1e-8; });
 
     std::string what;
     double size = 0;
@@ -468,6 +469,7 @@ int main(int argc, char** argv) {
       const real_t now[4] = {kept(kIoni), kept(kCoul), kept(third), kept(fourth)};
       const char* const name[4] = {"energy kept, ionisation", "energy kept, CoulombScat", muon ? "energy kept, muBrems" : "energy kept, elastic",
                                    muon ? "energy kept, muPairProd" : "energy kept, inelastic"};
+      last.kept[0] = lt->ioni_read_at(em::hadron_ioni_row(type), last.mat, last.kept[0]);
       for (int k = 0; k < 4; ++k) {
         if (k == 1 && !wentzel) { continue; }
         check(name[k], relative(std::max(last.kept[k], 0.0), now[k]), 1e-7);
@@ -480,14 +482,19 @@ int main(int argc, char** argv) {
     bool queued = false;
     had_->cursor = had_->cursor_mu = 0;
     step_hadron(scene, p, type, had_->w, t, em_, deposit, r, vis::no_capture(), &queued);
-    ++steps;
-    ++seen[g4];
-    last.step = step;
-    last.who = f[1];
-    last.kept[0] = p.mfp_ioni();
-    last.kept[1] = p.mfp_coulomb();
-    last.kept[2] = p.mfp_elastic();
-    last.kept[3] = p.mfp_inelastic();
+    if (near) {
+      ++rounded;
+    } else {
+      ++steps;
+      ++seen[g4];
+      last.step = step;
+      last.who = f[1];
+      last.kept[0] = p.mfp_ioni();
+      last.mat = r.material;
+      last.kept[1] = p.mfp_coulomb();
+      last.kept[2] = p.mfp_elastic();
+      last.kept[3] = p.mfp_inelastic();
+    }
 
     // The rejection is the first number after the step; an interaction that happened drew more, or made something.
     const std::string mine = name_of(r.process);
@@ -495,7 +502,11 @@ int main(int argc, char** argv) {
     const bool model = g4 == "inelastic" || g4 == "muonNuclear";
     const bool happened = model && (n_post > 1 || n_sec > 0) && v(66) > 0;
     const double e_post = happened || g4 == "Decay" ? v(66) : v(45);
-    if (e < em::kHadronTrackingCut<real_t>()) {
+    if (near) {
+      if (!wentzel && e >= em::kHadronTrackingCut<real_t>()) {
+        check("draws, step limit, interaction near", t.n[kLimit] == std::atoi(f[52].c_str()) ? 0 : 1, 0);
+      }
+    } else if (e < em::kHadronTrackingCut<real_t>()) {
       check("energy lost", relative(deposit, v(44)), 1e-12);
     } else {
       const bool stops = e_post < em::kHadronTrackingCut<real_t>();  // at rest: the port goes on to the decay or the capture
@@ -506,7 +517,9 @@ int main(int argc, char** argv) {
       check("true length", std::max(0.0, std::fabs(r.true_length - v(43)) - (born_on ? 1.1 * geom::kPushDistance<real_t>() : 0)) / std::max(v(43), 1e-9), 1e-7);
       if (model) { check("interaction accepted", queued == happened || e_post == 0 ? 0 : 1, 0); }
       if (!happened && g4 != "Decay") {
-        check("energy lost", std::fabs(deposit - v(44)) / std::max(v(44), 1e-3), 3e-6);  // He3 to 1.7e-6: its range tables
+        // What an elastic scattering leaves below 1 keV Geant4 deposits in one more step, the port in this one.
+        const double lost = v(44) + (stops ? e_post : 0);
+        check("energy lost", std::fabs(deposit - lost) / std::max(lost, 1e-3), 3e-6);  // He3 to 1.7e-6: its range tables
         if (!stops) {
           check("secondaries", em_.child_count == static_cast<unsigned int>(n_sec) ? 0 : 1, 0);
           for (int i = 0; i < std::min(n_sec, 2); ++i) {

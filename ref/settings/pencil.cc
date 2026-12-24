@@ -3,7 +3,9 @@
 // pass given depths, and the rms of x and y there; a track is straight between the ends of a step.
 // Also the energy per 10 mm of depth, all of it and within 1 mm of the axis, delta rays left where they are made.
 //
-//   pencil <particle> <MeV> <events> <seed> <depth mm>...
+//   pencil <particle or C12> <MeV> <events> <seed> <depth mm>...
+//
+// PENCIL_MATERIAL is another material than G4_WATER, PENCIL_SLICE another thickness than 10 mm.
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
@@ -51,7 +53,8 @@ namespace {
 std::vector<double> g_depth, g_s2, g_s4;
 std::vector<long> g_n;
 std::vector<std::vector<float>> g_r;
-constexpr int kSlices = 60;  // of 10 mm
+constexpr int kSlices = 60;
+double g_slice = 10;
 double g_all[kSlices], g_all2[kSlices], g_axis[kSlices], g_axis2[kSlices], g_all1[kSlices], g_axis1[kSlices];
 double g_z = 0, g_z2 = 0;
 long g_steps = 0;
@@ -60,14 +63,15 @@ double g_energy = 0;
 
 class Block : public G4VUserDetectorConstruction {
   G4VPhysicalVolume* Construct() override {
-    auto* w = G4NistManager::Instance()->FindOrBuildMaterial("G4_WATER");
+    auto* w = G4NistManager::Instance()->FindOrBuildMaterial(std::getenv("PENCIL_MATERIAL") != nullptr ? std::getenv("PENCIL_MATERIAL") : "G4_WATER");
     auto* l = new G4LogicalVolume(new G4Box("w", 5000, 5000, 5000), w, "w");
     return new G4PVPlacement(nullptr, G4ThreeVector(), l, "w", nullptr, false, 0);
   }
 };
 class Gun : public G4VUserPrimaryGeneratorAction {
   void GeneratePrimaries(G4Event* e) override {
-    G4ParticleGun g(G4ParticleTable::GetParticleTable()->FindParticle(g_name), 1);
+    G4ParticleGun g(g_name == "C12" ? G4IonTable::GetIonTable()->GetIon(6, 12, 0.0) : G4ParticleTable::GetParticleTable()->FindParticle(g_name), 1);
+    if (g_name == "C12") { g.SetParticleCharge(6); }
     g.SetParticleEnergy(g_energy);
     g.SetParticlePosition(G4ThreeVector(0, 0, -5000 + 1e-7));
     g.SetParticleMomentumDirection(G4ThreeVector(0, 0, 1));
@@ -91,7 +95,7 @@ class Stepping : public G4UserSteppingAction {
     double dep = s->GetTotalEnergyDeposit();  // what a delta ray takes stays where it is made
     for (const G4Track* x : *s->GetSecondaryInCurrentStep()) { dep += x->GetKineticEnergy(); }
     const G4ThreeVector at = a + G4UniformRand() * (b - a);
-    const int slice = static_cast<int>(at.z() / 10);
+    const int slice = static_cast<int>(at.z() / g_slice);
     if (slice >= 0 && slice < kSlices) {
       g_all1[slice] += dep;
       if (at.x() * at.x() + at.y() * at.y() < 1) { g_axis1[slice] += dep; }
@@ -112,6 +116,7 @@ class Stepping : public G4UserSteppingAction {
 int main(int argc, char** argv) {
   if (argc < 6) { return 1; }
   g_name = argv[1];
+  if (std::getenv("PENCIL_SLICE") != nullptr) { g_slice = std::atof(std::getenv("PENCIL_SLICE")); }
   g_energy = std::atof(argv[2]);
   const int n = std::atoi(argv[3]);
   G4Random::setTheSeed(std::atol(argv[4]));
@@ -126,7 +131,7 @@ int main(int argc, char** argv) {
   run.SetUserAction(new Gun);
   run.SetUserAction(new Stepping);
   run.Initialize();
-  auto* pm = G4ParticleTable::GetParticleTable()->FindParticle(g_name)->GetProcessManager();
+  auto* pm = G4ParticleTable::GetParticleTable()->FindParticle(g_name == "C12" ? "GenericIon" : g_name)->GetProcessManager();
   for (std::size_t k = 0; k < pm->GetProcessList()->size(); ++k) {
     const auto type = (*pm->GetProcessList())[static_cast<G4int>(k)]->GetProcessType();
     if (type == fHadronic || type == fDecay) { pm->SetProcessActivation(static_cast<G4int>(k), false); }

@@ -127,17 +127,17 @@ struct Open : G4VProcess {  // the two numbers G4VProcess keeps to itself and it
   static G4double& left(G4VProcess* p) { return p->*(&Open::theNumberOfInteractionLengthLeft); }
   static G4double length(G4VProcess* p) { return p->*(&Open::currentInteractionLength); }
 };
-struct Beam { const char* particle; double energy; int events; double z; double cosine; double x = 0.3; int ion_z = 0, ion_a = 0; bool slow = false; };
+struct Beam { const char* particle; double energy; int events; double z; double cosine; double x = 0.3; int ion_z = 0, ion_a = 0; double near = 0; };
 
 extern const Beam* g_beam;  // below, with the beams
 
 /// Every third step one process, each in its turn, is given a number of interaction lengths that ends it within 5 mm:
 /// most of these processes would not be seen once in a table of this size. The number is read below as any other is.
 void hurry(const Processes& g, double previous) {
-  if (g_beam->slow) {  // an elastic scattering 0.0001 to 0.0025 mm away, every step
+  if (g_beam->near > 0) {  // every step an elastic scattering 1 to 25 times this far away, mm
     G4VProcess* e = g.p[kElastic];
     if (e != nullptr && Open::left(e) > 0 && Open::length(e) > 0 && Open::length(e) < DBL_MAX) {
-      Open::left(e) = (previous + 0.0001 * static_cast<double>(1 + (g_tape.step * 7919) % 25)) / Open::length(e);
+      Open::left(e) = (previous + g_beam->near * static_cast<double>(1 + (g_tape.step * 7919) % 25)) / Open::length(e);
     }
     return;
   }
@@ -149,7 +149,10 @@ void hurry(const Processes& g, double previous) {
   Open::left(p) = (previous + want) / Open::length(p);
 }
 
+double g_computed = 0;  // the scaled energy the ionisation's majorant was computed at, as long as the process keeps it
+
 struct Seen {
+  double computed = 0;
   double kept[kSlots] = {}, left[kSlots] = {}, length[kSlots] = {};
   double tlimit_pre = 0, safety = 0, tlimit = 0, range = 0, e_along = 0;
   G4ThreeVector u_along;
@@ -168,6 +171,8 @@ class Marker : public G4VProcess {
         g_seen.left[i] = g.p[i] != nullptr && l < DBL_MAX ? g.p[i]->GetNumberOfInteractionLengthLeft() : -1;
         g_seen.length[i] = std::min(1e30, l);
       }
+      const auto* ioni = static_cast<const G4VEnergyLossProcess*>(g.p[kIoni]);
+      if (kept(ioni, t) != g_seen.kept[kIoni]) { g_computed = t.GetKineticEnergy() * ioni->massRatio; }
       g_seen.tlimit_pre = g.urban != nullptr ? g.urban->tlimit : 0;
       g_tape.start(kLimit);
     } else if (w_ == kBeforeMsc) {
@@ -193,6 +198,8 @@ class Marker : public G4VProcess {
       const Processes& g = *of(t);
       hurry(g, previous);
       for (int i = 0; i < kSlots; ++i) { g_seen.kept[i] = g.p[i] != nullptr ? kept(g.p[i], t) : 0; }
+      if (!(g_seen.kept[kIoni] > 0)) { g_computed = 0; }
+      g_seen.computed = g_computed;
     }
     return DBL_MAX;
   }
@@ -231,9 +238,12 @@ const Beam kBeams[] = {
     {"alpha", 5, 40, 0.01, 0.5}, {"triton", 300, 50, -5, 1}, {"deuteron", 200, 50, -5, 1}, {"He3", 300, 40, -5, 1},
     {"ion", 1200, 40, -5, 1, 0.3, 6, 12}, {"ion", 3600, 40, -5, 1, 0.3, 6, 12}, {"ion", 16800, 30, -5, 1, 0.3, 26, 56},
     {"anti_proton", 100, 40, -5, 1},
-    // Urban's limit, 0.2 of the range at the last face, against the loss's, which is the whole range below 0.02 mm of it: only
-    // an ion that enters with less can have an interaction nearer than both (V1066)
-    {"alpha", 3, 150, -0.01, 1, 0.3, 0, 0, true}, {"ion", 12, 150, -0.01, 1, 0.3, 6, 12, true}};
+    // Urban's limit is 0.2 of the range or of the transport mean free path at the last face, whichever is more. Only an ion of some
+    // 10 keV scatters so much that it is less than the loss allows, and then an interaction can still be nearer than both (V1066).
+    {"alpha", 0.02, 300, -1e-5, 1, 0.3, 0, 0, 1e-6}, {"ion", 0.03, 300, -1e-5, 1, 0.3, 6, 12, 1e-6},
+    // A C12 whose ionisation keeps its majorant while its energy falls from 1.25 of the peak to it: as a rule the ionisation
+    // itself ends such a step and forgets it (V1068).
+    {"ion", 12, 150, -0.01, 1, 0.3, 6, 12, 1e-4}};
 const Beam* g_beam = &kBeams[0];
 
 class Gun : public G4VUserPrimaryGeneratorAction {
@@ -283,7 +293,8 @@ class Stepping : public G4UserSteppingAction {
         const G4ThreeVector w = have ? (*sec)[k]->GetMomentumDirection() : G4ThreeVector();
         std::fprintf(g_out, ",%.17g,%.17g,%.17g,%.17g", have ? (*sec)[k]->GetKineticEnergy() : 0., w.x(), w.y(), w.z());
       }
-      std::fprintf(g_out, ",%.17g,%.17g,%.17g,%.17g\n", g_seen.e_along, g_seen.u_along.x(), g_seen.u_along.y(), g_seen.u_along.z());
+      std::fprintf(g_out, ",%.17g,%.17g,%.17g,%.17g,%.17g\n", g_seen.e_along, g_seen.u_along.x(), g_seen.u_along.y(), g_seen.u_along.z(),
+                   g_seen.computed);
     }
     for (int& n : g_tape.n) { n = 0; }
     ++g_tape.step;
@@ -309,7 +320,7 @@ int main(int argc, char** argv) {
     std::fprintf(g_out, ",kept_%s,left_%s,mfp_%s", n, n, n);
   }
   std::fprintf(g_out, ",tlimit_pre,safety,tlimit_post,range,process,status,length,deposit,energy_post,qx,qy,qz,vx,vy,vz,n_limit,"
-                      "n_scatter,n_loss,n_post,track_status,secondaries,e1,x1,y1,z1,e2,x2,y2,z2,e_along,ax,ay,az\n");
+                      "n_scatter,n_loss,n_post,track_status,secondaries,e1,x1,y1,z1,e2,x2,y2,z2,e_along,ax,ay,az,computed_ioni\n");
   for (const char* pn : {"proton", "anti_proton", "pi+", "pi-", "kaon+", "kaon-", "mu+", "mu-", "deuteron", "triton", "He3", "alpha",
                          "GenericIon"}) {
     auto* pm = G4ParticleTable::GetParticleTable()->FindParticle(pn)->GetProcessManager();
