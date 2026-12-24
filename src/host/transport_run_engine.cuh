@@ -2322,6 +2322,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
       const unsigned long long to_wrap = 0x100000000ull - (at & 0xffffffffull);
       const int n_batch = static_cast<int>(std::min<unsigned long long>(
           to_wrap, std::min((win_cap > batch_) ? win_cap : try_batch, n_events - base)));
+      G4GPU_CUDA_CHECK(arm_stop_word());  // before the run's first kernel (core/stop.cuh)
       scene_.run_key = run_key_of(seed, at);
       scene_.event_base = static_cast<uint32_t>(at);  // V1123
       const int n_first = std::min(try_batch, n_batch);

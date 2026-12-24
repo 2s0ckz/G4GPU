@@ -9,8 +9,7 @@
 // in SIX decades. That table is what is transcribed; the shares at the energy itself would be another choice.
 #pragma once
 #include <cmath>
-#include <cstdio>
-#include <cstdlib>
+#include "core/stop.cuh"
 
 #include "data/materials.cuh"
 #include "physics/em/em_lambda_table.cuh"
@@ -25,12 +24,7 @@ constexpr int kElmSelNodes = 16;
 /// `check_element_selectors` (em/element_selectors.cuh) refuses such a table by name before any track moves;
 /// this is for a scene that never went through it.
 __host__ __device__ inline void element_selector_missing() {
-#ifdef __CUDA_ARCH__
-  __trap();
-#else
-  std::printf("FATAL: an electromagnetic interaction has no element selector (Scene::elements, docs/RISK.md V1053)\n");
-  std::exit(3);
-#endif
+  stop_run(StopReason::kElementSelector);
 }
 
 /// `G4EmElementSelector` of one model, one particle and one couple.

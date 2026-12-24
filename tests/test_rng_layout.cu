@@ -268,7 +268,7 @@ int main(int argc, char** argv) {
     std::snprintf(msg, sizeof msg, "%s: %d draws up to the last block, exit %d; one more, exit %d", which,
                   last, in.first, past.first);
     check(in.first == 0 && in.second.find("DREW ") != std::string::npos
-              && past.first == kExitRngStream && past.second.find("DREW") == std::string::npos
+              && past.first == stop_exit_code(StopReason::kRngStream) && past.second.find("DREW") == std::string::npos
               && past.second.find("FATAL: a random stream was drawn past") != std::string::npos, msg);
   }
 

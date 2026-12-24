@@ -30,6 +30,7 @@
 // fUseDistanceToBoundary geometry limit, which is live but only when the stepping algorithm
 // selects it and WentzelVI's default is fUseSafety.
 #pragma once
+#include "core/stop.cuh"
 #include <cmath>
 #include <vector>
 
@@ -96,12 +97,7 @@ namespace g4gpu::em {
 /// A hadron or a muon asks for its transport mean free path and the scene has no table. The run stops; the old
 /// closed form with the production cut would be a quiet answer. As `element_selector_missing` (V1053).
 __host__ __device__ inline void wentzel_table_missing() {
-#ifdef __CUDA_ARCH__
-  __trap();
-#else
-  std::printf("FATAL: a hadron's multiple scattering has no mean free path table (Scene::wv_lepton, docs/RISK.md V1056)\n");
-  std::exit(3);
-#endif
+  stop_run(StopReason::kWentzelTable);
 }
 
 constexpr int kWvHadronBins = 85;       ///< 7 a decade over the model's window, both ends included

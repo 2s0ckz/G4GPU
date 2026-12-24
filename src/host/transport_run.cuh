@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <vector>
 #include "core/step_hook.cuh"
+#include "core/stop.cuh"
 #include "g4/G4Flatten.hh"
 #include "host/hadronic_upload.cuh"
 #include "host/level_upload.cuh"
@@ -38,19 +39,13 @@
 
 namespace g4gpu::host {
 
-/// What `rng_stream_ended` (core/rng.cuh) comes back as: the one assertion in a kernel of src/.
-inline constexpr cudaError_t kRngStreamError = cudaErrorAssert;
-
 #define G4GPU_CUDA_CHECK(call)                                                             \
   do {                                                                                     \
     const cudaError_t err__ = (call);                                                      \
     if (err__ != cudaSuccess) {                                                            \
       std::printf("CUDA error %s at %s:%d\n", cudaGetErrorString(err__), __FILE__,         \
                   __LINE__);                                                               \
-      if (err__ == ::g4gpu::host::kRngStreamError) {                                       \
-        std::printf("%s", ::g4gpu::kRngStreamEnded);                                       \
-        std::exit(::g4gpu::kExitRngStream);                                                \
-      }                                                                                    \
+      ::g4gpu::exit_if_stopped(err__);                                                   \
       std::exit(1);                                                                        \
     }                                                                                      \
   } while (0)

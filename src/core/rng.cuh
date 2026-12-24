@@ -21,11 +21,10 @@
 // is the host tests' and the tapes': recorded streams, which do not move.
 //
 // THE BLOCK HAS AN END: 2^28 - 1 blocks of four draws a step, 2^19 - 1 a nucleus's lane and phase.
-// A draw past it would be another stream's, so it stops the program by name (`rng_stream_ended`).
+// A draw past it would be another stream's, so it stops the program by name (core/stop.cuh).
 #pragma once
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
+#include "core/stop.cuh"
 namespace g4gpu {
 
 __host__ __device__ inline uint32_t mulhi32(uint32_t a, uint32_t b) {
@@ -101,31 +100,6 @@ enum class RngPurpose : uint32_t {
   kNucleusRotation = 11u,
 };
 
-/// The exit code of a random stream that ran out (host/nonfinite.cuh lists the others).
-inline constexpr int kExitRngStream = 5;
-inline constexpr const char* kRngStreamEnded =
-    "FATAL: a random stream was drawn past its last block. The next draw would be another track's, so\n"
-    "       the program stops. A step or a nucleus has made more draws than src/core/rng.cuh allows it;\n"
-    "       that is a loop that does not end, or a limit to widen there (docs/RISK.md V1123).\n";
-
-/// No draw is handed out and nothing goes on. On the card it is an assertion and not `__trap`: a trap came
-/// back as the general cudaErrorLaunchFailure, which names nothing, an assertion as cudaErrorAssert with
-/// this text on stderr. Nothing else in src/ asserts in a kernel, so `G4GPU_CUDA_CHECK` can give that error
-/// this name and exit code.
-__host__ __device__ __noinline__ inline void rng_stream_ended() {
-#if defined(__CUDA_ARCH__) && defined(_WIN32)
-  _wassert(L"a random stream was drawn past its last block (docs/RISK.md V1123)",
-           L"src/core/rng.cuh", 0u);
-#elif defined(__CUDA_ARCH__)
-  __assert_fail("a random stream was drawn past its last block (docs/RISK.md V1123)",
-                "src/core/rng.cuh", 0u, "rng_stream_ended");
-#else
-  std::printf("\n%s", kRngStreamEnded);
-  std::fflush(stdout);
-  std::exit(kExitRngStream);
-#endif
-}
-
 template <typename real_t, int kBlockBits = 28>
 class Philox {
  public:
@@ -189,7 +163,9 @@ class Philox {
 
  private:
   __host__ __device__ void advance() {
-    if ((ctr_[0] & kLastBlock) == kLastBlock) { rng_stream_ended(); }
+    if ((ctr_[0] & kLastBlock) == kLastBlock) {
+      stop_run(StopReason::kRngStream, ctr_[3], ctr_[0] >> 28, ctr_[1]);
+    }
     uint32_t c[4] = {ctr_[0], ctr_[1], ctr_[2], ctr_[3]};
     uint32_t k[2] = {key_[0], key_[1]};
     for (int r = 0; r < 10; ++r) {
