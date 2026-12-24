@@ -338,9 +338,8 @@ __host__ __device__ inline real_t wv_transport_xs(const data::Material<real_t>& 
 /// @param lat_off   optional out-parameter, set true on either of the two early returns
 ///                  below - and `ComputeTruePathLengthLimit` sets `latDisplasment = false` on
 ///                  both of them, so a caller whose species HAS lateral displacement needs to
-///                  know which return it took. Defaulted to null so that `step_hadron`, for
-///                  which `MuHadLateralDisplacement` is false and the displacement is
-///                  identically zero, is bit-identical to before this parameter existed.
+///                  know which return it took. Null for `step_hadron`, whose random part is off
+///                  whatever the return (`MuHadLateralDisplacement`).
 template <typename real_t>
 __host__ __device__ inline real_t wv_step_limit(const data::Material<real_t>& m,
                                                 const ParticleDef<real_t>& pd,

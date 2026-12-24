@@ -1190,8 +1190,8 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     // boundary that a sideways shift cannot change which volume it is in (the `doverra` test),
     // and WentzelVI's never clears it (V1064). `G4EmParameters::LateralDisplacement` is TRUE for e+-
     // (`G4VMscModel::InitialiseParameters`, the `abs(PDGEncoding) == 11` branch), where
-    // `MuHadLateralDisplacement` is false for everything `step_hadron` steps - so this is the
-    // one path in this transport where a WentzelVI displacement is non-zero.
+    // `MuHadLateralDisplacement` is false for everything `step_hadron` steps - so this is the one
+    // path where WentzelVI adds the random part; the rest of its displacement every particle has (V1066).
     // `AlongStepDoIt`'s guard on calling SampleScattering at all. Written out for the
     // WentzelVI branch and folded into `lat_disp` for the Urban one, which is where it has
     // always been - `urban_sample_scattering` carries the rest of Geant4's guards inside it.
@@ -1391,8 +1391,9 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
   //
   // Reached both by a track that was already below its cut on entry and by one that fell below
   // it during the step, so the process that defined the step is left alone if the transport
-  // above already determined one.
-  rep.status = StepStatus::fStopAndKill;
+  // above already determined one. And by one that left the world alive, which has not stopped: its step ended on a
+  // boundary, and the kernel turns that into fWorldBoundary for a stepping action (docs/RISK.md V1067).
+  if (p.volume != geom::kOutsideWorld) { rep.status = StepStatus::fStopAndKill; }
   if (rep.process == ProcessId::fNotDefined) { rep.process = ProcessId::fBelowTrackingCut; }
   if (p.volume >= 0 && s.geometry.volumes[p.volume].score_index >= 0) { edep += p.ekin; }
   if (is_positron && p.volume != geom::kOutsideWorld) {  // one that left the world alive does not stop there
@@ -1447,9 +1448,9 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
 ///     PARTICLE rather than on the model (`G4EmTableUtil::PrepareMscProcess` on
 ///     `GetPDGMass() > MeV`, `G4VMscModel::InitialiseParameters` on `abs(PDGEncoding) == 11`):
 ///     both get `facrange` 0.2 rather than the lepton's 0.04, both get the `fMinimal` step
-///     limit type, and both have their lateral displacement switched off
-///     (`MuHadLateralDisplacement` false), so a heavy particle is deflected but never shifted
-///     sideways and the branch step_lepton spends twenty lines on does not exist here. A
+///     limit type, and both have `MuHadLateralDisplacement` false. For Urban that is no
+///     displacement; WentzelVI leaves out only its random part and still returns where its walk
+///     in halves and single scatters ends (docs/RISK.md V1066), so a proton IS shifted sideways. A
 ///     comment that attributes 0.2 to WentzelVI and 0.04 to Urban - which this one used to -
 ///     has the mechanism backwards.
 ///
@@ -2576,7 +2577,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
   // deposited - which is also `G4Decay::DecayIt`'s own `energyDeposit` on the at-rest branch
   // (the parent is at rest by definition, so it is normally zero).
   const bool stopped_in_world = (p.volume >= 0) && (p.volume != geom::kOutsideWorld);
-  rep.status = StepStatus::fStopAndKill;
+  if (p.volume != geom::kOutsideWorld) { rep.status = StepStatus::fStopAndKill; }  // one that left alive did not stop (V1067)
   if (rep.process == ProcessId::fNotDefined) { rep.process = ProcessId::fBelowTrackingCut; }
   if (p.volume >= 0 && s.geometry.volumes[p.volume].score_index >= 0) { edep += p.ekin; }
 
