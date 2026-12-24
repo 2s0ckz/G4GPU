@@ -24495,3 +24495,15 @@ table from 850 MeV instead of the model's limit (1,919 comparisons of `test_elem
 
 **Not done:** no kernel with this has been compiled for the card or run; the gates and rows above 1 GeV follow with the next full build.
 The recordings have names of their own, `*_rad.csv` and `loss_tables_cut50.csv`, so that the tests of the commits before this one keep theirs.
+
+
+**The first rows on the card, planned on Dec 24 before any of them (06:31).** pi+ and protons of 100 GeV and 1 TeV along the axis into 60 mm of lead
+(ten radiation lengths) in slices of 2 mm, 300 mm wide, cut 0.7 mm; `ref/proton/proton_depth.cc`, one source built for both sides. Elastic
+and inelastic reactions, photo- and electronuclear are off on both sides (`hadronic`), since their showers would hide the radiation.
+- Geant4 11.1.1: for each beam 10 pieces of 2,000 events, seeds 9500100 + 1013 i, 9510100 + , 9520100 + , 9530100 + (pi+ 100 GeV, 1 TeV, p 100 GeV,
+  1 TeV); the error is taken from the scatter of the pieces. The same with hBrems and hPairProd off (`radiation`), seeds 9540100 + to
+  9570100 +: what the port gives today.
+- Port, when b28cef9 is built: 10 pieces of 20,000 events of each beam, seeds of their own.
+- Expected: the port's deposit in six groups of 10 mm equals Geant4's (`hadronic`), chi-square over the six groups and four beams; and the row
+  without the two processes is what 920b85e gives. Seen before this was written: 300 pi+ of 1 TeV left 4.1 GeV in the last slice, 300 protons
+  without radiation 1.0 GeV, so the effect is not a matter of percent there.

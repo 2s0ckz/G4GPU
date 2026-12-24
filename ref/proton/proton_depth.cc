@@ -272,12 +272,13 @@ int main(int argc, char** argv) {
   const double half_xy = (argc > 8) ? std::atof(argv[8]) : 150.0;
   // Another material, and what is switched off (docs/RISK.md V1072): "" is the gate's list below, on Geant4's side alone;
   // "none" is QBBC as it ships on both sides; "hadronic" is without elastic and inelastic reactions on both sides, for the
-  // radiation of a hadron, which a shower of its reactions would hide. The seed is the last.
+  // radiation of a hadron, which a shower of its reactions would hide; "radiation" is without that too, on Geant4's side alone.
+  // The seed is the last.
   cfg::material() = (argc > 9) ? argv[9] : "G4_WATER";
   const std::string off_choice = (argc > 10) ? argv[10] : "";
   const long seed = (argc > 11) ? std::atol(argv[11]) : 12345;
-  if (off_choice != "" && off_choice != "none" && off_choice != "hadronic") {
-    std::printf("FATAL: '%s' is neither none nor hadronic\n", off_choice.c_str());
+  if (off_choice != "" && off_choice != "none" && off_choice != "hadronic" && off_choice != "radiation") {
+    std::printf("FATAL: '%s' is none of none, hadronic, radiation\n", off_choice.c_str());
     return 2;
   }
   cfg::slab() = slab;
@@ -372,7 +373,7 @@ int main(int argc, char** argv) {
   // and in the opposite direction. `kFinal` is `G4NeutronGeneralProcess` as QBBC builds it.
   // docs/RISK.md V194.
   rm->GetEngine().SetHadronicStage(g4gpu::had::HadronicStage::kFinal);
-  if (off_choice == "hadronic") {
+  if (off_choice == "hadronic" || off_choice == "radiation") {
     rm->GetEngine().SetHadronicProcesses(true, false, false);
     rm->GetEngine().SetHadronicInelastic(false, false);
     rm->GetEngine().SetIonInelastic(false);
@@ -381,7 +382,7 @@ int main(int argc, char** argv) {
 #endif
 
 #ifndef G4GPU_PORT
-  if (off_choice == "hadronic") {  // inside the photon's general process, so only reachable before the lists are built
+  if (off_choice == "hadronic" || off_choice == "radiation") {  // inside the photon's general process, so only reachable before the lists are built
     G4UImanager::GetUIpointer()->ApplyCommand("/physics_lists/em/GammaNuclear false");
     G4UImanager::GetUIpointer()->ApplyCommand("/physics_lists/em/ElectroNuclear false");
   }
@@ -405,11 +406,14 @@ int main(int argc, char** argv) {
   // cannot make, so that the list is the same in a run that can.
   if (off_choice != "") {
     G4UImanager* ui = G4UImanager::GetUIpointer();
-    if (off_choice == "hadronic") {
+    if (off_choice == "hadronic" || off_choice == "radiation") {
       for (const char* p : {"hadElastic", "ionElastic", "protonInelastic", "pi+Inelastic", "pi-Inelastic", "kaon+Inelastic",
                             "kaon-Inelastic", "anti_protonInelastic"}) {
         ui->ApplyCommand(G4String("/process/inactivate ") + p);
       }
+    }
+    if (off_choice == "radiation") {
+      for (const char* p : {"hBrems", "hPairProd"}) { ui->ApplyCommand(G4String("/process/inactivate ") + p); }
     }
     ui->ApplyCommand("/particle/select " + particle);
     ui->ApplyCommand("/particle/process/dump");  // what ran, and not what was meant (V43)
