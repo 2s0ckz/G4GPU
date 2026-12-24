@@ -70,10 +70,15 @@ function New-Item2([string]$name, [bool]$isGpu) {
   # run - up to 12 GB and 10 minutes of ptxas for one test. The two that do launch a kernel get it from the driver, as before.
   # compute_70 is the oldest card the project supports; below compute_60 there is no atomicAdd(double*), which the steppers' books use.
   $flags = "-std=c++17 -O2"
+  # A test that instantiates a whole hadronic reaction is compiled as the engine's units of the same reactions are, function by function (tools\unit_form.bat,
+  # form mid; docs/RISK.md V942): taken as one closed program test_blir_flat had 3,300 CPU seconds of ptxas and 16 GB behind it and was not at its end, where
+  # the engine's unit of the same code was made in 306 s. A fixed list, and never the first switch without the second: that gives wrong jump tables without a word.
+  $byFunction = $isGpu -and $name -in @("test_blir_flat", "test_bic_flat", "test_tail_flat")
+  if ($byFunction) { $flags = "$flags -Xptxas --Ofast-compile=mid -Xptxas --disable-optimizer-constants" }
   if ($isGpu) { $flags = "$flags $Arch" } else { $flags = "$flags -gencode arch=compute_70,code=compute_70" }
   $cmd = "$flags -I `"$Root\src`" -MD -MF `"$d`" -o `"$exe`" `"$src`""
   if ($isGpu) { $cmd = "$cmd -Xlinker /IMPLIB:out/$name.lib" }
-  return [pscustomobject]@{ Name = $name; Gpu = $isGpu; Exe = $exe; Src = $src; Deps = $d
+  return [pscustomobject]@{ Name = $name; Gpu = $isGpu; ByFunction = $byFunction; Exe = $exe; Src = $src; Deps = $d
     Recipe = (Join-Path $deps "$name.recipe"); RecipeNow = $cmd; Args = $cmd
     Out = (Join-Path $deps "$name.out.log"); Err = (Join-Path $deps "$name.err.log")
     RunOut = (Join-Path $deps "$name.run.log"); RunErr = (Join-Path $deps "$name.runerr.log")
@@ -171,6 +176,11 @@ if ($Mode -eq "build" -or $Mode -eq "all") {
     Write-Host ("--- {0} ({1}; {2} s, exit {3})" -f $it.Name, $it.Why, $secs, $code)
     Show-File $it.Out
     Show-File $it.Err
+    if ($code -eq 0 -and $it.ByFunction -and (Test-Path -LiteralPath $it.Exe)) {
+      # The same question as after a unit of the engine: does a function carry constants of its own?
+      & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "unit_check.ps1") -Object $it.Exe -Arch $Arch | Write-Host
+      if ($LASTEXITCODE -ne 0) { $code = 1; Remove-Item -LiteralPath $it.Exe -Force }
+    }
     if ($code -eq 0 -and (Test-Path -LiteralPath $it.Exe)) {
       & $fresh -Recipe $it.Recipe -RecipeNow $it.RecipeNow -Stamp | Out-Null
       return $true
