@@ -23,6 +23,7 @@ add_executable(em_sampling em_sampling.cc repair2531.cc)
 target_link_libraries(em_sampling ${Geant4_LIBRARIES})
 
 # Whole steps of e- and e+ (V1064): lepton_steps.csv; "metals" as third argument, here and below: *_steps_metals.csv (V1071)
+# With "keep" and "keep_metals" lepton_steps leaves Geant4's majorants alone: lepton_steps_kept.csv, lepton_steps_metals_kept.csv (V1065)
 add_executable(lepton_steps lepton_steps.cc repair2531.cc)
 target_link_libraries(lepton_steps ${Geant4_LIBRARIES})
 # The same of photons: gamma_steps.csv

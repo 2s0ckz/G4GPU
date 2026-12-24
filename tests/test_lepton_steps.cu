@@ -230,12 +230,13 @@ int replay(const std::string& path, bool metals) {
     return 1;
   }
   std::map<std::string, Tally> tally;
-  int steps = 0, wrong = 0, beyond = 0;
+  int steps = 0, wrong = 0, beyond = 0, kept_wrong = 0, carried = 0;
+  struct { unsigned long long step = 0; std::string who; real_t kept[4] = {}; } last;
   while (std::getline(in, line)) {
     std::vector<std::string> f;
     std::stringstream ss(line);
     for (std::string c; std::getline(ss, c, ',');) { f.push_back(c); }
-    if (f.size() != 51) { continue; }
+    if (f.size() != 51 && f.size() != 55) { continue; }  // the older recordings have no energies kept
     auto v = [&](int i) { return std::strtod(f[i].c_str(), nullptr); };
     const bool positron = f[1] == "e+", face = f[4] == "1";
     const double e = v(3);
@@ -249,6 +250,27 @@ int replay(const std::string& path, bool metals) {
     p.begin(p.pos, p.dir, p.ekin, 0, 0u, ProcessId::fNotDefined, p.volume, 1);
     p.msc_tlimit = face ? 0 : v(19);
     p.msc_tlimitmin = v(20);
+    if (f.size() == 55) {
+      const double kept[4] = {v(51), v(52), v(53), v(54)};
+      p.mfp_lepton_ioni() = kept[0];
+      p.mfp_brem() = kept[1];
+      p.mfp_annihil() = kept[2] > 0 ? kept[2] : -1;
+      p.mfp_lepton_coulomb() = kept[3];
+      // What the port kept at the end of the line before, if that was the step before of the same track;
+      // into another material nothing may come along.
+      if (std::strtoull(f[0].c_str(), nullptr, 10) == last.step + 1 && f[1] == last.who) {
+        for (int i = 0; i < 4; ++i) {
+          Tally& y = tally[i == 0 ? "energy kept, eIoni" : i == 1 ? "energy kept, eBrem" : i == 2 ? "energy kept, annihil" : "energy kept, CoulombScat"];
+          const double d = relative(std::max(last.kept[i], 0.0), kept[i]);
+          ++y.n;
+          carried += kept[i] > 0;
+          if (d <= 1e-7) { y.worst = std::max(y.worst, d); continue; }
+          ++y.bad;
+          ++kept_wrong;
+        }
+      }
+      last.step = 0;
+    }
     Tape t;
     t.step = std::strtoull(f[0].c_str(), nullptr, 10);
     int k = 0;
@@ -260,6 +282,7 @@ int replay(const std::string& path, bool metals) {
     real_t deposit = 0;
     TrackState<real_t> far = p;
     step_lepton(scene, p, positron, t, em_, deposit, r);
+    last = {t.step, f[1], {p.mfp_lepton_ioni(), p.mfp_brem(), p.mfp_annihil(), p.mfp_lepton_coulomb()}};
     double handed_far = -1;
     if (t.handed >= 0) {  // the same step with every interaction far away
       Tape u;
@@ -310,7 +333,11 @@ int replay(const std::string& path, bool metals) {
     check("true length", relative(r.true_length, v(29)), 1e-7);
     check("energy lost", std::fabs(deposit - dep) / std::max(dep, 1e-3), 1e-6);
     check("energy after", relative(p.ekin, e_post), 1e-7);
-    check("position (mm)", distance(p.pos, Vec3<real_t>{v(32), v(33), v(34)}), 3e-7);
+    // Urban's path along z is lambda*(1 - exp(-tau)); in a gas tau is 1e-6 to 1e-5, and one last bit of the exponential moves
+    // the displacement, 0.73*sqrt(t^2 - z^2), by more than the push at a face does.
+    const double t_z = v(25) - v(26);
+    const double bit = t_z > 0 ? 0.73 * v(25) * (v(25) * v(25) / (2 * t_z)) * 1.2e-16 / std::sqrt(t_z * (v(25) + v(26))) : 0;
+    check("position (mm)", distance(p.pos, Vec3<real_t>{v(32), v(33), v(34)}), 3e-7 + std::min(bit, 1e-6));
     if (e_post > 0) { check("direction", distance(p.dir, Vec3<real_t>{v(35), v(36), v(37)}), 1e-7); }
     check("secondaries", em_.child_count == static_cast<unsigned int>(n_sec) ? 0 : 1, 0);
     for (int i = 0; i < std::min(n_sec, 2); ++i) {
@@ -337,7 +364,8 @@ int replay(const std::string& path, bool metals) {
     std::printf("%s %-28s %6d compared, %5d differ, the others within %.1e\n", kv.second.bad == 0 ? "pass" : "FAIL", kv.first.c_str(),
                 kv.second.n, kv.second.bad, kv.second.worst);
   }
-  const bool ok = steps > 10000 && wrong == 0 && beyond < 20;
+  if (carried > 0) { std::printf("%d energies of a majorant carried into a step\n", carried); }
+  const bool ok = steps > 10000 && wrong == 0 && kept_wrong == 0 && beyond < 20;
   if (beyond > 0) { std::printf("left out: %d steps with a displacement that the reach of Geant4's safety decides\n", beyond); }
   std::printf("%s: %d steps, %d not Geant4's\n", ok ? "PASS" : "FAIL", steps, wrong);
   return ok ? 0 : 1;
@@ -350,6 +378,8 @@ int main(int argc, char** argv) {
   for (const bool metals : {false, true}) {
     std::printf("%s\n", metals ? "lead, aluminium, polyethylene" : "water, bone");
     bad += replay(metals ? "ref/oracle/lepton_steps_metals.csv" : "ref/oracle/lepton_steps.csv", metals);
+    std::printf("with the energies and lengths that Geant4 keeps\n");
+    bad += replay(metals ? "ref/oracle/lepton_steps_metals_kept.csv" : "ref/oracle/lepton_steps_kept.csv", metals);
   }
   std::printf("%s\n", bad == 0 ? "PASS" : "FAIL");
   return bad == 0 ? 0 : 1;

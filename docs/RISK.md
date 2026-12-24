@@ -24182,16 +24182,16 @@ fourth step, a number of interaction lengths that ends it within 20 mm: 435 of t
 none different, among 18,310 more steps that are Geant4's too (49,236 now). With its cross section 2% low in the rejection one
 of them fails.
 
-Not covered: the lepto-nuclear processes, switched off here. The interaction lengths are drawn anew every step; V1065 is about that.
+Not covered: the lepto-nuclear processes, switched off here. The interaction lengths are drawn anew every step; the energies of the majorants are kept (V1065).
 
 **Broken:** the early return left out (5,400 steps differ), the ionisation's limit kept from scattering (178 draws), the
 displacement switched off again (18), the photons outside the world (76); for photons the selecting number times 0.998.
 
-### V1065: Geant4 keeps the energy of its majorant from step to step; for e- and e+ the port takes a new one, 0.4% of the annihilations in flight in water (P52, open)
+### V1065: Geant4 keeps the energy of its majorant from step to step; for e- and e+ the port took a new one, 0.4% of the annihilations in flight in water (P52, fixed)
 
 In the integral approach a process proposes with its cross section at `mfpKinEnergy` and thins at the end of the step. Drawing
 the length anew is exact (no memory), a new majorant is not where the true cross section exceeds it: the rate is then
-the majorant's. Hadrons, muons and ions carry the energy since V1041, e- and e+ do not.
+the majorant's. Hadrons, muons and ions carry the energy since V1041, e- and e+ did not.
 
 `lepton_steps.exe out.csv keep` leaves Geant4's cache alone. Over its steps, interactions lost against the cross section at
 the energy along the step (an estimate from the table values, not a count):
@@ -24206,9 +24206,38 @@ the energy along the step (an estimate from the table values, not a count):
 | eIoni of e- and e+, water and bone | 0 | 0 |
 
 The annihilation loses them where a step takes more than 20% of the energy, so near the end of the range, where flight or rest
-makes little difference to the photons. **No dose effect was measured; from these shares it is far below 1e-4.** Transcribing it takes three
-numbers on an e+ and two on an e-; `ngp_left` and `ngp_prev_step` are free for them, a third is not, and the pool does not
-move those two for a lepton today.
+makes little difference to the photons. **No dose effect was measured; from these shares it is far below 1e-4.**
+
+**Now kept.** `mfpKinEnergy` of eIoni, eBrem, annihil and CoulombScat travels with the electron or positron. As in Geant4 it is forgotten
+by the process that ended the step, whether its candidate is accepted or not, and by all four in another material (`DefineMaterial`).
+It lies in words a lepton did not use, `ngp_prev_step`, `rad_word0`, `ngp_left` and `rad_word1`, read through `mfp_lepton_ioni()`,
+`mfp_brem()`, `mfp_annihil()` and `mfp_lepton_coulomb()`. No slot grows; the pool moves up to 32 bytes more for each e- and e+ step
+(16 read, 16 written). **What that costs on the card has not been measured.**
+
+`lepton_steps.exe <out> keep` and `keep_metals` record the four energies Geant4 holds when a step begins; `test_lepton_steps`
+starts from them and compares what the port holds after the step with what Geant4 brings into the next one.
+
+| | water, bone, air | lead, aluminium, polyethylene, air |
+|---|--:|--:|
+| whole steps with Geant4's energies and lengths | 47,234, none different | 109,178, none different |
+| energies kept for the next step, each process | 26,469, none different | 51,692, none different |
+
+One step of these needs an allowance of its own for the position. Urban takes the path along z as lambda*(1 - exp(-tau)); with tau = 4e-6
+in air one last bit of the exponential is 4.3e-7 mm of displacement, and the test now computes that for every step.
+
+Each rule removed alone, energies then wrong (first file, second file):
+
+| removed | eIoni | eBrem | annihil | CoulombScat | whole steps |
+|---|--:|--:|--:|--:|--:|
+| eBrem's own reset | 0 | 3,011, 20,815 | 0 | 0 | 0 |
+| annihil's own reset | 0 | 0 | 3, 8 | 0 | 0 |
+| eIoni's and CoulombScat's own reset | 9,563, 10,042 | 0 | 0 | 655, 47 | 0 |
+| forgetting in another material | 1,184, 1,061 | 1,184, 1,061 | 378, 467 | 507, 195 | 0 |
+| eIoni's energy taken anew every step (the port before) | 4,337, 13,353 | 0, 29 | 0 | 0 | 1,228, 1,480 |
+
+The first form of the test did not see the fourth: it compared only steps that stayed in one material. The counts of the rows of eBrem, annihil and the last are
+from that form (25,285 and 50,631 comparisons). The steps are compared with V1125's two lines of P64 in the tree, which this branch
+does not have. The lepto-nuclear processes are switched off in the recorder.
 
 ### V1066: narrow beams of protons, antiprotons, pions, kaons and muons were too narrow in every version before this one: WentzelVI's displacement was thrown away; 29,246 whole steps of muons, hadrons and ions now Geant4's (P52)
 
