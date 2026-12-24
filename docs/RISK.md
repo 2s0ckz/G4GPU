@@ -24163,6 +24163,8 @@ proton's magnetic moment in the form factor (5 to 9 of 1,000).
 
 ### V1064: 30,926 whole steps of e- and e+ and 98,170 of photons, each Geant4's; an electron that could not reach a face was limited by Urban's model all the same (P52)
 
+*(Corrected by V1070: handing Urban's limit every distance made the single step Geant4's and the rate over many steps wrong.)*
+
 `ref/settings/lepton_steps.cc` and `gamma_steps.cc` let the running QBBC (11.1.1, G4SteppingManager) track showers and
 write every step: the state before it, the random numbers it drew, and how it ended. `test_lepton_steps` and
 `test_gamma_steps` put `step_lepton` and `step_gamma` in that state with those numbers. Primaries of 50 keV to 1 GeV (e-, e+)
@@ -24237,6 +24239,8 @@ move those two for a lepton today.
 
 ### V1066: narrow beams of protons, antiprotons, pions, kaons and muons were too narrow in every version before this one: WentzelVI's displacement was thrown away; 29,246 whole steps of muons, hadrons and ions now Geant4's (P52)
 
+*(Corrected by V1070 for the ions with Urban's model, as V1064.)*
+
 `ref/settings/hadron_steps.cc` does for thirteen species and their recoil nuclei what V1064's recorder does for e- and e+:
 G4SteppingManager of the running QBBC (11.1.1, loss tables as released) takes the steps, and `test_hadron_steps` puts
 `step_hadron` in the same state with the same numbers. p, pbar, pi, K, mu, d, t, He3, alpha, C12, Fe56 and what they break
@@ -24305,6 +24309,7 @@ action is one line per kernel in `transport_run_impl.cuh` and is not in these te
 with the ionisation, and says "stopped" in the track's status; a particle with an at-rest process then takes one more step,
 `fAtRestDoItProc`. The port makes one step of the two and reports `fStopAndKill` (docs/G4STEP.md). An action that counts
 `fAlongStepDoItProc` misses those.
+
 ### V1068: the ionisation's majorant of a slow ion took the charge at up to 1.25 times the energy (P52)
 
 Above the peak of its table Geant4 reads the ionisation's majorant at max(peak, 0.8 E), keeps that energy (`mfpKinEnergy`) and
@@ -24345,3 +24350,31 @@ million, two seeds), Geant4 11.1.1 2.29211e-12 +- 0.072% (2.0 million): +0.01 +-
 - Port: 16 million with seeds 90 and 91, the frozen binary.
 - The row is closed if the two differ by less than 2.5 sigma with a combined error of 0.1% or less. If not, the search starts with
   the numbers of photo- and electronuclear interactions per event.
+
+### V1070: Urban's random limit must not know the distance to the next interaction; both step tests now ask for it (P52)
+
+P64 found the fault, this entry says why V1064 and V1066 did not show it. `G4UrbanMscModel` draws its random limit u only if the
+limit it varies, tlimit, is shorter than the distance d to the next interaction. Geant4 carries d - u to the next step. The port
+draws d anew in every step, so once u was drawn (u < tlimit < d) it forgets that the next tlimit - u were free: an interaction
+inside tlimit always happened, one behind it got a second chance. 1.7% more photons in lead (P64). V1064 and V1066 had made the
+call Geant4's, `currentMinimalStep` with all distances in it, and each single step was; the count over many steps was not.
+
+The engine hands over `max_step` (P64's two lines, step_lepton and step_hadron's Urban branch). Then u is drawn without a look
+at d, and the interactions are a Poisson process again. What is left is no bias of the count: where u < d < tlimit Geant4 goes to d
+in one step and the port in two. That was so in 272 of
+100,000 recorded steps in matter above 10 keV, and the first part was 99% of the step. Only a distance carried in the track would remove
+that.
+
+**The two tests** put d in where the engine has no argument for it: the test's own form of the limit takes the shorter of the
+engine's length and Geant4's d, which the recording has (`left` times `mfp`). New, and the point that was missing: every step is
+repeated with all interactions 500 lengths away, and the length handed to Urban must be the same number. **Broken:** with the lines
+as V1064 and V1066 left them 10,859 of 44,124 steps of e- and e+ and 11,751 of 16,957 of d, t, He3, alpha and ions fail; with
+the two lines none.
+
+**Read again with this question: does anything else depend on a distance that is drawn anew?** A step that ends at s < d tells the
+next one only that d > s, and that costs nothing, unless a decision before the end of the step compared d with something longer
+than s. The distances are compared in `step_lepton`, `step_hadron`, `step_neutral` and the hyperons' step with the face, the
+loss's limit, the range and each other: all fixed before the draw, and the shortest ends the step. WentzelVI gets d as well and
+has no random limit, so its step is the shorter of the two (`ComputeTruePathLengthLimit`); its choice of single scattering goes
+by the step as it became. The energies the integral approach keeps (V1066, V1068) follow the energy and the interactions that
+happened, not a distance. V1065 is of that kind too. So the two calls of Urban's limit are the only place.
