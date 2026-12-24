@@ -25203,3 +25203,12 @@ digit does that to 898.
 The headers also carry what 11.5.0 changed, under `G4GPU_G4_PHYSICS`; the 1110 engine does not see it. The comparison is on the hybrid's branch (V972 there).
 
 **Broken:** with the old signs 2,790 of the 2,908 electrons' calls differ. **Not here:** a virtual photon above 10 GeV, refused by name (V169); the photon's string model above 3 GeV.
+
+### V976: the light-ion reaction writes into the slot's own final state; a slot is 41,024 bytes smaller (P62; V962's "cheaper, not done")
+
+`blir_apply_yourself` and `ion_pack` take a final state of any width from 512 up. `run_arm_light_ion` and the drain's `pack` pass `InteractionSlot::fs`, 856 places, where they
+filled `blir_fs` and copied it. A slot is 1,661,256 bytes (1,702,280), with FTFP's workspace 2,339,192, about 28 MB of the card for 688 slots, and a copy of up to 512 products less.
+The tail pool's entry keeps its 512. A refused reaction leaves `fs` half written; the caller returns before it reads it, as it does for FTFP and Bertini, which always wrote there.
+
+**Same reactions:** 4,920 of deuterons, alphas and C12 on O to Pb, 15 MeV to 1 GeV a nucleon, by `tests/tool_reaction_tape.cu` before and after: the same files, byte for byte
+(counts, energies, fragments). `test_used_slot` passes. **Broken:** a final state of 128 does not compile.

@@ -389,10 +389,10 @@ __device__ __noinline__ int grow_tail(Big& b, const Args& a, int k, Out& o) {
     return (b.c.stage == bf::kStThread) ? 2 : 1;
   }
   bic::BlirStorage bs = had::blir_storage_of<real_t>(s, *a.pool);
-  if (bf::ion_pack(b, bs, a.lt, a.pool->fermi, pws, s.blir_fs) != bf::kIonFinalState) {
+  if (bf::ion_pack(b, bs, a.lt, a.pool->fermi, pws, s.fs) != bf::kIonFinalState) {
     return 2;
   }
-  record(s.blir_fs, o);
+  record(s.fs, o);
   return 0;
 }
 __global__ void k_grow(Args a) {
@@ -474,11 +474,11 @@ __global__ void k_tail(Args a, int n_slots) {
 #ifdef G4GPU_TEST_BLIR_FLAT
   {
     bic::BlirStorage bs = had::blir_storage_of<real_t>(s, *a.pool);
-    if (bf::ion_pack(a.rec[lane], bs, a.lt, a.pool->fermi, pws, s.blir_fs) !=
+    if (bf::ion_pack(a.rec[lane], bs, a.lt, a.pool->fermi, pws, s.fs) !=
         bf::kIonFinalState) {
       return;
     }
-    record(s.blir_fs, a.out[a.job_of[lane]]);
+    record(s.fs, a.out[a.job_of[lane]]);
   }
 #else
   if (!bf::flat_pack_nucleon(c, store.cascade, s.bic_fs)) { return; }

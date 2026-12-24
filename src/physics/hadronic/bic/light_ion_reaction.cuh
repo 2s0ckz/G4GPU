@@ -976,11 +976,12 @@ __host__ __device__ __noinline__ int bic_deexcite_fragment(
 ///
 /// The target's REST MASS is added to the energy and not as a four-vector, which is the same
 /// thing for a target at rest and is what makes the corrector's target four-momentum exact.
-template <typename Rng>
+template <typename Rng, int kOut>
 __host__ __device__ inline preco::PrecoStatus blir_cascade_arm(
     const physics::hadronic::HadProjectile<double>& projectile, const BlirFrame& f,
     const data::LevelTable& lt, const deex::FermiPool& pool, const preco::PrecoWorkspace& ws,
-    BlirStorage& store, Rng& rng, BlirFinalState& result, BlirRefusal& ref, BlirReport& rep) {
+    BlirStorage& store, Rng& rng, physics::hadronic::HadFinalState<double, kOut>& result,
+    BlirRefusal& ref, BlirReport& rep) {
   preco::PrecoStatus status;
   rep.cascade_arm = true;
 
@@ -1118,12 +1119,15 @@ __host__ __device__ inline preco::PrecoStatus blir_cascade_arm(
 }
 
 
-template <typename Rng>
+/// `result` may be wider than `BlirFinalState`: the engine passes the slot's own final state (docs/RISK.md V976).
+template <typename Rng, int kOut>
 __host__ __device__ inline preco::PrecoStatus blir_apply_yourself(
     const physics::hadronic::HadProjectile<double>& projectile,
     const physics::hadronic::HadNucleus& target, const data::LevelTable& lt,
     const deex::FermiPool& pool, const preco::PrecoWorkspace& ws, BlirStorage& store,
-    Rng& rng, BlirFinalState& result, BlirRefusal& ref, BlirReport& rep) {
+    Rng& rng, physics::hadronic::HadFinalState<double, kOut>& result, BlirRefusal& ref,
+    BlirReport& rep) {
+  static_assert(kOut >= kBlirMaxSecondaries, "the reaction may return that many");
   preco::PrecoStatus status;
   result.clear();
 

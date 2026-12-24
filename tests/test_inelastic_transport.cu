@@ -185,7 +185,7 @@ static void section_sizes() {
   // ba61 found in eight seconds. 1,617,672 since docs/RISK.md V257: +51,200 for the Binary
   // cascade's 256-entry working lists (`bic::BicScratch`), which were stack locals of
   // run_interaction<kBinary> and <kLightIon> and set the device stack reservation (V256).
-  static_assert(sizeof(had::InteractionSlot<double>) == 1702280,
+  static_assert(sizeof(had::InteractionSlot<double>) == 1661256,
                 "had::InteractionSlot changed size. interaction_apply.cuh's header table, "
                 "docs/RISK.md V189 and V237 and this assertion all carry the number - update them together.");
   static_assert(sizeof(had::PendingInteraction<double>) == G4GPU_PENDING_BYTES,
