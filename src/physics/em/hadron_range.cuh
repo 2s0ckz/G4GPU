@@ -68,7 +68,8 @@ template <typename real_t> __host__ __device__ constexpr real_t kHadronFacRange(
 }
 
 /// G4EmParameters::MuHadLateralDisplacement, which is *false* where the electron's
-/// LateralDisplacement is true. A proton's MSC deflects it but does not shift it sideways.
+/// LateralDisplacement is true. No displacement from Urban, and none of WentzelVI's random part;
+/// the rest of WentzelVI's stays, so a proton's MSC does shift it sideways (docs/RISK.md V1066).
 template <typename real_t> __host__ __device__ constexpr bool kHadronLateralDisplacement() {
   return false;
 }

@@ -1,6 +1,7 @@
 // The sideways spread of a pencil beam of one charged particle in a block of water, by the running QBBC with its nuclear
 // processes and Decay off (P52, docs/RISK.md V1066): how far from the axis half of the tracks
 // pass given depths, and the rms of x and y there; a track is straight between the ends of a step.
+// Also the energy per 10 mm of depth, all of it and within 1 mm of the axis, delta rays left where they are made.
 //
 //   pencil <particle> <MeV> <events> <seed> <depth mm>...
 #include <algorithm>
@@ -50,6 +51,8 @@ namespace {
 std::vector<double> g_depth, g_s2, g_s4;
 std::vector<long> g_n;
 std::vector<std::vector<float>> g_r;
+constexpr int kSlices = 60;  // of 10 mm
+double g_all[kSlices], g_all2[kSlices], g_axis[kSlices], g_axis2[kSlices], g_all1[kSlices], g_axis1[kSlices];
 double g_z = 0, g_z2 = 0;
 long g_steps = 0;
 std::string g_name;
@@ -85,7 +88,23 @@ class Stepping : public G4UserSteppingAction {
         if (r2 < 1e4) { g_r[k].push_back(static_cast<float>(std::sqrt(r2))); ++g_n[k]; g_s2[k] += r2 / 2; g_s4[k] += r2 * r2 / 4; }
       }
     }
-    if (t->GetTrackStatus() != fAlive) { g_z += b.z(); g_z2 += b.z() * b.z(); t->SetTrackStatus(fStopAndKill); }
+    double dep = s->GetTotalEnergyDeposit();  // what a delta ray takes stays where it is made
+    for (const G4Track* x : *s->GetSecondaryInCurrentStep()) { dep += x->GetKineticEnergy(); }
+    const G4ThreeVector at = a + G4UniformRand() * (b - a);
+    const int slice = static_cast<int>(at.z() / 10);
+    if (slice >= 0 && slice < kSlices) {
+      g_all1[slice] += dep;
+      if (at.x() * at.x() + at.y() * at.y() < 1) { g_axis1[slice] += dep; }
+    }
+    if (t->GetTrackStatus() != fAlive) { g_z += b.z(); g_z2 += b.z() * b.z(); t->SetTrackStatus(fStopAndKill);
+      for (int k = 0; k < kSlices; ++k) {
+        g_all[k] += g_all1[k];
+        g_all2[k] += g_all1[k] * g_all1[k];
+        g_axis[k] += g_axis1[k];
+        g_axis2[k] += g_axis1[k] * g_axis1[k];
+        g_all1[k] = g_axis1[k] = 0;
+      }
+    }
   }
 };
 }  // namespace
@@ -116,10 +135,14 @@ int main(int argc, char** argv) {
   std::printf("%s %g MeV n %d steps/track %.2f\n", g_name.c_str(), g_energy, n, static_cast<double>(g_steps) / n);
   for (std::size_t k = 0; k < g_depth.size(); ++k) {
     const double m = g_s2[k] / g_n[k];
-    auto mid = g_r[k].begin() + static_cast<std::ptrdiff_t>(g_r[k].size() / 2);
-    std::nth_element(g_r[k].begin(), mid, g_r[k].end());
-    std::printf(" depth %.4f mm: half within %.5f mm (+- %.2f%%), rms %.5f mm +- %.2f%%\n", g_depth[k], *mid, 72. / std::sqrt(g_n[k]), std::sqrt(m), 50 * std::sqrt((g_s4[k] / g_n[k] - m * m) / g_n[k]) / m);
+    std::sort(g_r[k].begin(), g_r[k].end());
+    const auto within = [&](double f) { return g_r[k][static_cast<std::size_t>(f * (g_r[k].size() - 1))]; };
+    std::printf(" depth %.4f mm: half within %.5f mm (+- %.2f%%), 90%% %.5f, 99%% %.5f, rms %.5f mm +- %.2f%%\n", g_depth[k], within(.5), 72. / std::sqrt(g_n[k]), within(.9), within(.99), std::sqrt(m), 50 * std::sqrt((g_s4[k] / g_n[k] - m * m) / g_n[k]) / m);
   }
   std::printf(" stops at %.5f +- %.5f, width %.4f\n", g_z / n, std::sqrt((g_z2 / n - g_z * g_z / n / n) / n), std::sqrt(g_z2 / n - g_z * g_z / n / n));
+  const auto rel = [&](double x, double x2) { return x > 0 ? 100 * std::sqrt((x2 / n - x * x / n / n) / n) / (x / n) : 0.; };
+  for (int k = 0; k < kSlices && g_all[k] > 0; ++k) {
+    std::printf(" slice %d all %.5f +- %.3f%% axis %.5f +- %.3f%%\n", k, g_all[k] / n, rel(g_all[k], g_all2[k]), g_axis[k] / n, rel(g_axis[k], g_axis2[k]));
+  }
   return 0;
 }

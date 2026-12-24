@@ -24238,3 +24238,21 @@ eight shapes from 0.012 to 3.9 agree (chi-square 32 to 52 for 39).
 (568), the isotope's number always drawn (2). **The fourth change broken again does not fail**: no step of this table has
 Urban's limit between the two; it stands on the source alone.
 
+### V1067: a charged track that left the world told a stepping action it had stopped, not fWorldBoundary (P49, P52)
+
+P49 found it. The last lines of `step_lepton` and `step_hadron` set `fStopAndKill` for every track that ends, and one that
+crossed the world's face alive ends there too. The kernel turns only `fGeomBoundary` into `fWorldBoundary`, so an action that
+counts leakage at the world's face saw photons and neutral hadrons and no electron, positron, muon, charged hadron or ion.
+The process was right (Transportation), and so were energy, position and dose.
+
+`test_lepton_steps`, `test_gamma_steps` and `test_hadron_steps` compared the process and not the status. Now both, against
+`G4StepPoint::GetStepStatus` of the running stepping manager: world's face 301, 15,241 and 287 steps, all others 30,261,
+82,921 and 28,959; none differs. **Broken:** with the two lines back, all 301 and all 287 fail; photons were right before.
+Not compared: the eight photonuclear interactions, refused in a test without a queue. Which status the kernel hands to the
+action is one line per kernel in `transport_run_impl.cuh` and is not in these tests.
+
+**Left as it is:** a track that dies in the step. Geant4 keeps what limited the step, nearly always `fAlongStepDoItProc`
+with the ionisation, and says "stopped" in the track's status; a particle with an at-rest process then takes one more step,
+`fAtRestDoItProc`. The port makes one step of the two and reports `fStopAndKill` (docs/G4STEP.md). An action that counts
+`fAlongStepDoItProc` misses those.
+

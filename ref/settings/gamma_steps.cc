@@ -161,7 +161,7 @@ class Stepping : public G4UserSteppingAction {
       const G4ThreeVector w = have ? (*sec)[k]->GetMomentumDirection() : G4ThreeVector();
       std::fprintf(g_out, ",%.17g,%.17g,%.17g,%.17g", have ? (*sec)[k]->GetKineticEnergy() : 0., w.x(), w.y(), w.z());
     }
-    std::fprintf(g_out, "\n");
+    std::fprintf(g_out, ",%d\n", static_cast<int>(b.GetStepStatus()));
     ++g_tape.step;
   }
 };
@@ -179,7 +179,7 @@ int main(int argc, char** argv) {
   g_out = argc > 1 ? std::fopen(argv[1], "w") : nullptr;
   if (g_out == nullptr) { return 1; }
   std::fprintf(g_out, "step,material,energy,on_face,x,y,z,ux,uy,uz,left,mfp,process,length,deposit,energy_post,qx,qy,qz,vx,vy,vz,"
-                      "n_post,secondaries,e1,x1,y1,z1,e2,x2,y2,z2\n");
+                      "n_post,secondaries,e1,x1,y1,z1,e2,x2,y2,z2,status\n");
   auto* pm = G4ParticleTable::GetParticleTable()->FindParticle("gamma")->GetProcessManager();
   const G4ProcessVector* pv = pm->GetProcessList();
   for (std::size_t k = 0; k < pv->size(); ++k) {
