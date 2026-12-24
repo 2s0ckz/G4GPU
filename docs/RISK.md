@@ -25083,6 +25083,12 @@ the list because it was the worst beam: 0.66 of the old loop before its cure, ab
 * A block is repeated only for a cause seen outside its numbers (a compile or another program on more than one core, taken from the line
   printed before each half) or when a loop differs from itself by more than 2% in neighbouring runs. Both blocks are reported.
 * A run that stops, or gives up tracks, is a failure of its loop. It is not repeated away.
+* THE OLD LOOP MUST NOT PAY FOR THE SEATS. The headers every kernel is compiled from hold the seats' code, so main would carry it with the
+  seats switched off. The old loop of this build against the old loop of the build main gets (ba81, or what it lands as; this tree merged
+  with the same commit): gamma 6 MeV and proton 1 GeV, the sizes above, eight processes each in the same order. It PASSES when ratio -
+  2 errors is 0.98 or more and FAILS when ratio + 2 errors is below 0.98; otherwise one more block, and the ratio over all pairs decides at
+  0.98. If it fails, the seats do not go into main, on or off, until the cause is found, whatever their own speed. The run's dose must
+  have the same digits in both programs.
 * Reported beside each beam and not judged: the largest number of particles in one event and the memory free at the end, for no beam should
   ever be refused. They come from a run of their own (`G4GPU_SEATS_SIZES=1`, `G4GPU_MEMORY_MARKS=1`), so no timed run counts them.
 * The seats become the default when all eight beams pass and the proofs below hold. One beam between 0.85 and 0.90: the old loop stays,
