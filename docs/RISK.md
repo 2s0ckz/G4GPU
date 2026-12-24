@@ -24606,6 +24606,29 @@ table from 850 MeV instead of the model's limit (1,919 comparisons of `test_elem
 The recordings have names of their own, `*_rad.csv` and `loss_tables_cut50.csv`, so that the tests of the commits before this one keep theirs.
 
 
+**From what energy on it matters, in every build without this entry.** The energy in GeV where hBrems and hPairProd pass a share of the unrestricted
+energy loss, from `G4EmCalculator` of the running QBBC (`loss_tables.exe <file> passes`; no transport). The negative particles pass within
+0.3% of the same energies.
+
+| material | pi: 0.1%, 1%, 10% | K: 0.1%, 1%, 10% | p, pbar: 0.1%, 1%, 10% | share at 10 GeV: pi, K, p |
+|---|--:|--:|--:|--:|
+| water | 6.0, 33, 250 | 27, 140, 1060 | 53, 280, 2080 | 0.21%, 0.02%, 0.01% |
+| polyethylene | 7.4, 42, 320 | 33, 180, 1350 | 65, 350, 2650 | 0.15%, 0.01%, 0.00% |
+| air | 6.1, 35, 270 | 28, 150, 1140 | 55, 300, 2240 | 0.20%, 0.02%, 0.01% |
+| compact bone | 4.9, 27, 200 | 23, 120, 840 | 45, 230, 1660 | 0.27%, 0.03%, 0.01% |
+| aluminium | 3.7, 20, 140 | 18, 87, 610 | 35, 170, 1200 | 0.40%, 0.04%, 0.01% |
+| iron | 2.3, 12, 79 | 11, 52, 340 | 22, 100, 670 | 0.81%, 0.08%, 0.02% |
+| copper | 2.1, 11, 72 | 10, 48, 310 | 21, 94, 620 | 0.91%, 0.09%, 0.03% |
+| tungsten | 1.2, 5.5, 34 | 6.1, 25, 150 | 12, 48, 290 | 2.27%, 0.24%, 0.07% |
+| lead | 1.1, 5.2, 32 | 5.9, 23, 140 | 12, 46, 270 | 2.46%, 0.26%, 0.07% |
+
+It is the share of the particle's own loss, not of a dose: photons and pairs take part of it away, and in a beam with reactions their showers add dose
+that does not have it. Ions, deuterons to alphas and hyperons have neither process in QBBC, and muons have had theirs since P46.
+
+The sweep goes to 10 GeV. 14 of its rows are above 0.1%: pi+ and pi- of 10 GeV in all six materials (0.15 to 0.41%, in lead 2.5%) and
+K+ and K- of 10 GeV in lead (0.26%). Port against Geant4 there: -0.52 to +0.02% with errors of 0.3% in the four condensed light materials, 1.0% in
+air, and in lead -0.09 +- 0.95, -0.20 +- 0.96, +0.27 +- 0.89 and +0.70 +- 0.92%. None could show it, and none contradicts it.
+
 **The first rows on the card, planned on Dec 24 before any of them (06:31).** pi+ and protons of 100 GeV and 1 TeV along the axis into 60 mm of lead
 (ten radiation lengths) in slices of 2 mm, 300 mm wide, cut 0.7 mm; `ref/proton/proton_depth.cc`, one source built for both sides. Elastic
 and inelastic reactions, photo- and electronuclear are off on both sides (`hadronic`), since their showers would hide the radiation.

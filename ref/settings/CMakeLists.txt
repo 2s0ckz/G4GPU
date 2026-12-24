@@ -16,6 +16,7 @@ target_link_libraries(msc_steps ${Geant4_LIBRARIES})
 add_executable(loss_tables loss_tables.cc repair2531.cc)
 target_link_libraries(loss_tables ${Geant4_LIBRARIES})
 # With "share" the same program writes hadron_losses.csv: what hBrems and hPairProd are of a hadron's loss (V1058)
+# With "passes" the energies where they pass 0.1%, 1% and 10% of it (V1072)
 # With "lambda" lambda_between.csv: the cross sections of the discrete EM processes read between their nodes (V1061)
 
 # What the models sample, on a given sequence of random numbers (V1063): em_sampling_rad.csv

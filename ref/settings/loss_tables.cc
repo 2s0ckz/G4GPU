@@ -84,6 +84,31 @@ int main(int argc, char** argv) {
     std::fclose(f);
     return 0;
   }
+  if (argc > 2 && std::string(argv[2]) == "passes") {  // the energies where the radiation passes a share of the loss, by bisection
+    G4EmCalculator calc;
+    std::fprintf(f, "particle,material,passes_0.1%%,passes_1%%,passes_10%%,share_3GeV,share_10GeV,share_100GeV,share_1TeV\n");
+    for (const char* pn : {"pi+", "pi-", "kaon+", "kaon-", "proton", "anti_proton"}) {
+      for (const char* mn : {"G4_WATER", "G4_POLYETHYLENE", "G4_AIR", "G4_BONE_COMPACT_ICRU", "G4_Al", "G4_Fe", "G4_Cu", "G4_W", "G4_Pb"}) {
+        const auto* p = G4ParticleTable::GetParticleTable()->FindParticle(pn);
+        const auto* m = G4NistManager::Instance()->FindOrBuildMaterial(mn);
+        const auto share = [&](double e) {
+          const double i = calc.ComputeDEDX(e, p, "hIoni", m, e), b = calc.ComputeDEDX(e, p, "hBrems", m, e),
+                       q = calc.ComputeDEDX(e, p, "hPairProd", m, e);
+          return (b + q) / (i + b + q);
+        };
+        std::fprintf(f, "%s,%s", pn, mn);
+        for (double s : {1e-3, 1e-2, 1e-1}) {
+          double lo = 1e3, hi = 1e8;
+          while (hi / lo > 1.0005) { const double e = std::sqrt(lo * hi); (share(e) < s ? lo : hi) = e; }
+          std::fprintf(f, ",%.4g", std::sqrt(lo * hi));
+        }
+        for (double e : {3e3, 1e4, 1e5, 1e6}) { std::fprintf(f, ",%.4g", share(e)); }
+        std::fprintf(f, "\n");
+      }
+    }
+    std::fclose(f);
+    return 0;
+  }
   if (argc > 2 && std::string(argv[2]) == "lambda") {
     std::fprintf(f, "process,particle,material,energy,lambda\n");
     const auto* couples = G4ProductionCutsTable::GetProductionCutsTable();
