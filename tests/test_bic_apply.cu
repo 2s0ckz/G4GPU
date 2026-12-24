@@ -529,7 +529,8 @@ int main() {
   // OWN mean total energy on the cascade path is 0.07 to 0.16 MeV away from
   // (beam + target mass) on the four carbon cases at 800 MeV, and nowhere near it on the
   // compound path, where both sides sit at 1.6e-6. Written down here rather than chased: it is
-  // 1.3e-5 of the energy in the event, it is on Geant4's side of the comparison, and nothing in
+  // 1.3e-5 of the energy in the event, it is the noise of the ten events in 20,000 that destroy the
+  // nucleus and leave 110 to 280 MeV too much, on both sides (docs/RISK.md V1049); nothing in
   // the species yields, the kinetic energies or the multiplicities is moved by it.
   /// THE ION ARM DOES NOT CONSERVE ENERGY, AND THE AMOUNT IS NOT A FUDGE - IT IS A NUMBER.
   ///
@@ -1933,12 +1934,10 @@ int main() {
      worst_swap_void_at},
     // 5e-2 and not 2e-2, and the three hundredths are ONE EVENT IN 1.96 MILLION:
     // camp_n800_Al27 ev 1290, an 800 MeV neutron on Al27 whose cascade left an A = 22, Z = 13
-    // residual at E* = 2.0171 MeV and whose de-excitation came out 0.0471717 MeV light - with
-    // no conversion electron and `CorrectFinalPandE` never called, so neither V76 nor V182
-    // explains it. The cascade is not the source: the residual four-momentum it hands over
-    // balances. It is a de-excitation residue seen through this file, and it is written down
-    // here WITH ITS EVENT so that whoever owns that package can find it, rather than leaving
-    // a tolerance with no story behind it.
+    // residual at E* = 2.0171 MeV and whose de-excitation came out 0.0471717 MeV HEAVY. It is Geant4's
+    // own (docs/RISK.md V1049): the Al22 cools to a ground state 0.34 keV short of p + Mg21, and
+    // `G4UnstableFragmentBreakUp` forces that decay by rebuilding the recoil's momentum, 2.003 MeV/c,
+    // as 0.640. The difference times the cascade's boost is the 0.047 MeV.
     {"CascadeBalanceNoIC(MeV/event)", static_cast<long long>(cases.size()), worst_cev, 5e-2,
      worst_cev_at},
     {"BalanceWithICExcess(MeV/event)", static_cast<long long>(cases.size()), worst_ev_ic, 1e-5,
