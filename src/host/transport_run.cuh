@@ -241,6 +241,7 @@ struct RunStats {
   had::NeutronGeneralOrder neutron_order = had::NeutronGeneralOrder::kGeant4_11_1_1;
   bool neutron_order_acted = false;
   long long abandoned = 0;
+  long long reactions_redone = 0;  ///< on the seats: made again because their products had found no place
   int overflow = 0;
 };
 

@@ -67,6 +67,7 @@ const Case kCases[] = {
     {13, "the count of steps that filed a reaction", RARE "-way 0", "", true},
     {22, "a filed reaction", RARE "-way 0", "", true},
     {27, "a product on its way into the table", RARE "-way 0", "", true},
+    {31, "a reaction that found no place, taken for made", SCORES, "", true},
     // What no ledger sees: a neutrino booked by a step and again when that step is taken again.
     {0, "nothing, voxels and neutrinos", SCORES, "", true},
     {30, "a neutrino, booked twice", SCORES, "", true, "test_seat_scores: FAILED"},

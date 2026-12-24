@@ -3,8 +3,8 @@
 // neutrino booked by a step and again when that step is taken again, went unseen (docs/RISK.md V1007).
 //
 // One beam of seven species, reactions on, in a phantom of voxels with a lead block behind it. The two-copy loop first; then the seats with
-// their full table, with one seat a step for children (every step that makes two is taken again), and with a table of 300 seats, where a
-// captain has to work. Each must give the two-copy loop's voxels, doses, neutrinos and refusals.
+// their full table, with one seat a step for children (every step that makes two is taken again), with a table of 300 seats, where a
+// captain has to work, and with so many reactions started that most find no place for their products and are made again (V1015). Each must give the two-copy loop's voxels, doses, neutrinos and refusals.
 //
 //   test_seat_scores [events] [-wrong]
 //
@@ -126,11 +126,13 @@ int main(int argc, char** argv) {
 
   struct Way {
     const char *name, *sched, *grant, *seats;
+    const char* guess = "0";  ///< places a reaction is expected to need
   };
   const Way ways[] = {{"two copies", "old", "0", "0"},
                       {"seats, full table", "seats", "0", "0"},
                       {"seats, one a step for children", "seats", "1", "0"},
-                      {"seats, a table of 300", "seats", "0", "300"}};
+                      {"seats, a table of 300", "seats", "0", "300"},
+                      {"seats, reactions that find no place", "seats", "0", "0", "1"}};
   Set("G4GPU_SEATS_HADRONS", "1");
   int bad = 0;
   std::vector<double> dose, cells;
@@ -139,6 +141,7 @@ int main(int argc, char** argv) {
     Set("G4GPU_SCHED", way.sched);
     Set("G4GPU_SEATS_GRANT", way.grant);
     Set("G4GPU_SEATS", way.seats);
+    Set("G4GPU_SEATS_ROOM_GUESS", way.guess);
     Keep keep;
     std::vector<double> sum, sq;
     const auto st = engine.BeamOn(n, prim.data(), 51u, sum, sq, vis::TrajectoryBuffer{}, &keep, 0);
@@ -178,6 +181,10 @@ int main(int argc, char** argv) {
                 "number %+lld%s\n",
                 off_dose, worst_dose, off_cell, worst_cell, nu, st.carried_away_n - first.carried_away_n, same ? "" : "  FAIL");
     bad += same ? 0 : 1;
+    if (way.guess[0] != '0') {
+      std::printf("   %lld reactions were made again because their products found no place%s\n", st.reactions_redone, st.reactions_redone > 100 ? "" : "  FAIL: too few");
+      bad += st.reactions_redone > 100 ? 0 : 1;
+    }
   }
   std::printf("\ntest_seat_scores: %s\n", bad == 0 ? "all passed" : "FAILED");
   return bad == 0 ? 0 : 1;

@@ -84,9 +84,8 @@ class Table {
   virtual ll filed(Work w) const = 0;
   /// Entries the device would like in one launch of this kind.
   virtual ll react_width(Work w) const = 0;
-  /// The run's rounds: products over the places expected for them, the largest; and the reactions that found no place and were made again.
+  /// Products of a round over the places expected for them, the largest of the run.
   virtual double fullest_round() const { return 0; }
-  virtual ll sent_back() const { return 0; }
   /// Runs up to `n` waiting requests on the device and stages their products, all of a reaction's or none.
   /// Returns how many were published; the others stay filed and will do the same again. At least
   /// one is, whenever `staging_room() >= Tuning::max_device_products`.
@@ -393,8 +392,7 @@ class SeatLoop {
         }
       }
     }
-    std::printf("  the fullest round of 16 or more: %.0f%% of the places expected for its products; %lld reactions found none and were made again\n",
-                100 * t_.fullest_round(), t_.sent_back());
+    std::printf("  the fullest round of 16 or more: %.0f%% of the places expected for its products\n", 100 * t_.fullest_round());
   }
   const StopReport& stop() const { return stop_; }
   void stop_now(const StopReport& s) {

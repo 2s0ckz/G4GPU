@@ -26259,7 +26259,7 @@ their own an event, a toy card with 0.5 ms a beat: 82,257 events a second, 5,315
 The same branch takes three waits for the card out of a beat that hands tracks over (a second scan of the table, and all live counts read and written back), and has a clock on the loop's thread
 (`G4GPU_LOOP_PROFILE=1`, host/beat_clock.hh).
 
-### V1015: a reaction asks for places when its products are counted, and one that finds none is made again (P49 with P61, 2026-12-24, HALF: the kernels do not ask yet)
+### V1015: a reaction asks for places when its products are counted, and one that finds none is made again (P49 with P61, 2026-12-24, not run yet)
 
 A round on the card holds 1,024 places in the staging buffer for each reaction, because no smaller limit is proven; so on the Titan V no round has more than 251 reactions, while the flat path has 16,384 lanes
 (V1191, P61). Holding only what is likely would stop a run by chance. Now `had::RoomClaim` lets the reaction ask itself, once it is made and before it writes anything: past the
@@ -26269,7 +26269,8 @@ depend on it. The first that asks always has room, so every round makes one at l
 What the table (`SeatTable::react`) checks after each round: made + sent back = given, none twice; else "the ledger does not close". `G4GPU_SEATS_LOSE=31` counts one that was sent back as made.
 `G4GPU_SEATS_ROOM_GUESS=1` starts so many that most find no place: the test. The end of a run with `G4GPU_LOOP_PROFILE=1` says how full the fullest round was and how many came again.
 
-OPEN: the kernels' side is P61's; until a kind asks (`kAsksForRoom`), it keeps its 1,024 places. The two cases for test_seat_ledger and test_seat_scores come with it. Nothing has run on a card.
+All kinds ask now (P61): the slots, the lanes of the flat paths, and the photo- and leptonuclear drain. The proof is the fifth way of `test_seat_scores`: a buffer of 2,048 places and rounds so large that most reactions
+find none, against the two-copy loop, with at least 100 of them made twice. NOTHING OF THIS HAS RUN ON A CARD.
 
 ### V1183: the rounds of a slow kaon are played by all threads, the lowest that succeeds counts; and a K+ or K0 that no cascade can change ends at once (P61)
 

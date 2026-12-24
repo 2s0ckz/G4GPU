@@ -703,7 +703,6 @@ class SeatTable final : public seats::Table {
     return static_cast<ll>(target + std::ceil(mass / 930.0) + static_cast<double>(p.track.ekin) / 100.0) + 16;
   }
   double fullest_round() const override { return fullest_; }
-  ll sent_back() const override { return sent_back_; }
 
   ll react(seats::Work w, ll n, bool low_first, double* seconds) override {
     std::vector<Pending>& q = filed_[static_cast<int>(w)];
@@ -737,6 +736,7 @@ class SeatTable final : public seats::Table {
     if (asks(w) && !take_back(static_cast<int>(n))) { return 0; }
     const ll asked = n;
     n -= static_cast<ll>(back_.size());
+    books.queue[static_cast<int>(w)].redone += back_.size();
     int counts[2] = {};  // staged, staging_overflow
     G4GPU_CUDA_CHECK(cudaMemcpy(counts, &d_block_->staged, sizeof counts, cudaMemcpyDeviceToHost));
     settle_sums();
@@ -1213,7 +1213,7 @@ class SeatTable final : public seats::Table {
     slab.capacity = e_.arena_bytes;
     // What is not a seat, in proportion to the arena: a card of 4 GB has a staging buffer of 262,144.
     const ll slots = static_cast<ll>(e_.arena_bytes / bytes_for(1024) * 1024);
-    const ll staging = std::clamp<ll>(slots / 48, 8 * tune_.max_device_products, 262144);
+    const ll staging = guess_ > 0 ? 2 * tune_.max_device_products : std::clamp<ll>(slots / 48, 8 * tune_.max_device_products, 262144);
     alloc(&staging_, staging, &slab);
     alloc(&captain_staging_, 2 * tune_.max_device_products, &slab);
     // QUEUES OF OUR OWN, with a place for every step of a full launch that may file: a full queue turns a
@@ -1555,7 +1555,6 @@ class SeatTable final : public seats::Table {
       broken_ = "no reaction of a round found a place, and there was room for the largest";
       return false;
     }
-    sent_back_ += static_cast<ll>(back_.size());
     return true;
   }
   bool run_reactions(seats::Work w, const Pending* items, int n, const had::HadronicWiring<real_t>& wiring,
@@ -2163,8 +2162,7 @@ class SeatTable final : public seats::Table {
   std::vector<int> back_;
   had::HadronicWiring<real_t> round_wiring_{};
   double fullest_ = 0;
-  ll sent_back_ = 0;
-  int guess_ = seat_env("G4GPU_SEATS_ROOM_GUESS", 0);  ///< for the test: places expected of every reaction, so few that many find none
+  int guess_ = seat_env("G4GPU_SEATS_ROOM_GUESS", 0);  ///< for the test: places expected of every reaction, and a small buffer: many find none
   SeatBlock* d_block_ = nullptr;
   CaptainBlock* d_captain_ = nullptr;
   SeatLayout* d_layout_ = nullptr;
