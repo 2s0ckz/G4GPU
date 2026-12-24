@@ -1,21 +1,120 @@
-// P52 (docs/RISK.md V1050): the element of a compound an interaction happens on, against Geant4's choice.
+// P52 (docs/RISK.md V1050, V1051): the element of a compound an electromagnetic interaction happens on,
+// against Geant4's choice.
 //
 // ref/dump/dump_element_selector.cc gives, at 41 energies per model, the uniform at which SelectTargetAtom of
 // QBBC's own model passes from one element to the next. The port's selector is asked the same question, by the
-// same bisection on the function the stepper calls. Here for eBrem's two models, e- and e+.
+// same bisection on the function the stepper calls. pi, K and p hBrems and hPairProd are in the file and not
+// here: the port does not transport them (docs/PORTED.md 1.4).
+//
+// Then that the interactions READ the tables: with one that names a single element for every uniform, what
+// `gamma_element`, `coulomb_apply` and `mu_radiative_sample` make must be that element's to the bit.
 #include <cmath>
 #include <cstdio>
-#include <cstring>
 #include <map>
+#include <memory>
 #include <string>
+#include <vector>
 
+#include "core/rng.cuh"
 #include "data/brems_data.cuh"
 #include "data/materials.cuh"
+#include "data/rayleigh_data.cuh"
 #include "host/pe_upload.cuh"
+#include "physics/em/hadron_lambda.cuh"
 #include "physics/em/lepton_lambda.cuh"
+#include "physics/scene.cuh"
+#include "physics/stepper.cuh"
 
 using namespace g4gpu;
 using real_t = double;
+
+struct Out {  // an emitter that keeps the sum of what it is given
+  Vec3<real_t> pos{};
+  int volume = 0, event = 0, last_secondary = -1;
+  unsigned int child_count = 0u;
+  double sum = 0;
+  __host__ __device__ int push(ParticleType, const Vec3<real_t>& d, real_t e, int, unsigned short = 0) {
+    ++child_count;
+    sum += double(e) * (1.0 + double(d.x));
+    return 0;
+  }
+  __host__ __device__ int push_nucleus(int z, int a, const Vec3<real_t>& d, real_t e, int ev) {
+    return push(particle_type_of_nucleus(z, a), d, e, ev, ion_za_of(z, a));
+  }
+};
+
+/// Every uniform gives element @p i.
+static void force(em::EmElementSelector<real_t>& s, int i) {
+  for (int k = 0; k < s.n_elm_minus_one; ++k) {
+    for (real_t& y : s.share[k]) { y = (k >= i) ? real_t(1) : real_t(-1); }
+  }
+}
+
+/// The number of comparisons that fail.
+static int wiring(const data::Material<real_t>* mats, const data::RayleighTable<real_t>& ray, real_t range_cut,
+                  em::LeptonLambdaTables<real_t>& t, em::HadronLambdaTables<real_t>& h) {
+  const int im = data::kBoneCompact;
+  const data::Material<real_t>& m = mats[im];
+  const Vec3<real_t> dir{0, 0, 1};
+  auto pair_table = std::make_unique<em::MuPairSamplingTable<real_t>>();
+  const real_t mu = particle_def<real_t>(ParticleType::kMuonMinus).mass;
+  em::build_mu_pair_sampling_table<real_t>(*pair_table, mu);
+  Scene<real_t> scene{};
+  scene.materials = mats;
+  scene.rayleigh = &ray;
+  scene.range_cut = range_cut;
+  scene.lepton_lambda = &t;
+  scene.hadron_lambda = &h;
+  int bad[4] = {};
+  const ParticleType ct[4] = {ParticleType::kElectron, ParticleType::kPositron, ParticleType::kMuonMinus,
+                              ParticleType::kProton};
+  for (int i = 0; i < m.n_elements; ++i) {
+    const int z = static_cast<int>(m.z[i] + 0.5);
+    force(t.conv_elm[im], i);
+    force(t.rayl_elm[im], (i + 1) % m.n_elements);
+    for (auto& s : t.coul_elm) { force(s[im], i); }
+    for (auto& s : h.coul_elm) { force(s[im], i); }
+    force(h.mu_brem_elm[im], i);
+    force(h.mu_pair_elm[im], i);
+    em::EmElementSelector<real_t> one = h.mu_pair_elm[im];
+    for (int k = 0; k < 200; ++k) {
+      Philox<real_t> u(0x5E1u + 7919u * static_cast<unsigned int>(k), 0u, 0xB19Du);
+      const real_t x = u.uniform();
+      bad[0] += gamma_element(scene, im, real_t(20), true, real_t(1), x) != z;
+      bad[1] += gamma_element(scene, im, real_t(0.03), false, real_t(1), x)
+                != static_cast<int>(m.z[(i + 1) % m.n_elements] + 0.5);
+      for (ParticleType type : ct) {
+        Philox<real_t> a(0x5E2u + 7919u * static_cast<unsigned int>(k), 1u, 0xB19Du), b = a;
+        TrackState<real_t> p{};
+        p.ekin = 500;
+        p.dir = dir;
+        p.volume = -1;
+        Out o;
+        StepReport<real_t> r;
+        real_t d = 0;
+        coulomb_apply(scene, p, type, im, real_t(1), a, o, d, r, real_t(1));
+        b.uniform();
+        const auto w = em::coulomb_fire(m, type, real_t(500), dir, em::coulomb_secondary_cut(range_cut), b, &one);
+        bad[2] += !(p.dir.x == w.dir.x && p.dir.y == w.dir.y && p.ekin == w.final_t);
+      }
+      for (int pair = 0; pair < 2; ++pair) {
+        Philox<real_t> a(0x5E3u + 7919u * static_cast<unsigned int>(k), 2u, 0xB19Du), b = a;
+        const real_t e = 30000;
+        const auto g = em::mu_radiative_sample<real_t>(*pair_table, m, pair == 1, e, mu, m.cut_gamma,
+                                                       m.cut_positron, dir, a,
+                                                       pair ? &h.mu_pair_elm[im] : &h.mu_brem_elm[im]);
+        b.uniform();
+        const auto w = pair ? em::sample_mu_pair<real_t>(*pair_table, z, e, mu, m.cut_positron, dir, b)
+                            : em::sample_mu_brem<real_t>(z, e, mu, m.cut_gamma, dir, b);
+        bad[3] += !(g.n == w.n && g.primary_ekin == w.primary_ekin && g.sec_ekin[0] == w.sec_ekin[0]
+                    && g.sec_dir[0].x == w.sec_dir[0].x);
+      }
+    }
+  }
+  std::printf("  told one element: %d conversions, %d Rayleigh scatters, %d Coulomb scatters, %d muon "
+              "radiations not on it\n", bad[0], bad[1], bad[2], bad[3]);
+  return bad[0] + bad[1] + bad[2] + bad[3];
+}
 
 int main(int argc, char** argv) {
   const std::string path = (argc >= 2) ? argv[1] : "ref/oracle/element_selector.csv";
@@ -31,66 +130,87 @@ int main(int argc, char** argv) {
   int nz = 0;
   const int* zs = host::b1_elements(nz);
   static data::SBTableSet<real_t> sb{};
-  if (!data::load_sb_tables<real_t>(host::default_sb_dir(), zs, nz, sb)) {
-    std::printf("FAIL: no Seltzer-Berger tables\n");
-    return 1;
-  }
-  static em::LeptonLambdaTables<real_t> t;
-  if (!em::build_lepton_lambda_tables<real_t>(mats, data::kNumMaterials, sb, t)) {
+  static data::RayleighTable<real_t> ray{};
+  std::vector<real_t> te, tv;
+  auto t = std::make_unique<em::LeptonLambdaTables<real_t>>();
+  auto h = std::make_unique<em::HadronLambdaTables<real_t>>();
+  const real_t range_cut = real_t(0.7);
+  bool built = data::load_sb_tables<real_t>(host::default_sb_dir(), zs, nz, sb)
+               && data::load_rayleigh<real_t>(host::default_rayl_dir(), zs, nz, ray, te, tv);
+  ray.table_e = te.data();
+  ray.table_v = tv.data();
+  built = built && em::build_lepton_lambda_tables<real_t>(mats, data::kNumMaterials, sb, *t)
+          && em::build_lepton_element_selectors<real_t>(mats, data::kNumMaterials, ray, range_cut, *t)
+          && em::build_hadron_lambda_tables<real_t>(mats, data::kNumMaterials, range_cut, *h);
+  if (!built) {
     std::printf("FAIL: the tables could not be built\n");
     return 1;
   }
+  const auto coul = [&](ParticleType p) { return h->coul_elm[em::hadron_coul_row(p)]; };
+  const std::map<std::string, const em::EmElementSelector<real_t>*> ask = {
+      {"e-,eBrem,0", t->brem_elm[0][0]},      {"e-,eBrem,1", t->brem_elm[0][1]},
+      {"e+,eBrem,0", t->brem_elm[1][0]},      {"e+,eBrem,1", t->brem_elm[1][1]},
+      {"gamma,conv,0", t->conv_elm},          {"gamma,Rayl,0", t->rayl_elm},
+      {"e-,CoulombScat,0", t->coul_elm[0]},   {"mu-,CoulombScat,0", coul(ParticleType::kMuonMinus)},
+      {"pi+,CoulombScat,0", coul(ParticleType::kPionPlus)},
+      {"kaon+,CoulombScat,0", coul(ParticleType::kKaonPlus)},
+      {"proton,CoulombScat,0", coul(ParticleType::kProton)},
+      {"mu-,muBrems,0", h->mu_brem_elm},      {"mu-,muPairProd,0", h->mu_pair_elm}};
+  struct Seen { int rows = 0, bad = 0; double worst = 0, e = 0; };
+  std::map<std::string, Seen> seen;
   char line[512], part[16], proc[32], mat[64];
-  int rows = 0, bad = 0, printed = 0, wrong_z = 0;
-  double worst[2] = {0, 0}, worst_z2 = 0;
-  const bool have_header = std::fgets(line, sizeof line, f) != nullptr;
-  while (have_header && std::fgets(line, sizeof line, f) != nullptr) {
+  int wrong_z = 0, printed = 0;
+  while (std::fgets(line, sizeof line, f) != nullptr) {
     int model = 0, i = 0, z = 0;
     double cut = 0, e = 0, want = 0;
-    if (std::sscanf(line, "%15[^,],%31[^,],%d,%63[^,],%lf,%lf,%d,%d,%lf", part, proc, &model, mat, &cut, &e, &i, &z,
-                    &want)
+    if (std::sscanf(line, "%15[^,],%31[^,],%d,%63[^,],%lf,%lf,%d,%d,%lf", part, proc, &model, mat, &cut, &e, &i,
+                    &z, &want)
         != 9) {
       continue;
     }
-    if (std::strcmp(proc, "eBrem") != 0) { continue; }
+    const std::string key = std::string(part) + "," + proc + "," + std::to_string(model);
     const auto it = names.find(mat);
-    if (it == names.end()) { continue; }  // the dump program has materials B1 does not
+    const auto who = ask.find(key);
+    if (it == names.end() || who == ask.end()) { continue; }  // the dump program has materials B1 does not
     const int im = it->second;
-    const data::Material<real_t>& m = mats[im];
-    if (static_cast<int>(m.z[i] + 0.5) != z) { ++wrong_z; }
-    const bool pos = std::strcmp(part, "e+") == 0;
-    // Each model is asked over its own range; at 1 GeV exactly both have an answer, and the port's
-    // dispatch gives that energy to the first, as G4RegionModels::SelectIndex does.
-    const auto& sel = t.brem_elm[pos ? 1 : 0][model][im];
+    if (static_cast<int>(mats[im].z[i] + 0.5) != z) { ++wrong_z; }
+    const bool brem = std::string(proc) == "eBrem";
     double a = 0, b = 1;
     for (int s = 0; s < 60; ++s) {
       const double c = 0.5 * (a + b);
-      const bool dispatch = !(model == 1 && e <= data::kSeltzerBergerLimit<double>());
-      const int k = dispatch ? t.brem_element(im, pos, e, c) : sel.select(e, std::log(e), c);
+      // eBrem goes through the dispatch between its two models, but for 1 GeV itself, where both have an
+      // answer and the port gives the energy to the first, as G4RegionModels::SelectIndex does.
+      const int k = (brem && !(model == 1 && e <= data::kSeltzerBergerLimit<double>()))
+                        ? t->brem_element(im, part[1] == '+', e, c)
+                        : who->second[im].select(e, std::log(e), c);
       (k <= i ? a : b) = c;
     }
-    ++rows;
+    Seen& s = seen[key];
+    ++s.rows;
     const double d = std::fabs(a - want);
-    if (d > worst[model]) { worst[model] = d; }
+    if (d > s.worst) {
+      s.worst = d;
+      s.e = e;
+    }
     if (d > 1e-9) {
-      ++bad;
-      if (printed++ < 8) {
-        std::printf("  FAIL %s model %d %s %.6g MeV element %d: %.9f, Geant4 %.9f\n", part, model, mat, e, i, a,
-                    want);
+      ++s.bad;
+      if (printed++ < 12) {
+        std::printf("  FAIL %s %s %.6g MeV element %d: %.9f, Geant4 %.9f\n", key.c_str(), mat, e, i, a, want);
       }
     }
-    double tot = 0, cum = 0;
-    for (int k = 0; k < m.n_elements; ++k) {
-      tot += m.z[k] * m.z[k] * m.n_atoms[k];
-      if (k <= i) { cum = tot; }
-    }
-    worst_z2 = std::fmax(worst_z2, std::fabs(cum / tot - want));
   }
   std::fclose(f);
-  std::printf("%d thresholds: worst difference %.2e (Seltzer-Berger), %.2e (relativistic); Z^2 would be off by "
-              "%.3f\n",
-              rows, worst[0], worst[1], worst_z2);
-  const bool ok = rows >= 2 * 2 * 41 * 16 && bad == 0 && wrong_z == 0;
-  std::printf("%s: %d of %d thresholds off, %d elements out of order\n", ok ? "PASS" : "FAIL", bad, rows, wrong_z);
+  int bad = 0, short_rows = 0;
+  for (const auto& q : ask) {
+    const Seen& s = seen[q.first];
+    bad += s.bad;
+    short_rows += (s.rows != 656) ? 1 : 0;
+    std::printf("  %-22s %4d thresholds, worst difference %.1e (%.4g MeV)\n", q.first.c_str(), s.rows, s.worst,
+                s.e);
+  }
+  bad += wiring(mats, ray, range_cut, *t, *h);
+  const bool ok = bad == 0 && short_rows == 0 && wrong_z == 0;
+  std::printf("%s: %d comparisons off, %d elements out of order, %d models with rows missing\n",
+              ok ? "PASS" : "FAIL", bad, wrong_z, short_rows);
   return ok ? 0 : 1;
 }

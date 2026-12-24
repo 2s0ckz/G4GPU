@@ -16,8 +16,8 @@
 
 namespace g4gpu::em {
 
-/// 1 keV to 1 GeV is 7 bins and 1 GeV to 100 TeV 6; the builder refuses more by name.
-constexpr int kElmSelNodes = 12;
+/// The longest is Rayleigh's, 0.1 keV to 100 TeV in 14 bins; the builder refuses more by name.
+constexpr int kElmSelNodes = 16;
 
 /// `G4EmElementSelector` of one model, one particle and one couple.
 template <typename real_t>

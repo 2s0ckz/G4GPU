@@ -72,10 +72,14 @@
 #include "data/brems_data.cuh"
 #include "data/g4spline.hh"
 #include "data/materials.cuh"
+#include "data/rayleigh_data.cuh"
 #include "physics/em/annihilation.cuh"
+#include "physics/em/coulomb_scattering.cuh"
 #include "physics/em/electron_processes.cuh"
 #include "physics/em/em_element_selector.cuh"
 #include "physics/em/em_lambda_table.cuh"
+#include "physics/em/gamma_processes.cuh"
+#include "physics/em/pair_production.cuh"
 
 namespace g4gpu::em {
 
@@ -146,6 +150,11 @@ struct LeptonLambdaTables {
   LepTwoPeaks<real_t> brem_peaks[2][data::kMaxMaterials];
   /// eBrem's element selectors: [particle][G4SeltzerBergerModel, G4eBremsstrahlungRelModel][material].
   EmElementSelector<real_t> brem_elm[2][2][data::kMaxMaterials];
+  /// The photon's: G4PairProductionRelModel and G4LivermoreRayleighModel. And G4eCoulombScatteringModel of
+  /// e- [0] and e+ [1], from 100 MeV. `n` = 0 where the builder was not given what they need.
+  EmElementSelector<real_t> conv_elm[data::kMaxMaterials];
+  EmElementSelector<real_t> rayl_elm[data::kMaxMaterials];
+  EmElementSelector<real_t> coul_elm[2][data::kMaxMaterials];
 
   /// `GetLambdaForScaledEnergy`: the vector's value (`fFactor` is 1 without biasing; the mass
   /// ratio of an e+- is 1, so the scaled energy is the kinetic energy).
@@ -425,6 +434,40 @@ __host__ inline bool build_lepton_lambda_tables(const data::Material<real_t>* ma
                              ? LepXsType::kOnePeak
                              : LepXsType::kIncreasing;
     }
+  }
+  return true;
+}
+
+/// The element selectors of the photon's two models that take one from a table, and of the leptons'
+/// CoulombScat (docs/RISK.md V1051). G4LivermorePhotoElectricModel asks the MATERIAL and not the couple, so it
+/// has no selector and `step_gamma` weighs its elements at the energy, as Geant4 does; Compton takes none.
+template <typename real_t>
+__host__ inline bool build_lepton_element_selectors(const data::Material<real_t>* mats, int n,
+                                                    const data::RayleighTable<real_t>& ray, real_t range_cut,
+                                                    LeptonLambdaTables<real_t>& out) {
+  const auto zi = [](const data::Material<real_t>& m, int i) { return static_cast<int>(m.z[i] + real_t(0.5)); };
+  const double two_me = 2.0 * units::electron_mass_c2<double>();
+  for (int m = 0; m < n; ++m) {
+    const data::Material<real_t>& mat = mats[m];
+    const real_t lpm = mat.radiation_length * lpm_constant<real_t>();
+    bool ok = build_element_selector<real_t>(
+        mat, two_me, kEmParamMaxKinEnergy, 0.0,
+        [&](int i, double e) {
+          return static_cast<double>(pair_xs_per_atom_rel<real_t>(static_cast<real_t>(e), mat.z[i], lpm));
+        },
+        out.conv_elm[m]);
+    ok = ok && build_element_selector<real_t>(
+        mat, kEmParamMinKinEnergy, kEmParamMaxKinEnergy, 0.0,
+        [&](int i, double e) {
+          return static_cast<double>(data::rayleigh_xs_per_atom<real_t>(ray, zi(mat, i), static_cast<real_t>(e)));
+        },
+        out.rayl_elm[m]);
+    for (int p = 0; ok && p < 2; ++p) {
+      ok = build_coulomb_selector<real_t>(mat, p == 0 ? ParticleType::kElectron : ParticleType::kPositron,
+                                          static_cast<double>(kMscEnergyLimit<real_t>()), range_cut,
+                                          out.coul_elm[p][m]);
+    }
+    if (!ok) { return false; }
   }
   return true;
 }

@@ -136,7 +136,8 @@ transport.
 
 Not ported: `G4VAtomicDeexcitation`, `G4EmBiasingManager`, `G4EmSaturation`, `G4ElectronIonPair`,
 `G4NIELCalculator`, `G4TransportationWithMsc`, `G4EmConfigurator`, `G4EmMultiModel`,
-`G4EmElementSelector` (the port sums over elements directly), all messengers.
+all messengers. `G4EmElementSelector` is `em/em_element_selector.cuh`, one per model that has one in Geant4
+(docs/RISK.md V1050, V1051).
 
 ### 1.7 polarisation/ (24), adjoint/ (24), pii/ (10), dna/ (212)
 
@@ -2193,9 +2194,9 @@ Gauss-Legendre, `ComputeRelDXSectionPerAtom` with LPM above 100 GeV, `gXSecFacto
 Z^(1/3) from `G4Pow::Z13`). Conversion's lambda vector and the general process's zone-3 tables
 are built from it, and `tests/test_gamma_general_tables.cu` holds them to the running Geant4's
 stored tables to 6e-16 at every node to 100 TeV, where the parameterisation was off by up to a
-factor 2.28 (docs/RISK.md V246). What stays: `step_gamma`'s per-element target choice still
-weighs elements by `pair_xs_per_atom`, and the models' path (`G4GPU_GAMMA_GENERAL_TABLES=0`)
-keeps the parameterised total.
+factor 2.28 (docs/RISK.md V246). `step_gamma`'s choice of the element
+is the model's own table since V1051; the models' path (`G4GPU_GAMMA_GENERAL_TABLES=0`) keeps the
+parameterised total.
 
 **And the sampler's LPM functions are the bremsstrahlung model's.** The final state above
 100 GeV calls `pair_lpm_functions`, which takes `lpm_gs_phis` - `G4eBremsstrahlungRelModel`'s

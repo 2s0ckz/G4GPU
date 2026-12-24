@@ -788,7 +788,8 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     // approach in `step_lepton`. On the scene's materials and elements, like the brems tables.
     cudaFree(d_lepton_lambda_);
     d_lepton_lambda_ =
-        upload_lepton_lambda<real_t>(default_sb_dir(), h_mats_.data(), n_materials_, zs);
+        upload_lepton_lambda<real_t>(default_sb_dir(), h_mats_.data(), n_materials_, zs,
+                                     static_cast<real_t>(scene.range_cut_mm));
     // ---- end P44
     // P52 (docs/RISK.md V1041): the same for muons, hadrons and ions, in `step_hadron`.
     cudaFree(d_hadron_lambda_);

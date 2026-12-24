@@ -189,11 +189,9 @@
 //    and `coulomb_refuse_isotope_selection` says what is missing. The two masses differ by up
 //    to a few per cent for a natural element, which is a few per cent on a recoil energy that
 //    is almost always below the production threshold and deposited locally.
-//  * THE ELEMENT DRAW is `G4VEmModel::SelectTargetAtom`, i.e. G4EmElementSelector's tabulated
-//    cumulative cross section on a 20-bins-per-decade grid. This port sums over elements
-//    directly everywhere (docs/PORTED.md 1.6), and `coulomb_select_element` does the same
-//    here: the same partial cross sections, evaluated at the energy rather than interpolated
-//    from a table built at neighbouring energies.
+//  * THE ELEMENT DRAW is `G4VEmModel::SelectTargetAtom`: G4EmElementSelector's table, which
+//    `build_coulomb_selector` makes since V1051. A run without tables weighs the elements by the same
+//    cross sections at the energy.
 //  * THE GAUSSIAN AND FLAT NUCLEAR FORM FACTORS. `G4EmParameters::NuclearFormfactorType`
 //    defaults to fExponentialNF and nothing in QBBC changes it, so `fGaussianNF` and
 //    `fFlatNF` (G4WentzelOKandVIxSection.cc:355-365) are absent, as they already are in
@@ -225,6 +223,7 @@
 #include "data/materials.cuh"
 #include "data/mott.hh"
 #include "data/nuclei_mass_ame12.hh"
+#include "physics/em/em_element_selector.cuh"
 #include "physics/em/wentzel_msc.cuh"
 #include "physics/em/wentzel_xs.cuh"
 
@@ -443,9 +442,9 @@ __host__ __device__ __noinline__ real_t coulomb_xs_per_volume(const data::Materi
 
 /// The element the scatter happens on, by partial cross section.
 ///
-/// `G4VEmModel::SelectTargetAtom` reads G4EmElementSelector's tabulated cumulative
-/// distribution; this evaluates the same partial cross sections at the energy. See the
-/// refusal list in the file header. Returns the element INDEX in the material.
+/// `G4VEmModel::SelectTargetAtom` reads G4EmElementSelector's tabulated cumulative distribution
+/// (`build_coulomb_selector` below, V1051); this evaluates the same partial cross sections at the energy
+/// and is what a run without tables gets. Returns the element INDEX in the material.
 ///
 /// @param cut `coulomb_secondary_cut(range_cut_mm)`, as in `coulomb_xs_per_volume`.
 template <typename real_t, typename Rng>
@@ -469,6 +468,27 @@ __host__ __device__ inline int coulomb_select_element(const data::Material<real_
     if (q <= part[i]) { return i; }
   }
   return m.n_elements - 1;
+}
+
+/// The element selector of a `G4eCoulombScatteringModel` whose range starts at @p elow.
+template <typename real_t>
+__host__ inline bool build_coulomb_selector(const data::Material<real_t>& m, ParticleType type, double elow,
+                                            real_t range_cut, EmElementSelector<real_t>& out) {
+  const ParticleDef<real_t> pd = particle_def<real_t>(type);
+  const real_t cut = coulomb_secondary_cut(range_cut);
+  int z_min = 300;
+  for (int i = 0; i < m.n_elements; ++i) {
+    const int z = static_cast<int>(m.z[i] + real_t(0.5));
+    z_min = (z < z_min) ? z : z_min;
+  }
+  return build_element_selector<real_t>(
+      m, elow, kEmParamMaxKinEnergy, static_cast<double>(coulomb_model_min_primary_energy<real_t>(cut, z_min)),
+      [&](int i, double e) {
+        const int z = static_cast<int>(m.z[i] + real_t(0.5));
+        return static_cast<double>(coulomb_xs_per_atom(pd, type, static_cast<real_t>(e), m.inv_a23, z, cut,
+                                                       real_t(-1), real_t(-1)).total);
+      },
+      out);
 }
 
 /// `G4WentzelOKandVIxSection::SampleSingleScattering`, with the exponential nuclear form factor
@@ -798,6 +818,7 @@ struct CoulombStepResult {
 ///
 /// @param cut `coulomb_secondary_cut(range_cut_mm)` - the PROTON production threshold, used both
 ///        as `cutEnergy` and as the recoil threshold. See the file header.
+/// @param sel the model's selector; null weighs the elements by their cross sections at the energy.
 /// @return `fired = false` when there is no cross section in this material at this energy, which
 ///         is not an error: it is how the process switches itself off below the material's
 ///         threshold. The caller must then leave the track alone.
@@ -809,7 +830,7 @@ struct CoulombStepResult {
 template <typename real_t, typename Rng>
 __host__ __device__ __noinline__ CoulombStepResult<real_t> coulomb_fire(
     const data::Material<real_t>& m, ParticleType type, real_t tkin, const Vec3<real_t>& in_dir,
-    real_t cut, Rng& rng) {
+    real_t cut, Rng& rng, const EmElementSelector<real_t>* sel = nullptr) {
   CoulombStepResult<real_t> out;
   out.dir = in_dir;
   out.final_t = tkin;
@@ -821,7 +842,9 @@ __host__ __device__ __noinline__ CoulombStepResult<real_t> coulomb_fire(
   constexpr real_t kCosMin = real_t(-1);
   constexpr real_t kCosMax = real_t(-1);
 
-  const int ie = coulomb_select_element(m, type, tkin, cut, kCosMin, kCosMax, rng);
+  const int ie = (sel != nullptr)
+                     ? sel->select(tkin, log(tkin), (m.n_elements > 1) ? rng.uniform() : real_t(0))
+                     : coulomb_select_element(m, type, tkin, cut, kCosMin, kCosMax, rng);
   if (ie < 0) { return out; }
   const int iz = static_cast<int>(m.z[ie] + real_t(0.5));
 

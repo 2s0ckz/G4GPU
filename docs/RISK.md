@@ -23150,3 +23150,45 @@ Broken: twice the bins, the first node left at zero, e+ with the e- cross sectio
 time; the table not read by `step_lepton` - the second, by 49 sigma.
 
 Z^2 remains under `G4GPU_EM_INTEGRAL=0`, which has no tables.
+
+### V1051: every place where the port picks an element or an isotope, against Geant4 - six more G4EmElementSelector tables were missing, none of them worth a dose; conversion on hydrogen above 80 GeV was up to six times too frequent (P52)
+
+G4EmElementSelector is so coarse that its shares are not the cross sections at the energy: 14 bins from 0.1 keV
+to 100 TeV for Rayleigh, linear between them. The port weighed the elements at the energy for every model.
+Hydrogen's share in percent, port before / Geant4:
+
+| process | port did | Geant4 does | water | bone |
+|---|---|---|---|---|
+| eBrem e-, e+ | Z^2 | table | 3.0/7.3 at 6 MeV (V1050) | 1.4/3.5 |
+| conversion | cross section at the energy | table | 6 MeV 3.9/4.0; 100 MeV 5.4/5.3; 10 GeV 6.7/6.6; 1 TeV 10/6.2; 100 TeV 34/6.2 | 1.8/1.9; 2.6/2.5; 3.2/3.2; 100 TeV 21/3.0 |
+| Rayleigh | the same | table | 24 keV 0.78/1.03; 7 MeV 0.55/0.55 | 0.28/0.42; 0.18/0.18 |
+| photoelectric | the same | the same: the model asks the material, not the couple | equal | equal |
+| Compton | none | none | - | - |
+| CoulombScat e-, e+, mu, pi, K | the same | table | 3.0/3.0 | 1.4/1.4 |
+| CoulombScat p | the same | table | 13 MeV 1.9/0.5; 89 MeV 2.9/2.8 | 13 MeV 1.0/0.2; 1.3/1.3 |
+| muBrems | the same | table | 1 GeV 5.7/5.6; 7.5 GeV 5.9/5.9 | 2.7/2.7; 2.8/2.8 |
+| muPairProd | the same | table | 1.1 GeV 3.1/4.0; 7.5 GeV 4.3/4.0 | 1.4/1.8; 2.0/1.9 |
+| hBrems, hPairProd of pi, K, p | not transported (PORTED 1.4) | table | - | - |
+| hadronic: elastic, inelastic, capture, photo-, electro- and muon-nuclear | the data store's partial sums | the same (`SampleZandA`) | same code | same code |
+| isotope, hadronic | `SelectIsotope`, or the partial sums | the same | same code | same code |
+| isotope, CoulombScat | by abundance | the same (`SelectIsotopeNumber`) | same code | same code |
+| capture at rest | `G4ElementSelector` | the same | same code | same code |
+
+The rows "same code" were read against the source and are held by older tests (`test_sample_za`,
+`test_stopping`); no shares were measured for them here. One difference in the reading: a hyperon has no
+integral approach, and Geant4 then draws the element from the partial sums at the step's START, the port at its
+end.
+
+Conversion above 80 GeV was wrong and not merely another rounding: the choice still used the parameterisation
+Geant4 leaves at 30 GeV (V246 had fixed the rate). A pair's energies hardly depend on the element, so even this
+moves no dose of the sweep.
+
+All of them are tables now, built from the models' own cross sections. `test_element_selector`: 13 models, 656
+thresholds each against QBBC's own models, 2.5e-11 for e+ bremsstrahlung, 1e-12 or better for the rest. Then
+the interactions are told one element and must make that element's final state. Broken: the Coulomb scatter or the
+muon's radiation without its table, Rayleigh with conversion's, conversion with the parameterisation: it fails
+each time. That `step_hadron` hands the muon's table on is read, not tested; `step_gamma` runs on the device only,
+so its call is tested up to `gamma_element`.
+
+**None of this explains an open row.** kaon+ in water and omega- in bone lose energy by ionisation and by the
+strong interaction, whose elements were Geant4's already.
