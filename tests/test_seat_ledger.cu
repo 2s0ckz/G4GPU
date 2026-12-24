@@ -5,8 +5,8 @@
 //   test_seat_ledger [number of one case] [-nuclear]
 //
 // `-nuclear`: the losses that need a photonuclear reaction too, for a build that has the interaction units.
-// It runs two other tests as children: test_rare_shower_lose and test_seat_service_lose, which are test_rare_shower and
-// test_seat_service linked with the units seats and gamma compiled with -DG4GPU_SEATS_SABOTAGE. The losses in a
+// It runs three other tests as children: test_rare_shower_lose, test_seat_service_lose and test_seat_energy_lose, which are
+// those tests linked with the units seats and gamma compiled with -DG4GPU_SEATS_SABOTAGE. The losses in a
 // step are a photon's.
 #include <cstdio>
 #include <cstdlib>
@@ -21,8 +21,10 @@ struct Case {
   const char* run;
   const char* set;   ///< a further variable, or empty
   bool nuclear = false;
+  const char* says = "the ledger does not close";
 };
 #define RARE ".\\test_rare_shower_lose.exe 200000 "
+#define ENERGY ".\\test_seat_energy_lose.exe "
 #define SERVE ".\\test_seat_service_lose.exe 20000 "
 const Case kCases[] = {
     // Nothing lost: the same children must pass, or a stop of theirs says nothing.
@@ -31,6 +33,7 @@ const Case kCases[] = {
     {0, "nothing, one seat a step", RARE "-way 2", ""},
     {0, "nothing, a table of 2,000 seats", RARE "-way 0", "G4GPU_SEATS=2000"},
     {0, "nothing, with trips to the host", SERVE "-host", ""},
+    {0, "nothing, by the energy", ENERGY, ""},
     // One track, in a step.
     {1, "a survivor, flowing", RARE "-way 0", ""},
     {1, "a survivor, in place", RARE "-way 0", "G4GPU_SEATS_FLOW=0"},
@@ -41,6 +44,8 @@ const Case kCases[] = {
     {4, "a survivor that took a place at the head", RARE "-way 0", ""},
     {5, "the track of a step given back, flowing", RARE "-way 2", ""},
     {5, "the track of a step given back, in place", RARE "-way 2", "G4GPU_SEATS_FLOW=0"},
+    // What the ledger cannot see: a track counted as ended that still had its energy. The balance of energy does.
+    {6, "a track ended with energy left", ENERGY, "", false, "energy is missing"},
     // One term of the kernels' counts.
     {10, "the count of tracks read", RARE "-way 0", ""},
     {11, "the count of tracks ended", RARE "-way 0", ""},
@@ -95,7 +100,7 @@ int main(int argc, char** argv) {
       code = _pclose(p);
     }
     if (!name.empty()) { _putenv_s(name.c_str(), ""); }
-    const std::size_t found = said.find("the ledger does not close");
+    const std::size_t found = said.find(c.says);
     const bool good = c.lose == 0 ? (code == 0 && said.find("all passed") != std::string::npos)
                                   : (code != 0 && found != std::string::npos);
     std::string text = found == std::string::npos ? "exit " + std::to_string(code)

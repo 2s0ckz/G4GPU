@@ -230,7 +230,8 @@ __device__ __forceinline__ StepEnd one_step_gamma(const Scene<real_t>& scene, co
   // A stepping action may have killed the track. Its request is resolved here rather than
   // inside the hook so that every kernel does it identically, and anything this transport
   // cannot honour is counted rather than quietly reinterpreted.
-  const bool requeue = resolve_track_status<real_t>(alive, p.status);
+  const bool goes_on = resolve_track_status<real_t>(alive, p.status);
+  const bool requeue = goes_on && !ends_wrongly(out.grants.books, goes_on);
   if (status_warn != nullptr && is_unsupported_track_status(p.status)) {
     atomicAdd(status_warn, 1);
   }
@@ -373,7 +374,8 @@ __device__ __forceinline__ StepEnd one_step_lepton(const Scene<real_t>& scene, c
   // A stepping action may have killed the track. Its request is resolved here rather than
   // inside the hook so that every kernel does it identically, and anything this transport
   // cannot honour is counted rather than quietly reinterpreted.
-  const bool requeue = resolve_track_status<real_t>(alive, p.status);
+  const bool goes_on = resolve_track_status<real_t>(alive, p.status);
+  const bool requeue = goes_on && !ends_wrongly(out.grants.books, goes_on);
   if (status_warn != nullptr && is_unsupported_track_status(p.status)) {
     atomicAdd(status_warn, 1);
   }
@@ -528,7 +530,8 @@ __device__ __forceinline__ StepEnd one_step_hadron(const Scene<real_t>& scene, c
   // A stepping action may have killed the track. Its request is resolved here rather than
   // inside the hook so that every kernel does it identically, and anything this transport
   // cannot honour is counted rather than quietly reinterpreted.
-  const bool requeue = resolve_track_status<real_t>(alive, p.status);
+  const bool goes_on = resolve_track_status<real_t>(alive, p.status);
+  const bool requeue = goes_on && !ends_wrongly(out.grants.books, goes_on);
   if (status_warn != nullptr && is_unsupported_track_status(p.status)) {
     atomicAdd(status_warn, 1);
   }
@@ -678,7 +681,8 @@ __device__ __forceinline__ StepEnd one_step_neutral(const Scene<real_t>& scene, 
                                                                    : srep.status;
   ds.process = srep.process;
   hook(ds);
-  const bool requeue = resolve_track_status<real_t>(alive, p.status);
+  const bool goes_on = resolve_track_status<real_t>(alive, p.status);
+  const bool requeue = goes_on && !ends_wrongly(out.grants.books, goes_on);
   if (status_warn != nullptr && is_unsupported_track_status(p.status)) {
     atomicAdd(status_warn, 1);
   }
@@ -817,7 +821,8 @@ __device__ __forceinline__ StepEnd one_step_strange(const Scene<real_t>& scene, 
                                                                    : srep.status;
   ds.process = srep.process;
   hook(ds);
-  const bool requeue = resolve_track_status<real_t>(alive, p.status);
+  const bool goes_on = resolve_track_status<real_t>(alive, p.status);
+  const bool requeue = goes_on && !ends_wrongly(out.grants.books, goes_on);
   if (status_warn != nullptr && is_unsupported_track_status(p.status)) {
     atomicAdd(status_warn, 1);
   }

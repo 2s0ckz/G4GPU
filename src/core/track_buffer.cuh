@@ -577,6 +577,10 @@ struct StepEnd {
 __device__ inline bool lose_now(StepBooks* b, int what) {
   return b != nullptr && b->lose == what && atomicCAS(&b->lose, what, 0) == what;
 }
+/// A track booked as ended with its energy left: the counts agree, so only an energy balance can tell.
+__device__ inline bool ends_wrongly(StepBooks* b, bool goes_on) { return goes_on && lose_now(b, 6); }
+#else
+__host__ __device__ constexpr bool ends_wrongly(const StepBooks*, bool) { return false; }
 #endif
 /// One sum a warp. EVERY lane must come here, those without a track too.
 __device__ inline void book_steps(StepBooks* b, bool read, const StepEnd& e) {
