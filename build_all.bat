@@ -405,5 +405,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\compare_depth.ps
 
 
 echo.
+echo --- the neutron as the engine has it by default ---
+rem Every dose above is held to 11.1.1 as released and set G4GPU_NEUTRONS=11.1.1. This one runs what a user gets (docs/RISK.md V977).
+set G4GPU_LOSS_TABLES=
+set G4GPU_NEUTRONS=
+"%~dp0examples\B1\exampleB1.exe" "%~dp0examples\B1\neutron_default.mac" > "%TEMP%\g4gpu_%RUNID%_neutron.txt" 2>&1 || (
+  findstr /C:"FATAL" "%TEMP%\g4gpu_%RUNID%_neutron.txt"
+  exit /b 1
+)
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\check_neutrons.ps1" -Log "%TEMP%\g4gpu_%RUNID%_neutron.txt" || exit /b 1
+
+echo.
 echo ALL OK
 exit /b 0

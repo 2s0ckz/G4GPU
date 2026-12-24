@@ -3,7 +3,7 @@
 //
 //   neutron_slab <front material> <particle> <MeV> <events> <seed> [separate | general] [steps]
 //
-// The beam starts in air and meets 10 cm of the front material, 1 cm of air, then 6 layers of A-150 tissue of 1 cm; all 40 cm wide.
+// The beam starts 0.1 mm before the slab, in air, and meets 10 cm of the front material, 1 cm of air, then 6 layers of A-150 tissue of 1 cm; all 40 cm wide.
 // In Geant4 the neutron has three separate processes with "separate" and the class of 11.1.1 as released with "general"; the port asks
 // G4GPU_NEUTRONS. Output:
 //   dose <volume> <MeV per primary> <one sigma>                       front and the six layers
@@ -95,7 +95,7 @@ class Gun : public G4VUserPrimaryGeneratorAction {
     fGun->SetParticleDefinition(G4ParticleTable::GetParticleTable()->FindParticle(particle));
     fGun->SetParticleMomentumDirection(G4ThreeVector(0, 0, 1));
     fGun->SetParticleEnergy(mev * MeV);
-    fGun->SetParticlePosition(G4ThreeVector(0, 0, -15 * cm));
+    fGun->SetParticlePosition(G4ThreeVector(0, 0, -10.01 * cm));  // a thermal neutron makes 2.2 cm in the 10 us it is given
 #ifdef G4GPU_PORT
     G4RunManager::Instance()->SetGun(fGun);
 #endif

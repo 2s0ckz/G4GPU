@@ -24569,13 +24569,13 @@ the total cross section, tables read as the transport reads them against `Comput
 | 20 MeV to 1 GeV | +2.0% at most, +0.36% in the mean of 100 MeV to 1 GeV | the same, Pb +0.22%: table 3 has ten nodes a decade |
 | above 1 GeV | 0.4% at most | 0.3% at most |
 
-So the repaired neutron is the class of 11.1.1 without its two faults and not the three processes of 11.4. The one place where that is large is epithermal neutrons in iodine,
-tungsten and uranium. It is the class's own grid, it was there above 1 keV before, and it is not one of the two repairs. Below 1e-5 eV the first node is read, as before below 1 keV.
+So the repaired neutron is the class of 11.1.1 without its two faults and not the three processes of 11.4. The one place where that is large is epithermal neutrons in iodine (contrast media,
+scintillators), tungsten and uranium. It is the class's own grid, it was there above 1 keV before, and it is not one of the two repairs. Below 1e-5 eV the first node is read, as before below 1 keV.
 
 `tests/test_neutrons_repaired.cu` holds the tables to the class's (1.1e-13), their reading to the separate processes, the switch and the line. Broken on purpose: a floor of 1e-9 MeV fails the node
 count and capture below 0.1 eV; `t2` without the inelastic part fails inelastic and capture; a switch that does not hear 11.1.1, and the two orders exchanged, fail by name.
 
-**The gate.** `build_all.bat` sets `G4GPU_NEUTRONS=11.1.1` beside `G4GPU_LOSS_TABLES=11.1.1` before its doses, so none of its references moves. So do `tools/b1_sweep.ps1`, `tools/compare_b1_beams.ps1`,
+**The gate.** `build_all.bat` sets `G4GPU_NEUTRONS=11.1.1` beside `G4GPU_LOSS_TABLES=11.1.1` before the doses it holds to 11.1.1, so none of its references moves. So do `tools/b1_sweep.ps1`, `tools/compare_b1_beams.ps1`,
 `ref/b1hadron/stage1_compare.ps1`, `ref/b1ngp/rows.ps1`; `tools/p27_sweep.ps1` has `-Neutrons 11.1.1|repaired`, where repaired is b1mat with `/B1/had/neutronSeparate` on the other side. `test_neutron_general`, `test_particlexs`,
 `test_wiring` and `test_settings` hold the class as released, from functions that have not changed. `test_step_replay` takes the engine's tables and order, so it replays the repaired neutron.
 
@@ -24588,6 +24588,28 @@ count and capture below 0.1 eV; `t2` without the inelastic part fails inelastic 
 - with `G4GPU_NEUTRONS=11.1.1`, and with a program linked from the units of the gate before this change: every digit the same.
 
 A row outside is not repeated with more events until it is inside; it is looked into.
+
+**B1, first events** (Titan V, the units of the gate before this change with the new host unit; port against Geant4):
+
+| beam | port over Geant4 | sigma |
+|---|--:|--:|
+| n 0.0253 eV, 2 M events each | +4.4 +- 4.4% | 1.0 |
+| n 1 eV, 2 M | +7.2 +- 4.5% | 1.6 |
+| n 1 keV, 2 M | +3.7 +- 5.0% | 0.7 |
+| n 14 MeV, 1 M | -0.23 +- 0.52% | -0.4 |
+| n 100 MeV, 0.4 M (Geant4 2 M) | +0.39 +- 0.70% | 0.6 |
+| n 1 GeV, 0.1 M | -1.45 +- 1.50% | -1.0 |
+| p 150 MeV, 2 M; the trapezoid lies behind its range | -2.1 +- 2.0% | -1.0 |
+| p 1 GeV, 0.1 M | -0.18 +- 0.68% | -0.3 |
+
+All inside. With `G4GPU_NEUTRONS=11.1.1` dose, error and step count of n 100 MeV (4574.74 pGy per 10,000), n thermal and p 1 GeV (19417.4) are those of a program linked with the old host unit, to every digit.
+
+The three slow rows missed the 4% that was asked for and lie on one side: together +5.1 +- 2.7%. **They get ten times the events on both sides. What decides, written before they ran:** each row, first events kept in the sum,
+passes within three standard deviations; the mean of the three is quoted, and if it stays on one side by more than two, the cause is looked for in elastic scattering at thermal energy, the yield of the
+2.2 MeV photon and the depth of the captures. Most of a slow neutron's fate here is the class's time limit: 1.76 of 2 million thermal ones end at 10 us, in Geant4 as in the port.
+
+**The gate has one row that runs the default** (`examples/B1/neutron_default.mac`, `tools/check_neutrons.ps1`): 100 MeV neutrons in B1 without either variable, 200,000 events, against 2634.8 +- 7.5 pGy per 10,000 from 2 M events of the
+separate processes, limit 4 sigma, and the line `neutrons: repaired`. First run 2659.4 +- 23.8. The dose of the release, 4574.7, fails it by 43 sigma; so does a missing line.
 
 ### V957: a kaon born in the nucleus stood still; 8,000 whole Binary cascades of p, n and pions are Geant4's now (P62)
 
