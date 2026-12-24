@@ -21980,7 +21980,8 @@ radiative correction is 1e-4 of a delta rate set by air's 990 eV cut, and the br
 but V340 item 2's gas, P44's package. The 100 MeV bone rows sit at the edge (+0.26%, +3.0 sigma; were
 +2.7) - the delta-rate correction there is +0.19%, and 100 MeV is the deep row whose muon stops in
 the trapezoid; worth one more look with the gas package's cut audit, not a P46 regression on its
-own. Every muon row's ledger is 0.
+own. Every muon row's ledger is 0. **The count of 38 says less than it seems** (V1091): the rows share their primaries, their mean
+correlation is 0.71, and 38 muon rows test as much as 1.4 independent ones. The mean at 10 GeV off lead, +0.05%, has an error of 0.065%.
 
 **THE RATE**, at each row's first saturated count, before (docs/sweep/p27) and after: 100 MeV
 unchanged (0.99-1.00x); 300 MeV 0.84-0.93x (the brem's rate above 100 MeV); 1, 3, 10 GeV 0.57-0.76x,
@@ -22628,12 +22629,13 @@ with the cause not known.
 | Si28 | +0.93% (+0.8) | -0.18% (-0.2) | +0.19% (+0.2) |
 | Fe56 | +2.53% (+2.3) | -0.75% (-0.7) | -1.22% (-1.2) |
 
-Over the ten hadrons (pi+ to triton) 27 of 30 rows are high; the weighted means are +0.79 +- 0.08%,
-+1.89 +- 0.14% and +0.99 +- 0.29% at 300 MeV, 1 and 10 GeV, and without the eight rows outside 3 sigma
-still +0.27 +- 0.11%, +0.64 +- 0.17%, +0.99 +- 0.29%. The six nuclei: +0.11 +- 0.17%, +0.53 +- 0.26%,
-+0.25 +- 0.41%. The same hadrons in aluminium and polyethylene average between -0.14% and +0.09%, none
-of the six means past 1.4 sigma. So the excess belongs to lead (or to high Z), it is common to hadrons,
-and the kaons carry something more, largest at 1 GeV and gone at 10 GeV.
+Over the ten hadrons (pi+ to triton) 27 of 30 rows are high; the weighted means are +0.79 +- 0.14%,
++1.90 +- 0.22% and +1.00 +- 0.45% at 300 MeV, 1 and 10 GeV (corrected by V1091: the rows share their primaries; written
+first as +- 0.08, 0.14 and 0.29). The six nuclei: +0.11 +- 0.22%, +0.54 +- 0.43%, +0.25 +- 0.73% (corrected by V1091; first as
++- 0.17, 0.26, 0.41). The same hadrons in aluminium and polyethylene average between -0.14% and +0.09%, none
+of the six means past 0.9 sigma (corrected by V1091; first 1.4). So the excess belongs to lead (or to high Z) and is common to hadrons
+at 300 MeV (5.7 sigma) and 1 GeV (8.5); at 10 GeV it is 2.2 sigma and not shown (corrected by V1091; first 3.4). The kaons carry
+something more, largest at 1 GeV. (A sentence with the means of the rows inside 3 sigma alone is struck: it chose rows by their result.)
 
 **WHAT THE FOUR PACKAGES' FIXES DID TOGETHER.** Muons at 10 GeV in lead, which P43 ran without P46:
 -23.9 and -25.0 sigma -> -0.4 and -0.6. Air: P27's 48 rows outside -> 0. Neutron 1 GeV in lead: +1.05%
@@ -22746,9 +22748,11 @@ reads the exit code books the run as good.
 
 The 18 rows are V359's thirteen and V360's five; the two without a dose are the 10 GeV photon and
 electron in lead (P49). The sweep's own rows only: the reseeded repeat (V360) and the pool test (V362)
-are not in the count. Chance alone puts 1.9 of 700 independent rows past 3 sigma. Off lead the rms of
+are not in the count. Chance alone puts 1.9 of 700 rows past 3 sigma on average; how far that number scatters
+is not known, because the rows share their primaries (corrected by V1091; first "of 700 independent rows"). Off lead the rms of
 the sigmas is 1.32, 0.94, 1.31 and 1.20 in tiers 1 to 4 (one would be ideal; tier 1's carries the two
-triton rows), and in lead 3.27.
+triton rows), and in lead 3.27. Their squares are 1.74 +- 0.29, 0.89 +- 0.25 and 1.72 +- 0.33 in tiers 1 to 3 (added by V1091;
+independent rows would give +- 0.10, 0.10 and 0.21); tier 4 has another beam and no such number.
 
 **README'S THROUGHPUT TABLE**, the same rows and method (events/s at the first saturated count; Geant4's
 serial and box rows are P27's), with no other work on the machine:
@@ -23614,15 +23618,17 @@ the macro is read and the switches do nothing. `docs/sweep/p58/predict.pl` makes
 
 | lead, 30 hadron rows | P59's port against Geant4 | left after both faults, predicted |
 |---|--:|--:|
-| 300 MeV | +0.79 +- 0.08% | +0.14 +- 0.11 |
-| 1 GeV | +1.90 +- 0.13% | +0.24 +- 0.18 |
-| 10 GeV | +1.00 +- 0.29% | +0.66 +- 0.29 |
+| 300 MeV | +0.79 +- 0.14% | +0.14 +- 0.11 |
+| 1 GeV | +1.90 +- 0.22% | +0.24 +- 0.18 |
+| 10 GeV | +1.00 +- 0.45% | +0.66 +- 0.29 |
 
 kaon- 1 GeV +6.33% seen, 6.1 +- 0.7 from the faults; kaon+ 1 GeV +4.33, 4.2 +- 0.6; kaon- 300 MeV +4.06,
 4.2 +- 0.5; neutron 300 MeV +2.63, 2.42 +- 0.03; bone's 10 MeV neutron +1.07, 0.97 +- 0.02.
 **Pass rule for the reruns, set before them**: each row inside 3 sigma, each energy's weighted mean inside 2
 of zero, on new seeds.
-**Not explained by these**: 10 GeV's remainder (2.2 sigma; the reactions on lead at 10 GeV agree, 11 beams,
+(Second column corrected on 2026-12-24, V1091: the rows share their primaries. The errors of the last column are those written before the
+runs and leave that out; what the reruns are judged by is docs/sweep/p58/closure.txt.)
+**Not explained by these**: 10 GeV's remainder (2.2 sigma as written then, less with V1091; the reactions on lead at 10 GeV agree, 11 beams,
 and a 3.5 sigma difference in the neutron's went away on new seeds with 60,000 events a side), omega- in
 bone and kaon+ in water.
 `G4GPU_TEST_P58=kaon|levels|both` switches the faults back on in the port, for attribution only.
@@ -24585,3 +24591,75 @@ none was run again.
 
 **The test** (`test_ftf_entry`, last section): one slot takes 1,200 reactions of eight beams in turn, a second is constructed anew for each, and every digit of the two final
 states must agree. Without the repair 450 differ, all 150 of Fe56, of alpha and of C12, and 2,405 antinucleons come out of ions; with it none.
+
+### V1089: the reruns on the shared binary (tree 8fa5d53) against V1087's predictions
+
+`out/p58` held the runs: the binary of 8fa5d53 (P58, P52, P61, P64, P49's stack window) on the Titan V, new seeds in multiples of 16777216.
+
+**kaon+ 100 MeV at water's face agrees, and V1087 had missed the cause.** +0.01 +- 0.04% (9.6M events) against +0.30 +- 0.07 before.
+V1087 predicted no change. Three guesses were wrong in turn: the stored Geant4 row (3,000,000 new events agree with it), the hadronic
+integral approach (-0.01 +- 0.07% in Geant4), and the sweep's seeds: P59's own binary on the six new seeds is again +0.29 +- 0.04% high. The cause is the ELECTROMAGNETIC half of
+P52's change (V1040): `/B1/had/integral` switches only the hadronic processes, so the prediction had never tested it.
+
+| kaon+ 100 MeV, water, face | dose per event, 1e-12 Gy | against the full port |
+|---|--:|--:|
+| port, both halves | 3.3650 +- 0.026% | |
+| port, `G4GPU_HADRON_INTEGRAL=em` | 3.3620 +- 0.037% | -0.09 +- 0.04% |
+| port, `=had` | 3.3712 +- 0.037% | +0.18 +- 0.04% |
+| port, `=0` | 3.3712 +- 0.037% | +0.19 +- 0.04% |
+| P59's binary | 3.3745 +- 0.026% | +0.28 +- 0.04% |
+| Geant4 | 3.3648 +- 0.035% | |
+| Geant4, `/process/em/integral false` | 3.3717 +- 0.046% | (+0.21 +- 0.06% on Geant4) |
+
+The last line was run as a test with its answer written down first: +0.28 +- 0.07%. Why this row: a 100 MeV kaon+ makes delta rays up to 0.46 MeV, just
+above the 0.35 MeV of water's production cut, so its delta-ray rate falls to zero within the trapezoid. The old port kept
+the rate it had at the start of a step for the whole step, and made too many. (The mechanism is read off the kinematics and not measured.)
+
+The omega- at 1 GeV in bone (V1040's first row, +0.41 +- 0.11% before) is at 0.00 +- 0.07% on three new seeds, predicted +0.02 +- 0.20; with
+`G4GPU_HADRON_INTEGRAL=0` it stands +0.32 +- 0.07% above Geant4 on three others. The 10 MeV neutron in bone (+1.07 +- 0.17% before)
+is at +0.17 +- 0.13%, predicted +0.09 +- 0.17.
+
+`predict.pl` has a column for the electromagnetic half since then (`em_pairs.txt`, or runs with flag `e`). For the kaon+ in water it is
+filled in AFTER the port's run; for the lead rows before the first lead dose. The pairs share their seeds, which gains nothing:
+the first delta ray that differs sets the two histories apart.
+
+### V1090: the 30 kernel units of tree 8fa5d53, (2026-12-23): seconds of the whole unit and peak memory
+
+All at -O3 with CUDA 12.9, every exit code 0. These replace the older figures of single units elsewhere in this file. My interaction
+units ran one after the other, the stepping units up to four at once, both at times beside another package's compile: a time is an upper bound,
+a peak is of that unit's own ptxas.
+
+| unit | s | GB | unit | s | GB |
+|---|--:|--:|---|--:|--:|
+| int_atrest | 1982 | 20 | int_lightion_flat | 1284 | 17.1 |
+| int_lightion | 1026 | 25.6 | int_ftfp | 953 | 16.0 |
+| int_binary | 949 | 30.3 | int_photonuclear | 867 | 15.6 |
+| int_bertini | 766 | 17.6 | int_leptonuclear | 681 | 13.4 |
+| int_binary_flat | 541 | 5.6 | | | |
+
+The stepping units, seconds: lepton 610, strange_charged 356, gamma 326, neutral 326, muon_plus 325, muon_minus 311, alpha 291, generic_ion 288,
+triton 275, pion_minus 271, pion_plus 267, proton 261, he3 255, kaon_minus 254, deuteron 252, kaon_plus 240, strange_neutral 233,
+antiproton 222; transport_run 39, npool_factory 19, pool 12.
+
+### V1091: the sweep's rows share their primaries, so the mean over many rows has a far larger error than 1/sqrt(sum of weights) says
+
+The sweep of P27 and P59 ran every row on the default seed, on both sides. Event i starts at the same place in every row (V1122), and in B1
+the dose goes with the chord through the trapezoid. The relative variance of that chord per event is 0.5496, from the geometry alone; the
+smallest variance per event of a muon row in Geant4 is 0.5530. **So nearly all of a muon row's noise is the same noise in every muon row.** The rows say it
+too: about their own mean the ten muon rows in water have chi2 1, those at 10 GeV chi2 0 for 9.
+
+`tools/pool_rows.pl` forms the mean of a group of rows and its error with this common part (rule and weights in its head). On
+P59's port (`docs/sweep/p27/rerun/compare.csv`):
+
+| rows, light materials | mean | if independent | with the common part |
+|---|--:|--:|--:|
+| muons, 38 | +0.058% | 0.012 (5.0 sigma) | 0.062 (0.9) |
+| e-, e+, gamma, 57 | +0.112% | 0.020 (5.7) | 0.080 (1.4) |
+| gamma alone, 19 | +0.178% | 0.039 (4.6) | 0.069 (2.6) |
+| hadrons, 190 | -0.039% | 0.021 (1.8) | 0.104 (0.4) |
+| hadrons in lead, 30 | +1.058% | 0.065 (16) | 0.152 (7.0) |
+
+I had reported the first two as findings at 5 sigma. They are not. The photons' 2.6 sigma is a pointer, and the common part is an upper bound for them.
+A single row's error is not touched by this. V1087's means for lead keep their size and lose significance: 10 GeV's +1.00% is no longer
+3.4 sigma. **To test a small common shift, each row needs a seed of its own on both sides**; the sweep driver gives
+them now, from the row's name, and writes them into runs.csv (seed1, seed2); `pool_rows.pl` refuses rows with equal seeds unless told `common`.

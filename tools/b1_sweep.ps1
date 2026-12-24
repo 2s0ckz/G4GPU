@@ -156,6 +156,9 @@ function New-Macro([hashtable]$b, [string]$side, [int]$n) {
   }
   $lines += "/gun/particle $($b.Particle)"
   $lines += "/gun/energy $($b.Energy) $($b.Unit)"
+  # Its own seeds for every beam and side, from their names: rows on one seed share their primaries (docs/RISK.md V1091).
+  $h = [Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes("$($b.Name)|$side"))
+  $lines += "/random/setSeeds $(1 + [BitConverter]::ToUInt32($h, 0) % 2147483646) $(1 + [BitConverter]::ToUInt32($h, 4) % 2147483646)"
   $lines += "/run/printProgress $([math]::Max(1000, [int]($n / 10)))"
   $lines += "/run/beamOn $n"
   $path = Join-Path $tmp "$($b.Name)_$side.mac"

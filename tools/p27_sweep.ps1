@@ -93,7 +93,23 @@ $satFile = Join-Path $Out "saturation.csv"
 $portExe = Join-Path $Out "bin\exampleB1.exe"
 $g4Run = Join-Path $root "ref\b1mat\run.bat"
 $gpuLock = "D:\g4gpu\out\gpu.lock"
-$script:SeedLine = ""
+# A SEED OF ITS OWN FOR EVERY ROW AND SIDE (P58, docs/RISK.md V1091). Without one, both programs start at their default seed, and
+# event i of every row starts at the same place. A single row is right all the same; a mean, a count or a chi2 over many rows is not,
+# because the rows then share most of their noise. The seeds come from the row's name, so a row can be repeated from its name
+# alone; the side is hashed with it, because the port's gun and Geant4 may draw from the same kind of engine. A row's runs of rising count
+# share the seed: the row is its largest run, which contains the smaller ones. $Again gives the second try after a fatal stop.
+function Get-Fnv([string]$s) {
+  $h = [uint64]2166136261
+  foreach ($b in [Text.Encoding]::ASCII.GetBytes($s)) { $h = (([uint64]($h -bxor [uint64]$b)) * [uint64]16777619) % [uint64]4294967296 }
+  return $h
+}
+function Get-RowSeeds([string]$key, [string]$side, [string]$again = "") {
+  # 1 to 2147483646: positive in a 32-bit integer, and never 0, which ends the list in G4Random::setTheSeeds.
+  $a = 1 + (Get-Fnv "$key|$side|$again|a") % [uint64]2147483646
+  $b = 1 + (Get-Fnv "b|$again|$side|$key") % [uint64]2147483646
+  return @([long]$a, [long]$b)
+}
+$script:Again = ""
 
 # ---------------------------------------------------------------------------------------- matrix
 # Name, the gun commands (the same on both sides: G4ParticleGunMessenger's), A (the energy is per
@@ -182,8 +198,11 @@ $spec = @($groups | ForEach-Object { $_.Spec }); $ens = @($groups | ForEach-Obje
 $cols = "side,tier,key,species,class,e_per_a_mev,e_total_mev,material,events,dose_gy,rms_gy,rel_rms," +
         "wall_s,loop_s,user_s,real_s,ev_s,steps_s,run2_events,run2_user_s,init_s,init_frac," +
         "gb_left,host_peak_gb,refused_species,refused_species_mev,nofs_total,nofs_lines,abandoned," +
-        "carried_n,carried_mev,ntime_n,ntime_mev,g4_warnings,status,log,when"
+        "carried_n,carried_mev,ntime_n,ntime_mev,g4_warnings,status,log,when,seed1,seed2"
 if (-not (Test-Path $csv)) { Set-Content -Path $csv -Value $cols -Encoding ASCII }
+elseif (-not $Report -and -not $Plan -and (Get-Content $csv -TotalCount 1) -ne $cols) {
+  throw "$csv has other columns than this script writes (a record from before the rows had seeds?): start a new -Out folder"
+}
 function Get-Runs { if (Test-Path $csv) { return @(Import-Csv $csv) } else { return @() } }
 function Add-Run([hashtable]$h) {
   $vals = foreach ($c in ($cols -split ",")) {
@@ -207,7 +226,8 @@ function New-Macro([pscustomobject]$row, [string]$side, [long[]]$counts) {
   $l += @("/run/initialize", "/control/verbose 0", "/run/verbose 1")
   $l += $row.Sp.Gun
   $l += ("/gun/energy {0} MeV" -f $row.ETot)
-  if ($side -ne "port" -and $script:SeedLine -ne "") { $l += $script:SeedLine }
+  $sd = Get-RowSeeds $row.Key $side $script:Again
+  $l += "/random/setSeeds $($sd[0]) $($sd[1])"
   foreach ($n in $counts) { $l += ("/run/printProgress {0}" -f [math]::Max(1000, [long]($n / 4))); $l += "/run/beamOn $n" }
   $p = Join-Path $macDir ("{0}_{1}_{2}.mac" -f $row.Key, $side, ($counts -join "-"))
   Set-Content -Path $p -Value $l -Encoding ASCII
@@ -268,9 +288,11 @@ function Invoke-Port([pscustomobject]$row, [long]$n) {
     if ((Test-Path $gpuLock) -and ((Get-Content $gpuLock -TotalCount 1) -like "$LockName *")) { Remove-Item $gpuLock }
   }
   $t = @(Get-Content $log) + @(Get-Content "$log.err" -ErrorAction SilentlyContinue)
+  $sd = Get-RowSeeds $row.Key "port" $script:Again
   $h = @{ side = "port"; tier = $Tier; key = $row.Key; species = $row.Sp.Name; class = $row.Sp.Class
           e_per_a_mev = $row.EperA; e_total_mev = $row.ETot; material = $row.Mat; events = $n
           wall_s = [math]::Round($sw.Elapsed.TotalSeconds, 2); host_peak_gb = [math]::Round($peak, 2)
+          seed1 = $sd[0]; seed2 = $sd[1]
           log = $log; when = (Get-Date -Format "yyyy-MM-dd HH:mm:ss") }
   $d = @(Get-Doses $t)
   if ($d.Count -gt 0) { $h.dose_gy = $d[-1].Dose; $h.rms_gy = $d[-1].Rms; if ($d[-1].Dose -gt 0) { $h.rel_rms = $d[-1].Rms / $d[-1].Dose } }
@@ -385,10 +407,11 @@ function Invoke-G4([pscustomobject]$row, [string]$mode, [long]$n1, [long]$n2, [s
   $t = @(Get-Content $log) + @(Get-Content "$log.err" -ErrorAction SilentlyContinue)
   $d = @(Get-Doses $t); $tm = @(Get-Timers $t)
   $warn = @($t | Where-Object { $_ -match 'G4Exception-START' }).Count
+  $sd = Get-RowSeeds $row.Key $mode $script:Again
   $h = @{ side = $mode; tier = $Tier; key = $row.Key; species = $row.Sp.Name; class = $row.Sp.Class
           e_per_a_mev = $row.EperA; e_total_mev = $row.ETot; material = $row.Mat; events = $n1
           wall_s = [math]::Round($sw.Elapsed.TotalSeconds, 2); g4_warnings = $warn; log = $log
-          when = (Get-Date -Format "yyyy-MM-dd HH:mm:ss"); run2_events = $n2 }
+          when = (Get-Date -Format "yyyy-MM-dd HH:mm:ss"); run2_events = $n2; seed1 = $sd[0]; seed2 = $sd[1] }
   $status = "ok"
   if (@($t | Where-Object { $_ -match "Fatal Exception" }).Count -gt 0) { $status = "fatal" }
   elseif ($d.Count -lt 2 -or $tm.Count -lt 2) { $status = "parse-fail(doses $($d.Count), timers $($tm.Count))" }
@@ -459,29 +482,34 @@ function Invoke-G4Row([pscustomobject]$row, [string]$mode) {
   $n = [long]([math]::Ceiling($n / 40.0) * 40)
   Write-Host ("  {0}: pilot {1:N4} core-s an event, start-up {2:N1} core-s; rms needs {3:N0}, start-up {4:N0}, cap {5:N0} -> {6:N0}{7}" -f $mode, $c, $init, $nRms, $nInit, $nCap, $n, $(if ($capped) { " (CAPPED)" } else { "" }))
   $tag = if ($retrySeed) { "rowseed" } else { "row" }
-  $script:SeedLine = if ($retrySeed) { "/random/setSeeds 20261121 27" } else { "" }
+  $script:Again = if ($retrySeed) { "again" } else { "" }
   $h = Invoke-G4 $row $mode $n ([long]($n / 4)) $tag
   if ($h.status -eq "fatal" -and -not $retrySeed) {
     # GEANT4 ITSELF STOPPED: 11.1.1's G4BinaryLightIonReaction "Cannot correct 4-momentum of cascade
     # particles" is a FatalException (had006) for a triton on hydrogen near 3 GeV (V337). One event
     # in some hundred thousand; the same count on another seed is the row.
-    Write-Host "  ${mode}: Geant4 stopped on a fatal exception - the same count once more on /random/setSeeds 20261121 27"
-    $script:SeedLine = "/random/setSeeds 20261121 27"
+    Write-Host "  ${mode}: Geant4 stopped on a fatal exception - the same count once more on the row's second seeds"
+    $script:Again = "again"
     $h = Invoke-G4 $row $mode $n ([long]($n / 4)) "rowseed"
   }
-  $script:SeedLine = ""
+  # The rerun for the start-up below keeps the seeds of the run that stood.
   if ($h.status -eq "ok" -and $h.init_frac -ge 0.05) {
     $n2 = [long]([math]::Ceiling($n * $h.init_frac / 0.04 / 40.0) * 40)
     Write-Host ("  {0}: start-up {1:P1} of User - rerun at {2:N0}" -f $mode, $h.init_frac, $n2)
     Invoke-G4 $row $mode $n2 ([long]($n2 / 4)) "row" | Out-Null
   }
+  $script:Again = ""
 }
 
 # ---------------------------------------------------------------------------------------- run
 $sideList = $Sides -split ","
 Write-Host ("P27 tier {0}: {1} rows ({2} species x {3} energies x {4} materials), sides {5}" -f $Tier, $rows.Count, @($spec).Count, @($ens).Count, @($mats).Count, $Sides)
+$seen = @{}
+foreach ($r in $rows) { foreach ($sd in @("port", "box", "serial")) {
+  $q = (Get-RowSeeds $r.Key $sd) -join " "
+  if ($seen.ContainsKey($q)) { throw "$($r.Key) $sd and $($seen[$q]) have the same seeds" }; $seen[$q] = "$($r.Key) $sd" } }
 foreach ($k in $start.Keys) { Write-Host ("  start count {0}: {1:N0} (floor {2:N0})" -f $k, $start[$k], $floor[$k]) }
-if ($Plan) { foreach ($r in $rows) { Write-Host ("  {0,-34} {1,8} MeV total  {2} {3}" -f $r.Key, $r.ETot, $r.Sp.Class, $(if ($r.Serial) { "+serial" } else { "" })) }; exit 0 }
+if ($Plan) { foreach ($r in $rows) { Write-Host ("  {0,-34} {1,8} MeV total  {2} {3}  seeds {4}" -f $r.Key, $r.ETot, $r.Sp.Class, $(if ($r.Serial) { "+serial" } else { "" }), ((@("port", "box", "serial") | ForEach-Object { (Get-RowSeeds $r.Key $_) -join " " }) -join ", ")) }; exit 0 }
 
 # ---------------------------------------------------------------------------------------- report
 # -Report writes out\p27\tier<N>.md from runs.csv and runs nothing: the comparison (the port's
