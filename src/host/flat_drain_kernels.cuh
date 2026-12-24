@@ -474,7 +474,7 @@ __device__ __noinline__ void flat_emit(
   if (status_warn != nullptr && is_unsupported_track_status(p.status)) {
     atomicAdd(status_warn, 1);
   }
-  if (requeue) { out.append(p); }
+  if (requeue) { out.append(p); } else { out.end(p); }
 }
 
 /// `run_inelastic`'s step 6 and its `CheckResult` re-entry, and the K0 mixing, on a final state

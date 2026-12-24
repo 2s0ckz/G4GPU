@@ -711,16 +711,24 @@ struct TrackBuffer {
     t.user_data = user_data[i];
   }
 
-  __device__ int append(const TrackState<real_t>& t) {
-    // P64: every track passes here - a secondary at birth, a survivor after each step - so a NaN
-    // is caught where it is made and not only where it deposits. A NaN born outside the scoring
-    // volumes never reaches a score, and its event is silently short.
-    if (nonfinite != nullptr
-        && !finite_track(t.pos, t.dir, t.ekin, kFullTrackState ? t.global_time : real_t(0))) {
+  /// P64 (docs/RISK.md V1121): every track passes here - a secondary at birth, a survivor after each step
+  /// (both through `append`), and one that ends or is queued (`end`) - so a NaN is caught where it is made
+  /// and not only where it deposits. One born outside the scoring volumes never reaches a score.
+  __device__ void check(const TrackState<real_t>& t, real_t time) const {
+    if (nonfinite != nullptr && !finite_track(t.pos, t.dir, t.ekin, time)) {
       note_nonfinite(nonfinite, t.event, static_cast<int>(t.species),
                      kFullTrackState ? static_cast<int>(t.creator_process) : 0, t.step, t.rng_key,
                      static_cast<double>(t.ekin));
     }
+  }
+
+  /// The step was this track's last here. A NaN energy fails every `ekin >= cut`, so it ENDS the track, and
+  /// where there is no scorer its energy was gone without a word. Not the clock: it moves no dose, and a
+  /// track born at rest divides 0 by 0 for it.
+  __device__ void end(const TrackState<real_t>& t) const { check(t, real_t(0)); }
+
+  __device__ int append(const TrackState<real_t>& t) {
+    check(t, kFullTrackState ? t.global_time : real_t(0));
     const int slot = atomicAdd(count, 1);
     if (slot >= capacity) {
       atomicAdd(overflow, 1);

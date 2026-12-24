@@ -165,7 +165,7 @@ __global__ void run_step_gamma(Scene<real_t> scene, TrackBuffer<real_t> in, cons
   // photon is the queue entry, and `run_emextra_drain` finishes its step, hook call included.
   bool queued = false;
   const bool alive = step_gamma(scene, p, rng, em, edep, srep, traj, &had, &queued);
-  if (queued) { return; }
+  if (queued) { out.end(p); return; }
   ++p.step;
   // The clocks, from the PRE-step energy: see TrackState::advance, transcribed from
   // G4Transportation::AlongStepDoIt. Done before the hook so a stepping action reads the
@@ -224,7 +224,7 @@ __global__ void run_step_gamma(Scene<real_t> scene, TrackBuffer<real_t> in, cons
   if (status_warn != nullptr && is_unsupported_track_status(p.status)) {
     atomicAdd(status_warn, 1);
   }
-  if (requeue) { out.append(p); }
+  if (requeue) { out.append(p); } else { out.end(p); }
 }
 
 /// One step of one electron or positron. `had` is P19's, for `electronNuclear` and
@@ -287,7 +287,7 @@ __global__ void run_step_lepton(Scene<real_t> scene, TrackBuffer<real_t> in, con
   bool queued = false;
   const bool alive =
       step_lepton(scene, p, kIsPositron, rng, em, edep, srep, traj, &had, &queued);
-  if (queued) { return; }
+  if (queued) { out.end(p); return; }
   ++p.step;
   // The clocks, from the PRE-step energy: see TrackState::advance, transcribed from
   // G4Transportation::AlongStepDoIt. Done before the hook so a stepping action reads the
@@ -346,7 +346,7 @@ __global__ void run_step_lepton(Scene<real_t> scene, TrackBuffer<real_t> in, con
   if (status_warn != nullptr && is_unsupported_track_status(p.status)) {
     atomicAdd(status_warn, 1);
   }
-  if (requeue) { out.append(p); }
+  if (requeue) { out.append(p); } else { out.end(p); }
 }
 
 /// One step of one proton or alpha.
@@ -422,7 +422,7 @@ __global__ void run_step_hadron(Scene<real_t> scene, TrackBuffer<real_t> in, con
   // Returning here rather than appending is what keeps a queued track from being stepped twice.
   bool queued = false;
   const bool alive = step_hadron(scene, p, kType, had, rng, em, edep, srep, traj, &queued);
-  if (queued) { return; }
+  if (queued) { out.end(p); return; }
   ++p.step;
   // The clocks, from the PRE-step energy: see TrackState::advance, transcribed from
   // G4Transportation::AlongStepDoIt. Done before the hook so a stepping action reads the
@@ -481,7 +481,7 @@ __global__ void run_step_hadron(Scene<real_t> scene, TrackBuffer<real_t> in, con
   if (status_warn != nullptr && is_unsupported_track_status(p.status)) {
     atomicAdd(status_warn, 1);
   }
-  if (requeue) { out.append(p); }
+  if (requeue) { out.append(p); } else { out.end(p); }
 }
 
 /// One step of one neutral hadron - a neutron or a pi0.
@@ -556,7 +556,7 @@ __global__ void run_step_neutral(Scene<real_t> scene, TrackBuffer<real_t> in, co
   bool queued = false;
   const bool alive =
       step_neutral(scene, p, kType, neutron_xs, had, rng, em, edep, srep, traj, &queued);
-  if (queued) { return; }
+  if (queued) { out.end(p); return; }
   ++p.step;
   // The clocks, from the PRE-step energy: see TrackState::advance. This is the one that decides
   // whether the neutron time cut ever fires, so it is load-bearing here in a way it is not for
@@ -610,7 +610,7 @@ __global__ void run_step_neutral(Scene<real_t> scene, TrackBuffer<real_t> in, co
   if (status_warn != nullptr && is_unsupported_track_status(p.status)) {
     atomicAdd(status_warn, 1);
   }
-  if (requeue) { out.append(p); }
+  if (requeue) { out.append(p); } else { out.end(p); }
 }
 
 /// P23a: one step of one STRANGE track - a GROUP kernel, the first in this engine.
@@ -684,7 +684,7 @@ __global__ void run_step_strange(Scene<real_t> scene, TrackBuffer<real_t> in, co
   } else {
     alive = step_neutral_strange(scene, p, species, had, rng, em, edep, srep, traj, &queued);
   }
-  if (queued) { return; }
+  if (queued) { out.end(p); return; }
   ++p.step;
   p.advance(srep.true_length, ekin_pre, track_mass);
   p.flags = (srep.status == StepStatus::fGeomBoundary) ? (p.flags | kFirstStepInVolume)
@@ -726,7 +726,7 @@ __global__ void run_step_strange(Scene<real_t> scene, TrackBuffer<real_t> in, co
   if (status_warn != nullptr && is_unsupported_track_status(p.status)) {
     atomicAdd(status_warn, 1);
   }
-  if (requeue) { out.append(p); }
+  if (requeue) { out.append(p); } else { out.end(p); }
 }
 
 // ---------------------------------------------------------------- P15: the interaction kernel
