@@ -24151,7 +24151,18 @@ digits), positions 2e-7 mm (the push off a face).
 **What it moves**, `step_lepton` before and after on the same streams, photons let go, 100 mm of water: e- of 100 MeV -1.4e-5
 of the deposit, e+ of 100 MeV +2.4e-5, e- of 1 GeV +1.0e-4 (statistics of one run: 8e-4 to 1.4e-3, the two runs share most
 of it), the first 20 mm behind 6 MeV photons +1e-6 (7e-4). **So it explains none of the rows that are open.** Thin layers and
-gas cavities were not measured.
+gas cavities, before and after (Dec 24, host, 11.1.1's tables; the electrons of Compton scattering started within 40 mm of the
+cavity, two streams of 20 million each):
+
+| | before, MeV per electron | after | after against before |
+|--|--:|--:|--:|
+| 2 mm of air in water, electrons of 6 MeV photons | 1.16358e-4 | 1.16573e-4 | +0.18 +- 0.18% |
+| the same, 1.25 MeV photons | 1.7355e-5 | 1.7389e-5 | +0.20 +- 0.52% |
+| 0.1 mm of water, e- of 1 MeV | 1.78763e-2 | 1.78753e-2 | -0.01 +- 0.09% |
+| 0.02 mm of water, e- of 100 keV | 9.49641e-3 | 9.49686e-3 | +0.00 +- 0.11% |
+
+The errors are those of two independent runs. The runs share their streams, so they are upper limits. So no effect at 0.2 to 0.5% in
+a cavity and 0.1% in a thin layer; a smaller one is not excluded.
 
 Not a difference: an electron of 1 keV or less leaves everything where it is. Geant4 takes one more step for it, without
 scattering, and `AlongStepDoIt` puts all of it into the volume the step began in.
