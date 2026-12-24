@@ -56,6 +56,8 @@
 #include "G4ios.hh"
 #include "QBBC.hh"
 
+#include "../settings/repair2531.hh"
+
 #include <cstdio>
 #include <iomanip>
 #include <map>
@@ -488,7 +490,7 @@ class MaterialMessenger : public G4UImessenger {
 
 int main(int argc, char** argv) {
   if (argc < 2) {
-    std::printf("usage: b1mat.exe <macro>\n");
+    std::printf("usage: b1mat.exe <macro> [repair2531]\n");
     return 1;
   }
   G4int precision = 4;
@@ -498,7 +500,9 @@ int main(int argc, char** argv) {
   // Deleted before the run manager, whose kernel takes the UI manager the command lives in.
   auto* messenger = new MaterialMessenger(detector);
   runManager->SetUserInitialization(detector);
-  G4VModularPhysicsList* physicsList = new QBBC;
+  // "repair2531" as second argument: the loss tables Geant4 11.1.2 has (docs/RISK.md V1057).
+  G4VModularPhysicsList* physicsList =
+      argc > 2 && G4String(argv[2]) == "repair2531" ? dynamic_cast<G4VModularPhysicsList*>(make_qbbc(true)) : new QBBC;
   physicsList->SetVerboseLevel(1);
   runManager->SetUserInitialization(physicsList);
   // B1's ActionInitialization's code, with GunZPrimaryGeneratorAction - which IS B1's generator

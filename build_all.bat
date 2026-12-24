@@ -129,6 +129,9 @@ if "%MODE%"=="test" exit /b 0
 
 echo.
 echo --- dose vs Geant4, 2M events ---
+rem Every number below is held against Geant4 11.1.1 as released, so the port takes its loss tables too, whatever the
+rem beam (docs/RISK.md V1057). The tests above ran at the default, 11.1.2's repair of them.
+set G4GPU_LOSS_TABLES=11.1.1
 "%~dp0b1_gpu_sched.exe" 2000000 > "%TEMP%\g4gpu_%RUNID%_dose.txt" 2>&1 || exit /b 1
 findstr /C:"FATAL" "%TEMP%\g4gpu_%RUNID%_dose.txt" >nul 2>&1
 if not errorlevel 1 (

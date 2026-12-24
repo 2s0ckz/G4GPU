@@ -23380,7 +23380,16 @@ the loss by hBrems and hPairProd is not in the port (P53). `test_settings` and `
 values. Broken: K- left linear (4 of 6 columns), the rates left linear (2). The tests whose reference is plain 11.1.1
 (chargeodd, hadron_lambda, hadron_range, strange_tracks) set the old tables.
 
-**Comparisons with plain 11.1.1 need the variable:** every beam of mu-, pi-, K-, pbar, sigma-, xi-, omega-, anti_sigma+
-and the anti-nuclei, and mu+ above 100 MeV. build_all's dose gates have no such beam. In the sweep: 108 rows of
-mu-, pi-, K- and pbar, 16 of the strange and anti-nuclear ones, and mu+ (22 rows) above 100 MeV. Showers of other beams
-contain negative pions; their range tables count there too, by how much is not measured.
+**How the port is compared.** With Geant4 11.1.1 as released on the other side the port runs with
+`G4GPU_LOSS_TABLES=11.1.1`, whatever the beam, because any hadron beam makes negative pions. build_all sets it before
+its dose gates (its tests run at the default), and so do p27_sweep, b1_sweep, compare_b1_beams, ref/b1ngp/rows and
+stage1_compare. The default is held against the repaired 11.1.1 in a few rows:
+
+| beam | Geant4's side |
+|---|---|
+| antiproton 50 MeV, 30 mm of water in slices of 0.2 mm | ref/version_diff, case pbar50_w, `-Switch repair2531` |
+| pi-, mu-, K- 100 MeV in B1's water | `tools\p27_sweep.ps1 -LossTables repaired`, which runs `b1mat <macro> repair2531` |
+| proton 1 GeV in B1's water, for the size of the secondary pions | the same |
+
+No such row has been run on the card yet. The rows the change can reach in a sweep at the wrong setting: 108 of mu-, pi-,
+K- and pbar, 16 strange and anti-nuclear ones, the 22 of mu+ where above 100 MeV.

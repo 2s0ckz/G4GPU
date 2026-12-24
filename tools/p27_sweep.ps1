@@ -22,7 +22,8 @@
 # hadrons 200,000; every nucleus 50,000). The row starts at its class's saturated count from
 # out\p27\saturation.csv (written from the class curves, V336) or at the floor, and keeps
 # doubling past saturation while the dose's rms is above 1% and the next run fits the cap. Every
-# run is the gate's binary copied to out\p27\bin, CUDA_VISIBLE_DEVICES=1, G4GPU_HADRONIC_STAGE=final
+# run is the gate's binary copied to out\p27\bin, CUDA_VISIBLE_DEVICES=1, G4GPU_HADRONIC_STAGE=final,
+# G4GPU_LOSS_TABLES from -LossTables, 11.1.1 unless told otherwise
 # and EVERY other G4GPU_ variable removed (the performance chain at its defaults: the flat cascade
 # and both factories on, the tail pool, one drain stream), the default live-track count, under
 # out\gpu.lock taken before the run and deleted after it whatever happened, the host process's
@@ -74,7 +75,12 @@ param(
   # the dose of such a run is not physics (-26% to -76%). It is booked as the failed status
   # "drain-bound", so that no count at or above it is tried again and the row's dose is its largest
   # clean run. One or two abandoned tracks (a stuck track: P27's twelve rows) stay "ok".
-  [long]$DrainBoundTracks = 1000
+  [long]$DrainBoundTracks = 1000,
+  # THE LOSS TABLES, THE SAME ON BOTH SIDES. "11.1.1" is Geant4 as released, whose tables of mu-, pi-, K- and pbar have
+  # the fault of problem 2531: every row, whatever the beam. "repaired" is the port's default against b1mat with the repair
+  # of 11.1.2; a few rows are run with it in an -Out of their own: pi-, mu- and kaon- of 100 MeV and the proton of 1 GeV
+  # in water. The antiproton of 50 MeV in 0.2 mm slices is a case of ref\version_diff. docs/RISK.md V1057.
+  [ValidateSet("11.1.1", "repaired")][string]$LossTables = "11.1.1"
 )
 
 $ErrorActionPreference = "Stop"
@@ -246,6 +252,7 @@ function Invoke-Port([pscustomobject]$row, [long]$n) {
   try {
     Clear-PortEnv
     $env:CUDA_VISIBLE_DEVICES = "1"; $env:G4GPU_HADRONIC_STAGE = "final"
+    $env:G4GPU_LOSS_TABLES = $LossTables
     $p = Start-Process -FilePath $portExe -ArgumentList $mac -WorkingDirectory (Split-Path $portExe) `
          -RedirectStandardOutput $log -RedirectStandardError "$log.err" -NoNewWindow -PassThru
     $null = $p.Handle   # without the handle cached, ExitCode reads null after the exit
@@ -257,7 +264,7 @@ function Invoke-Port([pscustomobject]$row, [long]$n) {
     $p.WaitForExit()
   } finally {
     $sw.Stop()
-    Remove-Item Env:\G4GPU_HADRONIC_STAGE -ErrorAction SilentlyContinue
+    Remove-Item Env:\G4GPU_HADRONIC_STAGE, Env:\G4GPU_LOSS_TABLES -ErrorAction SilentlyContinue
     if ((Test-Path $gpuLock) -and ((Get-Content $gpuLock -TotalCount 1) -like "$LockName *")) { Remove-Item $gpuLock }
   }
   $t = @(Get-Content $log) + @(Get-Content "$log.err" -ErrorAction SilentlyContinue)
@@ -368,7 +375,7 @@ function Invoke-G4([pscustomobject]$row, [string]$mode, [long]$n1, [long]$n2, [s
   if ($mode -eq "box") { $env:G4FORCENUMBEROFTHREADS = "10" } else { $env:G4FORCE_RUN_MANAGER_TYPE = "Serial" }
   $sw = [Diagnostics.Stopwatch]::StartNew()
   try {
-    $p = Start-Process -FilePath "cmd.exe" -ArgumentList "/c $g4Run $mac" -RedirectStandardOutput $log `
+    $p = Start-Process -FilePath "cmd.exe" -ArgumentList ("/c $g4Run $mac" + $(if ($LossTables -eq "repaired") { " repair2531" } else { "" })) -RedirectStandardOutput $log `
          -RedirectStandardError "$log.err" -NoNewWindow -PassThru
     $p.WaitForExit()
   } finally {

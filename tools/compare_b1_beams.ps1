@@ -45,6 +45,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$env:G4GPU_LOSS_TABLES = "11.1.1"  # Geant4 as released is the other side (docs/RISK.md V1057)
 
 # Set here rather than inside the cmd line that launches Geant4. A child process inherits this
 # process's environment, so one assignment covers every run; folding it into
