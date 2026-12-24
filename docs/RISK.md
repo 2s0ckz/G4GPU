@@ -23471,3 +23471,26 @@ per step are gone.
 
 `test_mfp_energy`: with a bremsstrahlung dE/dx that is half as large again, 43,356 steps of 50 MeV electrons are the same
 to the last bit, 7,913 of them where the model asks. Broken: the formulas back, 1,945 of 2,000 tracks move.
+
+### V1060: the single scatters inside a step were set up at the energy before it; Geant4 takes the step's mean energy (found by P62, taken over by P52)
+
+P62 compared the sampling itself: `ref/version_diff/dump_em.cc` on 11.1.1, 14,040 steps of mu+-, pi+-, K+-, p and pbar in
+water, bone and lead, scattered by `G4WentzelVIModel::SampleScattering` and by `wv_sample_scattering` with the same random
+numbers. 603 came out differently, for two reasons:
+
+1. The port set a single scatter up at the energy before the step. Geant4 does it at the energy of the last
+   `SetupKinematic`, which for a step longer than a tenth of the mean free path is the mean of the step. e+- above 100 MeV
+   go through the same function; their steps stay under a tenth, so nothing changes for them.
+2. The 90 degrees that end a proton's scatter on hydrogen are what `SetupTarget` returns when it sets the element up.
+   Asked for the same element twice in a row it returns the material's angle.
+
+Both are in 11.5.0 as well. The third difference P62 found there, one stage of scattering from 60 transport lengths on,
+is new in 11.4 and does not belong here.
+
+After: 0 of 14,040 differ (direction 1e-6, displacement 1e-7 of the step, count of random numbers).
+`test_wentzel_sampling`, which is part 7 of P62's `test_em_1150`. Broken: the first undone 589 differ, the second 39.
+
+Host runs without nuclear reactions, before and after with the same random numbers, a million tracks each: protons of 5 and 10
+MeV in water the same in every digit printed (place where they stop to 0.001 um, width 0.001 um), as are 300,000 of 150
+MeV. pi+ of 5 MeV in lead stop 0.035 um earlier of 305 um, width -0.03% (the single run's error is 0.10%), backscatter
+the same 647 tracks; behind 0.15 mm of lead energy and angle the same.
