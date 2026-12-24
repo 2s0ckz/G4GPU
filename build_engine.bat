@@ -48,17 +48,7 @@ rem so the passes below compile only the stale ones and the archive step still s
 rem Before this, any newer header under src rebuilt all twenty-three units: 78 minutes for a change
 rem to one cascade file that reaches one of them.
 set STALE=
-for %%U in ("%~dp0src\host\transport_run*.cu") do (
-  if exist "%~dp0out\%%~nU.rc" del /q "%~dp0out\%%~nU.rc"
-  for /f "usebackq delims=" %%R in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\freshness.ps1" -Target "%~dp0out\%%~nU.obj" -Deps "%~dp0out\%%~nU.d" -Recipe "%~dp0out\%%~nU.recipe" -RecipeNow "%G4GPU_ARCH%"`) do (
-    if "%%R"=="fresh" (
-      > "%~dp0out\%%~nU.rc" echo 0
-    ) else (
-      set STALE=1
-      echo   %%~nU: %%R
-    )
-  )
-)
+for %%U in ("%~dp0src\host\transport_run*.cu") do call :ask_fresh "%%~nU"
 if not defined STALE if exist "%~dp0out\transport_run.lib" (
   popd
   echo transport_run.lib is up to date
@@ -94,12 +84,17 @@ rem `stopping::at_rest` is one function that calls Bertini unconditionally and F
 rem invoke - splitting it by arm would put Bertini in both halves and cost twice. docs/RISK.md
 rem V189 has the whole table, and the reason nobody had found this before: every model test in
 rem this project is host-only, so no model had ever been compiled as device code at all.
+rem
+rem ALL OF THAT IS THE FORM `whole` (tools\unit_form.bat). In the form these units have now, `mid`, ptxas takes 92 to 119 s and 1.0 to
+rem 1.2 GB for each, less than for a stepping unit, so they go with the others below (docs/RISK.md V942).
 set CAP=6
-echo compiling the stale interaction units, one at a time ^(they carry the hadronic models^)
-for %%U in ("%~dp0src\host\transport_run_int_*.cu") do (
-  if not exist "%~dp0out\%%~nU.rc" (
-    echo   %%~nU
-    call "%~dp0build_engine_unit.bat" "%%~fU" "%~dp0out"
+if /i "%G4GPU_UNIT_FORM%"=="whole" (
+  echo compiling the stale interaction units, one at a time ^(they carry the hadronic models^)
+  for %%U in ("%~dp0src\host\transport_run_int_*.cu") do (
+    if not exist "%~dp0out\%%~nU.rc" (
+      echo   %%~nU
+      call "%~dp0build_engine_unit.bat" "%%~fU" "%~dp0out"
+    )
   )
 )
 rem The GenericIon stepping unit is compiled ALONE as well, after the interaction units and before
@@ -224,6 +219,20 @@ if defined ANYO1 (
 )
 popd
 echo built transport_run.lib
+exit /b 0
+
+rem Is this unit up to date, and in the form tools\unit_form.bat gives it?
+:ask_fresh
+if exist "%~dp0out\%~1.rc" del /q "%~dp0out\%~1.rc"
+call "%~dp0tools\unit_form.bat" "%~1"
+for /f "usebackq delims=" %%R in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\freshness.ps1" -Target "%~dp0out\%~1.obj" -Deps "%~dp0out\%~1.d" -Recipe "%~dp0out\%~1.recipe" -RecipeNow "%G4GPU_RECIPE%"`) do (
+  if "%%R"=="fresh" (
+    > "%~dp0out\%~1.rc" echo 0
+  ) else (
+    set STALE=1
+    echo   %~1: %%R
+  )
+)
 exit /b 0
 
 rem ---------------------------------------------------------------- the throttled launcher

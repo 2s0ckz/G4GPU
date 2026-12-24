@@ -24961,6 +24961,53 @@ its idle value in every run, the one with 0 MB included, so nothing was seen to 
 raise and keeps the batch of its share. All runs here: engine of Nov 24 (74e5850) with this block in its host source; the joined source
 has gone through nvcc to PTX.
 
+### V942: the units that carry the hadronic models are compiled function by function, and that alone gave wrong jump tables without a word (P61, P64)
+
+**The need.** With the changes of integ/p65 plain nvcc no longer finished them: `transport_run_int_atrest` had 8,780 CPU seconds of `ptxas` and 21 GB and
+was not at its end, `int_bertini` 1,161 s and 17.9 GB (without the new check of the draw it was past 831 s and 17 GB, so that is not the cause). No single
+function is slow. `ptxas` sees the unit as one closed program and works across all of its functions; told to take them one by one, it needs 153 s
+and 1.2 GB for the same PTX. Two ways do that: `ptxas -c` with `nvlink`, and `ptxas --Ofast-compile=mid`, which needs no second program.
+
+**The fault.** Either way, with nothing else said, int_atrest stopped with an illegal memory access on beams that reach it. A core dump showed a jump
+to the START of a function, out of a jump table: a `switch` becomes a table of places, and compiled one by one each function carries its own tables,
+in its section `.nv.constant2.<function>`. The kernel reads all of them through one bank of 64 KB. int_atrest's functions have 73,768 B, and ptxas and
+nvlink 12.9.86 lay them on top of one another until they fit, which leaves some jumps reading at a wrong place. **No message, exit code 0.** Counted
+against the targets the compiler itself lists for each jump (`EIATTR_INDIRECT_BRANCH_TARGETS`):
+
+| unit | plain nvcc | `-c` + nvlink | `--Ofast-compile=mid` | functions' own constants |
+|---|---|---|---|---|
+| int_atrest | 0 wrong of 2,355 | 15 | 11 | 73,768 B |
+| int_bertini | 0 of 2,253 | 16 | - | 73,312 B |
+| int_photonuclear | - | 20 | 18 | 73,984 B |
+| int_binary, int_ftfp, int_lightion | 0 of 494, 375, 389 | 0 | - | 31,824 to 35,592 B |
+
+A jump that lands on another valid place would not stop anything: it would be wrong physics in silence. Plain nvcc lays the constants together as well
+(int_leptonuclear ends at 65,528 of 65,536 B) and does it right in all units read so far.
+
+**The cure** is `--disable-optimizer-constants`: the tables stand in the code, reached by a relative jump, no function has constants of its own, and
+there is nothing to lay together. All nine `transport_run_int_*` units and the hook projects' `hook_int_*` are made with
+`-Xptxas --Ofast-compile=mid -Xptxas --disable-optimizer-constants` (tools/unit_form.bat, a fixed list by unit; the form is part of the recipe, so
+an object made another way is not fresh). 92 to 119 s and 1.0 to 1.2 GB for the units measured; they are compiled among the others now. The stepping units stay with plain nvcc.
+
+**Three guards.** `tools/unit_check.ps1` reads every unit made so: finished code for each card in G4GPU_ARCH, and no section of functions' own
+constants, or the unit fails and its object is deleted. `tools/jump_tables.pl` compares every table of the engine with the compiler's
+list, as a stage of build_all.bat; it needs `nvdisasm` and says NOT RUN without it. There is no way from one form to another by itself.
+
+**The numbers are the same.** int_atrest alone in the new form beside the same program with plain nvcc's (8fa5d53, Titan V, A D D A, one seed): no
+digit differs on any beam.
+
+| beam, events | plain, events/s | new, events/s | the run | the capture kernel's own time |
+|---|---|---|---|---|
+| pi- 30 MeV water, 150,000 (146,209 captures) | 12,583 | 12,267 | -2.5% | +6.2% |
+| pbar 150 MeV water, 40,000 | 2,444 | 2,441 | -0.1% | +3.6% |
+| K- 300 MeV water, 50,000 | 11,951 | 11,740 | -1.8% | +4.9% |
+| pi- 300 MeV water, 300,000 | 41,178 | 40,214 | -2.3% | +4.3% |
+
+The rates of one pair differ by up to 5% on the shortest runs. The kernel's stack is 23,304 B a thread instead of 21,472.
+
+**A second trap.** A program started on a card for which it holds no finished code hands the unit's PTX to the driver, which compiles the plain way: for
+hours, with nothing on the screen. The check of each architecture is there for that; for a card nobody asked for, build on that machine.
+
 ### V943: after a fault on the card the program never ended: it stood in the driver's clean-up, with the reason still in its buffer (P61)
 
 **Found with a wrong kernel** (V942): the illegal memory access came back as an error, `G4GPU_CUDA_CHECK` printed it and called `std::exit(1)`. The runtime's
