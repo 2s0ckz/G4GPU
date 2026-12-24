@@ -879,6 +879,45 @@ int main() {
     ++fails;
   }
 
+  // ---- `ws.step` has one user at a time (docs/RISK.md V945). Fermi break-up and evaporation take it in turn, and none of the
+  // de-excitations above found it taken; the count does notice a second holder.
+  {
+    const long clashes = deex::StepLease::book().clashes;
+    deex::Fragment one = deex::make_fragment(12, 6, deex::LorentzVector(0.0, 0.0, 0.0, deex::nuclear_mass(12, 6) + 40.0));
+    Philox<double> rng(7u, 7u, 7u);
+    {
+      const deex::StepLease outer(ws);
+      deex::deexcite(one, lt, pool, ws, rng);
+    }
+    const long noticed = deex::StepLease::book().clashes - clashes;
+    std::printf("  step buffer: %ld second users in %lld products; one made on purpose is counted %s\n", clashes, total_products,
+                noticed > 0 ? "yes" : "NO");
+    if (clashes != 0 || noticed == 0 || deex::StepLease::book().n != 0) { ++fails; }
+
+    // Too short a buffer is a refusal and never a different answer: C12 at 40 MeV breaks into pieces, and with 0, 1 or 2 places
+    // every event has either the products of the long buffer or the flag.
+    int refused = 0, wrong = 0;
+    for (int room = 0; room < 4; ++room) {
+      for (int i = 0; i < 400; ++i) {
+        ws.step_capacity = static_cast<int>(step.size());
+        Philox<double> a(9u, static_cast<uint32_t>(i), 0u), b(9u, static_cast<uint32_t>(i), 0u);
+        const int n = deex::deexcite(one, lt, pool, ws, a).n_products;
+        const std::vector<deex::DeexProduct> whole(products.begin(), products.begin() + n);
+        ws.step_capacity = room;
+        const deex::DeexStatus st = deex::deexcite(one, lt, pool, ws, b);
+        if (st.refused_capacity) { ++refused; continue; }
+        bool same = st.n_products == n;
+        for (int j = 0; same && j < n; ++j) {
+          same = products[j].z == whole[j].z && products[j].a == whole[j].a && products[j].momentum.e == whole[j].momentum.e;
+        }
+        wrong += !same;
+      }
+    }
+    ws.step_capacity = static_cast<int>(step.size());
+    std::printf("  step buffer of 0 to 3 places: %d of 1600 refused by name, %d with other products\n", refused, wrong);
+    if (refused < 800 || wrong != 0) { ++fails; }
+  }
+
   std::printf("%s\n", (fails == 0) ? "PASS" : "FAIL");
   return (fails == 0) ? 0 : 1;
 }

@@ -24963,6 +24963,33 @@ has gone through nvcc to PTX.
 **These figures are the engine of Nov 24's, and will be measured again.** With the hadronic units in their new form (V942) `run_interaction<kLightIon>` has 31,176 B
 of stack where it had 20,784, so the reserve goes from 28,672 to 36,864 B a thread. CALCULATED: 5.6 GB in place of 4.4 on the Titan V, 0.5 GB more on an RTX 3070.
 
+### V945: Fermi break-up kept its lists on the device stack, 6 KB in every function that de-excites, twice in one chain, and they are in the slot now (P61)
+
+**Found** by the price of V942's form: `transport_run_int_lightion` came to 25,064 B of stack a thread, the reserve went from 28,672 to 32,768 B, and
+since the card reserves that for each of its 163,840 threads, 684 interaction slots became 273. A proton beam of 1 GeV in lead lost 14% by the slots alone.
+
+**What the stack held.** `fermi_break_fragment` had its work list (34 four-vectors with their indices, 1.2 KB) and its products (34 fragments, 2.4 KB, and a
+second time in the caller, because it returned them by value) as local arrays: 6.1 KB, inlined into every function that de-excites.
+`blir_cascade_arm` had them for the spectator, and `preco::deexcite` below it had them again, in the at-rest and FTFP units twice in the one
+frame. Read from the finished code's own frames and call graph:
+
+| function | frame before |
+|---|--:|
+| bic::blir_cascade_arm | 10,904 B |
+| preco::deexcite, Binary and Bertini | 10,184 B |
+| preco::deexcite, FTFP and at rest | 16,368 B |
+
+**Now** both are one list in `DeexWorkspace::step`, which each slot and each entry of the flat tails has already: 512 and 64 fragments, and it is free
+at that moment. An item is copied before its product is written, and a product never goes behind its item, so the products take the items' places.
+With V942's form the frames are 2,760 B for blir_cascade_arm and 2,400 B for preco::deexcite, and int_lightion needs 9,816 B a thread instead of 31,176. A list shorter than 34 is refused by name, as an overflow was before; the flat
+tails then go on with a slot's.
+
+**`step` has one user at a time.** Who uses it holds a `StepLease`. On the host a second holder is counted and the list is filled with NaN when it is given back, so
+that every host test of a model would show a reader who came too late; on the card it is nothing.
+
+**The same numbers.** 315,000 de-excitations from He5 to Pb208 at 2 to 450 MeV, 1,887,334 products: every bit of every product, and the random stream after each,
+are the same with the header before and after. tests/test_deex_breakup.cu also makes two holders meet and tries lists of 0 to 3 places.
+
 ### V942: the units that carry the hadronic models are compiled function by function, and that alone gave wrong jump tables without a word (P61, P64)
 
 **The need.** With the changes of integ/p65 plain nvcc no longer finished them: `transport_run_int_atrest` had 8,780 CPU seconds of `ptxas` and 21 GB and
