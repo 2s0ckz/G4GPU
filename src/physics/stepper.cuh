@@ -2670,7 +2670,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
 }
 
 /// G4Decay::AtRestDoIt of a neutral track: the products are born when it decays, the lengths left times the mean life later
-/// (AtRestGetPhysicalInteractionLength; docs/RISK.md V1076). False, and nothing done, where the species does not decay at rest.
+/// (AtRestGetPhysicalInteractionLength; docs/RISK.md V1075, V1076). False, and nothing done, where the species does not decay at rest.
 template <typename real_t, typename Rng, typename Emitter>
 __host__ __device__ inline bool decay_at_rest_step(ParticleType type, const Vec3<real_t>& dir, const had::HadronicWiring<real_t>& had,
                                                    Rng& rng, Emitter& em, StepReport<real_t>& rep) {
@@ -3343,18 +3343,7 @@ __host__ __device__ inline bool step_neutral_strange(const Scene<real_t>& s, Tra
   rep.true_length = real_t(0);
   rep.status = StepStatus::fStopAndKill;
   rep.process = ProcessId::fBelowTrackingCut;
-  if (had.decay && had::decay_at_rest_allowed(type, had.stage)) {
-    const real_t dir3[3] = {p.dir.x, p.dir.y, p.dir.z};
-    decay::DecayProducts<real_t> products;
-    em.parent_time += decay::at_rest_interaction_length<real_t>(pdg_code(type), -log(rng.uniform()));  // V1075
-    decay::sample_decay<real_t>(pdg_code(type), mass, real_t(0), dir3, true, rng, products);
-    if (products.status == decay::DecayStatus::kOK) {
-      had::emit_decay_products<real_t>(products, em, had.books);
-      rep.process = ProcessId::fDecay;
-    } else if (products.status != decay::DecayStatus::kStable) {
-      had::book_refusal<real_t>(had.books, had::HadronicRefusal::kDecayChannel, real_t(0));
-    }
-  } else if (had.stage == had::HadronicStage::kFinal) {
+  if (!decay_at_rest_step(type, p.dir, had, rng, em, rep) && had.stage == had::HadronicStage::kFinal) {
     // The Fritiof annihilation of a neutral anti-hyperon, queued as `step_hadron` queues a
     // stopped antiproton's.
     const had::HadronicRefusal r = had::stopped_refusal(type);

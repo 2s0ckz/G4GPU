@@ -271,7 +271,12 @@ bool species_of(const std::string& name, int z, int a, ParticleType& t, unsigned
       {"proton", ParticleType::kProton}, {"anti_proton", ParticleType::kAntiProton}, {"pi+", ParticleType::kPionPlus},
       {"pi-", ParticleType::kPionMinus}, {"kaon+", ParticleType::kKaonPlus}, {"kaon-", ParticleType::kKaonMinus},
       {"mu+", ParticleType::kMuonPlus}, {"mu-", ParticleType::kMuonMinus}, {"deuteron", ParticleType::kDeuteron},
-      {"triton", ParticleType::kTriton}, {"He3", ParticleType::kHe3}, {"alpha", ParticleType::kAlpha}};
+      {"triton", ParticleType::kTriton}, {"He3", ParticleType::kHe3}, {"alpha", ParticleType::kAlpha},
+      {"sigma+", ParticleType::kSigmaPlus}, {"sigma-", ParticleType::kSigmaMinus}, {"xi-", ParticleType::kXiMinus},
+      {"omega-", ParticleType::kOmegaMinus}, {"anti_sigma+", ParticleType::kAntiSigmaPlus}, {"anti_sigma-", ParticleType::kAntiSigmaMinus},
+      {"anti_xi-", ParticleType::kAntiXiMinus}, {"anti_omega-", ParticleType::kAntiOmegaMinus},
+      {"anti_deuteron", ParticleType::kAntiDeuteron}, {"anti_triton", ParticleType::kAntiTriton}, {"anti_He3", ParticleType::kAntiHe3},
+      {"anti_alpha", ParticleType::kAntiAlpha}};
   const auto it = known.find(name);
   za = 0;
   if (it != known.end()) { t = it->second; return true; }
@@ -382,8 +387,8 @@ bool same_gamma() {
 
 struct Tally { int n = 0, bad = 0; double worst = 0; int shown = 0; };
 
-/// One recording: the first file, or with @p metals the second.
-int replay(const std::string& path, bool metals) {
+/// One recording, in water and bone or with @p metals in lead, aluminium and polyethylene; @p strange: hyperons and antinuclei.
+int replay(const std::string& path, bool metals, bool strange = false) {
   const int show = std::getenv("STEPS_SHOW") != nullptr ? std::atoi(std::getenv("STEPS_SHOW")) : 2;
   em::loss_tables_choice() = em::LossTables::k11_1_1;  // the running Geant4 is the released 11.1.1
   auto blocks = std::make_unique<step_blocks::Blocks>();
@@ -615,22 +620,26 @@ int replay(const std::string& path, bool metals) {
   for (const char* k : {"boundary", "ionisation", "Decay", "CoulombScat", "elastic", "inelastic", "muonNuclear", "muBrems", "muPairProd", "hBrems",
                         "hPairProd"}) {
     std::printf(" %s %d", k, seen[k]);
-    all = all && seen[k] >= 20;
+    const bool not_theirs = k[0] == 'C' || k[0] == 'm' || k[0] == 'h';  // no hyperon and no antinucleus has these in QBBC
+    all = all && seen[k] >= (strange && not_theirs ? 0 : 20);
   }
   std::printf("; left out %d of isomers and %d with an interaction at less than 1e-8 of its length, %d with a range Geant4's safety does not see is short\n", isomers, rounded, stale);
   const bool gamma = same_gamma();
-  const bool ok = gamma && all && steps > 10000 && wrong == 0 && stale < 500;
+  const bool ok = gamma && all && steps > (strange ? 4000 : 10000) && wrong == 0 && stale < 500;
   std::printf("%s: %d steps, %d not Geant4's\n", ok ? "PASS" : "FAIL", steps, wrong);
   return ok ? 0 : 1;
 }
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc > 1) { return replay(argv[1], argc > 2 && std::string(argv[2]) == "metals"); }
+  if (argc > 1) { return replay(argv[1], argc > 2 && std::string(argv[2]) == "metals", argc > 3); }
   std::printf("water, bone\n");
   int bad = replay("ref/oracle/hadron_steps_rad.csv", false);
   std::printf("lead, aluminium, polyethylene\n");
   bad += replay("ref/oracle/hadron_steps_metals_rad.csv", true);
+  std::printf("hyperons and antinuclei\n");
+  bad += replay("ref/oracle/hadron_steps_strange.csv", false, true);
+  bad += replay("ref/oracle/hadron_steps_strange_metals.csv", true, true);
   std::printf("%s\n", bad == 0 ? "PASS" : "FAIL");
   return bad == 0 ? 0 : 1;
 }

@@ -24665,14 +24665,14 @@ their mean says little (V1091). What was left as a pointer: photons +0.178 +- 0.
 
 | | Geant4 11.1.1, 16 pieces of a million, `setSeeds` | port, two runs of 8 million, seeds |
 |---|---|---|
-| 1 GeV, water | 9100000 + 1013 i | 1001, 1002 |
-| 1 GeV, bone | 9200000 + 1013 i | 1003, 1004 |
-| 10 GeV, water | 9300000 + 1013 i | 1005, 1006 |
-| 10 GeV, bone | 9400000 + 1013 i | 1007, 1008 |
+| 1 GeV, water | 9100000 + 1013 i | 110, 111 x 16777216 |
+| 1 GeV, bone | 9200000 + 1013 i | 112, 113 x 16777216 |
+| 10 GeV, water | 9300000 + 1013 i | 114, 115 x 16777216 |
+| 10 GeV, bone | 9400000 + 1013 i | 116, 117 x 16777216 |
 
 QBBC as it ships on both sides, the port with the binary of the next gate that passes and
 `G4GPU_LOSS_TABLES=11.1.1`. (Changed at 06:45, before any run of the port: the gate meant first was at 00ed49b, which has V1050 but also the
-fault of Urban's limit that V1125 repairs; it was stopped. The binary must have both, V1050 and V1125.) The error of a
+fault of Urban's limit that V1125 repairs; it was stopped. The binary must have both, V1050 and V1125.) (Seeds changed on 24 December, before any run of the port: the plan had 1001 to 1008, but the random keys of runs of 8 million need seeds 16777216 apart.) The error of a
 comparison will be 0.065 to 0.07%. Expected: 0 in each; what the stored rows had beyond it is V1050 (0.04 to 0.05% at 1 GeV) and
 chance. A row is closed below 2.5 sigma; the four together by their chi-square and their mean, which is allowed here because they
 share nothing. No piece is left out; one that crashes is named and run again with its seed.
@@ -25809,33 +25809,61 @@ PreCompound hands back an outgoing nucleus, so step 3 is in order there and 20 i
 time on 151 such reactions, 2.4 times slower for it. Doses and spectra are Geant4's. **Open**, for the next build: the rounds on random streams of their own, so that idle threads
 can take them (V1183).
 
-### V1076: a neutron that an elastic scattering stops decays in Geant4; the port killed it (P52)
+### V1076: a neutron that an elastic scattering stops decays in Geant4; the port killed it. Whole steps of neutrons, pi0, eta and the neutral strange hadrons are Geant4's (P52)
 
-An elastic scattering leaves the neutron the difference of two total energies, so less than some 6e-8 eV is 0 to the last bit. `G4HadronElasticProcess` then
-proposes `fStopButAlive`, because the neutron has G4Decay on its at-rest vector, and the next step is that decay: proton, electron and antineutrino, 0.78 MeV, on average
-880 s later. The port killed the neutron and its comment said the 10 us cut would end Geant4's track as well: that cut belongs to the general process's length, which nobody asks
-for at rest. Now `step_neutral` keeps it and its next step is the decay (`decay_at_rest_step`). A pi0 made at rest goes the same way and gets its 8.5e-8 ns.
+**The fault.** An elastic scattering leaves the neutron the difference of two total energies, `e - m`, so less than some 6e-8 eV is 0 to
+the last bit. `G4HadronElasticProcess` then proposes `fStopButAlive`, because the neutron has G4Decay on its at-rest vector, and the next
+step is that decay: a proton, an electron and an antineutrino, 0.78 MeV, on average 880 s later. The port killed the neutron there, and its
+comment said the 10 us cut would end Geant4's track as well: that cut is asked for by G4NeutronGeneralProcess's length, and at rest nobody asks
+for it. In the recording Geant4 decays every one of the 81 it stopped, 2e10 to 4e12 ns later, 8.4e11 on average. Now the port does (`step_neutral`, `decay_at_rest_step`, which
+`step_neutral_strange` uses too; with it a pi0 at rest gets its 8.5e-8 ns). **How often:** one scattering on hydrogen in 90 at 5e-6 eV, in 18,000 at
+1e-3 eV, 5e-14 MeV over the energy (calculated with Geant4's formula); on oxygen never. Of 120,000 neutrons
+of 1 and 14 MeV in 1.4 m of water (the port's step functions on the host, 2,236,948 elastic scatterings) 5 stopped; most are ended by the 10 us before. Each adds
+0.78 MeV, some 3e-5 MeV a neutron: no dose of the sweep can show it.
 
-**How often:** 5 of 120,000 neutrons of 1 and 14 MeV in 1.4 m of water (the port's step functions on the host, 2,236,948 elastic scatterings; none of the first 40,000);
-most are ended by the 10 us before. By Geant4's formula one scattering on hydrogen in 90 at 5e-6 eV, in 18,000 at 1e-3 eV. Each adds 0.78 MeV, so some 3e-5 MeV a
-neutron: no dose of the sweep can show it.
+**The comparison.** `ref/settings/neutral_steps.cc` records steps of the running QBBC with given random numbers, as `hadron_steps` does (V1066):
+neutrons of 5e-6 eV to 5 GeV, pi0, K0L, K0S, lambda, sigma0, xi0, eta, eta', anti-neutron, anti-lambda, anti-sigma0, anti-xi0, of 0 to 10 GeV, in air,
+water, bone, lead, aluminium and polyethylene. The neutron has 11.1.1's general process: its number of lengths and the step before it go in as
+Geant4 has them. The capture is one interaction in 20,000, so every seventh number that names the process is set just below 1. `test_neutral_steps`:
 
-**Proof:** 161 stopped neutrons of a running 11.1.1, steps recorded with given random numbers: decay, wait and products are Geant4's; without the repair all 161 fail. The recorder
-(`neutral_steps.cc`), its 43,117 steps of 13 neutral species and `test_neutral_steps` are on phys/p52_neutral_steps and come with it. Run against this source, they differ
-only in what that branch brings as well: the wait of the other neutral particles that decay at rest (V1075) and of a capture's photons (V974).
+| 43,117 steps, **0 different** | compared | the others within |
+|---|--:|--:|
+| process, whether the track goes on, whether it is handed to a model, count of random numbers | 43,117 | exact |
+| length, place, clock | 43,117 | 1e-12; what the last bit of `exp(-left)` allows (5e-5 at worst, decays of neutrons) |
+| lengths left and step before, handed to the next step | 16,218 | 3e-14 |
+| energy and direction after elastic scattering, the nucleus hit, its recoil | 3,530 recoils | 0 and 6e-16 |
+| products of captures: nuclide, energy, direction, birth (with V974) | 17,306 | 0, 6e-16, 1e-15 |
+| products of decays in flight and at rest: which, energy, direction, birth | 13,966 | 2e-13; neutrons 2e-9 (the last bit of 1 GeV), photons and neutrinos 3e-8 (V285) |
+| model of an inelastic reaction, outside 1-1.5 and 3-6 GeV | 4,836 | exact |
 
-### V1077: 11.1.1's tables hand a slowing negative hadron energy, and the port kept it from it (P52)
+Left out: 102 steps whose interaction was too near for the way the number goes in; the products of 30 eta' that go through a rho0 or omega, which the
+port decays at once and Geant4 in a step of its own. Nine sigma0 had a mass up to 6e-7 off a sigma0's from the reaction that made them: Geant4 decays them with it, the
+port with the particle's; they agree to that, 1e-5 of a photon of 100 MeV at most. **What this does not say:** where two models share an energy the port draws the model before the target and Geant4
+after, so the same numbers give another model there; what the models make is their own tests'; a K0 as such is no track in the port (mixed where it is made, V226).
+The step functions run on the host here; the card's are the host's by V1129.
 
-Geant4's problem 2531 (V1057) makes the range and the inverse range of a negative particle disagree, and for some short steps the inversion returns more energy than the track had.
-`G4VEnergyLossProcess::AlongStepDoIt` takes `finalT = preStepKinEnergy - eloss` with that negative loss, and after it `eloss = std::max(eloss, 0.0)`: the track gains, the deposit is 0. The
-port held the loss at 0 first. Now it does as Geant4 (`step_hadron`); an ion's loss is held at 0 before the fluctuation, as there.
+**It can fail.** Each of these alone does: the step before charged at its own length (V219's other order), 2,516 steps in one file; no 10 us cut, 198 and 200; the
+elastic target from other sums, 1,485 and 1,199; the capture's from the elastic table, 280 and 98; no delay at rest, all 161 neutrons at rest (80 of them born so) and 20 of each other;
+the
+order of elastic and inelastic turned; no decay at rest, all 161. Not compiled for the card.
 
-**Only with `G4GPU_LOSS_TABLES=11.1.1`; with the repaired tables, the default, never** (a scan, 1 to 1000 MeV on the proton's scale). It concerns negative hadrons, antinuclei and the mu-.
-**How often:** of 18,000 tracks in 1.4 m of water (pi- 20 and 100, mu- 100, K- 100, antiproton 50 and 100 MeV) 5 gained energy in a step, at most 1.2e-7 of the beam's energy on average.
-Thin slices and other materials were not counted. No dose was compared.
+### V1077: 11.1.1's tables hand a slowing negative hadron energy, and the port kept it from it; whole steps of the charged hyperons and the antinuclei are Geant4's (P52)
 
-**Proof:** whole steps against a running 11.1.1, none different: 64,211 of `test_hadron_steps` and 18,909 of charged hyperons and antinuclei (their recording comes with
-phys/p52_neutral_steps), among them the anti-triton of 176.23 MeV that left 0.95 mm of bone with 176.27 MeV. With the loss held at 0 that step fails.
+**The comparison.** The recorder and the test of V1066, with sigma+-, xi-, omega-, their antiparticles, anti-deuteron, anti-triton, anti-He3 and
+anti-alpha of 20 MeV to 4 GeV, in water and bone and in lead, aluminium and polyethylene (`hadron_steps_strange.csv`, `hadron_steps_strange_metals.csv`,
+11.1.1's loss tables). 18,909 steps: process, status, length, place, direction, loss, delta electrons, counts of random numbers, the energies the integral approach
+keeps, whether the elastic or the inelastic interaction happens. Lengths to 6e-9, energies to 2e-8. **One step differed, and it was the port's fault.** What a step at
+rest does is not in the recording (V1075 has the delays), nor what the reactions make.
 
-Both: nvcc's front end passes on the neutral and the antiproton unit, but it does not instantiate the kernels; not compiled for the card here. The emitters of
-test_neutron and test_neutron_general got the clock the decay sets.
+**The one.** An anti-triton of 176.23 MeV crossed 0.95 mm of bone and left with 176.27 MeV. Geant4's problem 2531 (V1057) makes the range and the inverse range of a negative
+particle disagree, and for some short steps the inversion returns more energy than the track had. `G4VEnergyLossProcess::AlongStepDoIt` takes `finalT = preStepKinEnergy -
+eloss` with that negative loss, and after it `eloss = std::max(eloss, 0.0)`: the track gains, the deposit is 0. The port held the loss at 0 first. Now it does as
+Geant4 (`step_hadron`); an ion's loss is held at 0 before the fluctuation, as there.
+
+**Who and how much** (scan of the tables: 1 to 1000 MeV on the proton's scale, steps of 0.2% to 20% of the range that lose more than 1%): every negative hadron, antinucleus and
+the mu-, at 1 to 120 MeV, 0.4 to 1.1% of those steps, a gain of at most 0.12% of the energy (0.31% in air). **Only with `G4GPU_LOSS_TABLES=11.1.1`; with the
+repaired tables, the default, none.** So it touches the sweep's and the gate's rows of pi-, K-, mu- and antiprotons against plain 11.1.1, and hardly: of 18,000 tracks in 1.4 m of water
+(the port's step function on the host; pi- 20 and 100, mu- 100, K- 100, antiproton 50 and 100 MeV; 16 to 36 steps each) 5 gained in a step, 1e-7 of the energy at most on average. Short steps that lose over 1% are rare. `step_lepton` still holds the loss at 0 first: its tables do not have the fault.
+
+**It can fail.** The loss held at 0 again: that step. The anti-triton's cross section for the anti-deuteron: 258 steps. The hyperons' factor 0.88 as 0.99: 180.
+The omega's mass 1 MeV off: 646. The 107,546 steps of V1066 stay at 0 different. Not compiled for the card.
