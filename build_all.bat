@@ -183,6 +183,17 @@ set G4GPU_CHECK_KERNEL_CODE=1
 )
 set G4GPU_CHECK_KERNEL_CODE=
 findstr /C:"kernel code" "%TEMP%\g4gpu_%RUNID%_code.txt" || exit /b 1
+rem No launch may need more device stack than the run has reserved, or the driver takes it from memory that was given to
+rem something else and Windows pages (docs/RISK.md V1181): three beams with the thread path and both flat paths.
+pushd "%~dp0examples\B1"
+"%~dp0examples\B1\exampleB1.exe" stack_reserve.mac > "%TEMP%\g4gpu_%RUNID%_stack.txt" 2>&1 || (
+  popd
+  findstr /C:"stack" /C:"STACK" /C:"FATAL" /C:"kernel" "%TEMP%\g4gpu_%RUNID%_stack.txt"
+  exit /b 1
+)
+popd
+findstr /C:"the driver raised" /C:"FATAL" "%TEMP%\g4gpu_%RUNID%_stack.txt" && exit /b 1
+findstr /C:"no launch needed more" "%TEMP%\g4gpu_%RUNID%_stack.txt" || exit /b 1
 
 echo.
 rem The same example, in batch and driven by a macro, must give the same answer.

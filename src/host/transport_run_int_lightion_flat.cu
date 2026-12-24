@@ -114,6 +114,8 @@ FlatPool flat_ion_pool_build(int lanes, int k_steps, int strag_capacity) {
 
 void flat_ion_pool_free(FlatPool& p) { flatk::pool_free(p); }
 
+std::size_t flat_ion_stack_bytes(const char** kernel) { return flatk::largest_stack<IonPolicy>(kernel); }
+
 int flat_ion_drain(FlatPool& pool, const Scene<double>& scene,
                    const had::PendingInteraction<double>* items, const int* idx, int n, int base,
                    TrackBuffer<double> out, int batch, double* score, double* voxel_score,

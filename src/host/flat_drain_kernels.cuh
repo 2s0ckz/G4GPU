@@ -913,6 +913,36 @@ __global__ void flat_init_records(typename Pol::Rec* rec, int lanes) {
   Pol::core(rec[lane]).stage = bf::kStFree;
 }
 
+/// The largest stack a thread of these kernels needs. The reserve is made by it (InteractionStackBytes). A kernel that is
+/// missing here and needs more ends the run after its first launch, by the driver's own limit (`stack_must_hold_`).
+template <class Pol>
+inline std::size_t largest_stack(const char** kernel) {
+  std::size_t most = 0;
+  const auto ask = [&](auto* k, const char* name) {
+    cudaFuncAttributes a{};
+    if (cudaFuncGetAttributes(&a, k) != cudaSuccess) { cudaGetLastError(); }
+    if (a.localSizeBytes > most) { most = a.localSizeBytes; *kernel = name; }
+  };
+  ask(flat_claim<Pol>, "flat_claim");
+  ask(flat_request<Pol>, "flat_request");
+  ask(flat_setup<Pol>, "flat_setup");
+  ask(flat_solo<Pol>, "flat_solo");
+  ask(flat_pre<Pol>, "flat_pre");
+  ask(flat_move<Pol>, "flat_move");
+  ask(flat_post<Pol>, "flat_post");
+  ask(flat_finish<Pol>, "flat_finish");
+  ask(flat_tail<Pol>, "flat_tail");
+  ask(flat_tail_gather<Pol>, "flat_tail_gather");
+  ask(flat_tail_pool<Pol>, "flat_tail_pool");
+  ask(flat_tail_emit<Pol>, "flat_tail_emit");
+  ask(flat_tail_init<Pol>, "flat_tail_init");
+  ask(flat_reap<Pol>, "flat_reap");
+  ask(flat_build_buffers<Pol>, "flat_build_buffers");
+  ask(flat_init_records<Pol>, "flat_init_records");
+  if constexpr (HasGrow<Pol>::value) { ask(flat_grow<Pol>, "flat_grow"); }
+  return most;
+}
+
 inline void pool_free(FlatPool& p) {
   cudaFree(p.records);
   cudaFree(p.buffers);

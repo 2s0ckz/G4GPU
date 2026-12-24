@@ -25078,3 +25078,35 @@ it still answers with an error the program ends by `_Exit`, without a clean-up. 
 `tests/test_stop.cu` has both: an illegal address must end without the program's own clean-up, a refused allocation with it. With `std::exit` put back the
 six cases that end in a fault fail. **Open**: src/host/g4builder.cu and src/render/vis_manager.cu have a CUDA check of their own, which still calls
 `std::exit`, so the viewer and the builder can still hang after a fault. **Not covered**: files a user's program holds open are not closed by `_Exit`; stdout and every C stream are flushed.
+
+### V1181: the flat kernels' device stack was in no plan; the light ions' own frame covered it by luck until V945 made that smaller (P61)
+
+**Found** by the table of all nine units' frames, before anything was run on it. The reserve asked the five kernels of the thread path. The flat kernels
+need more than any of those now: `flat_solo` of the Binary cascade 21,424 B a thread, `flat_grow` of the light ions 27,280. Until V945 the light-ion
+unit's 24 to 31 KB stood in the reserve, 28,672 B, and flat_grow had 28,160. With the lists off the stack the reserve fell to 16,384 B.
+
+**What it would have cost.** For a kernel that needs more than the limit the driver raises the limit by itself, for each of the 163,840 threads the card can
+hold, without a word. Protons of 1 GeV in lead: from 16,384 to 21,632 B, 0.8 GB, taken after 1,780 interaction slots had been given that memory; light ions 1.7 GB. No
+number is wrong by it; Windows backs the card with system memory and the run crawls, or an allocation fails. The only trace was one line at the end of the run.
+
+**Now**
+- `InteractionStackBytes` asks the flat kernels as well (`flatk::largest_stack`), from the moment a beam wants their pools. The interaction slots were sized
+  before that and give back what the deeper stack takes, down to 128; the tracks keep theirs. A run whose first beam had no flat pools raises it again for one that has.
+- After every drain the program reads the driver's limit. If a launch has raised it, the run ends and names the bytes, the reserve and the memory (`stack_must_hold_`). That needs
+  no list of kernels, so it also finds one that somebody forgets to add. The photo- and lepto-nuclear drains are held to it as well.
+- After the first drain it compares the free memory with the plan for the kernels' code and says so if more is gone. A word and no stop, since other programs use the card.
+- A second Upload puts the limit down again; the raise now follows it. Before, it was made once in the life of the engine.
+- build_all.bat runs `examples/B1/stack_reserve.mac`: protons of 25 MeV, Fe56 of 1 GeV a nucleon and protons of 1 GeV in one session. The library as it was says "the driver raised" there and
+  ends with 0; with the flat kernels taken out of the question again the new check ends it with 2. Protons of 1 GeV in lead, 60,000 events: no digit differs, 764 slots, 0.46 GB left.
+
+### V1180: CUDA 12.8 to 13.2.1 can leave stale values in registers where branches are nested, and says nothing; nothing of it is seen in this engine on sm_70 (P61)
+
+**The source.** Release notes of CUDA 13.2 Update 2, resolved issues of the compiler, number 6111901
+(docs.nvidia.com/cuda/archive/13.2.2/cuda-toolkit-release-notes, section 2.4.1): since 12.8, in kernels with two or more nested levels on which the threads
+part, where the compiler has left out the convergence instructions of at least one, registers can hold stale or corrupted values. This engine is compiled with 12.9.86 and made
+of nested branches. **Not said there:** which architectures, which level of optimization, and any way round it. The notes of 13.0 to 13.5 that were read (13.0.0, 13.0.2, 13.1.0, 13.1.2, 13.2.2,
+13.3.1, 13.5.1) have no entry for the jump tables of V942.
+
+**Looked for.** 480 random kernels in integers with up to five nested levels of if, else, loops with break, switch, early return and calls, the same functions on the
+host, 8,192 threads each on the Titan V: 0 wrong. They have the pattern: of 6,088 conditional branches in the finished code 77 have no BSSY/BSYNC pair where their two ways meet,
+306 branches stand inside or around such a one (read from the disassembly by its flow graph).

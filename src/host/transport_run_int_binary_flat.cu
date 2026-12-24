@@ -85,6 +85,8 @@ FlatPool flat_binary_pool_build(int lanes, int k_steps, int strag_capacity) {
 
 void flat_binary_pool_free(FlatPool& p) { flatk::pool_free(p); }
 
+std::size_t flat_binary_stack_bytes(const char** kernel) { return flatk::largest_stack<BinaryPolicy>(kernel); }
+
 // P41 (docs/RISK.md V328): a view of the pool with its slots moved. The kernels index a slot -
 // and FTF's workspace - by their thread index from 0 (`pool.slot(i)`, `pool.ftf.slot(i)`), so a
 // launch handed this view uses slots [first, first + count) and FTF's [0, count) and nothing else.
