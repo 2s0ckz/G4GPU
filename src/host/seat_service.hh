@@ -322,6 +322,7 @@ class SeatService final : public Service, private Outside {
         h.track_user = at.user;
         events_[static_cast<std::size_t>(h.event)].hits.push_back(h);
         ++n_hits_;
+        callers_.notify_all();
       }
       r->tracks.reserve(static_cast<std::size_t>(p.n) + (p.survives ? 1 : 0));
       // The mark is the projectile's, whoever ran the reaction, and a survivor is no newer than it was.
@@ -430,6 +431,7 @@ class SeatService final : public Service, private Outside {
       e.hits.back().event = h->request.event;
     }
     n_hits_ += r.n_hits;
+    if (r.n_hits > 0) { callers_.notify_all(); }  // whoever drains them may be another thread, and asleep
     if (n_hits_ > 2 * limits_.hits) { return host_full(*h, "hits given back with branches"); }
     if (r.last) {
       taken_.erase(it);

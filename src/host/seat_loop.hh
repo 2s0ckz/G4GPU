@@ -218,14 +218,19 @@ class SeatLoop {
       resign = free >= line + 3 * std::min(tune_.thin, t_.seats() / 8 + 1);
     }
     if (resign) { free -= line; }
-    if (!captain_on_ && want_captain_ && rules_.captain) { elect(c); }
+    const bool wanted = !captain_on_ && want_captain_ && rules_.captain;
+    // One that could not score its step would be elected, not step, resign for the room there is and be elected again,
+    // for ever: 20 of 300 model runs whose hits nobody drained.
+    StepRoom room = t_.room();
+    if (!rules_.hit_room) { room.uses[kRoomHits] = 0; }
+    const bool no_place = room.uses[kRoomHits] != 0 && room.free[kRoomHits] <= 0 && rules_.nobody_to_elect_sleeps;
+    if (wanted && !no_place) { elect(c); }
+    const bool nobody = wanted && !captain_on_;
 
     // Wide steps first: each needs its exact number, and there are few.
-    StepRoom room = t_.room();
     if (!rules_.queue_room) {
       room.uses[kRoomReactions] = room.uses[kRoomEmExtra] = room.uses[kRoomHostTracks] = 0;
     }
-    if (!rules_.hit_room) { room.uses[kRoomHits] = 0; }
     // The captain's step scores like any other, and its hit place is set aside before the rest are
     // planned. When there is none it waits a beat: hits are drained by whoever waits (C6).
     captain_may_step_ = true;
@@ -281,7 +286,12 @@ class SeatLoop {
     want_captain_ = wants_captain(plan, ready, n_wide < c.n_wide, tune_);
     // It is elected in the NEXT beat, so there must be one: a full table in which nothing fits has moved nothing now, and
     // the loop's thread would sleep until somebody submits or answers, which nobody may ever do.
-    if (want_captain_ && !captain_on_ && rules_.captain && rules_.captain_wanted_moves) { moved_ = true; }
+    // Unless this beat looked for one and there was nobody: a wide step refused for want of a queue or hit place, and
+    // nothing ready. Then only the outside helps, and it wakes the loop; counted as moved, it would spin until then.
+    if (want_captain_ && !captain_on_ && rules_.captain && rules_.captain_wanted_moves
+        && !(nobody && rules_.nobody_to_elect_sleeps)) {
+      moved_ = true;
+    }
 
     if (t_.broken() == nullptr) { reactions(c, plan); }
     if (t_.broken() != nullptr) { return end(Stop::kInternal, Track{}, t_.broken()); }

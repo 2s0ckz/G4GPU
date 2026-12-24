@@ -814,6 +814,54 @@ int StoodStill(const Rules& rules) {
   return still;
 }
 
+/// The other side of the same rule. Nobody drains the hits, so in the end no step can be taken: the loop must go to sleep, not
+/// turn for ever, and draining them must be enough for the run to end. How many runs were still turning.
+int TurnedForNothing(const Rules& rules, int* unfinished) {
+  int turning = 0;
+  *unfinished = 0;
+  for (std::uint64_t seed = 1; seed <= 300; ++seed) {
+    Case c;
+    c.seed = seed;
+    c.energy = 200;
+    c.sizes.seats = 60;
+    c.sizes.queue = 256;
+    c.sizes.hits = 2;
+    c.physics.wide_one_in = 2;
+    c.tuning.max_device_products = c.physics.react_max + 1;
+    Config config;
+    config.open_events = 1;
+    config.scoring = Scoring::kHits;
+    toy::ToyTable table(c.physics, c.sizes, c.tuning, 1, c.seed);
+    table.score_hits = true;
+    SeatService::Limits limits;
+    limits.hits = 1;
+    SeatService s(table, config, c.tuning, limits, false, rules);
+    EventSlot e = kNoEvent;
+    s.open_event(seed, &e);
+    Track t;
+    t.pdg = 2112;
+    t.ekin = static_cast<double>(c.energy);
+    int got = 0;
+    const char* why = "";
+    s.submit(e, &t, 1, &got, &why);
+    s.no_more_tracks(e);
+    EventDone d;
+    bool done = false, turns = false;
+    std::vector<Hit> h(64);
+    for (int nap = 0; nap < 100000 && !done && !turns; ++nap) {
+      int beats = 0;
+      while (s.pump() && ++beats < 20000) {}
+      turns = beats >= 20000;
+      while (s.drain_hits(e, h.data(), 64, &got) == Answer::kOk) {}
+      done = s.event_done(e, &d) == Answer::kOk;
+    }
+    turning += turns ? 1 : 0;
+    *unfinished += done ? 0 : 1;
+    s.close_event(e);
+  }
+  return turning;
+}
+
 /// A table that breaks: after `at` beats, or at the first one that finds a captain at work when `at` is negative.
 struct BreakingTable : toy::ToyTable {
   using toy::ToyTable::ToyTable;
@@ -1224,6 +1272,16 @@ void Waiting() {
     std::printf("  stood still with nobody calling: %d of 300 runs, %d where a wanted captain is no reason to go on\n", with, without);
     Check(with == 0, "beats follow one another until the event is done");
     Check(without > 0, "without the rule the loop sleeps on a full table");
+  }
+  {
+    Rules restless;
+    restless.nobody_to_elect_sleeps = false;
+    int left = 0, left_off = 0;
+    const int with = TurnedForNothing(Rules{}, &left), without = TurnedForNothing(restless, &left_off);
+    std::printf("  hits that nobody drains: %d of 300 runs turn for ever, %d unfinished once drained; %d where a captain nobody can be "
+                "is a reason to go on\n", with, left, without);
+    Check(with == 0 && left == 0, "the loop sleeps when only the outside helps, and the drain is enough");
+    Check(without > 0, "without the rule it turns for ever");
   }
   Threads();
   StopsWakeEverybody();
