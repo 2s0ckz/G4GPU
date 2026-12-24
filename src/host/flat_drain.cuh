@@ -35,7 +35,7 @@ struct InteractionPool;
 namespace g4gpu::host {
 
 /// For the proof that a lost reaction ends the run (docs/RISK.md V1184): G4GPU_TEST_LOSE_REACTION=thread, flat or rounds takes one reaction out of
-/// each launch of that kind.
+/// each launch of that kind; photo takes all of the photonuclear ones.
 inline int lose_one(const char* where) {
   static const char* const v = std::getenv("G4GPU_TEST_LOSE_REACTION");
   return v != nullptr && std::strcmp(v, where) == 0 ? 1 : 0;

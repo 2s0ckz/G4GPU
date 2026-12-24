@@ -236,6 +236,7 @@ rem purpose, from the threads, from the flat drains and from the search of slow 
 call :loses thread stack_reserve.mac || exit /b 1
 call :loses flat stack_reserve.mac || exit /b 1
 call :loses rounds slow_kaons.mac || exit /b 1
+call :loses photo photonuclear.mac || exit /b 1
 rem Slow kaons: rounds searched by all slots, and every round in the reaction's own thread (V1183). The same dose and the same particles that leave.
 pushd "%~dp0examples\B1"
 "%~dp0examples\B1\exampleB1.exe" slow_kaons.mac > "%TEMP%\g4gpu_%RUNID%_ka.txt" 2>&1 || (popd & exit /b 1)

@@ -25418,10 +25418,10 @@ reaction that is never launched is a particle that is gone. The launches were ri
 | flat Binary, flat light ion | finished + handed back printed at the end of the run, not compared | compared in every drain |
 | what the flat drains hand back to threads | nothing | in the first line's count |
 | Bertini's rounds (V1183) | - | in the first line's count: a listed reaction counts only when its last round is played |
-| photonuclear, leptonuclear | the drained ones counted, compared with nothing | **the same: open.** The host does not wait there; it needs a count in the stepping units |
+| photonuclear, leptonuclear | the drained ones counted, compared with nothing | the stepping kernels count what they queue; compared once, at the end of the run, because the host does not wait for these drains |
 
 `run_interaction` adds one for each reaction it brings to its end (`InteractionPool::n_done`); after each drain the engine compares and ends the run with FATAL and exit code 2.
-`G4GPU_TEST_LOSE_REACTION=thread`, `flat` or `rounds` takes one reaction out of every launch of that kind. build_all.bat runs all three and wants the FATAL.
+`G4GPU_TEST_LOSE_REACTION=thread`, `flat` or `rounds` takes one reaction out of every launch of that kind, `photo` all photonuclear ones. build_all.bat runs all four and wants the FATAL.
 **Can the code before this entry lose one?** Read for it, and no way is known that a run on a card of up to 16 GB can meet: a thread launch strides over all its entries and is never wider than the
 slots; a full queue, a missing slot and a missing model are refused by name with the energy scored; the pending ring is emptied before a window ends, at the iteration bound too; a retried window
 throws everything away and starts again. In 242 kept logs with flat drains (13.9 million reactions) finished + handed back = entries, every time. For the thread launches there is no such number:

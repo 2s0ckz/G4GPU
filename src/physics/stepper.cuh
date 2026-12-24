@@ -584,6 +584,7 @@ __host__ __device__ inline bool step_gamma(const Scene<real_t>& s, TrackState<re
                static_cast<unsigned int>(em.child_count), had::emitter_last_secondary(em),
                rep.status, sig_n_total, had::InteractionBucket::kPhotoNuclear,
                had::InelasticModel::kNone)) {
+      if (had->emx_stats != nullptr) { atomicAdd(&had->emx_stats[had::kEmxQueued], 1ull); }
       if (queued != nullptr) { *queued = true; }
       return false;
     }
@@ -1277,6 +1278,7 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
                  static_cast<unsigned int>(em.child_count), had::emitter_last_secondary(em),
                  rep.status, enuc_xs, had::InteractionBucket::kLeptoNuclear,
                  had::InelasticModel::kNone)) {
+        if (had->emx_stats != nullptr) { atomicAdd(&had->emx_stats[had::kEmxQueued], 1ull); }
         if (queued != nullptr) { *queued = true; }
         return false;
       }
@@ -2515,6 +2517,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
                  static_cast<unsigned int>(em.child_count), had::emitter_last_secondary(em),
                  rep.status, munuc_xs, had::InteractionBucket::kLeptoNuclear,
                  had::InelasticModel::kNone)) {
+        if (had.emx_stats != nullptr) { atomicAdd(&had.emx_stats[had::kEmxQueued], 1ull); }
         if (queued != nullptr) { *queued = true; }
         return false;
       }

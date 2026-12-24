@@ -3508,7 +3508,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
           if (nsp[kSpeciesGamma] > 0 && had_wiring.photon_nuclear) {
             prof.begin(LoopProfile::kEmxBase);
             run_emextra_drain<real_t, had::InteractionBucket::kPhotoNuclear>
-                <<<eblocks, kEth>>>(scene_, d_emx_queue_, d_emx_cursor_, emx_queue_capacity_,
+                <<<eblocks, kEth>>>(scene_, d_emx_queue_, d_emx_cursor_, lose_one("photo") ? 0 : emx_queue_capacity_,
                                     tracks_[nxt].view, stride, d_win_score, d_voxel_score_,
                                     had_wiring, interaction_pool_.d_pool, traj, d_status_warn_, sec_,
                                     books, hook_);
@@ -4003,9 +4003,17 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
     // reports "0 photonNuclear" has said something - that its shower never reached a nucleus -
     // and one that prints nothing has said nothing. The third number is RISK V207's finding,
     // counted on this run's photons.
-    if (d_emx_stats_ != nullptr && emx_drain_launches_ > 0) {
-      unsigned long long es[kEmxCounters] = {};
+    unsigned long long es[kEmxCounters] = {};
+    if (d_emx_stats_ != nullptr) {
       G4GPU_CUDA_CHECK(cudaMemcpy(es, d_emx_stats_, sizeof(es), cudaMemcpyDeviceToHost));
+      // Nobody waits for these drains, so what they did is compared once, here; whether one was launched at all is part of it (V1184).
+      if (es[had::kEmxQueued] != es[had::kEmxPhotoDrained] + es[had::kEmxLeptoDrained]) {
+        std::printf("\nFATAL: %llu photo- and lepto-nuclear reactions were queued and %llu done; the particles of the others are missing (docs/RISK.md V1184)\n",
+                    es[had::kEmxQueued], es[had::kEmxPhotoDrained] + es[had::kEmxLeptoDrained]);
+        std::exit(2);
+      }
+    }
+    if (d_emx_stats_ != nullptr && emx_drain_launches_ > 0) {
       st.photo_nuclear = static_cast<long long>(es[had::kEmxPhotoDrained]);
       st.lepto_nuclear = static_cast<long long>(es[had::kEmxLeptoDrained]);
       st.photo_nuclear_to_conversion = static_cast<long long>(es[had::kEmxZone3Conversion]);

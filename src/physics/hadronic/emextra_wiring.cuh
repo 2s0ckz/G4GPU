@@ -865,7 +865,9 @@ enum EmxStat : int {
   /// it, on the material's first element; counted because it is a reaction no cross section
   /// asked for, and a run that has one should say so.
   kEmxTable9Edge = 3,
-  kNumEmxStats = 4,
+  /// Interactions the stepping kernels queued: at the end of the run as many as were drained (docs/RISK.md V1184).
+  kEmxQueued = 4,
+  kNumEmxStats = 5,
 };
 
 // =============================================================================================
