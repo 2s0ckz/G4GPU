@@ -95,6 +95,7 @@ struct Case {
 };
 struct Product {
   int z = 0, a = 0, pdg = 0;
+  double time = 0.0;  // ns after the reaction, G4HadSecondary::GetTime
   deex::LorentzVector lv;
 };
 
@@ -185,6 +186,7 @@ int main(int argc, char** argv) {
     p.a = i(r[2]);
     p.pdg = i(r[3]);
     p.lv = deex::LorentzVector(d(r[4]), d(r[5]), d(r[6]), d(r[7]));
+    if (r.size() > 8) { p.time = std::fmax(0.0, d(r[8])); } else { p.time = -1.0; }
     want.push_back(p);
   }
   int first = 0;
@@ -224,6 +226,7 @@ int main(int argc, char** argv) {
 
   const char* const one = std::getenv("CALLS_ONE");  // one case, with its strings and both lists
   long refused = 0, products = 0, hydrogen = 0, alive_calls = 0, again = 0, exact = 0, same_event = 0, tied = 0;
+  long late = 0, wrong_time = 0;  // products born after the reaction, and those of them not born when Geant4's are (docs/RISK.md V954)
   long other = 0, new_call = 0, new_event = 0, other_at_rest = 0, at_rest = 0;
   double expected = 0.0, variance = 0.0, own_new_call = 0.0, own_new_event = 0.0, energy_off = 0.0, worst_energy = 0.0;
   std::map<int, std::pair<long, long>> by;
@@ -284,7 +287,15 @@ int main(int argc, char** argv) {
         sum += s.kin_energy + s.mass - w.lv.e;
       }
       ++same_event;
-      if (off <= 1e-9) { ++exact; }
+      if (off <= 1e-9) {
+        ++exact;
+        // Of these alone: an event whose residual has another last digit may leave by other levels.
+        for (int j = 0; j < c.n; ++j) {
+          const double t = want[c.first + j].time;
+          late += t > 1e-4;
+          wrong_time += std::fabs(fs.secondaries[j].time - t) > 1e-6;
+        }
+      }
       energy_off += sum;
       worst_energy = std::fmax(worst_energy, std::fabs(sum) / (c.ekin + beam(c).mass));
     }
@@ -356,6 +367,8 @@ int main(int argc, char** argv) {
   check(new_event <= limit(own_new_event, own_new_event), "of these, an event Geant4 does not make", text);
   std::snprintf(text, sizeof text, "%ld of %ld", other_at_rest, at_rest);
   check(at_rest >= 1000 && 200 * other_at_rest <= at_rest, "at rest: another event than Geant4's", text);
+  std::snprintf(text, sizeof text, "%ld of the %ld later than 0.1 ps", wrong_time, late);
+  check(late > 1000 && wrong_time == 0, "born at another time than Geant4's, same events", text);
   std::snprintf(text, sizeof text, "mean %.3g MeV, at most %.2g of the beam's", energy_off / same_event, worst_energy);
   check(std::fabs(energy_off / same_event) < 0.05 && worst_energy < 0.02, "the energy of all secondaries, same events", text);
   check(refused == 0, "nothing refused", num("refused", double(refused)));

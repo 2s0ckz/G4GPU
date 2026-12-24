@@ -358,7 +358,7 @@ struct NeutronCaptureOutcome {
 template <typename real_t, typename Rng, typename Emitter>
 __host__ __device__ __noinline__ NeutronCaptureOutcome<real_t> neutron_capture_apply(
     const hadronic::xs::PxsDataSet<real_t>& cap, const data::Material<real_t>& mat, real_t ekin,
-    real_t loge, const Vec3<real_t>& in_dir, real_t global_time, real_t weight,
+    real_t loge, const Vec3<real_t>& in_dir, real_t weight,
     const data::LevelTable& levels, const hadronic::xs::MaterialXs<real_t>& mxs, Rng& rng,
     Emitter& em, int event) {
   NeutronCaptureOutcome<real_t> out;
@@ -381,7 +381,7 @@ __host__ __device__ __noinline__ NeutronCaptureOutcome<real_t> neutron_capture_a
   // `ApplyYourself`, and that branch wins first (note 6 of capture/capture_process.cuh). The
   // neutron's own answer is `true` (`G4Decay`), passed rather than assumed.
   const ncap::CaptureStepResult<real_t, kCap> r = ncap::capture_final_state<real_t, kCap, kCap>(
-      neutron_projectile<real_t>(ekin), target, in_dir, global_time, weight,
+      neutron_projectile<real_t>(ekin), target, in_dir, /*track_global_time=*/real_t(0), weight,
       /*has_at_rest_processes=*/true, levels, rng, &scratch);
 
   out.edep = r.change.local_energy_deposit;
@@ -392,8 +392,11 @@ __host__ __device__ __noinline__ NeutronCaptureOutcome<real_t> neutron_capture_a
   out.residual_z = r.info.residual_z;
   out.residual_a = r.info.residual_a;
 
+  // A photon leaves when its level decays, not when the neutron is caught: `s.time` is that delay (docs/RISK.md V954).
+  const real_t clock = em.parent_time;
   for (int i = 0; i < r.change.n_secondaries; ++i) {
     const nhp::HadSecondary<real_t>& s = r.change.secondaries[i];
+    em.parent_time = clock + s.time;
     if (s.a > 0) {
       // The residual, and any fragment the cascade split off. `push_nucleus` maps (Z, A) onto
       // the five light species that carry their own definition or onto `kGenericIon` with the
@@ -413,6 +416,7 @@ __host__ __device__ __noinline__ NeutronCaptureOutcome<real_t> neutron_capture_a
     em.push(t, s.direction, s.kin_energy, event);
     ++out.n_emitted;
   }
+  em.parent_time = clock;
   return out;
 }
 

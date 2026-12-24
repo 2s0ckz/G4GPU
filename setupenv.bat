@@ -77,6 +77,11 @@ echo %G4GPU_ARCH% | findstr /c:"compute_70]" >nul
 if errorlevel 1 set "G4GPU_ARCH=%G4GPU_ARCH% -gencode arch=compute_70,code=compute_70"
 :arch_done
 echo setupenv: G4GPU_ARCH=%G4GPU_ARCH%
+echo %G4GPU_ARCH% | findstr "sm_ native all" >nul
+if errorlevel 1 (
+  echo setupenv: NOTE - G4GPU_ARCH names no sm_NN, so there is no finished code in the programs. The driver compiles at the first start, for a long
+  echo   time perhaps, and nothing checks what it makes ^(docs/RISK.md V942^).
+)
 
 rem ---------------------------------------------------------------- MSVC
 rem

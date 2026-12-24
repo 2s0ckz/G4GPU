@@ -59,7 +59,7 @@ if "%MODE%"=="" set MODE=all
 set SRC=%~dp0src
 set NV=nvcc -std=c++17 -O2 -I "%SRC%"
 set NVG=nvcc -std=c++17 -O2 %G4GPU_ARCH% -I "%SRC%"
-set TESTS=test_core test_geometry test_navigation test_solids test_voxels test_mesh test_gamma_xs test_electron test_photoelectric test_brems test_rayleigh test_rayleigh_angular test_cuts test_general test_msc test_annihilation test_brems_rel test_hadron test_hadron_range test_hadron_delta test_fluctuation test_density_effect test_corrections test_muon test_hadron_radiative test_wentzel test_bragg test_ion_charge test_constants test_icru90 test_mott test_material_build test_all_materials test_nuclear_stopping test_wentzel_msc test_icru73qo test_nucleon_xs test_ion_fluctuation test_urban_general test_gun_position test_vs_oracle test_track_arena test_hadronic_process test_elastic_models test_decay test_hadronic_xs test_particlexs test_deex_nuclear test_deex_levels test_deex_probs test_deex_models test_deex_breakup test_species test_chargeodd test_coulomb_scattering test_precompound test_capture test_wiring test_isotopes test_ion_msc test_bic_nucleus test_bic_apply test_electron_hi test_ftf_params test_ftf_lund test_ftf_strings test_bic_imr test_ftf_model test_bertini_data test_bertini_collide test_bertini_cascade test_bertini_deex test_bertini_apply test_stopping test_ftf_entry test_emextra_config test_emextra_xs test_emextra_models test_rand_gauss_q test_inelastic_models test_bic_1h1 test_emextra_wiring test_bic_void test_strange test_gamma_general_tables test_ion_corrections test_anti_nucleon test_anti_handover test_ion_delta test_ftfp_tape test_ion_elastic test_ion_arm test_ion_gun test_mu_radiative test_lepton_lambda test_hadron_lambda test_mfp_energy test_pair_tape test_element_selector test_isotope_selector test_loss_fluct test_settings test_wentzel_steps test_loss_tables test_wentzel_sampling test_em_sampling test_lepton_steps test_gamma_steps test_hadron_steps test_bic_calls test_nn_collisions test_bert_calls test_ftfp_calls test_interaction_rate test_run_notices test_seeds test_rng_layout test_ftf_zero_product test_used_slot
+set TESTS=test_core test_geometry test_navigation test_solids test_voxels test_mesh test_gamma_xs test_electron test_photoelectric test_brems test_rayleigh test_rayleigh_angular test_cuts test_general test_msc test_annihilation test_brems_rel test_hadron test_hadron_range test_hadron_delta test_fluctuation test_density_effect test_corrections test_muon test_hadron_radiative test_wentzel test_bragg test_ion_charge test_constants test_icru90 test_mott test_material_build test_all_materials test_nuclear_stopping test_wentzel_msc test_icru73qo test_nucleon_xs test_ion_fluctuation test_urban_general test_gun_position test_vs_oracle test_track_arena test_hadronic_process test_elastic_models test_decay test_hadronic_xs test_particlexs test_deex_nuclear test_deex_levels test_deex_probs test_deex_models test_deex_breakup test_species test_chargeodd test_coulomb_scattering test_precompound test_capture test_wiring test_isotopes test_ion_msc test_bic_nucleus test_bic_apply test_electron_hi test_ftf_params test_ftf_lund test_ftf_strings test_bic_imr test_ftf_model test_bertini_data test_bertini_collide test_bertini_cascade test_bertini_deex test_bertini_apply test_stopping test_ftf_entry test_emextra_config test_emextra_xs test_emextra_models test_rand_gauss_q test_inelastic_models test_bic_1h1 test_emextra_wiring test_bic_void test_strange test_gamma_general_tables test_ion_corrections test_anti_nucleon test_anti_handover test_ion_delta test_ftfp_tape test_ion_elastic test_ion_arm test_ion_gun test_mu_radiative test_lepton_lambda test_hadron_lambda test_mfp_energy test_pair_tape test_element_selector test_isotope_selector test_loss_fluct test_settings test_wentzel_steps test_loss_tables test_wentzel_sampling test_em_sampling test_lepton_steps test_gamma_steps test_hadron_steps test_bic_calls test_nn_collisions test_bert_calls test_ftfp_calls test_stopping_calls test_emextra_calls test_interaction_rate test_run_notices test_seeds test_rng_layout test_ftf_zero_product test_used_slot
 
 rem Tests that launch real kernels rather than calling __host__ __device__ code on the
 rem host. They need the arch flag: StepTally reduces with atomicAdd on a double, which
@@ -73,16 +73,32 @@ rem link-time artefact of an exe that exports symbols, not something anyone runs
 %NVG% -o b1_gpu_sched.exe src\host\b1_gpu_sched.cu -Xlinker /IMPLIB:out/b1_gpu_sched.lib || exit /b 1
 call "%~dp0build_dose.bat" || exit /b 1
 
+rem Every jump table in the engine's finished code against the compiler's own list of targets (docs/RISK.md V942): a wrong one is wrong
+rem physics in silence, and no test need come by it. Without nvdisasm, or without perl, it was NOT run, and says so.
+where perl >nul 2>&1
+if errorlevel 1 (
+  echo jump tables: NOT RUN, there is no perl on this machine
+) else (
+  call :jump_tables || exit /b 1
+)
+
 echo --- example B1 (Geant4-shaped API) ---
 call "%~dp0examples\B1\build.bat" || exit /b 1
 
 echo --- tests ---
+set COMPILES=6
+if not "%G4GPU_COMPILES%"=="" set COMPILES=%G4GPU_COMPILES%
 rem Incremental and parallel since 2026-10-02 (docs/RISK.md V221): tools\build_tests.ps1 compiles
 rem only the tests whose own include set changed - nvcc's -MD dependency file per test, under
 rem out\deps, read by tools\freshness.ps1 - six host-only tests at a time and the kernel-launching
 rem ones one at a time, and prints each compile's output as it finishes.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\build_tests.ps1" -Root "%~dp0." ^
-  -Plain "%TESTS%" -Gpu "%TESTS_GPU%" -Arch "%G4GPU_ARCH%" -Mode build -Jobs 6 || exit /b 1
+  -Plain "%TESTS%" -Gpu "%TESTS_GPU%" -Arch "%G4GPU_ARCH%" -Mode build -Jobs %COMPILES% || exit /b 1
+rem The interaction units as they are linked, on the card against the host (docs/RISK.md V1128). Apart from the lists: it is the one test that
+rem links the engine's objects without the engine, and it must be linked again whenever one of them is, whatever its own sources say.
+set IU=
+for %%O in ("%~dp0out\transport_run_int_*.obj") do set IU=!IU! "%%~fO"
+%NVG% -o test_unit_replay.exe tests\test_unit_replay.cu !IU! "%~dp0out\transport_run_npool_factory.obj" -Xlinker /IMPLIB:out/test_unit_replay.lib || exit /b 1
 rem From here on they are just tests - run and counted with the rest; the host-only list is kept
 rem apart because the run schedules the two kinds differently.
 set TESTS_HOST=%TESTS%
@@ -118,6 +134,16 @@ set "GPU_RC=%ERRORLEVEL%"
 del /q "%~dp0out\gpu.lock" 2>nul
 exit /b %GPU_RC%
 
+:jump_tables
+set JT=
+for %%O in ("%~dp0out\transport_run*.obj") do set JT=!JT! "%%~fO"
+perl "%~dp0tools\jump_tables.pl" !JT!
+if errorlevel 1 (
+  echo FATAL: a jump table in the engine's finished code is wrong or could not be read, see above. docs/RISK.md V942.
+  exit /b 1
+)
+exit /b 0
+
 :gpu_phase
 echo --- running tests ---
 if "%G4GPU_ORACLE%"=="" set G4GPU_ORACLE=%~dp0ref\oracle
@@ -125,6 +151,13 @@ rem Six host-only tests at a time, the kernel-launching ones one at a time on th
 rem tail of any failing test's output printed - the loop this replaced ran them one by one into nul.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\build_tests.ps1" -Root "%~dp0." ^
   -Plain "%TESTS_HOST%" -Gpu "%TESTS_RUN_GPU%" -Mode run -Jobs 6 || exit /b 1
+"%~dp0test_unit_replay.exe" > "%TEMP%\g4gpu_%RUNID%_replay.txt" 2>&1
+set "REPLAY_RC=!ERRORLEVEL!"
+type "%TEMP%\g4gpu_%RUNID%_replay.txt" | findstr /C:"test_unit_replay" /C:" ok " /C:"FAIL" /C:"FATAL"
+if not "!REPLAY_RC!"=="0" (
+  echo FAIL: a hadronic unit of the engine does not do what its source does, see above and docs/RISK.md V1128
+  exit /b 1
+)
 if "%MODE%"=="test" exit /b 0
 
 echo.
@@ -162,6 +195,17 @@ set G4GPU_CHECK_KERNEL_CODE=1
 )
 set G4GPU_CHECK_KERNEL_CODE=
 findstr /C:"kernel code" "%TEMP%\g4gpu_%RUNID%_code.txt" || exit /b 1
+rem No launch may need more device stack than the run has reserved, or the driver takes it from memory that was given to
+rem something else and Windows pages (docs/RISK.md V1181): three beams with the thread path and both flat paths.
+pushd "%~dp0examples\B1"
+"%~dp0examples\B1\exampleB1.exe" stack_reserve.mac > "%TEMP%\g4gpu_%RUNID%_stack.txt" 2>&1 || (
+  popd
+  findstr /C:"stack" /C:"STACK" /C:"FATAL" /C:"kernel" "%TEMP%\g4gpu_%RUNID%_stack.txt"
+  exit /b 1
+)
+popd
+findstr /C:"the driver raised" /C:"FATAL" "%TEMP%\g4gpu_%RUNID%_stack.txt" && exit /b 1
+findstr /C:"no launch needed more" "%TEMP%\g4gpu_%RUNID%_stack.txt" || exit /b 1
 
 echo.
 rem The same example, in batch and driven by a macro, must give the same answer.

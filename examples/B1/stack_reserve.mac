@@ -1,0 +1,16 @@
+# For build_all.bat: beams whose nuclear reactions run on the flat kernels, which need more device stack than the
+# others (docs/RISK.md V1181). The run ends with an error if a launch had to raise the stack by itself.
+# First a beam that has reactions and no flat kernels, so that the reserve must grow for the second; Fe56 brings the
+# light ions' reaction, the protons at the end the Binary cascade's.
+/B1/det/material G4_Al
+/run/initialize
+/gun/particle proton
+/gun/energy 25 MeV
+/run/beamOn 20000
+/gun/particle ion
+/gun/ion 26 56
+/gun/energy 56000 MeV
+/run/beamOn 200
+/gun/particle proton
+/gun/energy 1000 MeV
+/run/beamOn 5000

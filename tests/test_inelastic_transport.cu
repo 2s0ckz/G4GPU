@@ -60,9 +60,9 @@
 using namespace g4gpu;
 using real_t = double;
 #ifndef G4GPU_PENDING_BYTES
-// 408 since P22: the TrackState it carries grew by the neutron general process's two doubles
-// (docs/RISK.md V231). 392 before.
-#define G4GPU_PENDING_BYTES 408
+// 424 since the two words of the radiative processes on the track, `rad_word0` and `rad_word1` (docs/RISK.md V1065); 408 since the
+// neutron general process's two doubles (V231), 392 before.
+#define G4GPU_PENDING_BYTES 424
 #endif
 namespace hp = g4gpu::physics::hadronic;
 namespace stop = g4gpu::physics::hadronic::stopping;
@@ -185,7 +185,7 @@ static void section_sizes() {
   // ba61 found in eight seconds. 1,617,672 since docs/RISK.md V257: +51,200 for the Binary
   // cascade's 256-entry working lists (`bic::BicScratch`), which were stack locals of
   // run_interaction<kBinary> and <kLightIon> and set the device stack reservation (V256).
-  static_assert(sizeof(had::InteractionSlot<double>) == 1702280,
+  static_assert(sizeof(had::InteractionSlot<double>) == 1661256,
                 "had::InteractionSlot changed size. interaction_apply.cuh's header table, "
                 "docs/RISK.md V189 and V237 and this assertion all carry the number - update them together.");
   static_assert(sizeof(had::PendingInteraction<double>) == G4GPU_PENDING_BYTES,

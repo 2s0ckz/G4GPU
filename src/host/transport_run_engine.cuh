@@ -44,6 +44,54 @@ inline FlatPool& flat_ion_pool_() {
   static FlatPool p;
   return p;
 }
+/// Whether the flat kernels' stack is in the plan: from the moment a beam wants their pools. And whether it is in the
+/// reserve the card has been given (docs/RISK.md V1181).
+inline bool& flat_stack_planned_() {
+  static bool v = false;
+  return v;
+}
+inline bool& flat_stack_reserved_() {
+  static bool v = false;
+  return v;
+}
+
+/// NO LAUNCH MAY HAVE RAISED THE STACK. For a kernel that needs more than the reserve the driver raises it by itself, for every
+/// thread the card can hold, without a word and out of memory that the pools were given already: Windows then backs the card
+/// with system memory. The limit is what is left to see of it, and it knows every kernel, also one that no list here names.
+inline void stack_must_hold_(std::size_t reserved, const char* off, const char* launched) {
+  std::size_t lim = 0;
+  if (cudaDeviceGetLimit(&lim, cudaLimitStackSize) != cudaSuccess || lim <= reserved) { return; }
+  const cudaDeviceProp& p = host::select_device().prop;
+  const double gb = static_cast<double>(lim - reserved) * p.multiProcessorCount * p.maxThreadsPerMultiProcessor / 1073741824.0;
+  const bool go_on = host::paging_allowed_by_env();
+  std::printf("\n%s: %s needs %zu bytes of device stack a thread, and %zu are reserved, off %s.\n"
+              "       The driver has raised it by itself, by %.2f GB of memory that had been given to something else.\n"
+              "       This is a fault of the program and not of the run: that kernel is missing in\n"
+              "       InteractionStackBytes or flatk::largest_stack (docs/RISK.md V1181).%s\n",
+              go_on ? "STACK" : "FATAL", launched, lim, reserved, off, gb,
+              go_on ? " G4GPU_ALLOW_PAGING=1: it goes on." : "");
+  if (!go_on) { std::exit(2); }
+}
+
+/// Free device memory when the stack had its reserve, and a word if the first drain took more of it than the kernels' code
+/// is given: nothing else is planned to be taken there. A word and no stop, because other programs use the card too.
+inline std::size_t& free_at_raise_() {
+  static std::size_t v = 0;
+  return v;
+}
+inline void first_drain_took_(std::size_t planned) {
+  if (free_at_raise_() == 0) { return; }
+  std::size_t f = 0, t = 0;
+  cudaMemGetInfo(&f, &t);
+  const std::size_t was = free_at_raise_();
+  free_at_raise_() = 0;
+  if (was > f + planned) {
+    std::printf("MEMORY: the first nuclear reactions took %.0f MB of the card, and %.0f were planned for their kernels' code; "
+                "%.0f MB are left. Another program on this card, or something this plan does not know (docs/RISK.md V1181).\n",
+                static_cast<double>(was - f) / 1048576.0, static_cast<double>(planned) / 1048576.0,
+                static_cast<double>(f) / 1048576.0);
+  }
+}
 inline FlatStats& flat_ion_stats_() {
   static FlatStats s;
   return s;
@@ -627,10 +675,23 @@ std::size_t TransportEngine<real_t, StepHook>::InteractionStackBytes(std::size_t
       stack_kernel_ = kf.name;
     }
   }
-  // V190's rule: up to a 4 kB boundary, and one page of margin on top. Never below the
-  // stepping kernels' floor, because the stepping kernels run under the same limit and theirs
-  // is the one the driver cannot enforce for them.
-  std::size_t want = ((need + 4095u) / 4096u) * 4096u + 4096u;
+  // V190's margin of 4 kB on top of the frame, rounded up to 1 kB. It was 4 kB until V944, and every kB more is 160 MB
+  // of the Titan V, a hundred interaction slots. Never below the stepping kernels' floor, because the stepping kernels
+  // run under the same limit and theirs is the one the driver cannot enforce for them.
+  std::size_t want = ((need + 1023u) / 1024u) * 1024u + 4096u;
+  // THE FLAT KERNELS TOO, for a beam that has their pools (V1181). Nobody asked them before: the light-ion unit's own frame of 24 to
+  // 31 kB covered their 28 by luck, until its lists left the stack (V945). No margin beyond the rounding: ptxas sizes them
+  // exactly, and `stack_must_hold_` looks after every drain.
+  if constexpr (std::is_same<StepHook, StepTap<double>>::value && std::is_same<real_t, double>::value) {
+    if (flat_stack_planned_()) {
+      const char* names[2] = {"", ""};
+      const std::size_t flat[2] = {flat_binary_stack_bytes(&names[0]), flat_ion_stack_bytes(&names[1])};
+      for (int i = 0; i < 2; ++i) {
+        const std::size_t w = ((flat[i] + 1023u) / 1024u) * 1024u;
+        if (w > want) { want = w; need = flat[i]; stack_kernel_ = names[i]; }
+      }
+    }
+  }
   if (frame != nullptr) { *frame = need; }
   return std::max(want, stepping_stack_bytes());
 }
@@ -707,8 +768,10 @@ std::size_t TransportEngine<real_t, StepHook>::StackRaiseBytes() {
 
 template <typename real_t, typename StepHook>
 void TransportEngine<real_t, StepHook>::RaiseStackForInteractions() {
-  if (stack_raised_) { return; }
+  // Once, and again where an earlier beam of this run raised it without the flat pools and this one has them.
+  if (stack_raised_ && (flat_stack_reserved_() || !flat_stack_planned_())) { return; }
   stack_raised_ = true;
+  flat_stack_reserved_() = flat_stack_planned_();
   std::size_t need = 0;
   memory_mark("at the first reaction");
   const std::size_t want = InteractionStackBytes(&need);
@@ -785,6 +848,7 @@ void TransportEngine<real_t, StepHook>::RaiseStackForInteractions() {
   std::printf("device stack raised to %zu B a thread for the interaction kernels - %s's frame is "
               "%zu B - %.2f GB of %.2f GB left (docs/RISK.md V190, V196)\n",
               want, stack_kernel_, need, double(f) / 1073741824.0, double(t) / 1073741824.0);
+  free_at_raise_() = f;
 }
 
 template <typename real_t, typename StepHook>
@@ -870,6 +934,8 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     // raises the limit for at launch if nothing else has. Both measured, with two probes of
     // thirty lines each, in docs/RISK.md V196.
     G4GPU_CUDA_CHECK(cudaDeviceSetLimit(cudaLimitStackSize, stepping_stack_bytes()));
+    stack_raised_ = false;  // the limit is down again: the next reaction raises it
+    flat_stack_reserved_() = false;
 
     n_volumes_ = static_cast<int>(scene.volumes.size());
     h_mats_.assign(scene.materials.m, scene.materials.m + scene.materials.count);
@@ -1125,6 +1191,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
       if (flat_pool_().ok()) { flat_binary_pool_free(flat_pool_()); }
       if (flat_ion_pool_().ok()) { flat_ion_pool_free(flat_ion_pool_()); }
       p41_drain_lanes_free_();
+      flat_stack_planned_() = false;
     }
     memory_mark("before the track buffers");
     window_kept_ = 0;
@@ -1571,7 +1638,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
       // built, and a pool that took that memory would have the raise refused by name (V258).
       //
       // So the default is sized here, against what is free NOW minus what the raise WILL ask -
-      // read off the five kernels exactly as `RaiseStackForInteractions` reads it - minus a
+      //       // read off the five kernels by the same function (V944; it was a second copy of the rule) - minus a
       // margin for what Upload still allocates (the photo-/lepto-nuclear queue, the voxel
       // scores) and for the driver. The 128-slot pool just built tells us a slot's bytes (the
       // type is opaque here, V233), and when the card holds materially more the pool is rebuilt
@@ -1586,27 +1653,11 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
       if (!slots_by_caller) {
         // A slot's bytes and nothing for FTFP: its workspaces stay at the count set below.
         const std::size_t per_slot = interaction_pool_.slot_bytes;
-        cudaFuncAttributes ka[5] = {};
-        cudaFuncGetAttributes(&ka[0],
-                              run_interaction<real_t, had::InteractionBucket::kFtfp, StepHook>);
-        cudaFuncGetAttributes(&ka[1],
-                              run_interaction<real_t, had::InteractionBucket::kBertini, StepHook>);
-        cudaFuncGetAttributes(&ka[2],
-                              run_interaction<real_t, had::InteractionBucket::kBinary, StepHook>);
-        cudaFuncGetAttributes(&ka[3],
-                              run_interaction<real_t, had::InteractionBucket::kLightIon, StepHook>);
-        cudaFuncGetAttributes(&ka[4],
-                              run_interaction<real_t, had::InteractionBucket::kAtRest, StepHook>);
-        std::size_t need = 0;
-        for (const cudaFuncAttributes& a : ka) { need = std::max(need, a.localSizeBytes); }
-        std::size_t want = ((need + 4095u) / 4096u) * 4096u + 4096u;
-        want = std::max(want, stepping_stack_bytes());
-        std::size_t have = 0;
-        cudaDeviceGetLimit(&have, cudaLimitStackSize);
+        const std::size_t want = InteractionStackBytes(nullptr);
         const host::SelectedDevice& dev = host::select_device();
         const std::size_t threads = static_cast<std::size_t>(dev.prop.multiProcessorCount) *
                                     static_cast<std::size_t>(dev.prop.maxThreadsPerMultiProcessor);
-        const std::size_t raise = (want > have) ? (want - have) * threads : 0;
+        const std::size_t raise = StackRaiseBytes();
         constexpr std::size_t kMargin = std::size_t(512) << 20;
         constexpr int kMaxAutoSlots = 2048;
         size_t pf = 0, pt = 0;
@@ -2107,22 +2158,48 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
           const std::size_t reserve =
               StackRaiseBytes() + sizeof(had::PendingInteraction<real_t>) * static_cast<std::size_t>(kPendingCap)
               + (std::size_t(768) << 20);  // the score window's 256 MB and Upload's own margin of 512
+          // What their kernels' stack takes beyond the one that Upload planned with. The interaction slots were sized without
+          // it and give it back, down to the 128 a pool is first built with, so that the tracks keep theirs (V1181).
+          const std::size_t thread_path = StackRaiseBytes();
+          flat_stack_planned_() = true;
+          const std::size_t deeper = StackRaiseBytes() - thread_path;
           for (int i = 0; i < 2; ++i) { tracks_[i].free_all(); }
           cudaFree(d_track_arena_);
           d_track_arena_ = nullptr;
-          const std::size_t spoken = std::min(before, reserve) + arena / 4;  // a quarter of the tracks at the least
-          flat_pools_build_(before + arena > spoken ? before + arena - spoken : 0);
-          const std::size_t flat_b = flat_pool_().bytes + flat_ion_pool_().bytes;
-          const std::size_t have = before + arena;
           const int full = batch_;
           const bool slots_by_caller =
               interaction_slots_request_ > 0 || std::getenv("G4GPU_INTERACTION_SLOTS") != nullptr;
+          const int slots_were = n_interaction_slots_;
+          const std::size_t per_slot = interaction_pool_.slot_bytes;
+          int given = 0;
+          if (!slots_by_caller && interaction_pool_.ok && per_slot > 0) {
+            given = std::min(static_cast<int>((deeper + per_slot - 1) / per_slot), std::max(slots_were - 128, 0));
+          }
+          const auto rebuild_slots = [&](int n) {
+            interaction_bytes_ -= interaction_pool_.bytes;
+            had::free_interaction_pool<real_t>(interaction_pool_);
+            n_interaction_slots_ = n;
+            interaction_pool_ = had::build_interaction_pool<real_t>(n_interaction_slots_, level_storage_.view(),
+                                                                    /*verbose=*/false);
+            if (!interaction_pool_.ok) {
+              std::printf("\nFATAL: the interaction pool (%d slots) could not be built; see "
+                          "host/interaction_pool_build.cuh.\n", n_interaction_slots_);
+              std::exit(1);
+            }
+            interaction_bytes_ += interaction_pool_.bytes;
+          };
+          const std::size_t have = before + arena + static_cast<std::size_t>(given) * per_slot;
+          const std::size_t free_kept = std::min(before, reserve) + deeper;
+          const std::size_t spoken = free_kept + arena / 4;  // a quarter of the tracks at the least
+          if (given > 0) { rebuild_slots(slots_were - given); }
+          flat_pools_build_(have > spoken ? have - spoken : 0);
+          const std::size_t flat_b = flat_pool_().bytes + flat_ion_pool_().bytes;
           int slots = n_interaction_slots_;
           if (!slots_by_caller && interaction_pool_.ok) { slots = std::min(slots + slots / 10, 2048); }
           const std::size_t slots_b =
               static_cast<std::size_t>(std::max(slots - n_interaction_slots_, 0)) * interaction_pool_.slot_bytes;
           // Their code is loaded at the first cascade, when the stack has been raised (V1006).
-          const std::size_t kept = flat_b + slots_b + std::min(before, reserve) + kFlatCodeBytes;
+          const std::size_t kept = flat_b + slots_b + free_kept + kFlatCodeBytes;
           const std::size_t budget = std::min(arena, have > kept ? have - kept : 0);
           if (flat_pool_().ok() && budget >= arena / 4) {
             int lo = 1, hi = batch_;
@@ -2135,19 +2212,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
               }
             }
             batch_ = lo;
-            if (slots > n_interaction_slots_) {
-              interaction_bytes_ -= interaction_pool_.bytes;
-              had::free_interaction_pool<real_t>(interaction_pool_);
-              n_interaction_slots_ = slots;
-              interaction_pool_ = had::build_interaction_pool<real_t>(n_interaction_slots_, level_storage_.view(),
-                                                                      /*verbose=*/false);
-              if (!interaction_pool_.ok) {
-                std::printf("\nFATAL: the interaction pool (%d slots) could not be built; see "
-                            "host/interaction_pool_build.cuh.\n", n_interaction_slots_);
-                std::exit(1);
-              }
-              interaction_bytes_ += interaction_pool_.bytes;
-            }
+            if (slots > n_interaction_slots_) { rebuild_slots(slots); }
             std::printf("flat cascade pools: built for this beam (%s of %g MeV); batch %d events instead of %d, %.2f GB of "
                         "track buffers, %d interaction slots\n",
                         particle_name(primaries[who].particle), static_cast<double>(primaries[who].ekin), batch_, full,
@@ -2157,6 +2222,8 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
           } else {
             if (flat_pool_().ok()) { flat_binary_pool_free(flat_pool_()); }
             if (flat_ion_pool_().ok()) { flat_ion_pool_free(flat_ion_pool_()); }
+            flat_stack_planned_() = false;
+            if (n_interaction_slots_ != slots_were) { rebuild_slots(slots_were); }
             if (said != 3) {
               std::printf("flat cascade pools: no room beside the tracks on this card; nuclear reactions run one a thread, "
                           "which is slower and the same physics\n");
@@ -2588,6 +2655,8 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
       // It is counted here so the report can say how many interactions never reached a launch.
       interactions_no_model_ += nb[static_cast<int>(had::InteractionBucket::kNone)];
       G4GPU_CUDA_CHECK(cudaGetLastError());
+      stack_must_hold_(stack_reserved_, stack_kernel_, "a kernel of the nuclear reactions");
+      first_drain_took_(kStepCodeBytes + (flat_pool_().ok() ? kFlatCodeBytes : 0));
     };
     // The pending ring, drained into `out`, emptied.
     auto drain_pending = [&](TrackBuffer<real_t> out, const had::HadronicWiring<real_t>& wiring,
@@ -3422,6 +3491,8 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
             prof.launch();
           }
           G4GPU_CUDA_CHECK(cudaGetLastError());
+          stack_must_hold_(stack_raised_ ? stack_reserved_ : stepping_stack_bytes(), "the stepping kernels",
+                           "a kernel of the photo- and lepto-nuclear reactions");
         }
 
         prof.close_iteration(iteration, n_live, tracks_[cur].view.capacity, total_step);

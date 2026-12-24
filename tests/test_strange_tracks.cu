@@ -129,9 +129,12 @@ struct BalanceEmitter {
   int charge = 0, baryon = 0, n = 0, n_antineutron = 0, n_gamma = 0;
   double etot = 0;
   ParticleType last = ParticleType::kNumTypes;
+  real_t clock[4] = {};  // parent_time when the product was pushed
+  __host__ __device__ void note_clock() { if (child_count <= 4u) { clock[child_count - 1u] = parent_time; } }
   __host__ __device__ int push(ParticleType t, const Vec3<real_t>&, real_t ekin, int,
                                unsigned short za = 0) {
     ++child_count;
+    note_clock();
     ++n;
     last = t;
     if (t == ParticleType::kAntiNeutron) { ++n_antineutron; }
@@ -145,6 +148,7 @@ struct BalanceEmitter {
   }
   __host__ __device__ int push_nucleus(int z, int a, const Vec3<real_t>&, real_t ekin, int) {
     ++child_count;
+    note_clock();
     ++n;
     charge += z;
     last = particle_type_of_nucleus(z, a);
@@ -667,6 +671,31 @@ int main() {
       ++g_compared;
       if (em.n != 0 || ref_n[static_cast<int>(had::HadronicRefusal::kBcHadronSecondary)] != 1) {
         fail("a D+ was not booked under kBcHadronSecondary");
+      }
+    }
+    // V954: a product is born its own delay after the reaction, and -1 ns, G4HadSecondary's "nobody set it", is none.
+    {
+      static hp::HadFinalState<real_t, had::kInteractionSecondaryCap> fs;
+      static hp::HadronicStepResult<real_t, had::kInteractionSecondaryCap> r;
+      const real_t delay[4] = {real_t(80.5), real_t(-1), real_t(0.0625), real_t(0)}, want[4] = {real_t(5080.5), real_t(5000), real_t(5000.0625), real_t(5000)};
+      fs.n_secondaries = 4;
+      for (int i = 0; i < 4; ++i) {
+        fs.secondaries[i] = hp::HadSecondary<real_t>{};
+        fs.secondaries[i].pdg = i < 3 ? 22 : 2112;
+        fs.secondaries[i].a = i < 3 ? 0 : 1;
+        fs.secondaries[i].direction = Vec3<real_t>{0, 0, 1};
+        fs.secondaries[i].kin_energy = 1;
+        fs.secondaries[i].time = delay[i];
+      }
+      had::fill_result_into<real_t, had::kInteractionSecondaryCap, had::kInteractionSecondaryCap>(fs, Vec3<real_t>{0, 0, 1}, real_t(0), real_t(1), false,
+                                                                                                 nullptr, r);
+      BalanceEmitter em;
+      em.parent_time = 5000;
+      had::emit_interaction_result<real_t>(r, em, books);
+      ++g_compared;
+      if (em.n != 4 || em.parent_time != real_t(5000)) { fail("emit_interaction_result left the emitter's clock changed"); }
+      for (int i = 0; i < 4; ++i) {
+        if (em.clock[i] != want[i]) { fail("product " + std::to_string(i) + " of a reaction is born at " + std::to_string(em.clock[i]) + " ns, not " + std::to_string(want[i])); }
       }
     }
     std::printf("  six cascade baryons, the eta and the eta_prime emitted as themselves; a D+ "

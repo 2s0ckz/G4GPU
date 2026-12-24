@@ -178,6 +178,7 @@ __host__ __device__ inline CascadeFragment find_fragments(BicCascadeState& st) {
 /// One product on its way out of the cascade - `G4ReactionProduct`, only the fields BIC sets.
 struct CascadeProduct {
   int pdg = 0;
+  float time = 0.0f;  ///< G4ReactionProduct::GetFormationTime, ns: 0 but for what the de-excitation made; in what was padding
   imr::LorentzVector momentum;
   bool newly_added = false;
   int creator_model_id = -1;
@@ -244,6 +245,7 @@ __host__ __device__ inline int decay_void_nucleus(BicCascadeState& st, CascadePr
   fermi_phase_space_decay(e_cms, masses, n, momenta, rng);
   for (int k = 0; k < n; ++k) {
     const CascadeTrack& t = st.lists.pool[idx[k]];
+    out[k].time = 0.0f;  // the slot still holds the event before
     out[k].pdg = t.pdg;
     out[k].pdg_mass = t.pdg_mass;
     out[k].nucleus_z = t.charge;
@@ -284,6 +286,7 @@ __host__ __device__ inline int products_add_final_state(const BicCascadeState& s
       ref.capacity = true;
       return n;
     }
+    out[n].time = 0.0f;
     out[n].pdg = t.pdg;
     out[n].pdg_mass = t.pdg_mass;
     // A cascade product is a PARTICLE and Geant4 names it with a `G4ParticleDefinition*`; the

@@ -224,7 +224,7 @@ __device__ __forceinline__ void run_interaction_entry(
                                       ? Vec3<real_t>{real_t(0), real_t(0), real_t(1)}
                                       : p.dir;
     had::fill_result_into<real_t, had::kInteractionSecondaryCap, had::kInteractionSecondaryCap>(
-        slot->fs, fill_dir, p.global_time, p.weight,
+        slot->fs, fill_dir, /*track_global_time=*/real_t(0), p.weight,
         /*has_at_rest_processes=*/had::has_at_rest_arm(q.species), slot->pdg_mass,
         slot->filled);
     edep += slot->filled.local_energy_deposit;
@@ -518,7 +518,7 @@ __global__ void run_emextra_drain(Scene<real_t> scene, const had::PendingInterac
     }
     if (outc.ran && slot != nullptr) {
       had::fill_result_into<real_t, had::kInteractionSecondaryCap, had::kInteractionSecondaryCap>(
-          slot->fs, p.dir, p.global_time, p.weight, had::emextra_has_at_rest(q.species),
+          slot->fs, p.dir, /*track_global_time=*/real_t(0), p.weight, had::emextra_has_at_rest(q.species),
           slot->pdg_mass, slot->filled);
       edep += slot->filled.local_energy_deposit;
       srep.non_ionizing += slot->filled.non_ionizing_energy_deposit;

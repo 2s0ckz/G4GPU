@@ -55,3 +55,9 @@ target_link_libraries(dump_ftfp ${Geant4_LIBRARIES})
 # The electromagnetic calls of P62's comparison of versions, unchanged (V1060): dump_em.exe <directory>, em1110_*.csv
 add_executable(dump_em dump_em.cc)
 target_link_libraries(dump_em ${Geant4_LIBRARIES})
+# Whole calls of the photon's and the leptons' models (V975): dump_emextra.exe <directory>, emextra_calls_*.csv
+add_executable(dump_emextra dump_emextra.cc)
+target_link_libraries(dump_emextra ${Geant4_LIBRARIES})
+# Whole captures at rest, with the time of every product (V974): dump_stopping.exe <directory>, stopping_calls_*.csv
+add_executable(dump_stopping dump_stopping.cc)
+target_link_libraries(dump_stopping ${Geant4_LIBRARIES})
