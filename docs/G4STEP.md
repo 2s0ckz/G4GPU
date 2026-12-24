@@ -56,7 +56,7 @@ write a stepping action at all.
 | `GetKineticEnergy()`, `GetTotalEnergy()`, `GetMass()`, `GetCharge()` | **yes** | |
 | `GetBeta()` | **yes** | exactly 1 for a massless particle, not 0/0 |
 | `GetGamma()` | **yes** | 0 for a massless particle. Geant4 returns `DBL_MAX`; 0 is returned here so a value that is not meaningful cannot silently poison an average it is folded into |
-| `GetStepStatus()` | **yes** | `fGeomBoundary`, `fWorldBoundary`, `fPostStepDoItProc`, `fAlongStepDoItProc`, `fStopAndKill` |
+| `GetStepStatus()` | **yes** | `fGeomBoundary`, `fWorldBoundary`, `fPostStepDoItProc`, `fAlongStepDoItProc`, `fStopAndKill`. **Not Geant4's for a track that ends by its energy loss:** it reports `fStopAndKill`, and what happens to it at rest (annihilation, decay, capture) is part of the same step. In Geant4 that step is `fAlongStepDoItProc` and the process at rest a step of its own, `fAtRestDoItProc`. An action that asks for either does not see these tracks |
 | `GetProcessDefinedStep()` | **yes** | a `G4ProcessId` enum, not a `G4VProcess*` — see below |
 | `GetSafety()` | **yes** | pre-step; negative when the stepper had no reason to compute one |
 | `GetMaterial()` | **yes** | a material **index**, on the pre-step point |

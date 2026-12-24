@@ -760,7 +760,8 @@ int main() {
         auto eq = [](real_t have, double want) {
           return (want == DBL_MAX) ? !(have > real_t(0)) : (double(have) == want);
         };
-        if (!eq(p.mfp_ioni(), io) || (coul && !eq(p.mfp_coulomb(), co))
+        const real_t read_at = lt->ioni_read_at(row, m0, p.mfp_ioni());  // V1068: the track carries the energy it was computed at
+        if (!eq(read_at, io) || (coul && !eq(p.mfp_coulomb(), co))
             || !eq(mu ? p.mfp_mubrem() : p.mfp_elastic(), el)
             || !eq(mu ? p.mfp_mupair() : p.mfp_inelastic(), in)) {
           if (bad < 2) {

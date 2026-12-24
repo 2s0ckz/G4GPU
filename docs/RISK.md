@@ -24163,13 +24163,28 @@ digits), positions 2e-7 mm (the push off a face).
 **What it moves**, `step_lepton` before and after on the same streams, photons let go, 100 mm of water: e- of 100 MeV -1.4e-5
 of the deposit, e+ of 100 MeV +2.4e-5, e- of 1 GeV +1.0e-4 (statistics of one run: 8e-4 to 1.4e-3, the two runs share most
 of it), the first 20 mm behind 6 MeV photons +1e-6 (7e-4). **So it explains none of the rows that are open.** Thin layers and
-gas cavities were not measured.
+gas cavities, before and after (Dec 24, host, 11.1.1's tables; the electrons of Compton scattering started within 40 mm of the
+cavity, two streams of 20 million each):
+
+| | before, MeV per electron | after | after against before |
+|--|--:|--:|--:|
+| 2 mm of air in water, electrons of 6 MeV photons | 1.16358e-4 | 1.16573e-4 | +0.18 +- 0.18% |
+| the same, 1.25 MeV photons | 1.7355e-5 | 1.7389e-5 | +0.20 +- 0.52% |
+| 0.1 mm of water, e- of 1 MeV | 1.78763e-2 | 1.78753e-2 | -0.01 +- 0.09% |
+| 0.02 mm of water, e- of 100 keV | 9.49641e-3 | 9.49686e-3 | +0.00 +- 0.11% |
+
+The errors are those of two independent runs. The runs share their streams, so they are upper limits. So no effect at 0.2 to 0.5% in
+a cavity and 0.1% in a thin layer; a smaller one is not excluded.
 
 Not a difference: an electron of 1 keV or less leaves everything where it is. Geant4 takes one more step for it, without
 scattering, and `AlongStepDoIt` puts all of it into the volume the step began in.
 
-Not covered: CoulombScat of e- and e+ did not occur (one in some 500 m; its rate is V1061), nor the lepto-nuclear processes,
-switched off here. The interaction lengths are drawn anew every step; V1065 is about that.
+CoulombScat of e- and e+ comes once in some 500 m (its rate is V1061). Four more beams of 200 MeV to 1 GeV give it, every
+fourth step, a number of interaction lengths that ends it within 20 mm: 435 of them, 111 with a recoil nucleus above its cut,
+none different, among 18,310 more steps that are Geant4's too (49,236 now). With its cross section 2% low in the rejection one
+of them fails.
+
+Not covered: the lepto-nuclear processes, switched off here. The interaction lengths are drawn anew every step; V1065 is about that.
 
 **Broken:** the early return left out (5,400 steps differ), the ionisation's limit kept from scattering (178 draws), the
 displacement switched off again (18), the photons outside the world (76); for photons the selecting number times 0.998.
@@ -24247,8 +24262,8 @@ port's `g4_gamma` is Marsaglia and Tsang's algorithm and CLHEP's is another for 
 eight shapes from 0.012 to 3.9 agree (chi-square 32 to 52 for 39).
 
 **Broken:** the displacement left out (3,151 steps differ), GenericIon's mass back (1,626 kept energies), muBrems not kept
-(568), the isotope's number always drawn (2). **The fourth change broken again does not fail**: no step of this table has
-Urban's limit between the two; it stands on the source alone.
+(568), the isotope's number always drawn (2). The fourth change broken again did not fail in this table; V1068 has
+the beams that show it.
 
 ### V1067: a charged track that left the world told a stepping action it had stopped, not fWorldBoundary (P49, P52)
 
@@ -24267,4 +24282,28 @@ action is one line per kernel in `transport_run_impl.cuh` and is not in these te
 with the ionisation, and says "stopped" in the track's status; a particle with an at-rest process then takes one more step,
 `fAtRestDoItProc`. The port makes one step of the two and reports `fStopAndKill` (docs/G4STEP.md). An action that counts
 `fAlongStepDoItProc` misses those.
+### V1068: the ionisation's majorant of a slow ion took the charge at up to 1.25 times the energy (P52)
 
+Above the peak of its table Geant4 reads the ionisation's majorant at max(peak, 0.8 E), keeps that energy (`mfpKinEnergy`) and
+the value, and multiplied the value by the effective charge squared at E when it computed it. The port carried the energy kept
+and got E back as 1.25 times it, which is wrong where the peak was the larger of the two: E is then anywhere from the peak to
+1.25 of it. The comment said the charge is the bare one there to 1e-5. It is not for carbon: 1.006 instead of 1.10 MeV per
+nucleon is 2.9% in the charge squared, so 2.9% too many proposals and flights 2.9% too short, each rejected with the right cross
+section; the accepted rate was right. The track now carries E, and where the table is read follows from it (`ioni_read_at`).
+
+**It changes no row.** The value is kept only if something else than the ionisation ends the step. A C12 of 24 MeV in air, 2,000
+histories with nuclear interactions off, gives the same deposit in every millimetre to its end as before, bit for bit (1,545.3
+steps and 654.58 delta rays each): the ionisation ended every step in which the energy was near the peak, 201,021 of 201,021 in
+300 histories. In water, and wherever the cut is above 2.4 keV, ions this slow make no delta ray at all. Against 11.1.1 (2,000
+histories) the 33 slices give chi-square 40.
+
+**The table for `test_hadron_steps`** is `hadron_steps_kept.csv`: the 31,182 steps of V1066 unchanged, a column with the energy
+the ionisation's value was computed at, and three beams whose elastic scattering is brought close. C12 of 12 MeV in the last
+0.01 mm of air, 0.1 to 2.5 micrometres away, shows the above. Alphas of 20 keV and C12 of 30 keV at 1 to 25 nm show the fourth change of V1066:
+Urban's limit is less than the loss's only where an ion scatters that much. Steps with an interaction at less than 1e-8 of its
+length are now compared in one point, whether Urban's limit was drawn. 30,714 steps, none differs.
+
+What an elastic scattering leaves below 1 keV Geant4 deposits in one more step and the port in the same one, at most a few nm
+away; the test adds the two.
+
+**Broken:** the charge at 1.25 times the kept energy, 8 steps fail; Urban's limit asked with the loss's limit alone, 265.
