@@ -23394,16 +23394,37 @@ CALCULATED for a real step: the check is some 0.15 ps a draw averaged over the c
 far less. On the host a draw takes 1.09 to 1.11 times as long with the check and 0.99 to 1.02 without
 (measured, 401 alternating pairs); four other ways to write it cost the same.
 
-**On the card the stop is an assertion.** It was `__trap`, expected back as cudaErrorIllegalInstruction from
-CUDA's documentation; run on the Titan V, a trap came back as cudaErrorLaunchFailure, which any fault can
-be, and the run would have ended without the name. An assertion comes back as cudaErrorAssert, prints its
-text, and `G4GPU_CUDA_CHECK` ends the run with exit code 5: seen with a kernel of 32 threads, the last
-block's four draws passing and a fifth stopping. No other kernel in `src/` asserts. The table above is the
-trap's; with the assertion the four figures of its first column are 0.997, 1.042, 1.002 and 0.997, and
-the bench kernel has 64 registers instead of 39.
+**On the card the stop is a word and a trap** (`src/core/stop.cuh`). A trap alone came back on the Titan V as
+cudaErrorLaunchFailure (719), which any fault can be, and not as the cudaErrorIllegalInstruction of CUDA's documentation.
+So the kernel first writes ONE 64-bit word to page-locked host memory (reason, event, purpose, the track key's last six
+digits), then `__threadfence_system`, then `__trap`; `G4GPU_CUDA_CHECK` reads the word, says the reason and ends with its exit
+code: 5 for a stream that ran out, 3 for a missing element selector or mean free path table, whose traps had no name
+before either. One store, because a reason written in several was found half there in 10 of 10 runs with 100,000 threads
+stopping at once. **That the host can still read the memory after the kernel died is measured, 160 of 160 runs, and stands in
+no guide**: if the word is empty the run says "the card stopped without a reason (719)" and ends with an error all the
+same. `tests/test_stop.cu` is the lasting test: the last block's draws pass, one thread of 100,000 stops, all stop, both missing
+tables, a trap without a word: exit 0, 5, 5, 3, 3, 1.
 
-**Not done yet**: the engine has not run with it. With the next full build: ptxas's time and memory per
-unit, and the B1 photon rate, before and after.
+**What it costs in the engine** (source of 00ed49b, the photon and the lepton unit compiled three ways, everything else shared; Titan V).
+Compile: one each, on a machine with other jobs. The word contains the trap and took 5% less for gamma, so the load moves
+these seconds by at least that.
+
+| | ptxas, lepton | ptxas, gamma | registers | spill loads, lepton / gamma step | 6 MeV photon rate against no check, 95% |
+|---|--:|--:|--:|--:|--:|
+| no check | 508.1 s, 6.58 GB | 195.8 s, 5.45 GB | 255 | 992-1012 / 2520 B | the same program again: 0.9999, 0.9954 to 1.0045 |
+| trap | 514.3 s, 6.54 GB | 230.2 s, 5.47 GB | 255 | 992-1004 / 2672 B | 0.9943, 0.9898 to 0.9989 |
+| word and trap | 519.6 s, 6.56 GB | 219.9 s, 5.46 GB | 255 | 1100-1104 / 2836 B | **0.9916, 0.9877 to 0.9956** |
+
+So the stop costs 0.8% of the photon rate, and by this measurement not more than 1.2%. The limit set before it was 1%: the
+value is inside, the interval reaches past it. Measured with 21 blocks; in each the four programs were loaded afresh in turning
+order and took turns on the card for eight runs of 2,000,000 events, all with the same steps and the same deposit. The aim for
+the control, +-0.3%, was not reached in the time: +-0.45%. **A first measurement in one set of processes was biased**: the program
+and its copy stayed 0.9% apart (1.0056 to 1.0150) through 64 rounds, because a loaded process keeps a level of its own. The programs had
+stand-ins for every kernel but the photon's and the lepton's (one photonuclear reaction in a million events was dropped, in all
+alike) and 8 kB of stack a thread. An assertion, which prints its own text, was the form before this one; it was not measured
+in the engine.
+
+**Not done yet**: a run of the whole engine with it, and the photon rate of B1 as a user runs it, before and after.
 
 ### V1124: the shared keys and the sweep's error bars: 117 of 700 could be more than 5% too small, one verdict sits on its line, omega- in bone and kaon+ in water stand (P64)
 
@@ -23789,7 +23810,7 @@ on the host it prints and exits 3).
 1.5 and one table no materials: 18 refusals. It runs itself again with a null and with an empty table, and both must
 end with exit 3. Broken: the check without its test for nodes (15 let through), `select` without its guard and
 `element_selectors` without its (one of the two goes on). `test_mu_radiative` allowed 2% of the elements to
-differ from Geant4's; now it is 0 of 2,800 and none is allowed. The trap on the device has not been run.
+differ from Geant4's; now it is 0 of 2,800 and none is allowed. The stop on the device has a name since (V1123, `tests/test_stop.cu`).
 
 ### V1054: the integral approach's energies are dropped at a face into another material, and now a test counts what a beam from vacuum makes behind it (P52)
 
