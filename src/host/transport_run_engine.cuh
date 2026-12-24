@@ -1801,7 +1801,7 @@ std::shared_ptr<seats::Service> TransportEngine<real_t, StepHook>::Serve(const s
 }
 
 template <typename real_t, typename StepHook>
-RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<real_t>* primaries,
+RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<real_t>& feed,
                                          unsigned int seed,
                                          std::vector<double>& score_sum,
                                          std::vector<double>& score_sum_sq,
@@ -1852,7 +1852,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
     iterations_run_ = 0;
     hadron_iterations_ = 0;
     neutron_iterations_ = 0;
-    if (primaries == nullptr || n_events <= 0) { return st; }
+    if (n_events <= 0) { return st; }
 
     // Every primary is checked against what a kernel can step. A primary with no kernel used
     // to land in the gamma buffer and be transported as a gamma - a run that produced a
@@ -1862,9 +1862,11 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
     //
     // Checked over every primary rather than once for the source, because a generator is free
     // to fire a different species per event and the guard has to cover what it actually
-    // produced. It is one switch per event against a whole shower.
-    for (int i = 0; i < n_events; ++i) {
-      const ParticleType p = primaries[i].particle;
+    // produced. It is one switch per event against a whole shower. P49: a window at a time, as they are made.
+    const auto check = [&](const Primary<real_t>* primaries, int first, int n) {
+    for (int k = 0; k < n; ++k) {
+      const int i = first + k;
+      const ParticleType p = primaries[k].particle;
       const SpeciesDisposition disp = species_disposition(p);
       if (disp == SpeciesDisposition::kStepped) {
         // P30: A REAL NUCLEUS NEEDS ITS NUCLIDE. `kGenericIon` is a species with no particle of
@@ -1876,16 +1878,16 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
         // build such a primary (`/gun/ion` refuses it, G4RunManager::RunEvents too); this is
         // the guard for a caller that fills `Primary` records itself.
         if (p == ParticleType::kGenericIon
-            && (primaries[i].ion_za == 0
-                || !data::nuclear_mass_known(ion_a_of(primaries[i].ion_za),
-                                             ion_z_of(primaries[i].ion_za)))) {
+            && (primaries[k].ion_za == 0
+                || !data::nuclear_mass_known(ion_a_of(primaries[k].ion_za),
+                                             ion_z_of(primaries[k].ion_za)))) {
           std::printf(
               "\nFATAL: a \"GenericIon\" primary with no nuclide (event %d, ion_za %u).\n"
               "  GenericIon is the placeholder whose tables every real nucleus reads; a primary\n"
               "  nucleus is `/gun/particle ion` + `/gun/ion Z A` (Primary::ion_za), and its\n"
               "  (Z, A) must have a nuclear mass. Refusing rather than stepping a nucleus of\n"
               "  unknown mass.\n",
-              i, static_cast<unsigned int>(primaries[i].ion_za));
+              i, static_cast<unsigned int>(primaries[k].ion_za));
           seats::leave(2);
         }
         // Every charged hadron is stepped from the hadron dE/dx and range tables. A scene
@@ -1931,6 +1933,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
           particle_name(p), static_cast<int>(p), i);
       seats::leave(2);
     }
+    };
 
     // The primaries, uploaded a batch at a time. Sized once for the batch rather than for the
     // run: a ten-million-event run would otherwise want half a gigabyte resident for
@@ -2357,17 +2360,11 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
     // copies share otherwise; a window is seeded into it as seats come free, and no shower can be too large for
     // it. The two-copy loop below stays the default until the new one has passed everything.
     std::unique_ptr<SeatRun<real_t, StepHook>> seat_run;
+    bool seats_take_all = false;
     if (const char* env = std::getenv("G4GPU_SCHED"); env != nullptr && std::strcmp(env, "seats") == 0) {
       // Hadrons have not been compared on it yet: a run that would need them says so and ends.
       const bool hadrons = seat_env("G4GPU_SEATS_HADRONS", 0) != 0;
-      for (int i = 0; i < n_events && !hadrons; ++i) {
-        const ParticleType p = primaries[i].particle;
-        if (p != ParticleType::kGamma && p != ParticleType::kElectron && p != ParticleType::kPositron) {
-          std::printf("\nFATAL: a primary %s: the seat scheduler (G4GPU_SCHED=seats) takes photons, electrons "
-                      "and positrons only so far.\n", particle_name(p));
-          seats::leave(3);
-        }
-      }
+      seats_take_all = hadrons;
       SeatEngine<real_t, StepHook> e;
       LendSeats(&e, d_win_score, d_win_carried, stride, seed);
       e.traj = traj;
@@ -2381,12 +2378,25 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
     }
     int base = 0;
     int try_batch = batch_;
-    while (base < n_events) {
+    while (true) {
       // P32: `n_batch` is the WINDOW's event count - the events this pass scores - and
       // `n_first` how many of them are seeded at its first iteration. Without a window wider
       // than the batch (one batch, refill off, or no memory for one) the two are equal and this
       // is the batch loop it was, a retry's halving included.
-      const int n_batch = std::min((win_cap > batch_) ? win_cap : try_batch, n_events - base);
+      int n_batch = 0;
+      const Primary<real_t>* primaries = feed.Take(base, (win_cap > batch_) ? win_cap : try_batch, &n_batch);
+      if (n_batch <= 0) { break; }
+      check(primaries, base, n_batch);
+      if (seat_run && !seats_take_all) {
+        for (int i = 0; i < n_batch; ++i) {
+          const ParticleType p = primaries[i].particle;
+          if (p != ParticleType::kGamma && p != ParticleType::kElectron && p != ParticleType::kPositron) {
+            std::printf("\nFATAL: a primary %s: the seat scheduler (G4GPU_SCHED=seats) takes photons, electrons "
+                        "and positrons only so far.\n", particle_name(p));
+            seats::leave(3);
+          }
+        }
+      }
       const int n_first = std::min(try_batch, n_batch);
       G4GPU_CUDA_CHECK(cudaMemset(d_win_score, 0, sizeof(double) * n_scorers_ * stride));
       // Zeroed with the scores and for the same reason: it is indexed by the BATCH-local event
@@ -2402,7 +2412,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
       int cur = 0, nxt = 1;
       pending_n = 0;  // a retried window starts with nothing pending (P34)
       tracks_[cur].reset();
-      G4GPU_CUDA_CHECK(cudaMemcpy(d_win_prim, primaries + base,
+      G4GPU_CUDA_CHECK(cudaMemcpy(d_win_prim, primaries,
                                   sizeof(Primary<real_t>) * n_batch, cudaMemcpyHostToDevice));
       if (seat_run) {
         const auto began = seat_run->ledger().steps;
@@ -3119,17 +3129,13 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
           std::fclose(f);
         }
       }
-      // The carried-away ledger, brought back with the scores and appended to the run-length
-      // vector. Accumulated on the host per event rather than reduced on the device because the
-      // per-event number is the one that means anything - see RunStats::carried_away - and the
-      // array is already being copied for the batch.
+      // The carried-away ledger, brought back with the scores. Only its sum is kept: an entry an event grew with
+      // the run, on the host, and nothing read it (P49).
       if (d_win_carried != nullptr) {
-        if (st.carried_away.empty()) { st.carried_away.assign(n_events, 0.0); }
         std::vector<double> h_nu(static_cast<size_t>(n_batch));
         G4GPU_CUDA_CHECK(cudaMemcpy(h_nu.data(), d_win_carried, sizeof(double) * n_batch,
                                     cudaMemcpyDeviceToHost));
         for (int e = 0; e < n_batch; ++e) {
-          st.carried_away[base + e] = h_nu[e];
           st.carried_away_total += h_nu[e];
         }
       }

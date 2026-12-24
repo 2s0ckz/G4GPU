@@ -169,13 +169,8 @@ struct RunStats {
   /// be edited every time a species is added, in a struct whose whole job is to report on a
   /// run whose species set is not fixed. An array and species_of_index() name themselves.
   int peak_live[kNumTrackSpecies] = {};
-  /// Energy carried out of each event by particles this transport books rather than steps -
-  /// the neutrinos - in MeV, one entry per event of the whole run. Empty when nothing made one.
-  ///
-  /// Per event because that is the only form in which it is checkable: a shower's balance is
-  /// `deposited + escaped + carried away = primary energy`, and a run total cannot be held
-  /// against a single primary. See BufferEmitter::carried_away.
-  std::vector<double> carried_away;
+  /// Energy carried out by particles this transport books rather than steps - the neutrinos - is
+  /// `carried_away_total`, in MeV. The device has it per event (EmitterBooks::carried_away).
   /// How many were made of each flavour, and the total energy, so a run that made none says so
   /// rather than reporting a zero that could equally mean the accounting is off. Indexed by
   /// ParticleType.
@@ -240,6 +235,27 @@ struct RunStats {
   bool neutron_order_acted = false;
   long long abandoned = 0;
   int overflow = 0;
+};
+
+/// A RUN'S PRIMARIES, ASKED FOR A WINDOW AT A TIME, so that a run of any length needs the host memory of one
+/// window. `Take` gives `n` of them from `first` on, and fewer only when the run ends there; what it returns
+/// holds until the next call. `first` never goes back below an earlier call's, but the same one may be asked for
+/// again: a window that did not fit is taken once more, in smaller pieces.
+template <typename real_t>
+struct PrimaryFeed {
+  virtual ~PrimaryFeed() = default;
+  virtual const Primary<real_t>* Take(int first, int n, int* got) = 0;
+};
+/// All of them in one array of the caller's.
+template <typename real_t>
+struct PrimaryArray final : PrimaryFeed<real_t> {
+  const Primary<real_t>* all;
+  int size;
+  PrimaryArray(const Primary<real_t>* p, int n) : all(p), size(p != nullptr ? n : 0) {}
+  const Primary<real_t>* Take(int first, int n, int* got) override {
+    *got = std::max(0, std::min(n, size - first));
+    return all + first;
+  }
 };
 
 /// A per-event callback, so that a G4UserEventAction and a G4UserSteppingAction can be
@@ -389,6 +405,14 @@ class TransportEngine {
   ///        G4RunManager advances it by one per primary so that a second BeamOn in the same
   ///        process is an independent sample rather than a repeat of the first.
   RunStats BeamOn(int n_events, const Primary<real_t>* primaries, unsigned int seed,
+                  std::vector<double>& score_sum, std::vector<double>& score_sum_sq,
+                  vis::TrajectoryBuffer traj = vis::TrajectoryBuffer{},
+                  EventSink* sink = nullptr, long long stream_pos = 0) {
+    PrimaryArray<real_t> all(primaries, n_events);
+    return BeamOn(all.size, all, seed, score_sum, score_sum_sq, traj, sink, stream_pos);
+  }
+  /// The same from a feed, whose end is the run's: `n_events` is what to expect, and sizes the windows.
+  RunStats BeamOn(int n_events, PrimaryFeed<real_t>& feed, unsigned int seed,
                   std::vector<double>& score_sum, std::vector<double>& score_sum_sq,
                   vis::TrajectoryBuffer traj = vis::TrajectoryBuffer{},
                   EventSink* sink = nullptr, long long stream_pos = 0);

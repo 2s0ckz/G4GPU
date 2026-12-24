@@ -209,6 +209,8 @@ class G4RunManager {
   /// verbose printing, which has no equivalent here; they are accepted and ignored.
   void BeamOn(G4int n_events, const char* macro = nullptr, G4int n_select = -1);
 
+  class GeneratorFeed;  // the primaries, a window at a time
+
   /// Configures the gun and runs n events, splitting between the sources it registered.
   /// Everything that runs events goes through this - see the definition for why.
   g4gpu::host::RunStats RunEvents(G4int n_events, std::vector<double>& sums,
@@ -482,8 +484,8 @@ class G4RunManager {
   /// Per-cell voxel deposit for the whole run. The engine zeroes its own copy per call, so a
   /// run split between sources has to accumulate here or keep only the last sub-run.
   std::vector<double> run_voxel_scores_;
-  /// The run's primaries, generated per event by the user's GeneratePrimaries. Reused across
-  /// runs so a repeated BeamOn does not reallocate for each.
+  /// The primaries of the engine's present window, generated per event by the user's GeneratePrimaries
+  /// (GeneratorFeed). Reused across runs so a repeated BeamOn does not reallocate for each.
   std::vector<g4gpu::Primary<G4double>> primaries_;
   std::vector<G4PVPlacement*> slot_pv_;
   std::vector<G4Material*> slot_mat_;
@@ -587,6 +589,59 @@ inline void G4RunManager::MapScorerSlots() {
   }
 }
 
+/// THE USER'S GENERATOR AS THE ENGINE'S FEED (host/transport_run.cuh, PrimaryFeed): a window of primaries is made
+/// when the engine is ready for it. Geant4 makes an event's primaries just before it tracks the event; making
+/// all of them first took 72 bytes of host memory an event, 7 GB for a hundred million.
+class G4RunManager::GeneratorFeed final : public g4gpu::host::PrimaryFeed<G4double> {
+ public:
+  GeneratorFeed(G4RunManager& rm, G4int n_events) : rm_(rm), n_events_(n_events), window_(rm.primaries_) {
+    window_.clear();
+  }
+  const g4gpu::Primary<G4double>* Take(int first, int n, int* got) override {
+    // What lies before `first` has been run. The rest may be asked for again.
+    const long long done = std::min<long long>(first - from_, static_cast<long long>(window_.size()));
+    window_.erase(window_.begin(), window_.begin() + static_cast<std::ptrdiff_t>(done));
+    from_ += done;
+    // One G4Event reused across the run: two million allocations of a vector holding one vertex
+    // is a measurable slice of a run and none of it is physics. Reset() clears the vertices.
+    for (; next_event_ < n_events_ && window_.size() < static_cast<std::size_t>(n); ++next_event_) {
+      event_.Reset(next_event_);
+      rm_.primary_->GeneratePrimaries(&event_);
+      for (G4int v = 0; v < event_.GetNumberOfPrimaryVertex(); ++v) {
+        const G4PrimaryVertex& vtx = event_.GetPrimaryVertex(v);
+        for (G4int p = 0; p < vtx.GetNumberOfParticle(); ++p) {
+          const G4PrimaryParticle& pp = vtx.GetPrimary(p);
+          g4gpu::Primary<G4double> rec;
+          rec.pos = {vtx.GetPosition().x(), vtx.GetPosition().y(), vtx.GetPosition().z()};
+          rec.dir = {pp.GetMomentumDirection().x(), pp.GetMomentumDirection().y(),
+                     pp.GetMomentumDirection().z()};
+          rec.ekin = pp.GetKineticEnergy();
+          rec.particle = G4RunManager::SpeciesOf(pp.GetParticleDefinition());
+          // P30: the nuclide, for a nucleus G4IonTable::GetIon made (`/gun/ion Z A`); zero for
+          // every other definition. `seed_from_primaries` writes it into the track, and from it
+          // the transport derives the mass, the charge and the tables - see Primary::ion_za.
+          rec.ion_za = pp.GetParticleDefinition()->GetIonZA();
+          if (rec.particle == g4gpu::ParticleType::kGenericIon && rec.ion_za == 0) {
+            G4RunManager::RefuseBareGenericIon();
+          }
+          window_.push_back(rec);
+        }
+      }
+    }
+    *got = static_cast<int>(std::min<std::size_t>(static_cast<std::size_t>(n), window_.size()));
+    return window_.data();
+  }
+  /// Primaries made so far; after the run, all of them.
+  long long made() const { return from_ + static_cast<long long>(window_.size()); }
+
+ private:
+  G4RunManager& rm_;
+  G4int n_events_ = 0, next_event_ = 0;
+  long long from_ = 0;  ///< the run's index of the first of the window
+  std::vector<g4gpu::Primary<G4double>>& window_;
+  G4Event event_{0};
+};
+
 /// Generates the run's primaries, one event at a time, and transports them.
 ///
 /// **Everything that runs events goes through here**: BeamOn below, the viewer's Run button,
@@ -635,38 +690,11 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
         (gun_ != nullptr) ? gun_->GetParticleEnergy() : 0.0));
   }
 
-  // ---- the primaries
-  //
-  // One G4Event reused across the run: two million allocations of a vector holding one vertex
-  // is a measurable slice of a run and none of it is physics. Reset() clears the vertices.
-  primaries_.clear();
-  primaries_.reserve(static_cast<std::size_t>(n_events));
-  G4Event event(0);
-  for (G4int i = 0; i < n_events; ++i) {
-    event.Reset(i);
-    primary_->GeneratePrimaries(&event);
-    for (G4int v = 0; v < event.GetNumberOfPrimaryVertex(); ++v) {
-      const G4PrimaryVertex& vtx = event.GetPrimaryVertex(v);
-      for (G4int p = 0; p < vtx.GetNumberOfParticle(); ++p) {
-        const G4PrimaryParticle& pp = vtx.GetPrimary(p);
-        g4gpu::Primary<G4double> rec;
-        rec.pos = {vtx.GetPosition().x(), vtx.GetPosition().y(), vtx.GetPosition().z()};
-        rec.dir = {pp.GetMomentumDirection().x(), pp.GetMomentumDirection().y(),
-                   pp.GetMomentumDirection().z()};
-        rec.ekin = pp.GetKineticEnergy();
-        rec.particle = SpeciesOf(pp.GetParticleDefinition());
-        // P30: the nuclide, for a nucleus G4IonTable::GetIon made (`/gun/ion Z A`); zero for
-        // every other definition. `seed_from_primaries` writes it into the track, and from it
-        // the transport derives the mass, the charge and the tables - see Primary::ion_za.
-        rec.ion_za = pp.GetParticleDefinition()->GetIonZA();
-        if (rec.particle == g4gpu::ParticleType::kGenericIon && rec.ion_za == 0) {
-          RefuseBareGenericIon();
-        }
-        primaries_.push_back(rec);
-      }
-    }
-  }
-  if (primaries_.empty()) {
+  // ---- the primaries, made as the engine asks for them
+  GeneratorFeed feed(*this, n_events);
+  int first_of_all = 0;
+  feed.Take(0, 1, &first_of_all);
+  if (first_of_all == 0) {
     std::printf(
         "\nFATAL: the primary generator produced no primaries.\n"
         "  GeneratePrimaries is called once per event and must add at least one vertex -\n"
@@ -687,9 +715,8 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
   // a second BeamOn in one process an independent sample rather than a repeat: the device
   // streams carry on from where the last run left them, exactly as CLHEP's engine does for the
   // primaries on the host. See the note on stream_pos_.
-  stats = engine_->BeamOn(static_cast<int>(primaries_.size()), primaries_.data(), seed_, sums,
-                         sums_sq, traj, sink.get(), stream_pos_);
-  stream_pos_ += static_cast<long long>(primaries_.size());
+  stats = engine_->BeamOn(n_events, feed, seed_, sums, sums_sq, traj, sink.get(), stream_pos_);
+  stream_pos_ += feed.made();
   const std::vector<double>& v = engine_->voxel_scores();
   if (!v.empty()) { run_voxel_scores_ = v; }
 
