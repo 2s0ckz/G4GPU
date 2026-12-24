@@ -120,13 +120,15 @@ rem Measured on the two projects in this repository, each of these units compile
 rem the engine's own unit of the same kernel has, to the byte or 16 under it (V222).
 set NHEAVY=0
 for %%U in ("%HOOK_DIR%\hook_int_*.cu") do set /a NHEAVY+=1
-echo compiling %NUNITS% kernels for %HOOK_TYPE%: the %NHEAVY% interaction units one at a time, then the rest 6 at a time
+echo compiling %NUNITS% kernels for %HOOK_TYPE%: the %NHEAVY% interaction units one at a time, then the rest side by side
 for %%U in ("%HOOK_DIR%\hook_int_*.cu") do (
   echo   %%~nU
   call "%~dp0build_engine_unit.bat" "%%~fU" "%HOOK_DIR%"
 )
 
 set CAP=6
+if not "%G4GPU_COMPILES%"=="" set CAP=%G4GPU_COMPILES%
+if %CAP% LSS 1 set CAP=1
 call :launch_units
 
 rem The same bounded wait build_engine.bat uses, and bounded for the same reason: a unit that
