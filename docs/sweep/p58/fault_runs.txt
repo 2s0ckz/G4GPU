@@ -118,6 +118,7 @@ triton_300_G4_Pb 30000 r |  Cumulated dose per run, in scoring volume : 47.0062 
 z_kaon+_100_G4_WATER 1500000 rk |  Cumulated dose per run, in scoring volume : 5.047 microGy rms = 3.29559 nanoGy  | FAULT residual events 1500000 ions 8 MeV 4.5267 extra_Gy 7.74847539e-13 rms_Gy 3.02357225e-13 kaonPreco 1
 z_kaon+_100_G4_WATER 3000000 0 |  Cumulated dose per run, in scoring volume : 10.0953 microGy rms = 4.66207 nanoGy  | 
 z_kaon+_100_G4_WATER 3000000 i |  Cumulated dose per run, in scoring volume : 10.0942 microGy rms = 4.6625 nanoGy  | 
+z_kaon+_100_G4_WATER 3000000 e |  Cumulated dose per run, in scoring volume : 10.1151 microGy rms = 4.67166 nanoGy  | 
 z_neutron_10_G4_BONE_COMPACT_ICRU 400000 r |  Cumulated dose per run, in scoring volume : 60.4859 nanoGy  rms = 171.168 picoGy  | FAULT residual events 400000 ions 3564 MeV 6369.42137 extra_Gy 5.89335764e-10 rms_Gy 1.2905831e-11 kaonPreco 0
 z_neutron_1_G4_BONE_COMPACT_ICRU 100000 r |  Cumulated dose per run, in scoring volume : 4.0788 nanoGy  rms = 12.6658 picoGy  | FAULT residual events 100000 ions 0 MeV 0 extra_Gy 0 rms_Gy 0 kaonPreco 0 strangeInelastic 0
 z_neutron_30_G4_BONE_COMPACT_ICRU 100000 r |  Cumulated dose per run, in scoring volume : 23.7026 nanoGy  rms = 179.457 picoGy  | FAULT residual events 100000 ions 227 MeV 270.818447 extra_Gy 2.50576916e-11 rms_Gy 2.53352281e-12 kaonPreco 0 strangeInelastic 0
