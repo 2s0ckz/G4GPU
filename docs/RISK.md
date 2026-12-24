@@ -24523,6 +24523,23 @@ and inelastic reactions, photo- and electronuclear are off on both sides (`hadro
   without the two processes is what 920b85e gives. Seen before this was written: 300 pi+ of 1 TeV left 4.1 GeV in the last slice, 300 protons
   without radiation 1.0 GeV, so the effect is not a matter of percent there.
 
+**Geant4's side, 07:15, before any run of the port.** All 80 pieces. MeV per primary and cm of lead, errors from the scatter of 10 pieces:
+
+| beam | hBrems, hPairProd | 0-10 mm | 10-20 | 20-30 | 30-40 | 40-50 | 50-60 |
+|---|---|--:|--:|--:|--:|--:|--:|
+| pi+ 100 GeV | on | 16.34 +- 0.05 | 18.75 +- 0.10 | 21.02 +- 0.17 | 22.87 +- 0.28 | 24.33 +- 0.44 | 25.07 +- 0.59 |
+| | off | 15.55 +- 0.04 | 16.72 +- 0.10 | 17.57 +- 0.17 | 18.40 +- 0.38 | 19.04 +- 0.47 | 19.32 +- 0.41 |
+| pi+ 1 TeV | on | 18.62 +- 0.13 | 28.69 +- 0.39 | 43.18 +- 0.98 | 59.23 +- 1.50 | 74.01 +- 2.00 | 84.66 +- 2.95 |
+| | off | 15.61 +- 0.03 | 16.68 +- 0.06 | 17.51 +- 0.14 | 18.39 +- 0.24 | 19.35 +- 0.35 | 19.77 +- 0.42 |
+| p 100 GeV | on | 15.34 +- 0.03 | 16.51 +- 0.06 | 17.24 +- 0.11 | 17.81 +- 0.14 | 18.22 +- 0.10 | 18.29 +- 0.16 |
+| | off | 15.17 +- 0.03 | 16.30 +- 0.08 | 16.99 +- 0.08 | 17.49 +- 0.12 | 17.93 +- 0.13 | 17.88 +- 0.16 |
+| p 1 TeV | on | 16.57 +- 0.06 | 19.57 +- 0.12 | 22.65 +- 0.25 | 25.36 +- 0.36 | 27.15 +- 0.40 | 27.95 +- 0.46 |
+| | off | 15.56 +- 0.04 | 16.62 +- 0.06 | 17.46 +- 0.13 | 18.15 +- 0.15 | 18.62 +- 0.12 | 18.63 +- 0.17 |
+
+Over the 60 mm the two processes are worth a factor 1.204 +- 0.020, 2.87 +- 0.07, 1.016 +- 0.006 and 1.326 +- 0.016. Groups of one beam are not
+independent: a shower begun early is in all behind it, so the chi-square needs their correlation, from the pieces. In a beam with its reactions on,
+these factors are smaller, since showers of the reactions add to both rows; that is not measured here.
+
 ### V1073: photons of 1 and 10 GeV in water and bone, the plan before the runs (P52)
 
 P58 took the stored sweep together: every row ran on one default seed on each side, so all B1 rows share the places of the gun and
