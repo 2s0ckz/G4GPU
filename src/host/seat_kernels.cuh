@@ -42,8 +42,8 @@ __device__ inline int belongs_to_host(const TrackBuffer<real_t>& t, const HostRu
 /// Everything one beat reads back, in one copy. The cursors are bumped by the step kernels, the rest is the
 /// scan's.
 struct SeatBlock {
-  int emx_cursor, queue_cursor, staged, staging_overflow, hits, hits_lost, fault, unknown;
-  int n_free, last_used, n_wide, n_new, n_host;
+  int emx_cursor, queue_cursor, staged, staging_overflow, hits, hits_lost, fault, unknown, head;
+  int n_free, last_used, below_first, n_wide, n_new, n_host;
   int counts[kSeatBuckets];
 };
 
@@ -74,15 +74,16 @@ __device__ inline int warp_places(bool take, int bucket, int* counter) {
   return place;
 }
 
-/// Scans seats [0, top): lists the free ones, counts the ready ones by launch order key, lists the wide ones.
+/// Scans seats [from, top): lists the free ones, counts the ready ones by launch order key, lists the wide ones.
 /// A track that belongs to the host is not ready: it is listed for the trip there.
 /// THE FREE LIST KEEPS THE LOW SEATS FIRST, near enough (blocks start in order): seats are filled from
 /// the bottom, so `last_used` comes down with the population and the scan stays short.
 template <typename real_t>
-__global__ void seat_scan(TrackBuffer<real_t> t, int top, const geom::Volume<real_t>* volumes, int keyed,
+__global__ void seat_scan(TrackBuffer<real_t> t, int from, int top, const geom::Volume<real_t>* volumes, int keyed,
                           SeatBlock* out, int* free, seats::WideItem* wide,
                           HostRule<real_t> host, int* host_list, int host_max) {
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  const int lane32 = threadIdx.x & 31;
+  const int i = from + blockIdx.x * blockDim.x + threadIdx.x;
   const bool in = i < top;
   const int s = in ? t.species[i] : 0;
   const bool is_free = in && s == kFreeSeat;
@@ -96,7 +97,10 @@ __global__ void seat_scan(TrackBuffer<real_t> t, int top, const geom::Volume<rea
     if (is_free) { free[at + __popc(m & ((1u << lane) - 1u))] = i; }
   }
   const unsigned int u = __ballot_sync(0xffffffffu, in && !is_free);
-  if (u != 0u && (threadIdx.x & 31) == 0) { atomicMax(&out->last_used, i + 31 - __clz(u)); }
+  if (u != 0u && lane32 == 0) {
+    atomicMax(&out->last_used, i + 31 - __clz(u));
+    atomicMax(&out->below_first, top - (i + __ffs(u) - 1));  // zero is what the block is cleared to
+  }
   const unsigned int b = __ballot_sync(0xffffffffu, in && !is_free && (s & kSeatNew) != 0);
   if (b != 0u) {
     if ((threadIdx.x & 31) == 0) { atomicAdd(&out->n_new, __popc(b)); }
@@ -132,9 +136,9 @@ struct SeatLayout {
   int end[kSeatBuckets];
 };
 template <typename real_t>
-__global__ void seat_layout(TrackBuffer<real_t> t, int top, const geom::Volume<real_t>* volumes, int keyed,
+__global__ void seat_layout(TrackBuffer<real_t> t, int from, int top, const geom::Volume<real_t>* volumes, int keyed,
                             SeatLayout* l, int* list, HostRule<real_t> host) {
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  const int i = from + blockIdx.x * blockDim.x + threadIdx.x;
   const int s = (i < top) ? t.species[i] : kFreeSeat;
   const bool ordinary = s >= 0 && (s >> kSeatNeedShift) == 0;  // not free, wide or the captain's
   const int sp =
@@ -142,6 +146,13 @@ __global__ void seat_layout(TrackBuffer<real_t> t, int top, const geom::Volume<r
   const int b = (sp >= 0) ? sp * kSortKeys + sort_subkey(t, volumes, i, keyed) : 0;
   const int at = warp_places(sp >= 0, b, l->cursor);
   if (sp >= 0 && at < l->end[b]) { list[at] = i; }
+}
+
+/// Frees the seats a flowing launch has read.
+template <typename real_t>
+__global__ void seat_vacate(TrackBuffer<real_t> t, const int* list, int n) {
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < n) { t.species[list[i]] = kFreeSeat; }
 }
 
 /// Test only (G4GPU_SEATS_SPREAD): the free list in a scattered order, so that tracks end up all over the

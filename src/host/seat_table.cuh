@@ -39,7 +39,7 @@ struct SeatEngine {
   had::HadronicWiring<real_t> wiring{};
   EmitterBooks books{};         ///< `carried_away` is a row of `stride` entries, one an event slot
   double* score = nullptr;      ///< n_scorers rows of `stride`
-  int stride = 0, n_scorers = 0;
+  int stride = 0, n_scorers = 0;  ///< books.non_ionizing_rows > 0: as many rows more, for that part of each
   double* voxel_score = nullptr;
   int* status_warn = nullptr;
   SecondaryArena sec{};
@@ -281,7 +281,7 @@ class SeatTable final : public seats::Table {
       }
     }
     c->clear();
-    c->free = h_.n_free + (n_seats_ - top_);
+    c->free = h_.n_free + (n_seats_ - top_) + low_;
     c->used = n_seats_ - c->free;
     prof_.ready = c->used;
     c->n_wide = std::min(h_.n_wide, seats::kWideList);
@@ -331,10 +331,10 @@ class SeatTable final : public seats::Table {
     }
     G4GPU_CUDA_CHECK(cudaMemcpy(d_layout_, &h_layout_, sizeof h_layout_, cudaMemcpyHostToDevice));
     prof_.begin();
-    seat_layout<real_t><<<blocks(top_), kBlock>>>(table_.view, static_cast<int>(top_),
+    seat_layout<real_t><<<blocks(top_ - low_), kBlock>>>(table_.view, static_cast<int>(low_), static_cast<int>(top_),
                                                  e_.scene.geometry.volumes, keyed_, d_layout_, d_list_, host_);
     G4GPU_CUDA_CHECK(cudaGetLastError());
-    prof_.end(SeatProfile::kLayOut, top_);
+    prof_.end(SeatProfile::kLayOut, top_ - low_);
   }
 
   void line_to_table(const int* reserve_seats, int n) override {
@@ -416,7 +416,7 @@ class SeatTable final : public seats::Table {
       SeatGrants g = seat_source();
       g.first = 0;
       g.offset = d_wide_list_ + n + r.offset;
-      launch(r.sp, d_wide_list_ + r.first, r.n, g, quiet, EmitterBooks{}, vis::TrajectoryBuffer{}, 0);
+      launch(r.sp, d_wide_list_ + r.first, r.n, g, quiet, redo_books(), vis::TrajectoryBuffer{}, 0);
     }
     prof_.end(SeatProfile::kWide, n);
   }  // counted in `books.steps` by their first attempt
@@ -425,17 +425,30 @@ class SeatTable final : public seats::Table {
     int launching = 0;
     for (int n : n_of_) { launching += (n > 0) ? 1 : 0; }
     const bool forked = launching > 1;
+    const bool flow = open_flow(p.n);
+    if (!flow) {
+      ll seats = 0;
+      for (int sp = 0; sp < kNumTrackSpecies; ++sp) { seats += static_cast<ll>(n_of_[sp]) * tune_.grant[sp]; }
+      reach(seats);
+    }
     prof_.begin();
     if (forked) { G4GPU_CUDA_CHECK(cudaEventRecord(fork_, 0)); }
     if (e_.sec.cursor != nullptr) { G4GPU_CUDA_CHECK(cudaMemsetAsync(e_.sec.cursor, 0, sizeof(int))); }
     for (int sp = 0; sp < kNumTrackSpecies; ++sp) {
       const int n = n_of_[sp];
       if (n <= 0) { continue; }
-      SeatGrants g = grant(static_cast<ll>(n) * tune_.grant[sp]);
-      g.per = tune_.grant[sp];
+      SeatGrants g;
+      if (!flow) {
+        g = grant(static_cast<ll>(n) * tune_.grant[sp]);
+        g.per = tune_.grant[sp];
+      }
       const cudaStream_t s = forked ? stream_[sp] : 0;
       if (forked) { G4GPU_CUDA_CHECK(cudaStreamWaitEvent(s, fork_, 0)); }
       launch(sp, d_list_ + base_[sp], n, g, e_.wiring, e_.books, e_.traj, s);
+      if (flow) {
+        seat_vacate<real_t><<<blocks(n), kBlock, 0, s>>>(table_.view, d_list_ + base_[sp], n);
+        G4GPU_CUDA_CHECK(cudaGetLastError());
+      }
       if (forked) {
         G4GPU_CUDA_CHECK(cudaEventRecord(done_[sp], s));
         G4GPU_CUDA_CHECK(cudaStreamWaitEvent(0, done_[sp], 0));
@@ -448,10 +461,11 @@ class SeatTable final : public seats::Table {
   void report_profile() const { prof_.report(); }
 
   void finish_steps() override {
+    close_flow();
     if (placed_ > h_.n_free) { top_ = std::min(n_seats_, top_ + placed_ - h_.n_free); }
     placed_ = 0;
     scan();
-    prof_.close(top_);
+    prof_.close(top_ - low_);
     tally(std::min(h_.emx_cursor, e_.wiring.emx_queue.capacity)
           + std::min(h_.queue_cursor, e_.wiring.queue.capacity));
     if (h_.fault > 0) { broken_ = "a step filed a reaction and was short of seats"; }
@@ -613,7 +627,7 @@ class SeatTable final : public seats::Table {
     g.live = d_live_;
     g.fault = &d_block_->fault;
     launch(sp, d_captain_list_, 1, g, redo ? quieted(captain_wiring_) : captain_wiring_,
-           redo ? EmitterBooks{} : e_.books, redo ? vis::TrajectoryBuffer{} : e_.traj, 0);
+           redo ? redo_books() : e_.books, redo ? vis::TrajectoryBuffer{} : e_.traj, 0);
     seat_captain_report<real_t><<<1, 32>>>(table_.view, seat, d_captain_list_ + 1, n, d_captain_);
     G4GPU_CUDA_CHECK(cudaGetLastError());
     G4GPU_CUDA_CHECK(cudaMemcpy(&c, d_captain_, sizeof c, cudaMemcpyDeviceToHost));
@@ -771,13 +785,16 @@ class SeatTable final : public seats::Table {
     const int sc = (v >= 0 && v < static_cast<int>(score_of_.size())) ? score_of_[static_cast<std::size_t>(v)] : -1;
     if (sc < 0 || edep == 0) { return; }
     add_deposit(sc, at.event, edep);
+    if (e_.books.non_ionizing_rows > 0 && non_ionizing != 0) {
+      add_deposit(sc + e_.books.non_ionizing_rows, at.event, non_ionizing);
+    }
     if (hit_places_ > 0) { own_hits_.push_back(hit_at(at, edep, non_ionizing)); }
   }
-  int n_scores() const override { return e_.n_scorers; }
+  int n_scores() const override { return e_.n_scorers + e_.books.non_ionizing_rows; }
   void scores(seats::EventSlot e, double* out) override {
     flush_deposits();
     G4GPU_CUDA_CHECK(cudaMemcpy2D(out, sizeof(double), e_.score + e, sizeof(double) * e_.stride, sizeof(double),
-                                  static_cast<std::size_t>(e_.n_scorers), cudaMemcpyDeviceToHost));
+                                  static_cast<std::size_t>(n_scores()), cudaMemcpyDeviceToHost));
   }
   double carried_away(seats::EventSlot e) override {
     double v = 0;
@@ -788,7 +805,7 @@ class SeatTable final : public seats::Table {
   }
   void clear_event(seats::EventSlot e) override {
     G4GPU_CUDA_CHECK(cudaMemset2D(e_.score + e, sizeof(double) * e_.stride, 0, sizeof(double),
-                                  static_cast<std::size_t>(e_.n_scorers)));
+                                  static_cast<std::size_t>(n_scores())));
     if (e_.books.carried_away != nullptr) {
       G4GPU_CUDA_CHECK(cudaMemset(e_.books.carried_away + e, 0, sizeof(double)));
     }
@@ -832,7 +849,7 @@ class SeatTable final : public seats::Table {
       scan();
       tally(0);
     }
-    if (h_.n_free != top_ || staged_ > 0 || !host_tracks_.empty()) { return false; }
+    if (h_.n_free != top_ - low_ || staged_ > 0 || !host_tracks_.empty()) { return false; }
     for (const auto& q : filed_) {
       if (!q.empty()) { return false; }
     }
@@ -984,6 +1001,7 @@ class SeatTable final : public seats::Table {
   }
   /// The next `n` free seats.
   SeatGrants grant(ll n) {
+    reach(n);
     SeatGrants g = seat_source();
     g.first = static_cast<int>(placed_);
     placed_ += n;
@@ -1005,10 +1023,72 @@ class SeatTable final : public seats::Table {
     return b;
   }
 
+  // THE FLOW. While there is room above the seats in use, a launch does not step its tracks in place: survivors and
+  // children go together to the head of the used part, and the seats it read are freed. So the tracks of a
+  // shower lie side by side in the order they were made, the passes over the table cover what lives and no
+  // holes, and at the end of the table the head starts again at its bottom. Where neither end has room for the
+  // worst case the launch steps in place, as a crowded table has to.
+  struct Flow {
+    bool on = false;
+    ll start = 0, end = 0;
+    bool all = false;  ///< it steps every track there is, so what lay before it is empty afterwards
+  };
+  Flow flow_;
+  bool open_flow(ll n) {
+    flow_ = Flow{};
+    if (!flowing_ || n <= 0 || d_live_ != nullptr || d_spread_ != nullptr) { return false; }
+    ll need = 0;
+    for (int sp = 0; sp < kNumTrackSpecies; ++sp) { need += static_cast<ll>(n_of_[sp]) * max_secondaries_per_step(sp); }
+    const ll above = top_ + std::max<ll>(0, placed_ - h_.n_free);
+    if (above + need <= n_seats_) {
+      flow_.start = above;
+      flow_.end = n_seats_;
+    } else if (need <= low_) {
+      flow_.end = low_;
+    } else {
+      return false;
+    }
+    flow_.on = true;
+    flow_.all = placed_ == 0 && n == top_ - low_ - h_.n_free;
+    const int head = static_cast<int>(flow_.start);
+    G4GPU_CUDA_CHECK(cudaMemcpy(&d_block_->head, &head, sizeof(int), cudaMemcpyHostToDevice));
+    return true;
+  }
+  void close_flow() {
+    if (!flow_.on) { return; }
+    int head = 0;
+    G4GPU_CUDA_CHECK(cudaMemcpy(&head, &d_block_->head, sizeof(int), cudaMemcpyDeviceToHost));
+    if (head > flow_.end) { broken_ = "a launch made more tracks than four a step"; }
+    if (placed_ > h_.n_free) { top_ = std::min(n_seats_, top_ + placed_ - h_.n_free); }
+    placed_ = 0;
+    if (flow_.all) {
+      low_ = flow_.start;
+      top_ = head;
+    } else {
+      low_ = (flow_.start == 0) ? 0 : low_;
+      top_ = std::max<ll>(top_, head);
+    }
+    flow_.on = false;
+  }
+  /// Makes room for grants of `n` seats: those below the used part are in no list until a scan has seen them. NOT
+  /// BETWEEN THE LAUNCHES OF A STEP, whose granted seats still look free.
+  void reach(ll n) {
+    if (low_ == 0 || placed_ + n <= h_.n_free + n_seats_ - top_) { return; }
+    if (placed_ > h_.n_free) { top_ = std::min(n_seats_, top_ + placed_ - h_.n_free); }
+    placed_ = 0;
+    low_ = 0;
+    scan(true);
+  }
+
   void launch(int sp, const int* list, int n, const SeatGrants& g, const had::HadronicWiring<real_t>& w,
               const EmitterBooks& b, const vis::TrajectoryBuffer& traj, cudaStream_t s) {
     TrackBuffer<real_t> out = table_.view;
     out.grants = g;
+    if (!g.on()) {
+      out.count = &d_block_->head;
+      out.overflow = &d_block_->fault;
+      out.capacity = static_cast<int>(flow_.end);
+    }
     const int per = e_.threads, nb = (n + per - 1) / per;
     live_fresh_ = false;
 #define G4GPU_SEAT_ARGS                                                                                  \
@@ -1102,32 +1182,36 @@ class SeatTable final : public seats::Table {
   /// The ledger's births and ends of a beat's steps, from what the scan found: a track that left its seat and
   /// filed nothing has ended.
   void tally(ll filed) {
-    const ll used = top_ - h_.n_free;
+    const ll used = top_ - low_ - h_.n_free;
+    if (flowing_) { new_ += std::max<ll>(0, used + filed - seated_ - new_); }  // TRIAL: the old units do not mark a birth
     books.born += static_cast<std::uint64_t>(new_);
     books.ended += static_cast<std::uint64_t>(seated_ + new_ - filed - used);
     seated_ = used;
     new_ = 0;
   }
-  void scan() {
+  void scan(bool from_zero = false) {
     G4GPU_CUDA_CHECK(cudaMemsetAsync(&d_block_->n_free, 0, sizeof(SeatBlock) - offsetof(SeatBlock, n_free)));
     prof_.begin();
-    seat_scan<real_t><<<blocks(std::max<ll>(top_, 1)), kBlock>>>(table_.view, static_cast<int>(top_),
+    seat_scan<real_t><<<blocks(std::max<ll>(top_ - low_, 1)), kBlock>>>(table_.view, static_cast<int>(low_),
+                                                               static_cast<int>(top_),
                                                                e_.scene.geometry.volumes, keyed_, d_block_,
                                                                d_free_, d_wide_, host_, d_host_list_, kTransfer);
     G4GPU_CUDA_CHECK(cudaGetLastError());
-    prof_.end(SeatProfile::kScan, top_);
+    prof_.end(SeatProfile::kScan, top_ - low_);
     G4GPU_CUDA_CHECK(cudaMemcpy(&h_, d_block_, sizeof h_, cudaMemcpyDeviceToHost));
     new_ += h_.n_new;
     if (d_spread_ == nullptr) {
       // Free seats above the last taken one need no list. The list is in blocks' order and not in seats', so
       // it cannot be cut: the scan is made again, once, when a quarter of it would go.
-      const ll need = (h_.n_free == top_) ? 0 : h_.last_used + 1;
+      const ll range = top_ - low_;
+      const ll need = (h_.n_free == range) ? 0 : h_.last_used + 1, first = (need > 0) ? top_ - h_.below_first : 0;
       if (need == 0) {
-        top_ = 0;
+        top_ = low_ = 0;
         h_.n_free = 0;
-      } else if (need < top_ - top_ / 4) {
+      } else if (need - (from_zero ? low_ : first) < range - range / 4) {
         top_ = need;
-        scan();
+        low_ = (flowing_ && !from_zero) ? first : low_;
+        scan(from_zero);
         return;
       }
     }
@@ -1483,6 +1567,8 @@ class SeatTable final : public seats::Table {
 
   DeviceTracks<real_t> table_, staging_, captain_staging_;
   ll n_seats_ = 0, n_reserve_ = 0, top_ = 0, placed_ = 0, staged_ = 0;
+  ll low_ = 0;               ///< no seat below it is taken, and the scan does not see those
+  bool flowing_ = seat_env("G4GPU_SEATS_FLOW", 1) != 0;
   ll seated_ = 0, new_ = 0;  ///< for the ledger: tracks that should be in the ordinary seats, and born ones
   SeatBlock* d_block_ = nullptr;
   CaptainBlock* d_captain_ = nullptr;
