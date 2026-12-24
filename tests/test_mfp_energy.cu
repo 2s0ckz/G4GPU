@@ -27,8 +27,10 @@
 #include "data/materials.cuh"
 #include "host/hadron_lambda_upload.cuh"
 #include "host/hadronic_upload.cuh"
+#include "host/pe_upload.cuh"
 #include "host/neutron_upload.cuh"
 #include "physics/em/hadron_range.cuh"
+#include "physics/em/lepton_lambda.cuh"
 #include "physics/scene.cuh"
 #include "physics/stepper.cuh"
 
@@ -119,6 +121,93 @@ double g4_update(em::XsShape s, double epeak, const em::LepTwoPeaks<double>& x, 
   }
 }
 
+void report_count(const char* name, const char* process, double got, double cand, double want) {
+  if (!(want > 0)) { return; }
+  const double z = (got - want) / std::sqrt(want);
+  const bool ok = std::fabs(z) < 4.5;
+  if (!ok) { ++g_fails; }
+  std::printf("  %s %-7s %-9s %9.0f accepted of %9.0f candidates, sigma*path %11.1f: %+.2f%%, "
+              "%+.2f sigma\n", ok ? "pass" : "FAIL", name, process, got, cand, want,
+              100 * (got / want - 1), z);
+}
+
+/// Section 3 for e- and e+, whose stepper keeps no energy: the bound is computed at every step from the
+/// energy it starts with. Annihilation ends the track; its bound is the model at 0.8 of the energy.
+void count_leptons(const data::Material<real_t>* mats) {
+  static data::SBTableSet<real_t> sb{};
+  int nz = 0;
+  const int* zs = host::b1_elements(nz);
+  static data::BremsTable<real_t> bt;
+  static em::RangeTable<real_t> rt;
+  auto urban = std::make_unique<em::UrbanTable<real_t>>();
+  auto wv = std::make_unique<em::WentzelLeptonTable<real_t>>();
+  auto lt = std::make_unique<em::LeptonLambdaTables<real_t>>();
+  if (!data::load_sb_tables<real_t>(host::default_sb_dir(), zs, nz, sb)
+      || !em::build_lepton_lambda_tables<real_t>(mats, data::kNumMaterials, sb, *lt)) {
+    std::printf("  FAIL: the e+- tables\n");
+    ++g_fails;
+    return;
+  }
+  data::build_brems_tables<real_t>(mats, sb, bt);
+  em::build_range_table<real_t>(mats, rt, &sb);
+  em::build_urban_table<real_t>(mats, data::kNumMaterials, *urban);
+  em::build_wentzel_lepton_table<real_t>(mats, data::kNumMaterials, *wv);
+  struct Walk { bool pos; const char* name; real_t e; int mat; int tracks; };
+  const Walk walks[] = {{false, "e- 20", 20, data::kWater, 60000}, {false, "e- 3", 3, data::kBoneCompact, 60000},
+                        {true, "e+ 20", 20, data::kBoneCompact, 60000}, {true, "e+ 2", 2, data::kWater, 60000}};
+  const char* pn[3] = {"ionis", "brems", "annihil"};
+  for (const Walk& w : walks) {
+    geom::Volume<real_t> vol[1] = {{{geom::SolidType::kBox, {1e6, 1e6, 1e6}},
+                                    geom::make_translation<real_t>({0, 0, 0}), 0, w.mat, 0}};
+    Scene<real_t> scene{};
+    scene.geometry = geom::Geometry<real_t>{vol, 1, 0};
+    scene.materials = mats;
+    scene.range_table = &rt;
+    scene.brems = &bt;
+    scene.sb = &sb;
+    scene.msc = urban.get();
+    scene.wv_lepton = wv.get();
+    scene.lepton_lambda = lt.get();
+    scene.range_cut = real_t(0.7);
+    scene.scoring_volume = 0;
+    const Beam b{w.pos ? ParticleType::kPositron : ParticleType::kElectron, w.name, w.e, 0};
+    double want[3] = {}, got[3] = {}, cand[3] = {};
+    for (int i = 0; i < w.tracks; ++i) {
+      TrackState<real_t> p = new_track(b, i);
+      p.rng_key = 0x52E00000u + static_cast<unsigned int>(i) * 7919u;
+      for (int s = 0; s < 100000 && p.ekin > real_t(0.5) * w.e; ++s) {
+        const real_t e0 = p.ekin;
+        StepReport<real_t> r;
+        CountingEmitter em_;
+        em_.pos = p.pos;
+        real_t d = 0;
+        Philox<real_t> g(p.rng_key, p.step, 0xB19Du);
+        const bool alive = step_lepton(scene, p, w.pos, g, em_, d, r);
+        // An annihilation leaves nothing behind it but what the step lost before.
+        const real_t e1 = e0 - d;
+        const double bound = w.pos ? em::annihilation_majorant(mats[w.mat], e0) : 0;
+        for (int k = 0; k < 4; ++k) {
+          const real_t e = e0 + (e1 - e0) * (k + real_t(0.5)) / 4;
+          const double dl = double(r.true_length) / 4;
+          want[0] += dl * lt->ioni_post(w.mat, w.pos, e);
+          want[1] += dl * lt->brem_post(w.mat, w.pos, e);
+          if (w.pos) { want[2] += dl * std::min(bound, double(em::annihilation_xs(mats[w.mat], e))); }
+        }
+        if (r.status == StepStatus::fPostStepDoItProc) {
+          const int c = (r.process == ProcessId::fIonisation)       ? 0
+                        : (r.process == ProcessId::fBremsstrahlung) ? 1
+                        : (r.process == ProcessId::fAnnihilation)   ? 2
+                                                                    : -1;
+          if (c >= 0) { cand[c] += 1; got[c] += (em_.child_count > 0) ? 1 : 0; }
+        }
+        if (!alive) { break; }
+        ++p.step;
+      }
+    }
+    for (int c = 0; c < 3; ++c) { report_count(w.name, pn[c], got[c], cand[c], want[c]); }
+  }
+}
+
 struct CountingRng {
   Philox<real_t> g;
   int n = 0;
@@ -150,8 +239,9 @@ void count_against_sigma(const data::Material<real_t>* mats, const em::HadronRan
       {{ParticleType::kTriton, "triton", 900}, data::kWater, 10000},
       {{ParticleType::kAlpha, "alpha", 2000}, data::kBoneCompact, 8000},
       {{ParticleType::kGenericIon, "C12", 6000, ion_za_of(6, 12)}, data::kWater, 6000},
-      {{ParticleType::kMuonMinus, "mu-", 30000}, data::kBoneCompact, 300},
+      {{ParticleType::kMuonMinus, "mu-", 30000}, data::kBoneCompact, 6000},
   };
+  long coul_n = 0, coul_kept = 0;
   const char* pn[6] = {"ionis", "", "elastic", "inelastic", "brems", "pair"};
   for (const Walk& w : walks) {
     const Beam& b = w.b;
@@ -221,6 +311,11 @@ void count_against_sigma(const data::Material<real_t>* mats, const em::HadronRan
         }
         if (r.status == StepStatus::fPostStepDoItProc) {
           const bool turned = p.dir.x != d0.x || p.dir.y != d0.y || p.dir.z != d0.z;
+          // Too rare for section 2: the Coulomb scatter's kept energy is forgotten here too.
+          if (r.process == ProcessId::fCoulombScattering && alive) {
+            ++coul_n;
+            coul_kept += (p.mfp_coulomb() > real_t(0)) ? 1 : 0;
+          }
           int c = -1;
           bool acc = false;
           switch (r.process) {
@@ -238,16 +333,12 @@ void count_against_sigma(const data::Material<real_t>* mats, const em::HadronRan
         ++p.step;
       }
     }
-    for (int c = 0; c < 6; ++c) {
-      if (!(want[c] > 0)) { continue; }
-      const double zz = (got[c] - want[c]) / std::sqrt(want[c]);
-      const bool ok = std::fabs(zz) < 4.5;
-      if (!ok) { ++g_fails; }
-      std::printf("  %s %-7s %-9s %9.0f accepted of %9.0f candidates, sigma*path %11.1f: %+.2f%%, "
-                  "%+.2f sigma\n", ok ? "pass" : "FAIL", b.name, pn[c], got[c], cand[c], want[c],
-                  100 * (got[c] / want[c] - 1), zz);
-    }
+    for (int c = 0; c < 6; ++c) { report_count(b.name, pn[c], got[c], cand[c], want[c]); }
   }
+  count_leptons(mats);
+  if (coul_n < 100 || coul_kept != 0) { ++g_fails; }
+  std::printf("  %s CoulombScat ended %ld steps and kept its energy on %ld\n",
+              (coul_n < 100 || coul_kept != 0) ? "FAIL" : "pass", coul_n, coul_kept);
   // CoulombScat's own rejection, `coulomb_apply` with a rate at the step's end a third of the bound:
   // a scatter turned down has drawn one uniform and an accepted one more.
   Scene<real_t> scene{};
