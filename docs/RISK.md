@@ -24326,3 +24326,22 @@ Size: 2 of the 8,000 reactions; on 11.5.0, whose cascade is the same, 6 of 40,00
 **Broken:** without the fields 2 of the 8,000 calls differ: 1498, pi+ of 874 MeV on He4, and 5293, pi+ of 830 MeV on Ca40.
 
 **Not in it:** the antiproton's and the Sigmas' fields were in no event; they are transcribed and unproven.
+
+### V960: the heaviest nucleon resonances beside a Delta were never made in the Binary cascade; 20,000 single collisions are Geant4's now (P62)
+
+`ref/settings/nn_collisions.cc` calls G4Scatterer::Scatter of a running 11.1.1 with given random numbers: nucleons and pions of 0.02 to 12 GeV on
+nucleons. `test_nn_collisions` replays each: cross section, numbers drawn, the particles made, their energies. **20,000 collisions, none different**, energies
+to 8.5e-14, cross sections to 9e-15; 284 of the 306 channels of G4CollisionNN were chosen.
+
+**The fault.** G4CollisionNNToDeltaNstar holds 90 channels: 15 N* times six pairs of charges. The engine's list for the choice had 64 places and gave one to
+each channel, in charge of the pair of nucleons or not, so it ended inside N(1990): N(2090), N(2190), N(2220) and N(2250) beside a Delta were never made, and
+the lighter ones took their share. Now only the channels in charge have a place, 30 at most, and a 31st would be reported. The arrays are half as large.
+
+**Where it matters.** These channels open at an invariant mass of 2.75 GeV: 1 in 1,700 collisions of nucleons at 2.75 to 3.0 GeV, 1 in 200 at 3 to 3.5, 1 in 12 above
+3.5. The Binary cascade has nucleons to 1.5 GeV (2.77 GeV at rest, a little more by the Fermi motion): 8,000 whole calls showed none. **Light ions have it to
+6 GeV/n**: of the whole reactions of 11.5.0 above 4 GeV/n one in nine was another one, and that is how it was found. The total cross section was right, so it is
+another resonance of nearly the same mass and not another number of reactions; no dose run was made for it.
+
+transport_run_int_binary, front end: 590,704 lines, 13 fewer.
+
+**Broken:** with the 64 places 287 of the 20,000 collisions differ, all of two nucleons, and 270 channels are chosen.

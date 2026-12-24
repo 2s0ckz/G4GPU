@@ -140,26 +140,22 @@ __host__ __device__ inline int select_concrete_channel(const ConcreteChannel* ch
     if (middle < 0) { return -1; }
     middle_out = middle;
   }
-  // The concrete channels under the chosen parent, in the order the constructor added them.
-  double partial[64];
-  int index[64];
+  // The concrete channels under the chosen parent, in the order the constructor added them. Geant4 keeps a
+  // slot of zero for a channel that is not in charge of this pair; leaving it out is the same selection, since
+  // `running > random` needs the running sum to rise. It also bounds the arrays: G4CollisionNNToDeltaNstar has
+  // 90 channels, and at most 30 of them are in charge of one pair. With a slot for each, 64 places ended the
+  // list inside N(1990), and N(2090), N(2190), N(2220) and N(2250) beside a Delta were never made (V960).
+  double partial[kMaxInCharge];
+  int index[kMaxInCharge];
   int count = 0;
-  for (int c = 0; c < n_chan && count < 64; ++c) {
+  for (int c = 0; c < n_chan; ++c) {
     const ConcreteChannel& ch = chans[c];
-    if (ch.group != group) { continue; }
-    if (ch.child != middle_out) { continue; }
-    if (!concrete_is_in_charge(ch, pdg1, pdg2)) {
-      // `G4CollisionComposite::FinalState` still gives an out-of-charge component a slot in
-      // its cache, with a partial of zero - it does not skip it. MEASURED: skipping them instead
-      // changes none of the 1,970 products, because a zero slot can never win the running-sum
-      // comparison - `running > random` needs the running sum to INCREASE past the draw, and a
-      // zero partial does not increase it. The two are the same selection and the slot is kept
-      // because the cache Geant4 builds has that shape and a reader should not have to prove the
-      // equivalence again.
-      partial[count] = 0.0;
-    } else {
-      partial[count] = concrete_cross_section(ch, pdg1, pdg2, sqrt_s, ref);
+    if (ch.group != group || ch.child != middle_out || !concrete_is_in_charge(ch, pdg1, pdg2)) { continue; }
+    if (count == kMaxInCharge) {
+      ref.no_column = true;
+      return -1;
     }
+    partial[count] = concrete_cross_section(ch, pdg1, pdg2, sqrt_s, ref);
     index[count] = c;
     ++count;
   }
