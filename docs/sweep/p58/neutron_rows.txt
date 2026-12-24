@@ -1,0 +1,10 @@
+The rows of P62's list (docs/sweep/p27/neutron_rows.csv, V977): neutrons repaired on both sides. Written on 2026-12-24 at 15:50, before the first run.
+
+Port: ba89_bin/exampleB1.exe (engine ff638c6, md5 732e0778), G4GPU_NEUTRONS=repaired, G4GPU_LOSS_TABLES=11.1.1. Geant4: 11.1.1 with /B1/had/neutronSeparate.
+Both sides new, each with the seeds tools/p27_sweep.ps1 makes from the row's name, so every row is a measurement of its own and rows may be averaged.
+Events: Geant4 as many as the sweep's stored row; the port as many as the stored row, or fewer where that needs more than 200 s on the card.
+  A row passes within 3 sigma. A row outside is repeated on new seeds on both sides, and both results are reported; the repeat decides.
+  A group (the neutron beams first) passes if its weighted mean is within 2 sigma of zero and its chi2 has a probability above 1e-3.
+  Known beforehand, from V977: the class's cross section above 20 MeV has ten nodes a decade, +0.4 % in the mean, at most 2 %. That is no repair and stays.
+  It may show as a mean above zero in fast neutron rows; it is then named, not removed.
+The first report comes after 20 rows. The rows count once gate ba89 is green.
