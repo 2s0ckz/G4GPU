@@ -565,7 +565,7 @@ __host__ __device__ inline PropagateResult propagate(
     }
     KineticDecayRefusal kref;
     int m = n;
-    decay_kinetic_tracks(dl, m, kCascadeMaxScratch, rng, kref);
+    decay_kinetic_tracks(dl, m, kCascadeMaxScratch, rng, kref, TrackWidths{st.lists.pool});
     if (kref.any()) {
       ref.unknown_species = ref.unknown_species || kref.unknown_species;
       ref.capacity = ref.capacity || kref.list_full;
@@ -579,12 +579,15 @@ __host__ __device__ inline PropagateResult propagate(
     }
     st.n_final_pushed = 0;
     for (int k = 0; k < m; ++k) {
-      CascadeTrack t;
       if (dl[k].caller_tag >= 0) {
         // A survivor is the same `G4KineticTrack*`, so everything the pool entry carried is still
-        // true of it - including its nucleon and its `Hit()`. Only its place in the list changes.
-        t = st.lists.pool[dl[k].caller_tag];
-      } else {
+        // true of it - including its nucleon and its `Hit()`. Only its place in the list changes. It
+        // keeps its entry: a copy of each took another 280 of the pool's 1,024 (docs/RISK.md V962).
+        push_final(st, dl[k].caller_tag);
+        continue;
+      }
+      CascadeTrack t;
+      {
         // A daughter is a `new G4KineticTrack` with a null `theNucleon`, so `IsParticipant()` is
         // false on it whatever its parent was.
         const int si = imr::decay_species_index(dl[k].pdg);

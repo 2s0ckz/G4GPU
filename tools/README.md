@@ -112,6 +112,9 @@ ref\dump\build.bat     rebuild it (cmake, MSVC, the installed Geant4 11.1.1)
 ref\dump\run.bat       run it into out\oracle_tmp
 ```
 
+`ref/oracle/run.bat` runs the other recorders as well: `ref/gammagp`, `ref/urban`, and of `ref/settings` the four that record whole calls of the hadronic
+models (`bic_calls`, `nn_collisions`, `dump_bert`, `dump_ftfp`: 15 minutes). None of their files is in the repository; a fresh clone makes them once.
+
 `run.bat` writes into `out/oracle_tmp` rather than over `ref/oracle`, so that regenerating one
 CSV cannot quietly change the reference every other test compares against. Copy across the
 files you meant to change, and diff the rest to confirm they did not move - they should be

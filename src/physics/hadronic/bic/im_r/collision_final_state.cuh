@@ -288,6 +288,31 @@ __host__ __device__ inline ScatterFinalState meson_scatter_final_state(
   return out;
 }
 
+/// The same for a meson that is no pion, whose only component is the elastic one; the buffered cross section and this one, at the
+/// tracks as they are, need not be zero together, and then the draw between the components finds none.
+template <typename Rng>
+__host__ __device__ __noinline__ inline ScatterFinalState other_meson_final_state(int pdg1, int pdg2, const LorentzVector& p1,
+                                                                                  const LorentzVector& p2, double actual1,
+                                                                                  double actual2, double pdg1_mass,
+                                                                                  double pdg2_mass, Rng& rng,
+                                                                                  ScatterRefusal& ref) {
+  ScatterFinalState out;
+  out.channel = 1;
+  const double sigma = x_meson_baryon_elastic(pdg1, pdg2, pdg1_mass, pdg2_mass, p1, p2, 139.5701 * u::MeV<double>(),
+                                              u::proton_mass_c2<double>(), ref.meson.xsec);
+  if (!(sigma > rng.uniform() * sigma)) { return out; }
+  out.component = kMesonBaryonElastic;
+  const ElasticFinalState fs = meson_baryon_elastic_final_state(p1, p2, actual1, actual2, pdg1_mass, pdg2_mass, rng,
+                                                                ref.collision.angular);
+  if (fs.empty) { return out; }
+  out.n = 2;
+  out.pdg[0] = pdg1;
+  out.pdg[1] = pdg2;
+  out.p[0] = fs.p1;
+  out.p[1] = fs.p2;
+  return out;
+}
+
 /// `G4Scatterer::Scatter`'s charge balance, which is a FatalException and not a warning.
 ///
 /// `charge_of` is the caller's, because the port has no particle table; the cascade knows the

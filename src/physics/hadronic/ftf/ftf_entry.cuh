@@ -22,15 +22,15 @@
 // distinction is the whole of the sizing problem, because the two numbers differ by four orders
 // of magnitude:
 //
-//   entry::kWorkspaceBytes       671,280   ion beams included (kMaxProjA = 64, 832 tracks)
-//   entry::kHadronWorkspaceBytes 458,112   projectile is a single hadron (kMaxProjA = 1)
+//   entry::kWorkspaceBytes       677,936   ion beams included (kMaxProjA = 64, 832 tracks)
+//   entry::kHadronWorkspaceBytes 462,208   projectile is a single hadron (kMaxProjA = 1)
 //
 //   slots      Workspace      HadronWorkspace
-//       64       41.0 MB           28.0 MB
-//      128       81.9 MB           55.9 MB     <- the interaction pool's default
-//      256      163.9 MB          111.9 MB
-//    1,024      655.5 MB          447.4 MB
-//   65,536       42.0 GB           28.6 GB     <- what a per-TRACK reading would cost
+//       64       41.4 MB           28.2 MB
+//      128       82.8 MB           56.4 MB     <- the interaction pool's default
+//      256      165.5 MB          112.8 MB
+//    1,024      662.1 MB          451.4 MB
+//   65,536       42.4 GB           28.9 GB     <- what a per-TRACK reading would cost
 //
 // THOSE TWO CONSTANTS ARE `sizeof`, AND A static_assert PINS THEM (see below, and docs/RISK.md
 // V167): this table was prose once, it drifted by 24%, and a caller budgeted from it and came up
@@ -57,7 +57,8 @@
 //
 // Both grew by 24 bytes in P28, in the report and not in any list: `FtfApplyReport` carries the
 // target residual's (Z, A, E*) and the de-excitation's product count for the tape (docs/RISK.md
-// V264), 671,256 -> 671,280 and 458,088 -> 458,112. The 1 GB figure is unchanged.
+// V264), 671,256 -> 671,280 and 458,088 -> 458,112. V970: 677,936 and 462,208, the mass each
+// string hadron was made with; a 1 GB budget buys 1,583.
 //
 // A 65,536-track batch does not need 65,536 workspaces and could not have them: 42 GB is past
 // every card this project targets. What it needs is as many as the launch runs concurrently, and
@@ -156,10 +157,10 @@ inline constexpr std::size_t kHadronWorkspaceBytes = sizeof(HadronWorkspace);
 /// The one table shared by every slot, whatever the type.
 inline constexpr std::size_t kLundTableBytes = sizeof(LundTables<double>);
 
-static_assert(kWorkspaceBytes == 671280,
+static_assert(kWorkspaceBytes == 677936,
               "entry::Workspace changed size. The header's sizing table, docs/PORTED.md 2.1.11b "
               "and this assertion all carry the number - update all three. docs/RISK.md V167.");
-static_assert(kHadronWorkspaceBytes == 458112,
+static_assert(kHadronWorkspaceBytes == 462208,
               "entry::HadronWorkspace changed size. The header's sizing table, docs/PORTED.md "
               "2.1.11b and this assertion all carry the number - update all three. "
               "docs/RISK.md V167.");
