@@ -15,12 +15,12 @@
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <typeinfo>
 #include <vector>
+#include "g4/G4Refusal.hh"
 #include "g4/G4SystemOfUnits.hh"
 #include "g4/G4Types.hh"
 #include "physics/scene.cuh"
-
-class G4VUserPhysicsList;
 
 /// A component of a modular list. Geant4's G4VPhysicsConstructor builds processes; here it
 /// turns switches on.
@@ -33,10 +33,11 @@ class G4VPhysicsConstructor {
   void SetVerboseLevel(G4int v) { verbose_ = v; }
   G4int GetVerboseLevel() const { return verbose_; }
 
-  /// Geant4's two build methods. Overriding them is how a user's own constructor works, so
-  /// they are virtual and called; the default does nothing.
-  virtual void ConstructParticle() {}
-  virtual void ConstructProcess() {}
+  /// Geant4's two build methods. FINAL, so that a constructor of the user's own does not compile: the processes are kernels on the
+  /// card and no process object is ever asked. Until V1133 an override compiled and was never called. For a study without one
+  /// of the processes there is G4RunManager::SetProcesses.
+  virtual void ConstructParticle() final {}
+  virtual void ConstructProcess() final {}
 
   /// What this component switches on. ORed into the list's flags.
   virtual void Apply(g4gpu::ProcessFlags& f) const { (void)f; }
@@ -66,16 +67,13 @@ class G4EmStandardPhysics : public G4VPhysicsConstructor {
   }
 };
 
-/// The option4 variant differs in Geant4 by using more accurate models and finer binning. The
-/// models here are one set, so this is the same physics as G4EmStandardPhysics; it exists so
-/// that a detector description naming it compiles, and it says what it is.
+/// The option4 variant has other models in Geant4 (Livermore, Penelope, Goudsmit-Saunderson). They are not here, and a run
+/// with the standard ones under this name would be taken for an option4 result.
 class G4EmStandardPhysics_option4 : public G4EmStandardPhysics {
  public:
   explicit G4EmStandardPhysics_option4(G4int ver = 1)
       : G4EmStandardPhysics(ver, "G4EmStandard_opt4") {
-    std::printf(
-        "note: G4EmStandardPhysics_option4 selects the same models as G4EmStandardPhysics\n"
-        "      here; there is one set of EM models, not four options over them.\n");
+    g4gpu::g4::Refuse("G4EmStandardPhysics_option4", "Its models are not here yet. G4EmStandardPhysics is what there is, inside QBBC.");
   }
 };
 
@@ -83,30 +81,41 @@ class G4VUserPhysicsList {
  public:
   virtual ~G4VUserPhysicsList() = default;
 
-  virtual void ConstructParticle() {}
-  virtual void ConstructProcess() {}
+  /// Final for the reason given at G4VPhysicsConstructor.
+  virtual void ConstructParticle() final {}
+  virtual void ConstructProcess() final {}
+  /// Cuts are set in the constructor of the list, or by the run manager; this hook of Geant4's would not be called.
+  virtual void SetCuts() final {}
 
   void SetVerboseLevel(G4int v) { verbose_ = v; }
   G4int GetVerboseLevel() const { return verbose_; }
+
+  /// Whether the list is one whose physics the kernels are. A modular list put together by the user is not: the hadronic
+  /// physics runs whatever it registers, so a list with electromagnetic physics alone would get all of QBBC.
+  virtual G4bool IsWhole() const { return true; }
 
   /// Geant4's default production cut, applied to every particle and region.
   void SetDefaultCutValue(G4double c) {
     default_cut_ = c;
     cut_set_ = true;
+    for (G4double& of : cut_of_) { of = c; }
   }
   G4double GetDefaultCutValue() const { return default_cut_; }
   G4bool HasCutValue() const { return cut_set_; }
 
-  /// Per-particle cuts. Accepted; there is one range cut here, so the last one set wins and
-  /// a per-particle value prints what it did.
+  /// The cut of one particle, as in Geant4: gamma, e-, e+ and proton have one each. The kernels have one range for all four, so
+  /// a list whose four are not alike is refused when the run begins. (Until V1133 the last call set all of them.)
   void SetCutValue(G4double c, const G4String& particle) {
-    if (cut_set_ && c != default_cut_) {
-      std::printf("note: /run/setCut is one range cut for every species here; \"%s\" sets it\n"
-                  "      for all of them.\n",
-                  particle.c_str());
+    static const char* const kNames[4] = {"gamma", "e-", "e+", "proton"};
+    for (int i = 0; i < 4; ++i) {
+      if (particle == kNames[i]) {
+        cut_of_[i] = c;
+        cut_set_ = true;
+        if (HasOneCut()) { default_cut_ = c; }
+      }
     }
-    SetDefaultCutValue(c);
   }
+  G4bool HasOneCut() const { return cut_of_[1] == cut_of_[0] && cut_of_[2] == cut_of_[0] && cut_of_[3] == cut_of_[0]; }
   void SetCutsWithDefault() {}
   void DumpCutValuesTable(G4int = 0) {}
 
@@ -115,6 +124,7 @@ class G4VUserPhysicsList {
 
  private:
   G4double default_cut_ = 0.7 * mm;
+  G4double cut_of_[4] = {0.7 * mm, 0.7 * mm, 0.7 * mm, 0.7 * mm};
   G4bool cut_set_ = false;
   G4int verbose_ = 0;
 };
@@ -122,8 +132,14 @@ class G4VUserPhysicsList {
 class G4VModularPhysicsList : public G4VUserPhysicsList {
  public:
   void RegisterPhysics(G4VPhysicsConstructor* c) {
-    if (c != nullptr) { parts_.emplace_back(c); }
+    if (c == nullptr) { return; }
+    if (typeid(*c) != typeid(G4EmStandardPhysics)) {
+      std::printf("\nRegisterPhysics(\"%s\"):", c->GetPhysicsName().c_str());
+      g4gpu::g4::Refuse("a physics constructor that is not of this port", "Its processes would not run. What runs is QBBC, all of it.");
+    }
+    parts_.emplace_back(c);
   }
+  G4bool IsWhole() const override { return false; }
   G4int GetNumberOfPhysicsConstructor() const { return static_cast<G4int>(parts_.size()); }
   const G4VPhysicsConstructor* GetPhysics(G4int i) const {
     return (i >= 0 && i < static_cast<G4int>(parts_.size())) ? parts_[i].get() : nullptr;

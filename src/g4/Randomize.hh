@@ -1,7 +1,8 @@
 // Randomize.hh: the host random number generator, and what it does and does not reach.
 //
 // Geant4 examples include this for G4UniformRand() in a PrimaryGeneratorAction, and some set a
-// different engine or a seed in main(). Both work, and both matter.
+// different engine or a seed in main(). Both work, and both matter. (The engines of Geant4's names
+// are one generator here, a Mersenne twister: another engine is another object, not other numbers.)
 //
 // **This engine generates the primaries.** GeneratePrimaries runs on the host, once per event,
 // and every random number it draws - a beam spot, a Gaussian, a source chosen by weight - comes
@@ -45,6 +46,9 @@ class HepRandomEngine {
   virtual ~HepRandomEngine() = default;
   virtual G4double flat() = 0;
   virtual const char* name() const = 0;
+  virtual void setSeed(long s, int = 0) = 0;
+  /// CLHEP's list of seeds, which ends at a zero.
+  virtual void setSeeds(const long* seeds, int = -1) = 0;
 };
 
 /// The default: a 64-bit Mersenne twister. Host side only.
@@ -52,7 +56,8 @@ class MixMaxRng : public HepRandomEngine {
  public:
   G4double flat() override { return dist_(gen_); }
   const char* name() const override { return "MixMaxRng"; }
-  void setSeed(long s, int = 0) { gen_.seed(static_cast<unsigned long long>(s)); }
+  void setSeed(long s, int = 0) override { gen_.seed(static_cast<unsigned long long>(s)); }
+  void setSeeds(const long* seeds, int = -1) override { setSeeds(seeds[0], (seeds[0] != 0) ? seeds[1] : 0); }
   /// Two numbers in one 64-bit seed; with a second of 0 it is `setSeed` of the first.
   void setSeeds(long long s1, long long s2) {
     gen_.seed(s2 == 0 ? static_cast<unsigned long long>(s1)
@@ -76,7 +81,7 @@ class RanecuEngine : public MixMaxRng {
 
 class HepRandom {
  public:
-  static HepRandomEngine* getTheEngine() { return &Default(); }
+  static HepRandomEngine* getTheEngine() { return Current(); }
 
   static void setTheEngine(HepRandomEngine* e) {
     Current() = (e != nullptr) ? e : &Default();
@@ -86,16 +91,21 @@ class HepRandom {
         Current()->name());
   }
 
-  static void setTheSeed(long s, int lux = 0) {
-    Default().setSeed(s, lux);
-  }
+  /// The seed goes to the engine in use. It went to the default one until V1133: a program that set an engine and then a seed, as
+  /// Geant4's examples do, seeded an engine that nobody asked, and fired the same primaries in every job.
+  static void setTheSeed(long s, int lux = 0) { Current()->setSeed(s, lux); }
 
   /// CLHEP's `setTheSeeds(const long*, int)`, whose list ends at a zero. The first two count.
-  static void setTheSeeds(const long* seeds, int = -1) {
-    Default().setSeeds(seeds[0], (seeds[0] != 0) ? seeds[1] : 0);
-  }
+  static void setTheSeeds(const long* seeds, int aux = -1) { Current()->setSeeds(seeds, aux); }
   /// The run manager's: two numbers, either of which may be zero.
-  static void setBothSeeds(long long s1, long long s2) { Default().setSeeds(s1, s2); }
+  static void setBothSeeds(long long s1, long long s2) {
+    if (auto* ours = dynamic_cast<MixMaxRng*>(Current())) {
+      ours->setSeeds(s1, s2);
+    } else {
+      const long list[3] = {static_cast<long>(s1), static_cast<long>(s2), 0};
+      Current()->setSeeds(list);
+    }
+  }
 
   static G4double flat() { return Current()->flat(); }
 

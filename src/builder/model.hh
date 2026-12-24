@@ -367,6 +367,10 @@ inline const char* ScoreName(ScoreQuantity q) {
   return "?";
 }
 
+/// Whether a run gives this quantity. The others stay in the list, because models have been saved with them; the run manager
+/// refuses to run one (G4RunManager::Refusal).
+inline bool IsScored(ScoreQuantity q) { return q == ScoreQuantity::kEnergyDeposit || q == ScoreQuantity::kDose; }
+
 struct Scorer {
   std::string name = "Scorer";
   ScoreQuantity quantity = ScoreQuantity::kDose;

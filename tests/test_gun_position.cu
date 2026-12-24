@@ -127,7 +127,7 @@ int main() {
     expect(all_exact, "SetParticleMomentumDirection after an angular spread is unidirectional");
   }
 
-  // ---- an energy spectrum from a file: every primary has an energy of it, in the shares that the file gives. In every version up to V363 they all had 0 MeV
+  // ---- an energy spectrum from a file: every primary has an energy of it, in the shares that the file gives. In the published f7a4888 they all had 0 MeV
   // (docs/RISK.md V1130): the sampling had moved to the host and the table's address had not.
   {
     const char* path = "test_gun_position_spectrum.csv";
@@ -162,7 +162,19 @@ int main() {
       count(copy, 100, of_copy);
       count(gun, 100, of_gun);
       expect(of_copy[3] == 0 && of_gun[3] == 100, "each gun samples its own spectrum");
-      std::remove(path);
+      // During a run a file is read once, however often it is named (the builder names it for every event), and again after it.
+      G4ParticleGun::Spectra().running = true;
+      expect(gun.SetEnergySpectrumFromCSV(path) && std::remove(path) == 0 && gun.SetEnergySpectrumFromCSV(path), "a file is read once a run");
+      G4ParticleGun::Spectra() = {};
+      expect(!gun.SetEnergySpectrumFromCSV(path), "after the run the file is read again, and it is gone");
+
+      // G4ParticleGun(n): n particles on one vertex (V1131).
+      G4ParticleGun three(3);
+      three.SetParticleDefinition(table->FindParticle("gamma"));
+      three.SetParticleEnergy(6 * MeV);
+      G4Event event(0);
+      three.GeneratePrimaryVertex(&event);
+      expect(event.GetNumberOfPrimaryVertex() == 1 && event.GetPrimaryVertex(0).GetNumberOfParticle() == 3, "G4ParticleGun(3) makes three particles");
     }
   }
 
