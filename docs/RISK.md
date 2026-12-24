@@ -25428,4 +25428,7 @@ throws everything away and starts again. In 242 kept logs with flat drains (13.9
 **no way known, unchecked.** One limit was found that nobody watched: the list of what a flat drain hands back held 262,144 entries, and the queue of one iteration can be longer from about
 12.6 million track slots on (cards above 16 GB). It would take more reactions in one iteration than that, against 4,465 at the most seen; the list is as long as the queue now.
 
-@LOSE@
+**On the card** (Titan V, 2026-12-24). The three switches end the run with exit code 2: `thread` with "215 nuclear reactions were to be done and 214 were", `flat` with "of 21 nuclear reactions the
+flat drain finished 20 and handed back 0", `rounds` with "3946 ... and 3945 were"; without a switch the same macros run to their end. Against lib83, both turn by turn: the results of protons of
+1 GeV in lead (60,000) and neutrons of 14 MeV in water (3 million) are the same in every digit, 2 runs a side. Cost: the lead beam 1.1% faster (2 runs a side, which scatter by 2%), the
+water beam 0.5% slower (3 runs a side of 5 million, scatter 0.4%) and 0.8% (2 a side of 3 million). The units of this test were compiled from the sources before the merge with a79480d.
