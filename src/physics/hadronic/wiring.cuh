@@ -712,16 +712,6 @@ __host__ __device__ inline void book_refusal(const HadronicRefusalBooks& books,
 // What a stepping kernel is handed
 // =============================================================================================
 
-/// Everything the hadronic half of a step needs that is not in the Scene.
-///
-/// A KERNEL ARGUMENT AND NOT A FIELD ON `Scene`, for the reason P1 gave when it passed the
-/// neutron's cross-section table the same way: it keeps the one call site that can turn hadronic
-/// physics on visible in `transport_run_impl.cuh` rather than buried in a struct every stepper
-/// already has. `physics/scene.cuh` also belongs to no Phase-2 package.
-///
-/// The three flags are the `/process/inactivate` equivalents for what P8 adds, and they exist
-/// for the same reason `ProcessFlags` does: a study switch, not a physics choice. All on is the
-/// configuration the like-for-like table is measured in.
 /// ROOM IS ASKED FOR WHEN IT IS KNOWN HOW MUCH (docs/RISK.md V1191, V1015). The products of a reaction are counted only once it is made, and
 /// no limit below `kInteractionSecondaryCap` is proven; with that many places held for each, a round had 251 reactions at the most. So a reaction
 /// that is made, and has written nothing yet, adds its products and one more, for a projectile that goes on, to `*claimed`. Past `capacity`
@@ -735,7 +725,39 @@ struct RoomClaim {
   int* n_back = nullptr;
   int* back = nullptr;     ///< as long as the round
 };
+/// `products` may be more than become tracks: the count of what the model made is known, the rest is not yet. One place more for a projectile that goes on.
+/// A claim that is taken back can make a neighbour's fail that would have fitted. It costs a repetition and no digit.
+__host__ __device__ inline bool claim_room(const RoomClaim& r, int products, int item) {
+  if (r.claimed == nullptr) { return true; }
+  const int need = products + 1;
+#ifdef __CUDA_ARCH__
+  if (atomicAdd(r.claimed, need) + need <= r.capacity) {
+    atomicAdd(r.made, 1);
+    return true;
+  }
+  atomicAdd(r.claimed, -need);
+  r.back[atomicAdd(r.n_back, 1)] = item;
+#else
+  if (*r.claimed + need <= r.capacity) {
+    *r.claimed += need;
+    ++*r.made;
+    return true;
+  }
+  r.back[(*r.n_back)++] = item;
+#endif
+  return false;
+}
 
+/// Everything the hadronic half of a step needs that is not in the Scene.
+///
+/// A KERNEL ARGUMENT AND NOT A FIELD ON `Scene`, for the reason P1 gave when it passed the
+/// neutron's cross-section table the same way: it keeps the one call site that can turn hadronic
+/// physics on visible in `transport_run_impl.cuh` rather than buried in a struct every stepper
+/// already has. `physics/scene.cuh` also belongs to no Phase-2 package.
+///
+/// The three flags are the `/process/inactivate` equivalents for what P8 adds, and they exist
+/// for the same reason `ProcessFlags` does: a study switch, not a physics choice. All on is the
+/// configuration the like-for-like table is measured in.
 template <typename real_t>
 struct HadronicWiring {
   RoomClaim room{};

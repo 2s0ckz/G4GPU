@@ -201,6 +201,9 @@ __device__ __forceinline__ bool run_interaction_entry(
     }
   }
 
+  // Everything above wrote into this thread's slot only (docs/RISK.md V1191).
+  if (!had::claim_room(had.room, (outc.ran && slot != nullptr) ? slot->fs.n_secondaries : 0, queue_index)) { return true; }  // this launch is done with it
+
   bool alive = false;
   if (outc.rejected_by_integral_xs) {
     // `G4HadronicProcess::PostStepDoIt` returns the track unchanged: no interaction happened.
@@ -548,6 +551,12 @@ __global__ void run_emextra_drain(Scene<real_t> scene, const had::PendingInterac
                                                q.material, had.emextra, q.ekin_pre, *slot,
                                                had.level_data, pool.fermi, rng, nullptr,
                                                had.gamma_general);
+    }
+    if (!had::claim_room(had.room, (outc.ran && slot != nullptr) ? slot->fs.n_secondaries : 0, k)) {
+      if (had.emx_stats != nullptr) {  // not drained after all
+        atomicAdd(&had.emx_stats[(kBucket == had::InteractionBucket::kPhotoNuclear) ? had::kEmxPhotoDrained : had::kEmxLeptoDrained], ~0ull);
+      }
+      continue;
     }
     if (outc.ran && slot != nullptr) {
       had::fill_result_into<real_t, had::kInteractionSecondaryCap, had::kInteractionSecondaryCap>(

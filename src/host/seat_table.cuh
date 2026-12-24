@@ -678,7 +678,7 @@ class SeatTable final : public seats::Table {
     return static_cast<ll>(filed_[static_cast<int>(w)].size());
   }
   /// The kinds whose kernels ask for their places (had::RoomClaim), a bit each. The others get `max_device_products` each before they start.
-  static constexpr unsigned kAsksForRoom = 0u;
+  static constexpr unsigned kAsksForRoom = (1u << seats::kNumReactions) - 1u;  // all: one commit serves the slots, one the lanes, one the photo- and leptonuclear drain
   static bool asks(seats::Work w) { return (kAsksForRoom >> static_cast<int>(w)) & 1u; }
   /// As many as run side by side, if the staging buffer is expected to hold the products of so many like the next one.
   ll react_width(seats::Work w) const override {

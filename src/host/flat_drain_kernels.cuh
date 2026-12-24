@@ -374,8 +374,10 @@ __device__ __noinline__ void flat_emit(
     const Scene<double>& scene, TrackBuffer<double> out, int batch, double* score,
     double* voxel_score, const had::HadronicWiring<double>& had,
     const had::InteractionPool<double>& pool, int* status_warn, SecondaryArena sec,
-    EmitterBooks books, StepTap<double> hook) {
+    EmitterBooks books, StepTap<double> hook, int item) {
   using real_t = double;
+  // Without room it is back in the seats' queue and this lane is done with it: it counts among the finished, and nobody else sees it.
+  if (!had::claim_room(had.room, outc.ran ? fs.n_secondaries : 0, item)) { return; }
   TrackState<real_t> p = q.track;
   int vcell = -1;
   if (q.score_slot >= 0 && q.volume_pre >= 0 && voxel_score != nullptr) {
@@ -580,7 +582,7 @@ __global__ void flat_tail(FlatArgs<Pol> a, Scene<double> scene, TrackBuffer<doub
   (void)traj;
   flat_emit<had::kInteractionSecondaryCap>(q, outc, slot->fs, slot->pdg_mass, slot->filled,
                                            scene, out, batch, score, voxel_score, had, pool,
-                                           status_warn, sec, books, hook);
+                                           status_warn, sec, books, hook, en.qi);
   // The tail runs beside the other stages on its own stream (`drain`): every write of this
   // lane's record and emission is made visible before the stage that frees the lane.
   __threadfence();
@@ -658,7 +660,7 @@ __device__ __noinline__ int flat_grow_tail(typename Pol::Big& b, FlatEntry& en,
   const had::InteractionOutcome outc = flat_outcome<Pol>(en, slot->fs.n_secondaries);
   flat_emit<had::kInteractionSecondaryCap>(q, outc, slot->fs, slot->pdg_mass, slot->filled,
                                            scene, out, batch, score, voxel_score, had, pool,
-                                           status_warn, sec, books, hook);
+                                           status_warn, sec, books, hook, en.qi);
   return 0;
 }
 
@@ -823,7 +825,7 @@ __global__ void flat_tail_emit(FlatArgs<Pol> a, TailArgs<Pol> t, Scene<double> s
     }
     flat_emit<Pol::Tail::caps::kFs>(a.q[en.qi], outc, fa.fs, fa.pdg_mass, t.filled[tid], scene,
                                     out, batch, score, voxel_score, had, *pool_ptr, status_warn,
-                                    sec, books, hook);
+                                    sec, books, hook, en.qi);
     e.ready = deex::flat::kTailNotReady;
     __threadfence();
     c.stage = bf::kStDone;
