@@ -24546,7 +24546,7 @@ photoelectric effect, Rayleigh scattering). It changes no distribution; the test
   port by the loss, 2 to 8% longer.
 - 9 steps of e- and e+ in air: Urban's model asks for the safety only as far as the step can go (`G4VoxelSafety`, maxLength), and a
   volume behind that may be left out of the answer. It can decide whether an electron of 0.2 MeV is displaced.
-- A recoil of lead below 2 keV in lead is moved straight on by its range, 22 nm; the port moves it 3e-9 mm, as Geant4 does at 2.7 keV.
+- A recoil of lead below 2 keV in lead is moved straight on by its range, 22 nm; the port moves it 3e-9 mm, as Geant4 does at 2.7 keV. Repaired: V1078.
 - The range in lead agrees to 6e-7, in water and bone to 1e-7.
 
 **Broken:** the grid from 1 keV, 64,271 steps of e- and e+ and 1,588 of hadrons fail, and `test_cuts` in six materials.
@@ -25297,7 +25297,7 @@ decay**, for it ran after it. In Geant4 it gets none: 0 of 10,800 tracks ended s
 - A decay, or a positron's annihilation in flight, that had the step was carried out although the loss took all the energy. `G4Decay::PostStepDoIt` returns at once for a
   stopped track, and what follows is the step at rest: a xi- is captured there, not decayed. 5 of 1,600 xi- and omega- of `stops.cc`; 30 of the 3,443 steps of `hadron_steps_slow.csv`.
 - The bare `fStopAndKill` in a user's action was the step status, so `SetTrackStatus(fStopAndKill)`, Geant4's most common line, did not compile. The bare
-  names are Geant4's track statuses now; `g4gpu::TrackStatus::...` compiles as before.
+  names are Geant4's track statuses now; `g4gpu::TrackStatus::...` compiles as before, and the arrow of `step->GetTrack()` as in Geant4.
 - `IsFirstStepInVolume` was set on the first step of a primary only. Geant4 sets it for every track, and leaves it on for the step at rest of a track that stops in its first.
 - A decay at rest did not move the track's own clocks (`G4ParticleChangeForDecay::UpdateStepForAtRest`: global, local and proper).
 
@@ -25317,10 +25317,22 @@ a track without energy, 30; the status of the step overwritten, 997. In the othe
 a neutral at rest that decays as if in flight, 101 and 100.
 
 **Cost:** one more step for each track that stops with a process at rest, as Geant4 counts it. The scorers do not count steps (`G4PSNofStep` is refused by name); `RunStats::track_steps`
-and an action do. A mu- of 100 MeV in bone takes 78 steps, so +1.3% of them; pi- of 30 MeV in water +1.3%, about 0.05% of the time (P61's estimate); photons that make pairs in lead the
-most, to be measured with the build.
+and an action do. Counted in Geant4, a beam into the middle of B1's envelope of one material (`ref/settings/stops.cc` with five arguments):
 
-**Not covered.** A hadron that an elastic scattering leaves between 0 and 1 keV Geant4 stops one step later; here it stops in the same one: one step less, over nanometres. The products
+| beam | steps per primary | at rest | share |
+|---|--:|--:|--:|
+| gamma 6 MeV, lead | 17.7 | 0.638, all e+ | 3.6% |
+| gamma 30 MeV, lead | 76.0 | 1.724, all e+ | 2.3% |
+| gamma 6 MeV, water | 11.2 | 0.063 | 0.6% |
+| mu- 100 MeV, bone | 116.6 | 1.05 | 0.9% |
+| pi- 30 MeV, water | 87.3 | 1.12 | 1.3% |
+| pi- 100 MeV, water | 108.6 | 0.88 | 0.8% |
+| kaon- 100 MeV, water | 183.9 | 1.61 | 0.9% |
+| anti_proton 100 MeV, water | 292 | 1.82 | 0.6% |
+
+These steps are no more work than what they were taken out of, but for the track's way back through the pool. The time is not measured yet.
+
+**Not covered.** The products
 of a capture are not compared here, but product by product in `test_stopping_calls`. On the card: `g4dose -verify-step-hook`, section 5 (every stopped track takes one step at rest,
 its next, and no other track does), and `test_custom_hook` (an action that ends what stops, or every primary at its first step: no product at rest).
 
@@ -25913,3 +25925,38 @@ repaired tables, the default, none.** So it touches the sweep's and the gate's r
 
 **It can fail.** The loss held at 0 again: that step. The anti-triton's cross section for the anti-deuteron: 258 steps. The hyperons' factor 0.88 as 0.99: 180.
 The omega's mass 1 MeV off: 646. The 107,546 steps of V1066 stay at 0 different. Not compiled for the card.
+
+### V1078: what is left below 1 keV takes its last step, as in Geant4: over nanometres, and across a face if one is nearer (P52)
+
+A track of less than 1 keV was deposited where it stood. Geant4 stops it too, but in a step: `G4VEnergyLossProcess::AlongStepDoIt` takes the whole energy at `length >= fRange ||
+preStepKinEnergy <= lowestKinEnergy`, over the range that is left, 20 nm for a proton of 0.9 keV in water and some 0.03 mm for an electron in air, or up to the next face. Three
+differences came of it: a hadron that an elastic scattering left there took one step less than in Geant4 (V1075 had named it); what started there reported `fBelowTrackingCut`
+with length 0, not its ionisation; and the last keV of a **hadron** that reached a face with it was scored behind the face. In Geant4 (`finalT <= lowestKinEnergy`) it is this
+step's loss, in the volume the step started in. For leptons that part was right already.
+
+**Repaired:** `step_hadron` and `step_lepton` step whatever has energy, and the interaction kernels put back whatever has energy. The tables below 1 keV are Geant4's already (from
+100 eV, and its square root below). No slot is new.
+
+**And multiple scattering is not asked where Geant4 does not ask it** (`isActive` of `G4VMultipleScattering::AlongStepGetPhysicalInteractionLength`): below 10 eV, per proton mass for what is
+heavier than 1 GeV, so 2 keV for lead, and where the other processes allow less than 0.05 nm. There the track goes straight over its true path; the port left it where it was. The
+test had an exception of 25 nm for "a recoil of lead of 2 keV"; this is its cause, and it is gone.
+
+**Against Geant4:** two new recordings, begun at 0.05 and 0.9 keV, 1 nm before a face, in air, and left below 1 keV by elastic scatterings at 1.5 to 5 keV
+(`hadron_steps_cold.csv`, `lepton_steps_cold.csv`), compared whole, as any other step; so are the older ones now, whose tests left out what is below 1 keV:
+
+| test | steps | of them begun below 1 keV | of those across a face | left there by an elastic scattering | different |
+|---|--:|--:|--:|--:|--:|
+| `test_hadron_steps`, new recording | 16,336 | 1,036 | 211 | 231 | 0 |
+| `test_lepton_steps`, new recording | 46,221 | 9,719 | 3,000 | - | 0 |
+| the nine older ones | 445,295 | 6 | 0 | 2 | 0 |
+
+With each piece taken out, the steps that fail: a hadron below 1 keV not stepped, 1,037 of the new recording; what is left there by an interaction not put back, 231; `finalT <= lowestKinEnergy`
+left out, 92 of `hadron_steps_rad.csv`; a lepton below 1 keV not stepped, 5,715; multiple scattering always asked, 2 of the recording in metals (the lead)
+and 1 of the leptons' (5.6 eV); the energy not taken per proton mass, the same 2.
+
+**Cost:** one more step for a track that an interaction leaves below 1 keV, none for one that starts there. Counted in Geant4 (`stops <file> <material> <particle> <MeV> <events>`), per primary
+in water: none in 1,000 protons of 100 MeV and 1,000 pi- of 30 MeV, 0.0001 per photon of 6 MeV; in lead 0.0009 per photon of 6 MeV.
+
+**Two leftovers, both of the geometry, counted by the tests and left out:** a track within Geant4's tolerance of a face (5e-10 mm) crosses it there in a step of length 0, here over the
+1e-9 mm that it is (46 steps); and in a volume with daughters Geant4's safety is at most the distance to the edge of the voxel (`G4VoxelNavigation::ComputeVoxelSafety`), so an electron
+in air can be displaced sideways there and not here (8 steps of the new recording; the 11 of V1071 are the other way round).
