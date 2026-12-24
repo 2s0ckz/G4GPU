@@ -47,6 +47,7 @@ class SeatRun final : public SeatWindows, public seats::Outside {
   bool window(const void* primaries, int n, unsigned int key_base, const RunKey& run_key,
               std::uint32_t event_base) override {
     table_.run_key(run_key, event_base);
+    table_.sizes_clear();
     prim_ = static_cast<const Primary<real_t>*>(primaries);
     n_ = n;
     next_ = 0;
@@ -72,6 +73,7 @@ class SeatRun final : public SeatWindows, public seats::Outside {
       return false;
     }
     table_.report_profile();
+    table_.sizes_report(n, event_base);
     return true;
   }
   const NonFiniteTrack& nonfinite() const override { return table_.nonfinite(); }

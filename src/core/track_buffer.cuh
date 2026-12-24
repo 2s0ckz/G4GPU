@@ -660,6 +660,9 @@ struct SeatGrants {
   /// Live tracks of each open event, moved by the net change of a step before any child of it can run.
   int* live = nullptr;
   StepBooks* books = nullptr;
+  /// Not 0: live[made_at + event] counts every child an event ever had. Looked at only where `live` is, which is null in a
+  /// run of windows, so that no timed run pays for it.
+  int made_at = 0;
   __host__ __device__ bool on() const { return free != nullptr; }
   /// THE OTHER WAY TO WRITE, while the table has room at its head (`top` < 0): every child and every survivor takes
   /// the next place there, up to `capacity`, and the step's own seat is freed. No holes, so the tracks lie as
@@ -957,6 +960,9 @@ struct TrackBuffer {
       if (!alive) { species[own] = kFreeSeat; }
       const int net = born - (alive ? 0 : 1);
       if (net != 0 && grants.live != nullptr) { atomicAdd(&grants.live[t.event], net); }
+      if (born != 0 && grants.live != nullptr && grants.made_at != 0) {
+        atomicAdd(&grants.live[grants.made_at + t.event], born);
+      }
     }
     if (alive && !grants.on()) {
       slot = flows ? atomicAdd(count, 1) : next_place(t.event);
@@ -977,7 +983,10 @@ struct TrackBuffer {
     end(t);
     if (!grants.counted()) { return; }
     species[own] = kFreeSeat;
-    if (born != 0 && grants.live != nullptr) { atomicAdd(&grants.live[t.event], born); }
+    if (born != 0 && grants.live != nullptr) {
+      atomicAdd(&grants.live[t.event], born);
+      if (grants.made_at != 0) { atomicAdd(&grants.live[grants.made_at + t.event], born); }
+    }
   }
 };
 

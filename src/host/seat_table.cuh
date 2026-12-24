@@ -283,7 +283,7 @@ class SeatTable final : public seats::Table {
     if (d_host_ != nullptr) { cudaFree(d_host_); }
     if (d_host_list_ != nullptr) { cudaFree(d_host_list_); }
     if (d_spread_ != nullptr) { cudaFree(d_spread_); }
-    if (d_live_ != nullptr) { cudaFree(d_live_); }
+    if (d_live_ != nullptr && made_at_ == 0) { cudaFree(d_live_); }  // else it is a piece of the arena
     if (d_number_ != nullptr) { cudaFree(d_number_); }
     for (cudaStream_t s : stream_) {
       if (s != nullptr) { cudaStreamDestroy(s); }
@@ -502,6 +502,7 @@ class SeatTable final : public seats::Table {
         g.top = -1;  // SeatGrants::flowing
         g.per = std::min(flow_children_, kFlowChildren);
         g.live = d_live_;
+        g.made_at = made_at_;
         g.books = &d_block_->books;
       } else {
         g = grant(static_cast<ll>(n) * tune_.grant[sp]);
@@ -573,6 +574,22 @@ class SeatTable final : public seats::Table {
     return h_.nonfinite.count == 0;
   }
 
+  /// Before and after a window of `n` events with G4GPU_SEATS_SIZES: the primary and every particle an event had after it.
+  /// A projectile that goes on after a reaction counts once more; a neutrino is not counted.
+  void sizes_clear() {
+    if (made_at_ != 0) { G4GPU_CUDA_CHECK(cudaMemset(d_live_, 0, 2 * sizeof(int) * static_cast<std::size_t>(made_at_))); }
+  }
+  void sizes_report(int n, unsigned int first) {
+    if (made_at_ == 0) { return; }
+    std::vector<int> made(static_cast<std::size_t>(n));
+    G4GPU_CUDA_CHECK(cudaMemcpy(made.data(), d_live_ + made_at_, sizeof(int) * made.size(), cudaMemcpyDeviceToHost));
+    const auto top = std::max_element(made.begin(), made.end());
+    double sum = 0;
+    for (int m : made) { sum += m + 1.0; }
+    std::printf("event sizes: %d events, %.6g particles in the mean, the largest %d (event %llu)\n", n, sum / n, *top + 1,
+                static_cast<unsigned long long>(first) + static_cast<unsigned long long>(top - made.begin()));
+  }
+
   // ---------------------------------------------------------------- products and reactions
 
   ll staged() const override { return staged_; }
@@ -624,6 +641,10 @@ class SeatTable final : public seats::Table {
     if (d_live_ != nullptr) {
       if (made > 0) {
         seat_count<real_t><<<blocks(made), kBlock>>>(staging_.view, static_cast<int>(before), made, 1, d_live_);
+        if (made_at_ != 0) {
+          seat_count<real_t><<<blocks(made), kBlock>>>(staging_.view, static_cast<int>(before), made, 1,
+                                                       d_live_ + made_at_);
+        }
       }
       for (ll i = 0; i < n; ++i) { uncount(q[q.size() - 1 - static_cast<std::size_t>(i)].track.event, 1); }
     }
@@ -725,6 +746,7 @@ class SeatTable final : public seats::Table {
     g.free = d_captain_list_ + 1;
     g.n_free = g.per = n;
     g.live = d_live_;
+    g.made_at = made_at_;
     g.books = &d_captain_->books;
     launch(sp, d_captain_list_, 1, g, redo ? quieted(captain_wiring_) : captain_wiring_,
            redo ? redo_books() : e_.books, redo ? vis::TrajectoryBuffer{} : e_.traj, 0);
@@ -1026,6 +1048,13 @@ class SeatTable final : public seats::Table {
     d_captain_items_ = take<Pending>(&slab, 2);
     d_states_ = take<TrackState<real_t>>(&slab, kTransfer);
     d_wide_list_ = take<int>(&slab, 2 * seats::kWideList + kNumTrackSpecies + 1);
+    // `G4GPU_SEATS_SIZES=1`: how many particles each event of a window made. Out of the arena, so that nothing is asked of
+    // the card after it was shared out; the event slots of a service have their count already and no use for this one.
+    if (live_events == 0 && seat_env("G4GPU_SEATS_SIZES", 0) != 0) {
+      made_at_ = e_.stride;
+      d_live_ = take<int>(&slab, 2 * static_cast<std::size_t>(e_.stride));
+      h_owed_.assign(static_cast<std::size_t>(e_.stride), 0);
+    }
     const ll cap = std::min<ll>(tune_.launch_cap, slots);
     d_list_ = take<int>(&slab, static_cast<std::size_t>(cap));
     // The reserve: 270 times the longest line of a captain any recorded shower had (docs/RISK.md V1002).
@@ -1122,6 +1151,7 @@ class SeatTable final : public seats::Table {
     g.n_free = flow_.on ? 0 : h_.n_free;
     g.top = static_cast<int>(flow_.on ? flow_.start : top_);
     g.live = d_live_;
+    g.made_at = made_at_;
     g.books = &d_block_->books;
     return g;
   }
@@ -1841,6 +1871,7 @@ class SeatTable final : public seats::Table {
     G4GPU_CUDA_CHECK(cudaMemcpy(h_states_.data(), d_states_, sizeof(TrackState<real_t>) * h_states_.size(),
                                 cudaMemcpyDeviceToHost));
   }
+  int made_at_ = 0;  ///< SeatGrants::made_at
   /// `by` tracks fewer of the event in the table, known on the host: carried to the device in one go.
   void uncount(int event, int by) {
     if (d_live_ == nullptr) { return; }

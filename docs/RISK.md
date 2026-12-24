@@ -24956,10 +24956,12 @@ the list because it was the worst beam: 0.66 of the old loop before its cure, ab
 * A block is repeated only for a cause seen outside its numbers (a compile or another program on more than one core, taken from the line
   printed before each half) or when a loop differs from itself by more than 2% in neighbouring runs. Both blocks are reported.
 * A run that stops, or gives up tracks, is a failure of its loop. It is not repeated away.
+* Reported beside each beam and not judged: the largest number of particles in one event and the memory free at the end, for no beam should
+  ever be refused. They come from a run of their own (`G4GPU_SEATS_SIZES=1`, `G4GPU_MEMORY_MARKS=1`), so no timed run counts them.
 * The seats become the default when all eight beams pass and the proofs below hold. One beam between 0.85 and 0.90: the old loop stays,
   and the profile of a launch goes to whoever decides. One beam that fails: the old loop stays.
 
-**The proofs, what decides most first.** (1) test_seat_ledger -nuclear and test_seat_energy: nothing is lost, and a planted loss
+**The proofs, what decides most first; 1 and 2 before any time is taken.** (1) test_seat_ledger -nuclear and test_seat_energy: nothing is lost, and a planted loss
 stops the run. (2) Old against seats event by event, reactions on, twelve kinds of primary: no event beyond 1e-9. (3) The same at 40,000
 and at 2,000 seats. (4) The 79 rows of engine_refusals.csv that a full pool, the paging guard or the drain bound ended, at their counts.
 (5) The user's mixed beam, at the default and at 1% of the table. (6) The gate's beams. (7) README's seventeen rates. (8) Doses against
