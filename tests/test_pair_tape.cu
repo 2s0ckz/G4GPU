@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "core/vec3.cuh"
+#include "physics/em/gamma_processes.cuh"  // pair_production.cuh names its pair_xs_per_atom
 #include "physics/em/pair_production.cuh"
 
 using namespace g4gpu;
