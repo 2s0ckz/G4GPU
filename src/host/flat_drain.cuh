@@ -81,6 +81,8 @@ std::size_t flat_binary_lane_bytes();
 /// Builds the pool at `lanes` lanes (the buffers prebuilt on the device), or returns an empty
 /// one if the card cannot hold it. `k_steps` is the straggler bound.
 FlatPool flat_binary_pool_build(int lanes, int k_steps, int strag_capacity);
+/// The largest device stack a thread of any of this unit's kernels needs, and that kernel's name (docs/RISK.md V1181).
+std::size_t flat_binary_stack_bytes(const char** kernel);
 void flat_binary_pool_free(FlatPool& p);
 
 /// What the drain reports, summed over a run.
@@ -115,6 +117,7 @@ const had::InteractionPool<double>* flat_pool_range(const had::InteractionPool<d
 /// bucket, from transport_run_int_lightion_flat.cu.
 std::size_t flat_ion_lane_bytes();
 FlatPool flat_ion_pool_build(int lanes, int k_steps, int strag_capacity);
+std::size_t flat_ion_stack_bytes(const char** kernel);
 void flat_ion_pool_free(FlatPool& p);
 int flat_ion_drain(FlatPool& pool, const Scene<double>& scene,
                    const had::PendingInteraction<double>* items, const int* idx, int n, int base,

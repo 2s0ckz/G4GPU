@@ -56,6 +56,9 @@ struct SeatEngine {
   std::function<void(const had::PendingInteraction<real_t>*, int, TrackBuffer<real_t>,
                      const had::HadronicWiring<real_t>&, const EmitterBooks&)>
       hadronic;
+  /// Asked after a launch of photo- or lepto-nuclear reactions: did the driver have to raise the stack for it (V1181)?
+  /// `hadronic` asks for itself.
+  std::function<void()> stack_holds;
   char* arena = nullptr;
   std::size_t arena_bytes = 0;
   int threads = 128;
@@ -1388,6 +1391,7 @@ class SeatTable final : public seats::Table {
           e_.status_warn, e_.sec, e_.books, e_.hook);
     }
     G4GPU_CUDA_CHECK(cudaGetLastError());
+    if (e_.stack_holds) { e_.stack_holds(); }
     G4GPU_CUDA_CHECK(cudaMemset(emx_cursor, 0, sizeof(int)));
     return true;
   }
