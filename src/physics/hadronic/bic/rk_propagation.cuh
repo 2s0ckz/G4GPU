@@ -558,13 +558,14 @@ struct RkPropagation {
   /// The seven heavier species of the map (docs/RISK.md V957) are asked last: they are rare.
   __host__ __device__ double field(int pdg, const Vec3d& pos) const {
     const SpeciesField* sf = find_field(pdg);
-    if (sf != nullptr) { return sf->field(pos, density); }
-    PionField f;
-    return make_heavy_field(pdg, pion_plus.pion.the_a, pion_plus.pion.the_z, outer_radius, f) ? f.field(pos, density) : 0.0;
+    SpeciesField heavy;
+    if (sf == nullptr && heavy_field(pdg, heavy)) { sf = &heavy; }
+    return sf != nullptr ? sf->field(pos, density) : 0.0;
   }
 
-  /// Field and equation of a kaon, a sigma or an antiproton, as `Init` puts them into its two maps.
-  __host__ __device__ bool heavy_field(int pdg, SpeciesField& sf) const {
+  /// Field and equation of a kaon, a sigma or an antiproton, as `Init` puts them into its two maps. A call and not inlined, and each user
+  /// evaluates one field: written twice, the kernels grew by 5% for a species that one reaction in thousands makes.
+  __host__ __device__ __noinline__ bool heavy_field(int pdg, SpeciesField& sf) const {
     const int a = pion_plus.pion.the_a, z = pion_plus.pion.the_z;
     if (!make_heavy_field(pdg, a, z, outer_radius, sf.pion)) { return false; }
     sf.has_field = true;
@@ -575,9 +576,9 @@ struct RkPropagation {
   /// `G4RKPropagation::GetBarrier(encoding)`, the same map lookup with the same default of zero.
   __host__ __device__ double barrier(int pdg) const {
     const SpeciesField* sf = find_field(pdg);
-    if (sf != nullptr) { return sf->barrier(); }
-    PionField f;
-    return make_heavy_field(pdg, pion_plus.pion.the_a, pion_plus.pion.the_z, outer_radius, f) ? f.get_barrier() : 0.0;
+    SpeciesField heavy;
+    if (sf == nullptr && heavy_field(pdg, heavy)) { sf = &heavy; }
+    return sf != nullptr ? sf->barrier() : 0.0;
   }
 
   /// `G4RKPropagation::GetSphereIntersectionTimes(const G4KineticTrack*, t1, t2)`.
