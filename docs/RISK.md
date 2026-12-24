@@ -25197,8 +25197,14 @@ it still answers with an error the program ends by `_Exit`, without a clean-up. 
 `std::exit` as before. The same faulty program now ends by itself with exit code 1 and the message in the file, 17 s after its start.
 
 `tests/test_stop.cu` has both: an illegal address must end without the program's own clean-up, a refused allocation with it. With `std::exit` put back the
-six cases that end in a fault fail. **Open**: src/host/g4builder.cu and src/render/vis_manager.cu have a CUDA check of their own, which still calls
-`std::exit`, so the viewer and the builder can still hang after a fault. **Not covered**: files a user's program holds open are not closed by `_Exit`; stdout and every C stream are flushed.
+six cases that end in a fault fail.
+
+**The programs with a check of their own** (P64): the builder, the viewer and b1_gpu_sched printed the error and called `std::exit(1)`, and none of them asked for the reason a
+kernel had left. The first two use the engine's macro now; b1_gpu_sched, which has no engine, calls the same two functions; the upload of the render
+geometry ends the same way with its code 2. Compiled up to PTX and through the host's compiler; NOT RUN with a fault, so what stands behind it is test_stop's cases for that macro.
+What the user has not saved in the builder is lost after such a fault, as it was with `std::exit`.
+
+**Not covered**: files a user's program holds open are not closed by `_Exit`; stdout and every C stream are flushed.
 
 ### V1181: the flat kernels' device stack was in no plan; the light ions' own frame covered it by luck until V945 made that smaller (P61)
 
