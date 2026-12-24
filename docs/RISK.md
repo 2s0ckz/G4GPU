@@ -24916,7 +24916,7 @@ The first pi- runs, of 1,600,000 events, did not end in their 120 s and are not 
 
 **So the border of pi+ and pi- is 10 MeV.** Between 10 and 20 nothing is measured. That of p and n stays at 30: V1126 has them losing at 20 (0.91 and 0.77) and gaining at 40
 (neutrons) and 70 (protons). *What changes for the user:* pion beams with a primary above 10 and none above 30 MeV take the flat path and give other digits
-of the same distribution (pi+ 20 MeV: 5.23344 uGy both ways, rms 3.3846 nGy). `tests/test_beam_pools.cu` has pions of 10 MeV without and of 11 with the pools. Only host code changes: `transport_run.cu`
+of the same distribution (pi+ 20 MeV: 5.23344 uGy both ways, rms 3.3846 nGy). `tests/test_beam_pools.cu` has pions of 10 MeV without and of 11 with the pools: it passes, and with the old border it fails there and nowhere else. Only host code changes: `transport_run.cu`
 and the programs' links are stale, no kernel.
 
 ### V1126: a program without any setting did not run QBBC: no inelastic reaction of neutrons, and stopped pi-, K- and mu- decayed instead of being captured; it does now, and photon beams pay nothing for it (P64, found by P49)
