@@ -585,7 +585,7 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
         const char* differs = step_ends::rest_differs(rest->second, last_one, more, handed, made.child_count, nothing);
         if (unfit == nullptr) { unfit = step_ends::unfit_to_wait(p); }
         check(unfit != nullptr ? unfit : "stopped: fit to wait", unfit != nullptr ? 1 : 0, 0);
-        if (differs == nullptr && (p.global_time - clock != last_one.rest_time || made.parent_time != last_one.rest_time)) { differs = "at rest: clock"; }
+        if (differs == nullptr && (p.global_time != clock + last_one.rest_time || made.parent_time != last_one.rest_time)) { differs = "at rest: clock"; }
         check(differs != nullptr ? differs : "the step at rest", differs != nullptr ? 1 : 0, 0);
       }
       check("draws, step limit", t.n[kLimit] == std::atoi(f[52].c_str()) ? 0 : 1, 0);
@@ -646,17 +646,39 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
     all = all && seen[k] >= (slow || (strange && not_theirs) ? 0 : 20);
   }
   std::printf("; left out %d of isomers and %d with an interaction at less than 1e-8 of its length, %d with a range Geant4's safety does not see is short\n", isomers, rounded, stale);
+  // A particle without a process at rest that starts with no energy: the tables are read at 0. It must end there and leave nothing.
+  int zeros = 0;
+  for (const ParticleType t : {ParticleType::kProton, ParticleType::kDeuteron, ParticleType::kHe3, ParticleType::kAlpha, ParticleType::kGenericIon}) {
+    for (int k = 0; k < 4; ++k) {
+      TrackState<real_t> p{};
+      p.species = t;
+      if (t == ParticleType::kGenericIon) { p.ion_za = ion_za_of(6, 12); }
+      p.volume = k;
+      p.pos = Vec3<real_t>{0, 0, 0};
+      p.begin(p.pos, Vec3<real_t>{0, 0, 1}, 0, k, 0u, ProcessId::fNotDefined, 0, 1);
+      p.dir = Vec3<real_t>{0, 0, 1};
+      Philox<real_t> own(7u, 1u, 0xB19Du);
+      Emitter made;
+      StepReport<real_t> r;
+      real_t left = 0;
+      bool handed = false;
+      const bool more = step_hadron(scene, p, t, had_->w, own, made, left, r, vis::no_capture(), &handed);
+      p.advance(r.true_length, 0, mass_of(t, p));
+      zeros += more || handed || left != 0 || r.true_length != 0 || made.child_count != 0u || step_ends::unfit_to_wait(p) != nullptr;
+    }
+  }
+  std::printf("%s begun without energy or a process at rest: %d of 20 do not end at once\n", zeros == 0 ? "pass" : "FAIL", zeros);
   const bool gamma = same_gamma();
   // The decay had the step, and the loss took all the energy: no decay in flight, and what comes next is the step at rest (V1075).
   if (slow) { std::printf("decays that a stop prevented: %d\n", undecayed); }
-  const bool ok = gamma && all && steps > (slow ? 1000 : strange ? 4000 : 10000) && wrong == 0 && stale < 500 && (!slow || undecayed >= 20);
+  const bool ok = zeros == 0 && gamma && all && steps > (slow ? 1000 : strange ? 4000 : 10000) && wrong == 0 && stale < 500 && (!slow || undecayed >= 20);
   std::printf("%s: %d steps, %d not Geant4's\n", ok ? "PASS" : "FAIL", steps, wrong);
   return ok ? 0 : 1;
 }
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc > 1) { return replay(argv[1], argc > 2 && std::string(argv[2]) == "metals", argc > 3); }
+  if (argc > 1) { return replay(argv[1], argc > 2 && std::string(argv[2]) == "metals", argc > 3, argc > 4); }
   std::printf("water, bone\n");
   int bad = replay("ref/oracle/hadron_steps_rad.csv", false);
   std::printf("lead, aluminium, polyethylene\n");

@@ -25264,37 +25264,65 @@ lead asked for the places that are left.
 A formula stays with a switch off only: `G4GPU_GAMMA_GENERAL_TABLES=0`, `G4GPU_PHOTON_NUCLEAR=0`, `G4GPU_EM_INTEGRAL=0`. These are
 not Geant4's runs to the last digits, and a comparison "on minus off" with them holds this difference too (V1069).
 
-### V1075: what decayed at rest did so at once: the electron of a stopped mu+ came 2.2 us too early; and what else of a track that stops is not Geant4's (P52, first of three pieces done)
+### V1075: what decayed at rest did so at once: the electron of a stopped mu+ came 2.2 us too early; and a track that stops took no step of its own at rest (P52, done)
 
 Read in 11.1.1 (`G4SteppingManager::Stepping`, `InvokeAlongStepDoItProcs`, `InvokeAtRestDoItProcs`, the at-rest methods of G4Decay,
-G4eplusAnnihilation and G4HadronStoppingProcess). A step that takes the last of the energy keeps the status and the process of what limited
-it. The track's own status then becomes `fStopButAlive` if the particle has a process at rest, else `fStopAndKill`. In the first case one more step
-follows: length 0, energy 0, `fAtRestDoItProc`, process with the shortest time.
+G4eplusAnnihilation and G4HadronStoppingProcess), then recorded from the running Geant4 (`ref/settings/stops.cc`: 27 species at 0.2 MeV in water, 400 tracks
+of each, with and without an action that ends what has stopped). A step that takes the last of the energy keeps the status and the process of what limited
+it. The track becomes `fStopButAlive` if its particle has a process at rest, else `fStopAndKill`; then the user's action runs. In the first case one more
+step follows: length 0, energy 0, `fAtRestDoItProc`.
 
-| particle | at rest | time until it happens in Geant4 | port |
+| particle | at rest | time of that step | port until now |
 |---|---|---|---|
-| e-, p, d, t, He3, alpha, ions | nothing | - | dies in the step, dose right, status `fStopAndKill` instead of the step's |
-| e+ | annihilation | 0 | in the same step |
-| mu+, pi+, K+ and all others that decay at rest | G4Decay | lengths left times the mean life: 2.2 us, 26 ns, 12 ns on average | in the same step, the delay since this entry; it was 0 |
-| mu- | capture or decay in orbit | the wait in the K shell | in the same step, wait there (`muon_bound_decay.cuh`) |
-| pi-, K-, pbar, negative hyperons | capture | 0 | in the same step |
+| e-, p, d, He3, alpha, ions | nothing | - | status `fStopAndKill` instead of the step's |
+| e+ | annihilation | 0 | in the step that stopped it |
+| mu+, pi+, K+, sigma+, anti_sigma-, anti_xi-, anti_omega- | G4Decay | what is left of the life: 2.2 us, 26 ns, 12 ns on average | in the same step, at once |
+| mu- | muMinusCaptureAtRest: capture or decay in orbit | 0; the products carry the wait | in the same step |
+| pi-, K-, sigma-, xi-, omega-, pbar, anti_sigma+, antinuclei | capture | 0 | in the same step |
+| triton | G4Decay, stable: a step that makes nothing | 0 | no step |
 
-**Dose:** none of this moves one; no process of the port looks at the time but the neutron's limit of 10 us, and no decay at rest here makes a neutron
-but those of hyperons, at 0.1 to 0.3 ns. **An action that gates by time sees the electrons of stopped mu+ 2.2 us too early.**
+**Dose:** the wait moves none (only the neutron's limit of 10 us looks at the time), the steps at rest none in law; the random numbers of a track that stops
+move, so digits of such rows. **What a user saw:** an action that gated by time took the electrons of stopped mu+ for prompt; **one that killed a stopped muon still got its
+decay**, for it ran after it. In Geant4 it gets none: 0 of 10,800 tracks ended so took a step at rest.
 
-1. *The delay.* **Done.** One exponential draw before `sample_decay(..., true, ...)` in `step_hadron` and `step_neutral`, added to the emitter's
-   `parent_time`. G4Decay keeps the lengths left from the track's start and takes the flight off; without memory a new draw has the same law. It moves the random
-   numbers of every stopped mu+, pi+ and K+, so digits of their rows, not their law. The only piece that was wrong physics. `test_strange_tracks`: 40,000
-   decays each of mu+, pi+, K+, lambda and K0S at rest, mean and mean square of the wait against the mean lives in Geant4's particle classes: within
-   2.01 sigma. Without the draw all five fail. Whole steps of hadrons (`test_hadron_steps`) as before. The device compile (ptxas) was not run here, only nvcc's front end.
-2. *The status of a track without a process at rest.* `rep.status` is no longer overwritten where it dies; the kill is said by
-   `GetTrackStatus()`. No draw, no energy. Actions that ask for `fStopAndKill` of the step find none: a change of the interface, for the README.
-3. *The step at rest.* For particles with one: a second step report, length 0, `fAtRestDoItProc`, with the at-rest products as its secondaries.
-   Either the kernel calls the hook twice, no slot and no draw changed; or the track goes back to the pool with energy 0, as a neutral hadron
-   does today, one more launch for each. The first is cheaper; it needs the hook to take two reports in a step (P49's and P64's files). The
-   step count of a run then goes up by one for each such track, as in Geant4.
-   Test: the whole-step recorders write the at-rest step too.
+1. *The wait.* One exponential draw before `sample_decay(..., true, ...)`. G4Decay keeps the lengths left from the track's start and takes the flight off;
+   without memory a new draw has the same law. 40,000 decays each of mu+, pi+, K+, lambda and K0S at rest, mean and mean square: within 2.01 sigma; without the
+   draw all five fail (`test_strange_tracks`).
+2. *The status.* `StepStatus::fStopAndKill` is gone, it is no step status in Geant4. The step keeps its limiter's status and process.
+3. *The step at rest.* A stopped track with a process at rest goes back to the pool with the energy +0 and takes `at_rest_step` when its kernel meets it again.
+   This entry first planned to call the action twice in one kernel, as the cheaper way. That is wrong: the action runs between the stop and what happens at rest, and may
+   end the track there. The capture is still queued, from that step; its process is the new `fHadronAtRest`.
 
+**Found on the way, each repaired here:**
+- A decay, or a positron's annihilation in flight, that had the step was carried out although the loss took all the energy. `G4Decay::PostStepDoIt` returns at once for a
+  stopped track, and what follows is the step at rest: a xi- is captured there, not decayed. 5 of 1,600 xi- and omega- of `stops.cc`; 30 of the 3,443 steps of `hadron_steps_slow.csv`.
+- The bare `fStopAndKill` in a user's action was the step status, so `SetTrackStatus(fStopAndKill)`, Geant4's most common line, did not compile. The bare
+  names are Geant4's track statuses now; `g4gpu::TrackStatus::...` compiles as before.
+- `IsFirstStepInVolume` was set on the first step of a primary only. Geant4 sets it for every track, and leaves it on for the step at rest of a track that stops in its first.
+- A decay at rest did not move the track's own clocks (`G4ParticleChangeForDecay::UpdateStepForAtRest`: global, local and proper).
+
+**Against Geant4, step by step on its random numbers** (status of the step and of the track; of the step at rest also the process, length, deposit, whether it waits and whether it makes anything):
+
+| test | steps | stopped tracks | steps at rest | different |
+|---|--:|--:|--:|--:|
+| `test_hadron_steps`, four recordings and the new `hadron_steps_slow.csv` | 129,898 | 7,195 | 2,295 | 0 |
+| `test_lepton_steps`, e- and e+, four | 315,397 | 150,451 | 5,338 | 0 |
+| `test_gamma_steps`, two | 296,733 | - | - | 0 |
+| `test_neutral_steps`, two; stopped by an elastic scattering or begun at rest | 43,117 | - | 521 | 0 |
+
+A track that waits must have the energy +0, for the captain of an event is chosen by the bits, and finite numbers, or V1121's check ends the run: both are compared too. With
+the fix taken out, one at a time, on the 1,027 stopped hyperons of the new recording: -0 instead of 0, 1,027 fail; no guard against the velocity 0 in the clock, 1,027; the
+clocks not moved by the wait, 328; the track ended in its step, 1,027; a decay in flight for
+a track without energy, 30; the status of the step overwritten, 997. In the other recordings: the triton without its step, 61; the positron annihilated in flight without energy, 1, 2 and 4;
+a neutral at rest that decays as if in flight, 101 and 100.
+
+**Cost:** one more step for each track that stops with a process at rest, as Geant4 counts it. The scorers do not count steps (`G4PSNofStep` is refused by name); `RunStats::track_steps`
+and an action do. A mu- of 100 MeV in bone takes 78 steps, so +1.3% of them; pi- of 30 MeV in water +1.3%, about 0.05% of the time (P61's estimate); photons that make pairs in lead the
+most, to be measured with the build.
+
+**Not covered.** A hadron that an elastic scattering leaves between 0 and 1 keV Geant4 stops one step later; here it stops in the same one: one step less, over nanometres. The products
+of a capture are not compared here, but product by product in `test_stopping_calls`. On the card: `g4dose -verify-step-hook`, section 5 (every stopped track takes one step at rest,
+its next, and no other track does), and `test_custom_hook` (an action that ends what stops, or every primary at its first step: no product at rest).
 
 ### V974: the products of every reaction, capture and orbit decay are born when Geant4's are, levels' lives included (P62; V954's rest)
 
