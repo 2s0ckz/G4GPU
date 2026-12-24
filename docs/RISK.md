@@ -24342,6 +24342,11 @@ a count. It is Geant4's own behaviour, so Geant4's on minus off must show it too
 Test of the estimate, before its runs: a 300 MeV photon beam makes few products, and its on minus off must be the share alone, +0.50% less
 the attenuation, +0.45 +- 0.05%.
 
+Result, 04:41, 8 million each: 6.77079 and 6.69449 uGy, **+1.14 +- 0.10%**. The prediction was wrong, and its number was: it took the share at
+193 MeV and not at 300, where the photon excites the Delta. There the tables print 1.2% of the total, which less the attenuation (about 0.85)
+is 1.0%. Geant4's stored row at 300 MeV (1,815,720 events, 8.4490e-13 Gy +- 0.14%) is 0.17 +- 0.16% under the port with the process and
+0.97% over the port without it: Geant4 has the effect too. The count of pairs in the budget at 1 GeV was the port's own and does not move.
+
 ### V1070: Urban's random limit must not know the distance to the next interaction; both step tests now ask for it (P52)
 
 P64 found the fault, this entry says why V1064 and V1066 did not show it. `G4UrbanMscModel` draws its random limit u only if the
