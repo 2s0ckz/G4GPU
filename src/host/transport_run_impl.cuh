@@ -48,6 +48,11 @@
 
 #include "host/device_select.cuh"
 #include "host/paging_guard.cuh"
+#ifndef G4GPU_ENGINE_KERNELS_ONLY
+// The unit with the engine's host code says what the sizes are, whoever's it is: transport_run.cu, a project with its own
+// step hook, a test that is linked alone. A kernel unit asks (core/layout_tag.cuh).
+#define G4GPU_DEFINES_LAYOUT
+#endif
 #include "core/layout_tag.cuh"
 #include "host/transport_run.cuh"
 

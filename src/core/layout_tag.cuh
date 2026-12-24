@@ -1,7 +1,7 @@
 // UNITS OF DIFFERENT AGE DO NOT LINK. The arguments of the kernels and the tables behind them are plain structs that the host
 // code fills and forty separately compiled units read. One member more in one of them, and an old object reads the
 // wrong bytes without a word. So every unit needs a symbol whose NAME carries the sizes it was compiled with, and
-// transport_run.cu, the engine's host code, defines the one with its own. A mixed link stops at
+// the unit with the engine's host code (transport_run.cu; a hook project's own) defines the one with its own. A mixed link stops at
 //   unresolved external symbol ... UnitsWithOtherLayouts<40,...>::defined_by_transport_run
 // against <48,...>. It sees sizes, the version of Geant4 followed and nothing finer: two members that changed places do not show.
 #pragma once

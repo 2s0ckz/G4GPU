@@ -47,6 +47,7 @@
 
 #include "core/rng.cuh"
 #include "host/g4data.cuh"
+#define G4GPU_DEFINES_LAYOUT  // linked alone, without transport_run.cu (core/layout_tag.cuh)
 #include "host/interaction_pool_build.cuh"
 #include "host/level_upload.cuh"
 #include "physics/hadronic/bic/flat/ion_flat.cuh"
