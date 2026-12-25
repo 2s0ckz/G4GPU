@@ -44,7 +44,7 @@ Commands that are neither in the last table nor the program's own are refused by
 | `G4Run`, `G4UserRunAction::GenerateRun`, `RecordEvent`, `Merge`, `isMaster`, `GetRunID`, `GetNonConstCurrentRun` | as in a sequential run of Geant4: one run object sees every event in order, after `EndOfEventAction`; `Merge` is never called (V1205) | test_run |
 | `BeamOn(0)` | makes the tables; no user action hears of it, as in Geant4 (V1205) | test_run |
 | `G4RunManager::GetCurrentEvent`, `G4EventManager::GetConstCurrentEvent` | as in Geant4, during the actions of an event. In `GeneratePrimaries` the run's `GetNumberOfEvent()` is still 0: all events are made before the first is transported | test_run |
-| `G4Event::GetHCofThisEvent`, `G4Run::GetHCtable`, `AbortRun` during a run, `KeepTheCurrentEvent`, `AbortCurrentEvent` | refuse (V1205) | test_run |
+| `AbortRun` during a run, `KeepTheCurrentEvent`, `AbortCurrentEvent` | refuse (V1205) | test_run |
 | `G4StatDouble`, `G4Random::getTheSeed` | work, the same numbers (V1205) | test_small |
 | `G4Random::showEngineStatus` | says where the host's generator stands, which is not CLHEP's (V1205) | - |
 | `G4Accumulable`, `G4AccumulableManager` | work; `Merge` has nothing to merge | the B1 runs |
@@ -103,7 +103,7 @@ Commands that are neither in the last table nor the program's own are refused by
 | `G4PVPlacement` in Geant4's four forms, with a matrix or a `G4Transform3D`, with the mother's logical volume or its placement | works; the matrix is the program's own and may be turned later | test_geometry_api |
 | `G4PVReplica` | works for a `G4Box` in a `G4Box` along x, y or z and a `G4Tubs` in a `G4Tubs` along z, phi or rho, where the solid is the cell that Geant4 cuts out of the mother. Refused: every other pair, a solid of another size, rings with volumes in them | test_geometry_api |
 | `G4PVParameterised`, `G4VPVParameterisation` | solid, dimensions, material and place by the copy's number. Refused: a nested one, and more than 100,000 copies; a phantom is a `G4VoxelGrid` | test_geometry_api |
-| a scorer in a volume with copies | one sum over all copies; `GetCopyNumber` of a touchable is refused there | - |
+| a scorer in a volume with copies | its total is one sum over all copies; the maps of the events have each copy number (V1216). `GetCopyNumber` of a touchable is refused there, but in a program that includes `G4THitsMap.hh` each placed copy has a step of its own and says its number | test_hits |
 | `G4ThreeVector`, `G4RotationMatrix`, `G4Transform3D`, `G4Translate3D`, `G4RotateX3D` and their kin | CLHEP's numbers to the last digit | test_geometry_api |
 | a detector as an argument of `G4LogicalVolume`, `G4LogicalVolume::SetSensitiveDetector` | works, and takes the place of the one before, as in Geant4 | test_geometry_api |
 | a field manager or `G4UserLimits` as an argument of `G4LogicalVolume` | refused unless null | - |
@@ -132,13 +132,16 @@ Commands that are neither in the last table nor the program's own are refused by
 
 | call | what it does | test |
 |---|---|---|
-| `G4PSEnergyDeposit` | MeV | test_surface |
+| `G4Event::GetHCofThisEvent`, `G4HCofThisEvent`, `G4THitsMap` and its three kin, `G4SDManager::GetCollectionID`, `G4HCtable` | the energy and dose of each event by copy number, with the same numbers, keys and values as 11.1.1. The maps are empty in `BeginOfEventAction`, full in `EndOfEventAction` and `RecordEvent`, gone after that. Refused at `GetHC`: a scorer with `Accept`, `G4PSEnergyDeposit3D`, a depth beyond the world, the dose of a voxel grid, the dose of a parameterised volume by its mother's number, two scorers of one name (V1216) | test_hits |
+| the depth and the unit of a scorer, `SetUnit`, `GetUnitValue`, `GetPrimitive` | as in Geant4; the depth says whose copy number is the key of the maps (V1216) | test_hits |
+| `G4StatAnalysis` | works; its figure of merit has the time of the processor and not that of the card (V1216) | test_small |
+| `G4PSEnergyDeposit` | its total is in MeV | test_surface |
 | `G4PSDoseDeposit` | its total is in Gy: the energy over the mass of its volumes, less what daughters and higher layers take away; for a `G4VoxelGrid` the sum over its cells (V1217). Over several volumes that is one dose; the maps of the events keep each copy number apart, as in Geant4 | test_surface, test_scored_mass |
 | `G4PSEnergyDeposit3D` | MeV a cell of a `G4VoxelGrid` | test_voxel_scoring |
 | `G4PSTrackLength`, `G4PSCellFlux`, `G4PSNofStep`, `kFlatSurfaceFlux` | refused | test_surface |
 | several scorers of one detector, several detectors of one volume (`G4MultiSensitiveDetector`), one detector on several volumes | work | test_surface |
 | `Accept` (this program's filter) | the event's sum in the scorer's own quantity | test_gun_run, test_surface |
-| a `G4VSensitiveDetector` of the user's own | refused: `ProcessHits` cannot be called | test_surface |
+| a `G4VSensitiveDetector` or a scorer class of the user's own | refused: `ProcessHits` and `GetIndex` cannot be called | test_surface, test_hits |
 | `SetSensitiveDetector(name, sd)` where several volumes have the name | refused without `multi`, as in Geant4 | test_surface |
 
 ## `G4Step`, as the stepping action has it

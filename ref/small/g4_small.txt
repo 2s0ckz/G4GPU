@@ -287,5 +287,142 @@ stat, made of a number 0
 stat, made of a number 0
 stat, made of a number 0
 stat, made of a number 0
+analysis of none 0
+analysis of none 0
+analysis of none 0
+analysis of none 0
+analysis of none 0
+analysis of none 0
+analysis of none 0
+analysis of none 0
+analysis of none 0
+analysis of none 0
+analysis of none 0
+analysis of none 0
+analysis of none 0
+analysis of none 0
+analysis of none 0
+analysis of none 0
+analysis of none 0 [sigma: 0 | error: 0 | coeff: 0 | eff: 0 | r2int: 0 | r2eff: 0 | hits: 0 ]
+merit of none 0
+analysis of one 1
+analysis of one 3.25
+analysis of one 3.25
+analysis of one 10.5625
+analysis of one 10.5625
+analysis of one 0
+analysis of one 1
+analysis of one 3.25
+analysis of one 0
+analysis of one 0
+analysis of one 0
+analysis of one 0
+analysis of one 1
+analysis of one 0
+analysis of one 0
+analysis of one 3.25
+analysis of one 3.25 [sigma: 0 | error: 0 | coeff: 0 | eff: 1 | r2int: 0 | r2eff: 0 | hits: 1 ]
+analysis of twelve 12
+analysis of twelve 32.119999999999997
+analysis of twelve 32.119999999999997
+analysis of twelve 267.35600000000005
+analysis of twelve 267.35600000000005
+analysis of twelve 3
+analysis of twelve 9
+analysis of twelve 2.6766666666666663
+analysis of twelve 16.489224242424246
+analysis of twelve 4.0606925816200672
+analysis of twelve 0.43794058937011138
+analysis of twelve 0.43794058937011127
+analysis of twelve 0.75
+analysis of twelve 0.14803151872190928
+analysis of twelve 0.027777777777777776
+analysis of twelve 32.119999999999997
+analysis of twelve 32.12 [sigma: 4.06069258 | error: 0.437940589 | coeff: 0.437940589 | eff: 0.75 | r2int: 0.148031519 | r2eff: 0.0277777778 | hits: 12 ]
+analysis, together 14
+analysis, together 36.07
+analysis, together 36.07
+analysis, together 278.40850000000006
+analysis, together 278.40850000000006
+analysis, together 3
+analysis, together 11
+analysis, together 2.5764285714285715
+analysis, together 14.267440109890114
+analysis, together 3.7772265102704807
+analysis, together 0.39182388338430552
+analysis, together 0.39182388338430552
+analysis, together 0.7857142857142857
+analysis, together 0.1230792964248128
+analysis, together 0.019480519480519484
+analysis, together 36.07
+analysis, together 36.07 [sigma: 3.77722651 | error: 0.391823883 | coeff: 0.391823883 | eff: 0.785714286 | r2int: 0.123079296 | r2eff: 0.0194805195 | hits: 14 ]
+analysis, apart 10
+analysis, apart 28.169999999999998
+analysis, apart 28.169999999999998
+analysis, apart 256.30350000000004
+analysis, apart 256.30350000000004
+analysis, apart 3
+analysis, apart 7
+analysis, apart 2.8169999999999997
+analysis, apart 19.660956666666674
+analysis, apart 4.4340677336579644
+analysis, apart 0.49775482207383798
+analysis, apart 0.49775482207383798
+analysis, apart 0.69999999999999996
+analysis, apart 0.18012673375083943
+analysis, apart 0.042857142857142864
+analysis, apart 28.169999999999998
+analysis, apart 28.17 [sigma: 4.43406773 | error: 0.497754822 | coeff: 0.497754822 | eff: 0.7 | r2int: 0.180126734 | r2eff: 0.0428571429 | hits: 10 ]
+analysis, scaled 12
+analysis, scaled 26.766666666666666
+analysis, scaled 26.766666666666666
+analysis, scaled 185.66388888888892
+analysis, scaled 185.66388888888892
+analysis, scaled 3
+analysis, scaled 9
+analysis, scaled 2.2305555555555556
+analysis, scaled 11.450850168350172
+analysis, scaled 3.3839104846833896
+analysis, scaled 0.43794058937011127
+analysis, scaled 0.43794058937011127
+analysis, scaled 0.75
+analysis, scaled 0.14803151872190928
+analysis, scaled 0.027777777777777776
+analysis, scaled 26.766666666666666
+analysis, scaled 26.7666667 [sigma: 3.38391048 | error: 0.437940589 | coeff: 0.437940589 | eff: 0.75 | r2int: 0.148031519 | r2eff: 0.0277777778 | hits: 12 ]
+analysis, set 9
+analysis, set 5
+analysis, set 5
+analysis, set 7
+analysis, set 7
+analysis, set 2
+analysis, set 7
+analysis, set 0.55555555555555558
+analysis, set 0.52777777777777779
+analysis, set 0.72648315725677892
+analysis, set 0.43588989435406739
+analysis, set 0.43588989435406739
+analysis, set 0.77777777777777779
+analysis, set 0.13714285714285718
+analysis, set 0.031746031746031744
+analysis, set 5
+analysis, set 5 [sigma: 0.726483157 | error: 0.435889894 | coeff: 0.435889894 | eff: 0.777777778 | r2int: 0.137142857 | r2eff: 0.0317460317 | hits: 9 ]
+analysis, reset 0
+analysis, reset 0
+analysis, reset 0
+analysis, reset 0
+analysis, reset 0
+analysis, reset 0
+analysis, reset 0
+analysis, reset 0
+analysis, reset 0
+analysis, reset 0
+analysis, reset 0
+analysis, reset 0
+analysis, reset 0
+analysis, reset 0
+analysis, reset 0
+analysis, reset 0
+analysis, reset 0 [sigma: 0 | error: 0 | coeff: 0 | eff: 0 | r2int: 0 | r2eff: 0 | hits: 0 ]
 the seed 471123
 data vector 1336.5

@@ -27215,3 +27215,19 @@ beginning of the function. The sampled masses with daughters that were seen are 
 
 `tests/test_scored_mass.cu` (host): 10 set-ups against masses that are known without sampling, `G4LogicalVolume::GetMass` for the daughters. The code before fails 5 of the 9 that were there then. Each of the 8 rules taken out
 once: each fails.
+
+### V1216: the scorers can be read event by event, by copy number, as Geant4's programs do it. NOT YET RUN ON A CARD (P64, 2026-12-25)
+
+`G4Event::GetHCofThisEvent` was refused, and 42 programs of the examples read their scorers by it. Now `G4HCofThisEvent`, `G4THitsMap` and its kin, `G4SDManager::GetCollectionID`, `G4HCtable`, the depth and the unit of a
+scorer and `G4StatAnalysis` are there. The keys of the maps are Geant4's: the copy number at the scorer's depth.
+
+- **How**: in a program that includes `G4THitsMap.hh`, each copy number of a scored volume gets a slot of its own, on the host, when the geometry is made flat. The kernels are unchanged; they add up per slot as before.
+  A program without that header has the slots that it had. More slots cost memory of the card (a number per slot and event of a batch) and perhaps time: neither is measured.
+- **Refused at `GetHC`**: a scorer with `Accept`; `G4PSEnergyDeposit3D`, whose numbers by event do not exist; a depth beyond the world; the dose of a voxel grid; the dose of a parameterised volume at a depth
+  above 0, where Geant4 takes the solid by the mother's number; two scorers of one name; an id that nobody has. **Refused at the run**: a scorer class of the program's own, one with `IsFiltered` too
+  if it is made by Geant4's constructor. Such a class compiled before and showed the energy.
+- **Different from 11.1.1**: a copied `G4THitsMap` has numbers of its own (there two maps delete the same ones). `GetFOM` of `G4StatAnalysis` has the time of the processor, not of the card.
+
+**Proof:** `ref/hits`, one program for both sides, with 11.1.1's own navigator, scorers and `G4SDManager`: seven set-ups with rings, replicas, parameterised volumes, daughters, depths, units, weights and several primaries, and
+the calls of the maps: 2,127 lines, 0 differ (`test_hits`). `test_small` has `G4StatAnalysis` with 137 lines more. 22 rules taken out one by one, each fails (for the copy of a map the test program dies at the double delete). **In test_hits a stub that walks straight lines through the
+geometry stands for the engine**: the way from the kernels' slots to the maps has not run on a card.

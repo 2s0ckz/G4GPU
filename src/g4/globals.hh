@@ -7,3 +7,10 @@
 #include "g4/G4Types.hh"
 #include "g4/G4ios.hh"
 #include "g4/tls.hh"
+
+#ifndef FALSE
+#define FALSE 0
+#endif
+#ifndef TRUE
+#define TRUE 1
+#endif

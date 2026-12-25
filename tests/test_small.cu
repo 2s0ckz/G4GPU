@@ -18,6 +18,7 @@
 #include "g4/G4DataVector.hh"
 #include "g4/G4PhysListFactory.hh"
 #include "g4/G4PhysicalConstants.hh"
+#include "g4/G4StatAnalysis.hh"
 #include "g4/G4StatDouble.hh"
 #include "g4/G4StateManager.hh"
 #include "g4/G4SystemOfUnits.hh"

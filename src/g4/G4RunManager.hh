@@ -35,15 +35,17 @@
 #include <memory>
 #include <numeric>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <typeinfo>
 #include <vector>
 #include "g4/G4EventManager.hh"
 #include "g4/G4Flatten.hh"
 #include "g4/G4NistManager.hh"
-#include "g4/G4ScoredMass.hh"
 #include "g4/G4StateManager.hh"
 #include "g4/G4Step.hh"
+#include "g4/G4ScoredMass.hh"
+#include "g4/G4ScorerMaps.hh"
 #include "g4/G4UserActions.hh"
 #include "g4/G4VModularPhysicsList.hh"
 #include "g4/Randomize.hh"  // the constructor seeds the host engine from seed_ too
@@ -251,6 +253,8 @@ class G4RunManager {
   /// Accepted for source compatibility. There is no per-event seed file to write: a run is
   /// reproducible from its seed and event index alone.
   void SetRandomNumberStore(G4bool) {}
+  void SetRandomNumberStorePerEvent(G4bool) {}
+  void SetRandomNumberStoreDir(const G4String&) {}
   void SetVerboseLevel(G4int v) { verbose_ = v; }
   G4int GetVerboseLevel() const { return verbose_; }
   void SetPrintProgress(G4int n) { print_progress_ = n; }
@@ -370,14 +374,14 @@ class G4RunManager {
    public:
     ActionSink(G4UserEventAction* ea, G4UserSteppingAction* sa,
                const std::vector<G4VTouchable>& slot_pv, const std::vector<G4Material*>& slot_mat,
-               const std::vector<std::vector<int>>& from, const std::vector<G4double>& unit, G4Run* run, const G4Event** current)
-        : ea_(ea), sa_(sa), slot_pv_(slot_pv), slot_mat_(slot_mat), from_(from), unit_(unit), run_(run), current_(current) {}
+               const std::vector<std::vector<int>>& from, const std::vector<G4double>& unit, G4Run* run, const G4Event** current, g4gpu::g4::ScorerMaps* maps)
+        : ea_(ea), sa_(sa), slot_pv_(slot_pv), slot_mat_(slot_mat), from_(from), unit_(unit), run_(run), current_(current), maps_(maps) {}
 
     void Event(int event_id, const double* slots, int n_slots) override { Event(event_id, slots, slots, n_slots); }
     /// @param weighted  the same with the weights of the primaries, which a scorer takes and G4Step::GetTotalEnergyDeposit does not
     void Event(int event_id, const double* slots, const double* weighted, int n_slots) {
       G4StateManager::GetStateManager()->SetNewState(G4State_EventProc);
-      G4Event event = G4Event::IdOnly(event_id);
+      G4Event event = G4Event::IdOnly(event_id, maps_);
       *current_ = &event;
       G4EventManager::GetEventManager()->SetCurrentEvent(&event);
       if (ea_ != nullptr) { ea_->BeginOfEventAction(&event); }
@@ -408,10 +412,12 @@ class G4RunManager {
           sa_->UserSteppingAction(&step_);
         }
       }
+      if (maps_ != nullptr) { maps_->Hits(slots, weighted); }
       if (ea_ != nullptr) { ea_->EndOfEventAction(&event); }
       G4StateManager::GetStateManager()->SetNewState(G4State_GeomClosed);
       G4EventManager::GetEventManager()->SetCurrentEvent(nullptr);
       if (run_ != nullptr) { run_->RecordEvent(&event); }
+      if (maps_ != nullptr) { maps_->Forget(); }
       *current_ = nullptr;
     }
 
@@ -424,6 +430,7 @@ class G4RunManager {
     const std::vector<G4double>& unit_;
     G4Run* run_;
     const G4Event** current_;
+    g4gpu::g4::ScorerMaps* maps_;
     G4Step step_;
   };
 
@@ -578,6 +585,8 @@ class G4RunManager {
   void MapScorerSlots();
   /// Which slot of the card each scored volume feeds, and which slots make up each scorer.
   void PlanSlots();
+  /// For a program that reads the scorers event by event: a slot for each copy of a volume, and the plan of the maps that are made of them.
+  void SplitSlots();
   /// Gives the volumes back the detectors that the user attached, before a second PlanSlots.
   void UndoSlots();
   /// Construct() once more, and what is left of the detector of before goes.
@@ -649,6 +658,8 @@ class G4RunManager {
   std::vector<G4VTouchable> slot_pv_;
   std::vector<G4Material*> slot_mat_;
   std::vector<std::vector<int>> from_;  ///< for each scorer the slots whose energy is its own
+  G4bool split_ = false;                ///< a scorer has several slots because its volume has several copies
+  std::unique_ptr<g4gpu::g4::ScorerMaps> maps_;  ///< null for a program that reads none
   /// The slots that belong to no single scorer: the volumes of such a slot feed all of `set`.
   struct SharedSlot {
     std::vector<G4VPrimitiveScorer*> set;
@@ -764,6 +775,7 @@ inline void G4RunManager::Initialize() {
   scene_ = g4gpu::g4::flatten(range_cut_mm_);
   mass_cache_.clear();  // the geometry changed, so every scored mass has to be recomputed
   MapScorerSlots();
+  SplitSlots();
   std::printf("geometry: %d volumes, %d materials, %d scorer(s)\n",
               static_cast<int>(scene_.volumes.size()), scene_.materials.count, static_cast<int>(from_.size()));
   // The production cut, as a range and as the energies it converted to. Geant4 prints its own
@@ -846,7 +858,7 @@ inline void G4RunManager::ConstructAgain() {
   }
   for (std::size_t i = 0; i < detectors.size();) {
     G4bool replaced = false;
-    for (std::size_t k = i + 1; k < detectors.size(); ++k) { replaced = replaced || (detectors[k] != detectors[i] && detectors[k]->GetName() == detectors[i]->GetName()); }
+    for (std::size_t k = i + 1; k < detectors.size(); ++k) { replaced = replaced || (detectors[k] != detectors[i] && detectors[k]->GetFullPathName() == detectors[i]->GetFullPathName()); }
     for (const G4VPrimitiveScorer* ps : detectors[i]->GetScorers()) { replaced = replaced && std::find(attached.begin(), attached.end(), ps) == attached.end(); }
     if (replaced) { detectors.erase(detectors.begin() + static_cast<std::ptrdiff_t>(i)); } else { ++i; }
   }
@@ -962,6 +974,12 @@ inline void G4RunManager::PlanSlots() {
       const char* const none = q == G4ScoreQuantity::kTrackLength ? "G4PSTrackLength" : q == G4ScoreQuantity::kCellFlux ? "G4PSCellFlux"
                                : q == G4ScoreQuantity::kNofStep ? "G4PSNofStep" : q == G4ScoreQuantity::kFlatSurfaceFlux ? "G4PSFlatSurfaceFlux" : nullptr;
       if (none != nullptr) { WillNotRun(std::string(none) + " (\"" + ps->GetName() + "\")", g4gpu::g4::kUseStepTally); }
+      const G4VPrimitiveScorer& it = *ps;
+      const bool ours = it.IsFiltered() || typeid(it) == typeid(G4PSEnergyDeposit) || typeid(it) == typeid(G4PSDoseDeposit) || typeid(it) == typeid(G4PSEnergyDeposit3D);
+      if (q == G4ScoreQuantity::kOwn || (!ours && none == nullptr)) {  // Accept would weigh a quantity that nobody has named
+        WillNotRun("a scorer class of the user's own (\"" + ps->GetName() + "\")", "Its ProcessHits and GetIndex would never be called: the steps are on the card. Take G4PSEnergyDeposit or "
+                   "G4PSDoseDeposit with the depth of the copy number, or a G4VUserDeviceSteppingAction. One that weighs whole events derives from one of these two, has Accept, and says so with IsFiltered.");
+      }
       if (std::find(f.set.begin(), f.set.end(), ps) == f.set.end()) { f.set.push_back(ps); }
     }
     if (f.set.empty()) { continue; }
@@ -997,7 +1015,75 @@ inline void G4RunManager::PlanSlots() {
     manager->Attach(f.lv, slot->det);
   }
   // Registered after all of the user's, so that the user's scorers keep the first slots.
-  for (const SharedSlot& s : shared_) { manager->AddNewDetector(s.det); }
+  for (const SharedSlot& s : shared_) { manager->AddSlot(s.det); }
+
+  // By how much each slot is to be split for the maps of the scorers that take their energy from it.
+  for (const Fed& f : fed) { for (G4VPrimitiveScorer* ps : f.set) { ps->split_depth = -1; ps->split_mass = false; } }
+  if (!g4gpu::g4::MapsAreRead()) { return; }
+  for (const Fed& f : fed) {
+    G4VPrimitiveScorer* const front = manager->DetectorFor(f.lv)->GetScorers().front();
+    for (const G4VPrimitiveScorer* ps : f.set) {
+      if (!g4gpu::g4::ScorerMaps::WhyNot(ps).empty()) { continue; }
+      front->split_depth = std::max(front->split_depth, ps->GetDepth());
+      front->split_mass = front->split_mass || ps->GetQuantity() == G4ScoreQuantity::kDoseDeposit;
+    }
+  }
+}
+
+/// Geant4's maps have the copy number as the key, and a slot is the sum over all copies of a volume. So each copy number gets a slot of its own; copies with one number stay together,
+/// as they do in the map, unless a dose scorer has to divide them by two masses.
+inline void G4RunManager::SplitSlots() {
+  split_ = false;
+  maps_.reset();
+  if (!g4gpu::g4::MapsAreRead()) { return; }
+  const auto* const manager = G4SDManager::GetSDMpointer();
+  const auto& scorers = manager->Scorers();
+  maps_.reset(new g4gpu::g4::ScorerMaps(manager->GetCollectionCapacity()));
+
+  std::vector<std::string> why_not(from_.size());
+  for (std::size_t s = 0; s < from_.size(); ++s) { why_not[s] = g4gpu::g4::ScorerMaps::WhyNot(scorers[s]); }
+  std::map<std::tuple<int, std::vector<G4int>, G4double>, int> slot_of;
+  std::vector<char> taken(slot_pv_.size(), 0);
+  for (const g4gpu::g4::FlatScene::ScoredCopy& c : scene_.scored_copies) {
+    int& slot = scene_.volumes[static_cast<std::size_t>(c.volume)].score_index;
+    const int whole = slot;
+    const std::size_t deep = static_cast<std::size_t>(manager->SlotScorer(c.pv->GetLogicalVolume())->split_depth) + 1;
+    const std::vector<G4int> key(c.numbers.begin(), c.numbers.begin() + static_cast<std::ptrdiff_t>(std::min(deep, c.numbers.size())));
+    const auto known = slot_of.find({whole, key, c.mass});
+    const G4bool first = known == slot_of.end();
+    if (!first) {
+      slot = known->second;
+    } else {
+      if (taken[static_cast<std::size_t>(whole)]) {
+        slot = static_cast<int>(slot_pv_.size());
+        slot_pv_.push_back(G4VTouchable());
+        slot_mat_.push_back(nullptr);
+        for (std::vector<int>& from : from_) { if (std::find(from.begin(), from.end(), whole) != from.end()) { from.push_back(slot); } }
+        split_ = true;
+      }
+      taken[static_cast<std::size_t>(whole)] = 1;
+      slot_of[{whole, key, c.mass}] = slot;
+      maps_->Slot(slot, key, c.mass);
+      slot_mat_[static_cast<std::size_t>(slot)] = const_cast<G4Material*>(c.material);
+    }
+    // The placement of a replica has the number of its last copy, so its touchable does not say one.
+    slot_pv_[static_cast<std::size_t>(slot)] = G4VTouchable(first ? c.pv : slot_pv_[static_cast<std::size_t>(slot)].GetVolume(), !first || c.pv->IsReplicated());
+
+    for (std::size_t s = 0; s < from_.size(); ++s) {
+      const G4bool dose = scorers[s]->GetQuantity() == G4ScoreQuantity::kDoseDeposit;
+      if (!why_not[s].empty() || std::find(from_[s].begin(), from_[s].end(), slot) == from_[s].end()) { continue; }
+      const std::string name = "the map of scorer \"" + scorers[s]->GetName() + "\"";
+      if (static_cast<std::size_t>(scorers[s]->GetDepth()) >= c.numbers.size()) {
+        why_not[s] = name + ": its depth is " + std::to_string(scorers[s]->GetDepth()) + ", and \"" + c.pv->GetName() + "\" has only " + std::to_string(c.numbers.size() - 1) + " volumes above it";
+      } else if (dose && dynamic_cast<const G4VoxelGrid*>(c.pv->GetLogicalVolume()->GetSolid()) != nullptr) {
+        why_not[s] = name + ": the dose of a voxel grid, whose cells have their own densities";
+      } else if (dose && c.pv->IsParameterised() && scorers[s]->GetDepth() > 0) {
+        why_not[s] = name + ": Geant4 divides the dose of a parameterised volume by the volume of the copy that has the MOTHER's number, and that is not copied";
+      }
+    }
+  }
+  for (std::size_t s = 0; s < from_.size(); ++s) { maps_->Scorer(scorers[s], from_[s], why_not[s]); }
+  if (split_) { std::printf("the program reads the scorers event by event: %d slots on the card, one for each copy number\n", static_cast<int>(slot_pv_.size())); }
 }
 
 inline void G4RunManager::MapScorerSlots() {
@@ -1173,7 +1259,7 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
   for (std::size_t s = 0; any_filtered && s < unit.size(); ++s) { unit[s] = ScoreUnit(static_cast<G4int>(s)); }
   std::unique_ptr<ActionSink> sink;
   if (event_action_ != nullptr || stepping_action_ != nullptr || any_filtered || (recording_ != nullptr && every_event_)) {
-    sink.reset(new ActionSink(event_action_.get(), stepping_action_.get(), slot_pv_, slot_mat_, from_, unit, recording_, &current_event_));
+    sink.reset(new ActionSink(event_action_.get(), stepping_action_.get(), slot_pv_, slot_mat_, from_, unit, recording_, &current_event_, maps_.get()));
   }
 
   // ---- the primaries, made as the engine asks for them
@@ -1215,7 +1301,7 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
 
   // Where every event is one primary of weight 1 and every scorer one slot, the engine's own sums are the answer, as they always were. Whether a later
   // window has others nobody knows yet, so the book is always there; until it has something to do it passes the events on.
-  EventBook book(ends, !shared_.empty(), from_, sink.get(), sums, sums_sq);
+  EventBook book(ends, !shared_.empty() || split_, from_, sink.get(), sums, sums_sq);
   g4gpu::host::EventSink* const to = &book;
 
   TakeSeeds();  // also what BeginOfRunAction has set, or GeneratePrimaries for the first event: the later ones are made while the run goes
