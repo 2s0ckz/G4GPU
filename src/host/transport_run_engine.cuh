@@ -4154,6 +4154,7 @@ void TransportEngine<real_t, StepHook>::Free() {
     cudaFree(d_elements_);
     d_elements_ = nullptr;
     cudaFree(d_score_);
+    d_score_ = nullptr;
     cudaFree(d_status_warn_);
     d_status_warn_ = nullptr;
     cudaFree(d_track_arena_);
