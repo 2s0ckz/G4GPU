@@ -23545,4 +23545,4 @@ Both energies together stand at +0.159 +- 0.069% (looked at afterwards). A facto
 ions at the face show none at 0.02%). `docs/sweep/p58/neutron_rows.txt` has the rule by which 274 rows with independent seeds decide whether a common offset exists.
 **The number of rows was fixed before the first of them was compared (2026-12-24 21:52): the mean is judged when all 274 rows that can run have both sides**,
 and not earlier. Means given before that (20 rows on 2026-12-25: -0.01 +- 0.07%) are interim and decide nothing. The rows are run in an order drawn from the
-md5 of their names since 2026-12-25 07:55, so that any part of them is spread over species, energies and materials.
+md5 of their names since 2026-12-25 07:49, so that any part of them is spread over species, energies and materials.
