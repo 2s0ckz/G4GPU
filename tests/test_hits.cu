@@ -319,7 +319,7 @@ int main(int argc, char** argv) {
       {"mother", "the MOTHER's number", true}, {"twice", "two scorers have this name", true}, {"none", "G4HCofThisEvent::GetHC(-1)", true}, {"pointer", "a key that is not in the map", false},
       {"own", "a scorer class of the user's own (\"s\")", false}, {"new", "a scorer class of the user's own (\"s\")", false},
       {"newfilter", "a scorer class of the user's own (\"s\")", false},
-      {"card", "that are free on the card", false}, {"computer", "that are free in the computer", false}};
+      {"card", "GB are free on the card", false}, {"computer", "GB are free in the computer", false}};
   for (const auto& r : refusals) {
     std::string said;
     const int code = again(argv[0], std::string("-refuse ") + r.what, &said);

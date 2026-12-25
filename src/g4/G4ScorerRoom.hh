@@ -50,16 +50,17 @@ inline FreeMemory (*&AskMemory())() {
 }
 
 /// The most events that a batch may have with @p slots for a quarter of the computer's free memory: the tracks, the reactions and the program itself need the rest.
-/// Ends the program where that is less than the engine's least batch.
+/// Ends the program where that, or a quarter of the card's, is less than the engine's least batch. A quarter, because what the engine itself needs is known only inside its Upload.
 inline long long MostEvents(std::size_t slots, const FreeMemory& f) {
   constexpr long long kLeastBatch = 1024;
   const std::size_t event = sizeof(double) * slots;
   const auto fits = [&](std::size_t memory, const char* where) {
     const long long fit = memory == 0 ? (1LL << 40) : static_cast<long long>(memory / 4 / event);
     if (fit < kLeastBatch) {
-      char t[400];
-      std::snprintf(t, sizeof t, "Each has a sum for each of at least %lld events: %.3g GB, and a quarter of the %.3g GB that are free %s is the most for them. Cells of a grid are a G4VoxelGrid with "
-                    "G4PSEnergyDeposit3D. Without G4THitsMap.hh in the program a scorer has one sum over all copies.", kLeastBatch, double(event) * double(kLeastBatch) / 1073741824.0,
+      char t[600];
+      std::snprintf(t, sizeof t, "Each slot has a sum for each of at least %lld events. That is %.3g GB; %.3g GB are free %s, and a quarter of it is the most for the sums.\n"
+                    "  Two ways out: fewer copy numbers (copies with one number share a slot), or a sum over the run instead of a hits map: a G4VoxelGrid with G4PSEnergyDeposit3D has one "
+                    "for each cell, and a program without G4THitsMap.hh one for each scorer.", kLeastBatch, double(event) * double(kLeastBatch) / 1073741824.0,
                     double(memory) / 1073741824.0, where);
       Refuse(("scorers read event by event with " + std::to_string(slots) + " slots, one for each copy number").c_str(), t);
     }

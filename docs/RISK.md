@@ -27234,7 +27234,8 @@ scorer and `G4StatAnalysis` are there. The keys of the maps are Geant4's: the co
   | 7,000,000 | 1.6 GB | 57 GB | refused |
 
 - **Refused before the run** (`G4ScorerRoom.hh`): the sums of 1024 events are more than a quarter of what is free on the card or in the computer; 360,000 slots with 11 GB free. The message has the numbers and
-  what to do. Without it Windows would page the card's memory and the run would crawl. A quarter is a choice: the tracks and the reactions need the rest. A batch whose sums are more than a quarter of the
+  what to do. Without it Windows would page the card's memory and the run would crawl. A quarter is a choice, and it refuses some that
+  might fit (500,000 slots need 3.8 GB). What the engine itself needs at its smallest batch, with the stack of the reactions, is known only inside its `Upload`; the exact limit belongs there, at the next change of the engine. A batch whose sums are more than a quarter of the
   computer's free memory is made smaller. **A phantom of 7 million cells is not concerned**: it is one `G4VoxelGrid` with one slot, and its cells are summed over the run.
 - **Refused at `GetHC`**: a scorer with `Accept`; `G4PSEnergyDeposit3D`, whose numbers by event do not exist; a depth beyond the world; the dose of a voxel grid; the dose of a parameterised volume at a depth
   above 0, where Geant4 takes the solid by the mother's number; two scorers of one name; an id that nobody has. **Refused at the run**: a scorer class of the program's own, one with `IsFiltered` too
