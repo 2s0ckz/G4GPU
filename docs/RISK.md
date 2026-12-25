@@ -25939,7 +25939,7 @@ step's loss, in the volume the step started in. For leptons that part was right 
 
 **And multiple scattering is not asked where Geant4 does not ask it** (`isActive` of `G4VMultipleScattering::AlongStepGetPhysicalInteractionLength`): below 10 eV, per proton mass for what is
 heavier than 1 GeV, so 2 keV for lead, and where the other processes allow less than 0.05 nm. There the track goes straight over its true path; the port left it where it was. The
-test had an exception of 25 nm for "a recoil of lead of 2 keV"; this is its cause, and it is gone.
+test had an exception of 25 nm for "a recoil of lead of 2 keV"; this is its cause, and it is gone. The limits themselves are V1079.
 
 **Against Geant4:** two new recordings, begun at 0.05 and 0.9 keV, 1 nm before a face, in air, and left below 1 keV by elastic scatterings at 1.5 to 5 keV
 (`hadron_steps_cold.csv`, `lepton_steps_cold.csv`), compared whole, as any other step; so are the older ones now, whose tests left out what is below 1 keV:
@@ -25957,6 +25957,20 @@ and 1 of the leptons' (5.6 eV); the energy not taken per proton mass, the same 2
 **Cost:** one more step for a track that an interaction leaves below 1 keV, none for one that starts there. Counted in Geant4 (`stops <file> <material> <particle> <MeV> <events>`), per primary
 in water: none in 1,000 protons of 100 MeV and 1,000 pi- of 30 MeV, 0.0001 per photon of 6 MeV; in lead 0.0009 per photon of 6 MeV.
 
-**Two leftovers, both of the geometry, counted by the tests and left out:** a track within Geant4's tolerance of a face (5e-10 mm) crosses it there in a step of length 0, here over the
-1e-9 mm that it is (46 steps); and in a volume with daughters Geant4's safety is at most the distance to the edge of the voxel (`G4VoxelNavigation::ComputeVoxelSafety`), so an electron
-in air can be displaced sideways there and not here (8 steps of the new recording; the 11 of V1071 are the other way round).
+**Two leftovers, both of the geometry, counted by the tests and left out.** A track within Geant4's tolerance of a face (5e-10 mm) crosses it there in a step of length 0, here over the
+1e-9 mm that it is: 46 of the 146,234 steps of the hadrons. And 19 of the 84,250 steps of e- and e+ in air (0.023%), at 0.09 to 0.3 MeV, are displaced sideways in one program and not in the
+other, because the range lies between Geant4's safety and the port's distance to the nearest face. In 16 Geant4's safety is too long: it looks only as far as the step can go (`G4VoxelSafety`,
+maxLength) and misses a nearer volume, so Geant4 leaves the displacement out and the port makes it. In 3 it is too short, the distance to the edge of a voxel
+(`G4VoxelNavigation::ComputeVoxelSafety`), and Geant4 makes the displacement where the port leaves it out. The end of the step then differs by 0.3 to 27 mm (median 4.4 mm), on steps of 4 to 95 mm.
+
+**What the "0 different" does not hold for, besides these 65:** 144 of the hadrons' steps, in which Geant4 limits the step to 0.2 of the range by a safety carried over from an earlier step (V1071).
+Outside the count of steps are 9,624 with an interaction forced at less than 1e-8 of its length, which `exp(-n)` cannot carry (of these only Urban's limit is compared), and 381 of isomers, which the
+port does not transport.
+
+### V1079: Geant4 does not ask multiple scattering at all below 10 eV, nor where the other processes allow less than 0.05 nm (P52)
+
+`G4VMultipleScattering::AlongStepGetPhysicalInteractionLength` asks its model only if `tPathLength > geomMin && ekin >= lowestKinEnergy` (G4VMultipleScattering.cc of 11.1.1, lines 252-262;
+10 eV in line 95, 0.05 nm in line 97), and `AlongStepDoIt` leaves the step alone if it did not (lines 299-300). For a particle heavier than 1 GeV (G4EmTableUtil.cc, line 516) the energy is
+taken per proton mass (lines 238-240), so the limit is 2 keV for lead. Then nothing is drawn, no limit is set, the true path is the straight one and there is no deflection. The port asked
+always and left such a track nearly where it stood: 22 nm for a recoil of lead of 2 keV in lead, 1.1e-3 mm for a positron of 5.6 eV in air. `em::msc_is_active` has both limits now, for Urban
+and WentzelVI; the steps that show it are in V1078.
