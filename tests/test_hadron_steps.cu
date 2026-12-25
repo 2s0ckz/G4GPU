@@ -8,7 +8,8 @@
 // kept, the delta ray, the scatter off a nucleus, the photon or pair of a muon, and the energies kept for the next step.
 // What an inelastic or muon-nuclear interaction makes, and a decay, is other tests' matter; that it happens is this one's.
 //
-// Usage: test_hadron_steps [oracle csv [metals]], without arguments both recordings (step_blocks.cuh). Host only.
+// Usage: test_hadron_steps [oracle csv [metals]], without arguments every recording (step_blocks.cuh; solid_scene.cuh for a name with
+// "solids" in it, docs/RISK.md V1243). Host only.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -30,6 +31,7 @@
 #include "physics/em/hadron_range.cuh"
 #include "physics/scene.cuh"
 #include "physics/stepper.cuh"
+#include "solid_scene.cuh"
 #include "step_blocks.cuh"
 #include "step_ends.cuh"
 
@@ -391,10 +393,14 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
   int on_tolerance = 0, low = 0, low_crossed = 0, low_left = 0;
   const int show = std::getenv("STEPS_SHOW") != nullptr ? std::atoi(std::getenv("STEPS_SHOW")) : 2;
   em::loss_tables_choice() = em::LossTables::k11_1_1;  // the running Geant4 is the released 11.1.1
+  const bool solids = path.find("solids") != std::string::npos;  // solids of every kind (solid_scene.cuh, V1243)
+  SolidScene other;
+  if (solids) { other.build(); }
+  int turned_back = 0;
   auto blocks = std::make_unique<step_blocks::Blocks>();
   if (!blocks->build(metals)) { std::printf("FAIL: the materials\n"); return 1; }
-  const data::Material<real_t>* mats = blocks->table.m;
-  const int n_mats = blocks->table.count;
+  const data::Material<real_t>* mats = solids ? other.flat.materials.m : blocks->table.m;
+  const int n_mats = solids ? other.flat.materials.count : blocks->table.count;
   data::HostTable<em::EmElementSelectors<real_t>> elements_(n_mats);
   auto& elements = *elements_;
   auto shell_ = std::make_unique<em::ShellTables<real_t>>();
@@ -418,7 +424,7 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
   had_->w.stage = had::HadronicStage::kFinal;  // with the captures at rest
 
   Scene<real_t> scene{};
-  scene.geometry = geom::Geometry<real_t>{blocks->vol, 4, 0};
+  scene.geometry = solids ? other.geometry() : geom::Geometry<real_t>{blocks->vol, 4, 0};
   scene.materials = mats;
   scene.elements = &elements;
   scene.hadron_range = hrt.get();
@@ -457,7 +463,13 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
     p.pos = vec(7);
     if (face) { p.pos = p.pos + geom::kPushDistance<real_t>() * p.dir; }
     p.ekin = e;
-    p.volume = blocks->volume_of(f[4], v(7));
+    p.volume = solids ? other.volume_of(f[4], p.pos, p.dir, v(43)) : blocks->volume_of(f[4], v(7));
+    if (p.volume < 0) {
+      if (p.volume == -1) { ++turned_back; last.step = 0; continue; }
+      std::printf("FAIL: step %s begins in another material than %s\n", f[0].c_str(), f[4].c_str());
+      return 1;
+    }
+    const std::string place = solids ? other.place(p.volume, v(7)) : "";
     p.begin(p.pos, p.dir, p.ekin, p.volume, 0u, ProcessId::fNotDefined, 0, 1);
     int behind = 0;  // a secondary born on a face belongs to the volume it goes into
     const bool born_on = !face && !(geom::step_to_boundary(scene.geometry, p.volume, p.pos, p.dir, behind) > 0);
@@ -571,6 +583,8 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
       }
     } else {
       const bool stops = !(e_post > 0);
+      // As in test_lepton_steps; WentzelVI's safety is the transportation's from an earlier step.
+      if (solids && place[0] == 'i' && !wentzel && !face && !born_on && v(43) > 1e-5) { check("safety in a solid", std::fabs(v(38) - way), 1e-9); }
       check("process", mine == g4 ? 0 : 1, 0);
       check(v(42) == 0 ? "status, left the world" : "status", step_ends::same_status(r.status, p.volume, std::atoi(f[42].c_str())) ? 0 : 1, 0);
       low += e < 1e-3;
@@ -600,7 +614,7 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
       }
       check("draws, step limit", t.n[kLimit] == std::atoi(f[52].c_str()) ? 0 : 1, 0);
       check("numbers of lengths used", t.n[kLengths] == t.lengths ? 0 : 1, 0);
-      check("true length", std::max(0.0, std::fabs(r.true_length - v(43)) - (born_on || face ? 1.1 * geom::kPushDistance<real_t>() : 0)) / std::max(v(43), 1e-9), loose * 1e-7);
+      check("true length", std::max(0.0, std::fabs(r.true_length - v(43)) - (solids && g4 == "boundary" ? 3e-7 : born_on || face ? 1.1 * geom::kPushDistance<real_t>() : 0)) / std::max(v(43), 1e-9), loose * 1e-7);
       // muonNuclear has no rejection: below 0.67 GeV its model leaves the muon as it is, and the port asks it as well.
       if (model) { check("interaction accepted", queued == (happened || g4 == "muonNuclear") || e_post == 0 ? 0 : 1, 0); }
       if (!happened && g4 != "Decay") {
@@ -624,6 +638,7 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
       }
       check("position (mm)", distance(p.pos, vec(46)), std::max(3e-7, metals ? 1e-6 * v(43) : 0));
     }
+    if (solids) { check(place.c_str(), what.empty() ? 0 : 1, 0); }
     if (what.empty()) { continue; }
     ++wrong;
     ++wrong_of[what + ": " + (type == ParticleType::kGenericIon ? std::string("ion") : f[1]) + " " + g4];
@@ -650,7 +665,7 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
                         "hPairProd"}) {
     std::printf(" %s %d", k, seen[k]);
     const bool not_theirs = k[0] == 'C' || k[0] == 'm' || k[0] == 'h';  // no hyperon and no antinucleus has these in QBBC
-    all = all && seen[k] >= (slow || cold || bare || (strange && not_theirs) ? 0 : 20);
+    all = all && seen[k] >= (slow || cold || bare || solids || (strange && not_theirs) ? 0 : 20);
   }
   std::printf("; left out %d of isomers and %d with an interaction at less than 1e-8 of its length, %d with a range Geant4's safety does not see is short\n", isomers, rounded, stale);
   // A particle without a process at rest that starts with no energy: the tables are read at 0. It must end there and leave nothing.
@@ -678,9 +693,10 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
   const bool gamma = same_gamma();
   // The decay had the step, and the loss took all the energy: no decay in flight, and what comes next is the step at rest (V1075).
   if (slow) { std::printf("decays that a stop prevented: %d\n", undecayed); }
+  if (turned_back > 0) { std::printf("left out: %d steps of no length after a turn at a face\n", turned_back); }
   if (on_tolerance > 0) { std::printf("left out: %d steps of length 0 across a face within Geant4's tolerance\n", on_tolerance); }
   std::printf("begun below 1 keV: %d, and %d of them crossed a face; left there by an elastic scattering: %d\n", low, low_crossed, low_left);
-  const bool ok = on_tolerance < (cold ? 100 : 20) && (!cold || (low > 500 && low_crossed > 50 && low_left > 50)) && (!bare || without_state_ionised > 30) && zeros == 0 && gamma && all && steps > (slow ? 1000 : strange ? 4000 : 10000) && wrong == 0 && stale < 500 && (!slow || undecayed >= 20);
+  const bool ok = on_tolerance < (cold ? 100 : 20) && (!cold || (low > 500 && low_crossed > 50 && low_left > 50)) && (!bare || without_state_ionised > 30) && zeros == 0 && gamma && all && turned_back < 20 && steps > (slow ? 1000 : solids ? 8000 : strange ? 4000 : 10000) && wrong == 0 && stale < 500 && (!slow || undecayed >= 20);
   if (bare) { std::printf("steps of nuclei without a ground state in G4ENSDFSTATE: %d, ended by a delta ray %d\n", without_state, without_state_ionised); }
   std::printf("%s: %d steps, %d not Geant4's\n", ok ? "PASS" : "FAIL", steps, wrong);
   return ok ? 0 : 1;
@@ -701,6 +717,8 @@ int main(int argc, char** argv) {
   std::printf("below 1 keV\n");
   bad += replay("ref/oracle/hadron_steps_cold.csv", false);
   bad += replay("ref/oracle/hadron_steps_bare.csv", false);  // nuclei without a ground state in G4ENSDFSTATE (V985)
+  std::printf("in and beside solids of every kind\n");
+  bad += replay("ref/oracle/hadron_steps_solids.csv", false);
   std::printf("%s\n", bad == 0 ? "PASS" : "FAIL");
   return bad == 0 ? 0 : 1;
 }
