@@ -320,6 +320,17 @@ inline Lines run() {
     apply(out, "/gen/two 6 2.5");
     state->SetNewState(G4State_Idle);
   }
+  {
+    G4GlobalMagFieldMessenger field;
+    for (const char* line : {"/globalField/verbose 1", "/globalField/verbose -1", "/globalField/verbose x", "/globalField/verbose", "/globalField/setValue 0 0 0 tesla", "/globalField/setValue 0 0 0 gauss",
+                             "/globalField/setValue 0 0 tesla", "/globalField/setValue 0 0 0 cm", "/globalField/setValue 0 0 0", "/globalField/setValue", "/globalField/other 1"}) {
+      apply(out, line);
+      put(out, "level %s", std::to_string(field.GetVerboseLevel()).c_str());
+    }
+    field.SetFieldValue(G4ThreeVector());
+    out.push_back(field.GetFieldValue() == G4ThreeVector() ? "no field" : "a field");
+  }
+  apply(out, "/globalField/verbose 1");
   for (const char* c : {"Length", "Surface", "Volume", "Angle", "Time", "Energy", "Momentum", "Volumic Mass", "Pressure", "Electric field", "Magnetic flux density", "Activity", "Dose"}) {
     out.push_back(G4UIcommand::UnitsList(c));
     std::string values;

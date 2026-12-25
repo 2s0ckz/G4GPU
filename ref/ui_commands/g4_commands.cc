@@ -1,6 +1,7 @@
 // Applies cases.inc with Geant4: the reference of tests/test_ui_commands.cu (docs/RISK.md V1137).
 //   cmake -S ref/ui_commands -B <dir> -G "Visual Studio 16 2019" -A x64 -DGeant4_DIR=<install>/lib/cmake/Geant4 ; <dir>/Release/g4_commands.exe ref/ui_commands/g4_commands.txt
 #include "G4GenericMessenger.hh"
+#include "G4GlobalMagFieldMessenger.hh"
 #include "G4StateManager.hh"
 #include "G4UIcmdWith3Vector.hh"
 #include "G4UIcmdWith3VectorAndUnit.hh"

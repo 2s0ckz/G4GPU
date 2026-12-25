@@ -15,10 +15,16 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <typeinfo>
 #include <vector>
+#include "g4/G4Exception.hh"
+#include "g4/G4HCofThisEvent.hh"
+#include "g4/G4HCtable.hh"
 #include "g4/G4LogicalVolume.hh"
 #include "g4/G4SystemOfUnits.hh"
 #include "g4/G4Types.hh"
+#include "g4/G4UnitsTable.hh"
+#include "g4/G4ios.hh"
 
 /// What a scorer accumulates.
 enum class G4ScoreQuantity {
@@ -28,18 +34,46 @@ enum class G4ScoreQuantity {
   kTrackLength,    ///< mm of track summed over the volume
   kCellFlux,       ///< track length / volume, i.e. fluence
   kNofStep,
+  kOwn,  ///< a scorer class of the program's own, which is refused
 };
+
+class G4MultiFunctionalDetector;
+class G4Step;
+class G4TouchableHistory;
 
 /// Base of the primitive scorers. Geant4's G4VPrimitiveScorer has a much larger interface;
 /// what matters here is the name and the quantity, because the accumulation itself happens in
 /// the stepping kernels rather than in a Fill() callback.
 class G4VPrimitiveScorer {
  public:
-  G4VPrimitiveScorer(const G4String& name, G4ScoreQuantity q) : name_(name), quantity_(q) {}
+  /// @param depth  which volume's copy number is the key of the scorer's map of an event: 0 for the scored volume, 1 for its mother, and so on
+  G4VPrimitiveScorer(const G4String& name, G4ScoreQuantity q, G4int depth = 0) : name_(name), quantity_(q), depth_(depth) {}
+  /// Geant4's, for a class of the program's own. It compiles with this and the virtuals below, and the run is refused by its name: the steps are on the card.
+  G4VPrimitiveScorer(const G4String& name, G4int depth = 0) : G4VPrimitiveScorer(name, G4ScoreQuantity::kOwn, depth) {}
   virtual ~G4VPrimitiveScorer() = default;
+  virtual void Initialize(G4HCofThisEvent*) {}
+  virtual void EndOfEvent(G4HCofThisEvent*) {}
+  virtual void clear() {}
+  virtual void DrawAll() {}
+  virtual void PrintAll() {}
 
   const G4String& GetName() const { return name_; }
   G4ScoreQuantity GetQuantity() const { return quantity_; }
+  G4int GetDepth() const { return depth_; }
+
+  /// The unit in which a program wants to print: *value / scorer->GetUnitValue(). The maps, and `total`, are in internal units and in MeV or Gy whatever it is.
+  virtual void SetUnit(const G4String& unit) { unit_name_ = unit; }
+  const G4String& GetUnit() const { return unit_name_; }
+  G4double GetUnitValue() const { return unit_value_; }
+
+  void SetMultiFunctionalDetector(G4MultiFunctionalDetector* d) { detector_ = d; }
+  G4MultiFunctionalDetector* GetMultiFunctionalDetector() const { return detector_; }
+  /// The number of its collection in G4HCofThisEvent, -1 before the scorer is in a detector.
+  inline G4int GetCollectionID(G4int) const;
+
+  /// Of the port, for a scorer that stands for a slot of the card: it is to be split by the copy numbers up to this depth, and by the mass of the copies too. -1 for no.
+  G4int split_depth = -1;
+  G4bool split_mass = false;
 
   /// Whether this scorer wants a value per voxel rather than one per volume. Only
   /// G4PSEnergyDeposit3D says yes, and only a voxel volume can honour it.
@@ -86,15 +120,33 @@ class G4VPrimitiveScorer {
   G4double filtered_total = 0;
   G4double filtered_total_sq = 0;
 
+ protected:
+  virtual G4bool ProcessHits(G4Step*, G4TouchableHistory*) { return false; }
+  virtual G4int GetIndex(G4Step*) { return 0; }
+  /// Geant4's: a unit of another kind is not taken, and a warning says so.
+  void CheckAndSetUnit(const G4String& unit, const G4String& category) {
+    if (G4UnitDefinition::GetCategory(unit) == category) {
+      unit_name_ = unit;
+      unit_value_ = G4UnitDefinition::GetValueOf(unit);
+    } else {
+      G4Exception("G4VPrimitiveScorer::CheckAndSetUnit", "Det0151", JustWarning, ("Invalid unit [" + unit + "] (Current  unit is [" + GetUnit() + "] ) requested for " + GetName()).c_str());
+    }
+  }
+
  private:
   G4String name_;
   G4ScoreQuantity quantity_;
+  G4int depth_;
+  G4String unit_name_ = "NoUnit";
+  G4double unit_value_ = 1;
+  G4MultiFunctionalDetector* detector_ = nullptr;
 };
 
 class G4PSEnergyDeposit : public G4VPrimitiveScorer {
  public:
-  explicit G4PSEnergyDeposit(const G4String& name)
-      : G4VPrimitiveScorer(name, G4ScoreQuantity::kEnergyDeposit) {}
+  explicit G4PSEnergyDeposit(const G4String& name, G4int depth = 0) : G4PSEnergyDeposit(name, "MeV", depth) {}
+  G4PSEnergyDeposit(const G4String& name, const G4String& unit, G4int depth = 0) : G4VPrimitiveScorer(name, G4ScoreQuantity::kEnergyDeposit, depth) { G4PSEnergyDeposit::SetUnit(unit); }
+  void SetUnit(const G4String& unit) override { CheckAndSetUnit(unit, "Energy"); }
 };
 
 /// Per-cell energy deposit in a voxel volume, as G4PSEnergyDeposit3D scores it.
@@ -125,8 +177,9 @@ class G4PSEnergyDeposit3D : public G4VPrimitiveScorer {
 
 class G4PSDoseDeposit : public G4VPrimitiveScorer {
  public:
-  explicit G4PSDoseDeposit(const G4String& name)
-      : G4VPrimitiveScorer(name, G4ScoreQuantity::kDoseDeposit) {}
+  explicit G4PSDoseDeposit(const G4String& name, G4int depth = 0) : G4PSDoseDeposit(name, "Gy", depth) {}
+  G4PSDoseDeposit(const G4String& name, const G4String& unit, G4int depth = 0) : G4VPrimitiveScorer(name, G4ScoreQuantity::kDoseDeposit, depth) { G4PSDoseDeposit::SetUnit(unit); }
+  void SetUnit(const G4String& unit) override { CheckAndSetUnit(unit, "Dose"); }
 };
 
 class G4PSTrackLength : public G4VPrimitiveScorer {
@@ -147,16 +200,29 @@ class G4PSNofStep : public G4VPrimitiveScorer {
       : G4VPrimitiveScorer(name, G4ScoreQuantity::kNofStep) {}
 };
 
-class G4HCofThisEvent;
-class G4Step;
-class G4TouchableHistory;
+/// The names of a detector's collections.
+class G4CollectionNameVector : public std::vector<G4String> {
+ public:
+  void insert(const G4String& name) { push_back(name); }
+};
 
 /// The virtuals are there so that a class of the program's own compiles as it is and is then refused by name (Give, below): the steps are on the card, and nobody would call it.
 class G4VSensitiveDetector {
  public:
-  explicit G4VSensitiveDetector(const G4String& name) : name_(name) {}
+  /// "a/b/name" is the detector "name" in the directory "/a/b/". Until V1216 GetName gave the whole.
+  explicit G4VSensitiveDetector(const G4String& name) {
+    const std::size_t slash = name.rfind('/');
+    name_ = slash == std::string::npos ? name : G4String(name.substr(slash + 1));
+    path_ = slash == std::string::npos ? G4String("/") : G4String(name.substr(0, slash + 1));
+    if (path_[0] != '/') { path_ = "/" + path_; }
+  }
   virtual ~G4VSensitiveDetector() = default;
   const G4String& GetName() const { return name_; }
+  const G4String& GetPathName() const { return path_; }
+  G4String GetFullPathName() const { return path_ + name_; }
+
+  G4int GetNumberOfCollections() const { return static_cast<G4int>(collectionName.size()); }
+  G4String GetCollectionName(G4int i) const { return collectionName[static_cast<std::size_t>(i)]; }
 
   virtual std::vector<G4VPrimitiveScorer*> GetScorers() const { return {}; }
 
@@ -170,9 +236,10 @@ class G4VSensitiveDetector {
  protected:
   virtual G4bool ProcessHits(G4Step*, G4TouchableHistory*) { return false; }
   G4int verboseLevel = 0;
+  G4CollectionNameVector collectionName;
 
  private:
-  G4String name_;
+  G4String name_, path_;
 };
 
 /// A detector that holds primitive scorers, exactly as G4MultiFunctionalDetector does.
@@ -180,15 +247,16 @@ class G4MultiFunctionalDetector : public G4VSensitiveDetector {
  public:
   explicit G4MultiFunctionalDetector(const G4String& name) : G4VSensitiveDetector(name) {}
 
-  void RegisterPrimitive(G4VPrimitiveScorer* s) { scorers_.push_back(s); }
-  void RemovePrimitive(G4VPrimitiveScorer* s) {
-    for (std::size_t i = 0; i < scorers_.size(); ++i) {
-      if (scorers_[i] == s) {
-        scorers_.erase(scorers_.begin() + static_cast<long>(i));
-        return;
-      }
-    }
+  inline G4bool RegisterPrimitive(G4VPrimitiveScorer* s);
+  G4bool RemovePrimitive(G4VPrimitiveScorer* s) {
+    const auto at = std::find(scorers_.begin(), scorers_.end(), s);
+    if (at == scorers_.end()) { return false; }
+    scorers_.erase(at);
+    s->SetMultiFunctionalDetector(nullptr);
+    return true;
   }
+  G4int GetNumberOfPrimitives() const { return static_cast<G4int>(scorers_.size()); }
+  G4VPrimitiveScorer* GetPrimitive(G4int i) const { return scorers_[static_cast<std::size_t>(i)]; }
   std::vector<G4VPrimitiveScorer*> GetScorers() const override { return scorers_; }
 
  private:
@@ -222,9 +290,27 @@ class G4SDManager {
     detectors_.clear();
     scorers_.clear();
     attached_.clear();
+    collections_ = G4HCtable();
   }
 
-  void AddNewDetector(G4VSensitiveDetector* sd) { detectors_.push_back(sd); }
+  void AddNewDetector(G4VSensitiveDetector* sd) {
+    detectors_.push_back(sd);
+    for (G4int i = 0; i < sd->GetNumberOfCollections(); ++i) { AddNewCollection(sd->GetName(), sd->GetCollectionName(i)); }
+  }
+  /// Of the port, for the run manager: a detector that is not the program's, so its scorer has no collection.
+  void AddSlot(G4VSensitiveDetector* sd) { detectors_.push_back(sd); }
+  void AddNewCollection(const G4String& detector, const G4String& collection) { collections_.Registor(detector, collection); }
+
+  /// The number of a collection in G4HCofThisEvent, by "detector/scorer" or by the scorer's name alone. -1 if there is none, -2 if there are several, and Geant4's line.
+  G4int GetCollectionID(const G4String& name) const {
+    const G4int id = collections_.GetCollectionID(name);
+    if (id == -1) { G4cout << "<" << name << "> is not found." << G4endl; }
+    if (id == -2) { G4cout << "<" << name << "> is ambiguous." << G4endl; }
+    return id;
+  }
+  G4int GetCollectionID(const G4VHitsCollection* c) const { return GetCollectionID(G4String(c->GetSDname() + "/" + c->GetName())); }
+  G4HCtable* GetHCtable() const { return const_cast<G4HCtable*>(&collections_); }
+  G4int GetCollectionCapacity() const { return collections_.entries(); }
   /// There is nothing it would print here.
   void SetVerboseLevel(G4int v) { (void)v; }
 
@@ -236,10 +322,12 @@ class G4SDManager {
     }
   }
 
-  G4VSensitiveDetector* FindSensitiveDetector(const G4String& name) const {
-    for (G4VSensitiveDetector* sd : detectors_) {
-      if (sd->GetName() == name) { return sd; }
-    }
+  /// By the name with its directory. Null, with Geant4's line unless @p warning is false, if there is none.
+  G4VSensitiveDetector* FindSensitiveDetector(const G4String& name, G4bool warning = true) const {
+    const G4String full = name.empty() || name[0] != '/' ? G4String("/" + name) : name;
+    // Geant4 keeps one of a name, the last that came.
+    for (auto sd = detectors_.rbegin(); sd != detectors_.rend(); ++sd) { if ((*sd)->GetFullPathName() == full) { return *sd; } }
+    if (warning) { G4cout << full.substr(full.rfind('/') + 1) << " is not found in " << full.substr(0, full.rfind('/') + 1) << G4endl; }
     return nullptr;
   }
 
@@ -312,11 +400,53 @@ class G4SDManager {
     return !ps.empty() && ps.front()->IsPerVoxel();
   }
 
+  /// Of the port: the scorer that stands for the slot of a volume, null for a volume without one.
+  const G4VPrimitiveScorer* SlotScorer(const G4LogicalVolume* lv) const {
+    const G4VSensitiveDetector* const sd = DetectorFor(lv);
+    if (sd == nullptr) { return nullptr; }
+    const auto ps = sd->GetScorers();
+    return ps.empty() ? nullptr : ps.front();
+  }
+
  private:
+  G4HCtable collections_;
   std::vector<G4VSensitiveDetector*> detectors_;
   std::vector<G4VPrimitiveScorer*> scorers_;
   std::map<G4LogicalVolume*, G4VSensitiveDetector*> attached_;
 };
+
+inline G4bool G4MultiFunctionalDetector::RegisterPrimitive(G4VPrimitiveScorer* s) {
+  if (std::find(scorers_.begin(), scorers_.end(), s) != scorers_.end()) {
+    G4Exception("G4MultiFunctionalDetector::RegisterPrimitive", "Det0101", JustWarning,
+                ("Primitive <" + s->GetName() + "> is already defined in <" + GetName() + ">.\nMethod RegisterPrimitive() is ignored.").c_str());
+    return false;
+  }
+  scorers_.push_back(s);
+  s->SetMultiFunctionalDetector(this);
+  collectionName.insert(s->GetName());
+  auto* const manager = G4SDManager::GetSDMpointer();
+  const auto& known = manager->Detectors();
+  if (std::find(known.begin(), known.end(), this) != known.end()) { manager->AddNewCollection(GetName(), s->GetName()); }
+  return true;
+}
+
+inline G4int G4VPrimitiveScorer::GetCollectionID(G4int) const {
+  return detector_ == nullptr ? -1 : G4SDManager::GetSDMpointer()->GetCollectionID(G4String(detector_->GetName() + "/" + name_));
+}
+
+inline G4int G4HCtable::GetCollectionID(G4VSensitiveDetector* sd) const {
+  if (sd->GetNumberOfCollections() != 1) {
+    G4cerr << "Sensitive detector <" << sd->GetName() << "> " << (sd->GetNumberOfCollections() < 1 ? "does not have a registered hits collection." : "has more than one registered hits collections.") << G4endl;
+    if (sd->GetNumberOfCollections() > 1) {
+      G4cerr << "Candidates are : ";
+      for (G4int i = 0; i < sd->GetNumberOfCollections(); ++i) { G4cerr << sd->GetCollectionName(i) << " "; }
+      G4cerr << G4endl;
+    }
+    return -1;
+  }
+  for (G4int i = 0; i < entries(); ++i) { if (GetSDname(i) == sd->GetName()) { return i; } }
+  return -1;
+}
 
 inline void G4LogicalVolume::SetSensitiveDetector(G4VSensitiveDetector* sd) {
   auto* const manager = G4SDManager::GetSDMpointer();

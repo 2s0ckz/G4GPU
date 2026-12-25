@@ -19,6 +19,7 @@
 #include <vector>
 #include "g4/G4Refusal.hh"
 #include "g4/G4SystemOfUnits.hh"
+#include "g4/G4Threading.hh"  // as in Geant4's header: a main program asks for the cores without naming it
 #include "g4/G4Types.hh"
 #include "physics/scene.cuh"
 

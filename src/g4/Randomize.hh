@@ -38,6 +38,7 @@
 #include <cstdio>
 #include <random>
 #include "core/rand_gauss_q.cuh"
+#include "g4/G4Refusal.hh"
 #include "g4/G4Types.hh"
 
 namespace CLHEP {
@@ -146,6 +147,15 @@ class HepRandom {
 
   static long getTheSeed() { return Current()->getSeed(); }
   static void showEngineStatus() { Current()->showStatus(); }
+  /// Writes nothing, as /random/saveThisRun, and says so once.
+  static void saveEngineStatus(const char filename[] = "Config.conf") {
+    static bool said = false;
+    if (!said) { std::printf("saveEngineStatus(\"%s\"): no engine file is written here; a run is repeated by its seeds\n", filename); }
+    said = true;
+  }
+  static void restoreEngineStatus(const char filename[] = "Config.conf") {
+    g4gpu::g4::Refuse(("HepRandom::restoreEngineStatus(\"" + std::string(filename) + "\")").c_str(), "There is no engine file here, and the run would not be the one that the file belongs to. Give the seeds of the run: G4Random::setTheSeeds.");
+  }
 
   static G4double flat() { return Current()->flat(); }
 

@@ -12,6 +12,7 @@
 #include "g4/G4PVPlacement.hh"
 #include "g4/G4ParticleGun.hh"
 #include "g4/G4SDManager.hh"
+#include "g4/G4StatAnalysis.hh"
 #include "g4/G4Step.hh"
 
 /// Several detectors of one volume, as Geant4 makes of a second SetSensitiveDetector on it. The parts are asked anew each time,
@@ -106,7 +107,6 @@ class G4VUserPrimaryGeneratorAction {
   virtual void GeneratePrimaries(G4Event* event) = 0;
 };
 
-class G4HCtable;
 class G4DCtable;
 
 /// A run as Geant4 has it. A program derives its own, gives it in G4UserRunAction::GenerateRun, and adds up in RecordEvent.
@@ -115,7 +115,7 @@ class G4DCtable;
 /// run: one G4Run object, which sees every event, and nobody calls Merge. (Its multithreaded one has a run a thread and one of the master, and merges them.)
 class G4Run {
  public:
-  G4Run() = default;
+  G4Run() { G4StatAnalysis::ResetCpuClock(); }
   virtual ~G4Run() { for (const G4Event* e : events_) { delete e; } }
   G4Run(const G4Run&) = delete;
   G4Run& operator=(const G4Run&) = delete;
@@ -136,7 +136,7 @@ class G4Run {
   const std::vector<const G4Event*>* GetEventVector() const { return &events_; }
   void SetRunID(G4int id) { runID = id; }
   void SetNumberOfEventToBeProcessed(G4int n) { numberOfEventToBeProcessed = n; }
-  const G4HCtable* GetHCtable() const { g4gpu::g4::Refuse("G4Run::GetHCtable", "There are no hits collections; read a scorer's total in EndOfRunAction."); }
+  const G4HCtable* GetHCtable() const { return G4SDManager::GetSDMpointer()->GetHCtable(); }
   const G4DCtable* GetDCtable() const { g4gpu::g4::Refuse("G4Run::GetDCtable", "There are no digits here."); }
   const G4String& GetRandomNumberStatus() const {
     g4gpu::g4::Refuse("G4Run::GetRandomNumberStatus", "A run is repeated by its seeds and its place in the program: G4RunManager::GetRandomSeed, GetRandomStreamPosition.");

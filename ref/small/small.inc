@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -337,6 +338,37 @@ void all(Print print) {
     tell("stat, of a number again", s);
     G4StatDouble made(4.);
     tell("stat, made of a number", made);
+  }
+  // ---- G4StatAnalysis
+  {
+    G4StatAnalysis a, b, none;
+    for (int i = 0; i < 12; ++i) { a.Add(i % 3 == 0 ? 0. : 0.1 * i * i, i % 2 == 0 ? 1. : 0.7); }
+    b += 3.25;
+    const auto tell = [&](const char* n, const G4StatAnalysis& s) {
+      number(n, s.GetHits()); number(n, s.GetSum()); number(n, s.GetSum1()); number(n, s.GetSum2()); number(n, s.GetSumSquared()); number(n, s.GetNumZero()); number(n, s.GetNumNonZero());
+      number(n, s.GetMean()); number(n, s.GetVariance()); number(n, s.GetStdDev()); number(n, s.GetRelativeError()); number(n, s.GetCoeffVariation()); number(n, s.GetEfficiency());
+      number(n, s.GetR2Int()); number(n, s.GetR2Eff()); number(n, G4double(s));
+      std::ostringstream os;
+      os.precision(9);
+      os << s;
+      std::string line = os.str();  // all but the figure of merit, which has the time in it
+      const std::size_t fom = line.find(" | fom:"), r2 = line.find(" | r2int");
+      print((std::string(n) + " " + line.substr(0, fom) + line.substr(r2)).c_str());
+    };
+    tell("analysis of none", none);
+    number("merit of none", none.GetFOM());
+    tell("analysis of one", b);
+    b.Add(0.7);
+    tell("analysis of twelve", a);
+    tell("analysis, together", a + b);
+    tell("analysis, apart", a - b);
+    a.Rescale(2.5);
+    a /= 3.;
+    tell("analysis, scaled", a);
+    a.SetSum1(5); a.SetSum2(7); a.SetHits(9); a.SetZero(2);
+    tell("analysis, set", a);
+    a.Reset();
+    tell("analysis, reset", a);
   }
   // ---- the seed of the engine
   G4Random::setTheSeed(471123);

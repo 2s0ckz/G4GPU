@@ -1,9 +1,8 @@
 // G4Event.
 #pragma once
+#include "g4/G4HCofThisEvent.hh"
 #include "g4/G4PrimaryVertex.hh"
 #include "g4/G4Refusal.hh"
-
-class G4HCofThisEvent;
 
 /// One event, with the vertices that G4VUserPrimaryGeneratorAction::GeneratePrimaries makes for it. The run manager collects them and hands them to the card.
 ///
@@ -13,6 +12,8 @@ class G4Event {
   explicit G4Event(G4int id = 0) : id_(id) {}
   G4int GetEventID() const { return id_; }
   void SetEventID(G4int id) { id_ = id; }
+  /// Never: one that would be, by AbortEvent or an exception, ends the program.
+  G4bool IsAborted() const { return false; }
 
   /// The event owns the vertex from here on, and the program may go on filling it, as in Geant4. (Until V1203 it was copied and deleted.)
   void AddPrimaryVertex(G4PrimaryVertex* v) {
@@ -36,10 +37,14 @@ class G4Event {
     return vertices_.At(i);
   }
 
-  /// Refused: Geant4 collects here what each sensitive detector and scorer has of this event.
+  /// The map of each energy and dose scorer: empty in BeginOfEventAction, full in EndOfEventAction and in G4Run::RecordEvent, gone after that. Null for the event of
+  /// GeneratePrimaries, as in Geant4. The hits of a detector class of the program's own there are not; such a class is refused.
   G4HCofThisEvent* GetHCofThisEvent() const {
-    g4gpu::g4::Refuse("G4Event::GetHCofThisEvent", "There are no hits collections of an event here. A scorer has its sum over the run in EndOfRunAction (GetTotal, GetTotalSq); "
-                      "for the energy of single events use a G4UserSteppingAction, as examples/B1 does.");
+    if (!id_only_) { return nullptr; }
+    if (collections_ == nullptr) {
+      g4gpu::g4::Refuse("G4Event::GetHCofThisEvent in a program without G4THitsMap.hh", "The energy of each copy is kept only for a program that can read it: include G4THitsMap.hh in one of its files.");
+    }
+    return collections_->Get();
   }
 
   /// Empty again, with another number.
@@ -48,7 +53,7 @@ class G4Event {
     vertices_.Clear();
   }
   /// The event that the user's event action is given: its primaries went to the card and were not kept.
-  static G4Event IdOnly(G4int id) { G4Event e(id); e.id_only_ = true; return e; }
+  static G4Event IdOnly(G4int id, g4gpu::g4::EventCollections* c = nullptr) { G4Event e(id); e.id_only_ = true; e.collections_ = c; return e; }
 
  private:
   [[noreturn]] static void NoVertices(const char* call) {
@@ -56,5 +61,6 @@ class G4Event {
   }
   G4int id_;
   G4bool id_only_ = false;
+  g4gpu::g4::EventCollections* collections_ = nullptr;
   g4gpu::g4::Given<G4PrimaryVertex> vertices_;
 };

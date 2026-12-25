@@ -47,6 +47,9 @@ class G4Timer {
     return stop_.user - start_.user;
   }
 
+  /// Of the port: the time of the processor that this process has had, user and system.
+  static G4double ProcessorSeconds() { const Moment t = Now(); return t.user + t.system; }
+
  private:
   struct Moment {
     std::chrono::high_resolution_clock::time_point real;

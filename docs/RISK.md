@@ -27076,10 +27076,23 @@ photons and 150 MeV protons, 1,000,000 and 200,000 events, one seed, MeV an even
 
 Both were made to hit the fault with the whole beam; they say how large it can be. All 24 numbers but one are more than 4 sigma off.
 
+After, with gate ba90 (64e20611, 2026-12-25), the same six rows with the statistical error of each side:
+
+| | photons, after | Geant4 | protons, after | Geant4 |
+|---|---|---|---|---|
+| first slice | 0.1201 +- 0.0006 | 0.1183 +- 0.0006 | 11.732 +- 0.012 | 11.756 +- 0.012 |
+| second | 0.2442 +- 0.0009 | 0.2420 +- 0.0009 | 14.795 +- 0.016 | 14.817 +- 0.016 |
+| the eighth | 0.1916 +- 0.0008 | 0.1921 +- 0.0008 | 23.591 +- 0.026 | 23.569 +- 0.026 |
+| the ninth | 0.1604 +- 0.0007 | 0.1601 +- 0.0007 | 0.0331 +- 0.0016 | 0.0307 +- 0.0015 |
+| wedge | 1.2555 +- 0.0021 | 1.2517 +- 0.0021 | 99.803 +- 0.035 | 99.813 +- 0.035 |
+| box behind | 0.7503 +- 0.0017 | 0.7529 +- 0.0017 | 43.497 +- 0.046 | 43.452 +- 0.046 |
+
+All 24 numbers lie within 2.0 sigma of Geant4's, chi square 26.1. One seed on each side.
+
 **Our own results are not touched.** B1 and the sweep, the depth-dose phantom, the neutron slab, voxel phantoms and the scenes of the tests are boxes, or curved solids that lie free: 0 lost and 0 wrong in ba89 too,
 with 200,000 rays each (the depth-dose phantom with 40 plates of 5 mm). The project that the builder writes in its selftest loses one of 200,000 rays at a sphere. What a user has built was not looked at.
 
-**Open:** the doses after it, and the price in time. A G4Trap whose side faces are no planes was accepted (V1211).
+**Open:** the price in time. A G4Trap whose side faces are no planes was accepted (V1211).
 
 ### V1208: G4Random::setTheSeed did not reach the card, and before the run manager it was lost: every job of such a program was the same run (P64)
 
@@ -27233,7 +27246,7 @@ box. Six rules taken out one at a time, each with a failing test: the copy, the 
 
 B1 itself did not build from Geant4's folder before: `class G4VPhysicalVolume;` in its headers clashed with our other name for `G4PVPlacement`. What the other 196 ask for: docs/EXAMPLES_PLAN.md.
 
-### V1215: the flat pools are asked for in one place, `PreparePools`; a long photon run after hadrons gives them back; compiled, NOT YET RUN ON A CARD (P64, 2026-12-25)
+### V1215: the flat pools are asked for in one place, `PreparePools`; a long photon run after hadrons gives them back (P64, 2026-12-25)
 
 V1126 put the choice of the pools into `BeamOn`. The hybrid's engine has no beam and goes in by `Serve`: it had none and nothing said so (V1230, P61). In the standalone there is no other way to
 the reactions than `BeamOn`: run manager, macros, `g4dose`, the viewer and the builder's projects all come through it (read, not run).
@@ -27249,7 +27262,12 @@ the reactions than `BeamOn`: run manager, macros, `g4dose`, the viewer and the b
 - **A card without room** was asked again at every run, with the track arena torn down each time. Now once an Upload.
 - An engine without nuclear reactions builds no pools for a hadron beam.
 
-`tests/test_beam_pools.cu` (extras) has the way back: protons, a short run of photons, a long one, one wider than the hadrons' batch, protons, against an engine that never had pools.
+`tests/test_beam_pools.cu` (extras) has the way back: protons, a short run of photons, a long one, one wider than the hadrons' batch, protons, against an engine that never had pools. On the Titan V with the layout's
+library the doses are the same in all printed digits. After the way back the batch is 2,056,536 events, 1,340,176 beside the pools and 2,142,144 before them.
+
+Four rules taken out one by one on the card (transport_run of 0e18c709 without the rule, in the library of 13:19 that day, sha256 434b85aa; the message of 2a785042 names an older one): without a new array of primaries CUDA refuses the copy, and without the way back the test fails by its name. **Two were not noticed at first.** An engine that nobody asks for the
+pools passed for a card without room; that is only accepted now with less than 10 GB free, which is known to be enough on the Titan V (what the pools need at the least was not measured). And with the stack counted as
+not raised the tracks took 527 of the 591 MB that were free beside the pools, without any harm in that run; the test asks for the free memory now.
 
 ### V1217: the mass of a dose scorer still had the daughters that sit in the corners of its volume, and a voxel grid had one density for all cells (P64, 2026-12-25)
 
@@ -27416,3 +27434,60 @@ A first form of this entry said "with the same kernels": that was wrong. **Decid
 Registers do not explain it: by ptxas's own log the stepping kernels have the same in the hybrid's build with the repair of V1195, in the engine's without it and in the layout build with it; no build spills, and only frames of the tail differ.
 
 What the stop costs in the kernel is not known: V1195 found it by the time of the compile and says so.
+
+### V1216: the scorers can be read event by event, by copy number, as Geant4's programs do it (P64, 2026-12-25)
+
+`G4Event::GetHCofThisEvent` was refused, and 42 programs of the examples read their scorers by it. Now `G4HCofThisEvent`, `G4THitsMap` and its kin, `G4SDManager::GetCollectionID`, `G4HCtable`, the depth and the unit of a
+scorer and `G4StatAnalysis` are there. The keys of the maps are Geant4's: the copy number at the scorer's depth.
+
+- **How**: in a program that includes `G4THitsMap.hh`, each copy number of a scored volume gets a slot of its own, on the host, when the geometry is made flat. The kernels are unchanged; they add up per slot as before.
+  A program without that header has the slots that it had, and asks for nothing (test_scored_mass, whose 1000 replicas have one).
+- **What the slots cost, on paper**: 8 bytes for each slot and event of a batch on the card, and as much in the computer. The engine takes 1024 events or more. The time is not measured: each event's
+  sums are cleared, copied and gone through on the host, 80 kB an event for 10,000 copies.
+
+  | copies | the volumes (224 bytes each) | the sums of 1024 events | |
+  |--:|--:|--:|---|
+  | 1 | 224 bytes | 8 kB | 15 MB with the 1,849,280 events of a usual batch |
+  | 10,000 | 2.2 MB | 82 MB | 81.9 kB an event against 1.9 kB for its tracks: the engine takes a smaller batch, 39,000 events where 3 GB are left for them |
+  | 100,000 | 22 MB | 0.82 GB | the most that one parameterised volume or replica may have |
+  | 7,000,000 | 1.6 GB | 57 GB | refused |
+
+- **Refused before the run** (`G4ScorerRoom.hh`): the sums of 1024 events are more than a quarter of what is free on the card or in the computer; 360,000 slots with 11 GB free. The message has the numbers and
+  what to do. Without it Windows would page the card's memory and the run would crawl. A quarter is a choice, and it refuses some that
+  might fit (500,000 slots need 3.8 GB). What the engine itself needs at its smallest batch, with the stack of the reactions, is known only inside its `Upload`; the exact limit belongs there, at the next change of the engine. A batch whose sums are more than a quarter of the
+  computer's free memory is made smaller. **A phantom of 7 million cells is not concerned**: it is one `G4VoxelGrid` with one slot, and its cells are summed over the run.
+- **Refused at `GetHC`**: a scorer with `Accept`; `G4PSEnergyDeposit3D`, whose numbers by event do not exist; a depth beyond the world; the dose of a voxel grid; the dose of a parameterised volume at a depth
+  above 0, where Geant4 takes the solid by the mother's number; two scorers of one name; an id that nobody has. **Refused at the run**: a scorer class of the program's own, one with `IsFiltered` too
+  if it is made by Geant4's constructor. Such a class compiled before and showed the energy.
+- **Different from 11.1.1**: a copied `G4THitsMap` has numbers of its own (there two maps delete the same ones). `GetFOM` of `G4StatAnalysis` has the time of the processor, not of the card.
+
+**Proof:** `ref/hits`, one program for both sides, with 11.1.1's own navigator, scorers and `G4SDManager`: seven set-ups with rings, replicas, parameterised volumes, daughters, depths, units, weights and several primaries, and
+the calls of the maps: 2,127 lines, 0 differ (`test_hits`). `test_small` has `G4StatAnalysis` with 137 lines more. 26 rules taken out one by one, each fails (for the copy of a map the test program dies at the double delete). In test_hits a stub that walks straight lines through the
+geometry stands for the engine.
+
+**On the Titan V** (`test_hits_card`, 41 s): ten slices of water with one scorer between them, as replicas, as a parameterised volume and as placements with the numbers 0, 3, 6, ..., read event by event by `G4THitsMap`.
+They are compared with a run of the same showers in which each slice is a volume with a scorer of its own; its totals are made without any map. 20,000 events of one 50 MeV electron and 20,000 of three 150 MeV protons: the energies are at most 1.7e-16 apart, their
+squares 1.3e-16, the doses 7.2e-15, and no copy number is there that should not be. Two removals, each run once: maps that keep the event before, 18 checks fail; copy numbers one too high, 24 fail.
+Two whole events that change places would not show here, for sums and squares stay the same; the order of the events is compared in `test_hits`, with the stub.
+The price in time is still not measured.
+
+**When these headers change, `transport_run` must be compiled again**, though its kernels stay the same: it holds host copies of functions of `G4SDManager.hh`, `G4VPrimitiveScorer.hh` and `G4Flatten.hh`. With an old one the
+classes have two sizes in one program, and nothing says so: the first run of this test was linked that way, and its energies agreed all the same. `build_all` compiles it always; a library put together by hand does not.
+
+**Geant4's examples that compile unchanged** (9c25f6bf, now): run classes 116, 141 of 251; detectors 116, 122 of 328; main programs 11, 11 of 208; whole programs 1, 1 of 197. Nothing that compiled stopped. Most
+whole programs stop at a physics list of their own or at `FTFP_BERT`.
+
+### V1218: small things that stopped Geant4's examples: a field of zero, the terminal, the engine's status (P64, 2026-12-25)
+
+- **`G4GlobalMagFieldMessenger` with a field of (0, 0, 0)** works, with `/globalField/setValue` and `/globalField/verbose`. The basic examples make one that way, and in Geant4 it means no field. A field that is not zero
+  ends the program, from the constructor and from the command: tracks go straight on the card. All other field classes are refused as before.
+- **`G4UIterminal`** with `G4UItcsh`, `G4UIcsh` or a program's own shell reads commands until `exit`. The end of the input is an `exit`, and a line that ends with `_` goes on in the next, as in Geant4.
+  **Different from Geant4**: a command needs its whole path, for `ls`, `cd`, `pwd`, `help` and the history are not there and say so; the last line counts even without a newline, which Geant4 drops; a value that is not among the
+  candidates is refused in the same words but without the list of them.
+- **`G4Threading`** comes with the physics list's header, as in Geant4: six main programs ask for the number of cores without an include of its own. Each needs its physics list as well, so none compiles by this alone.
+- **`G4Random::saveEngineStatus`** writes no file and says so once. **`restoreEngineStatus`** ends the program: the run would not be the one that the file belongs to.
+
+Compared with Geant4 11.1.1: 24 lines more of `ref/ui_commands` for the messenger's commands, 657 in all, 0 differ (`test_ui_commands`). The refusals and the terminal are programs of their own in `test_small`; the terminal's words were
+written after its source and not compared line by line. 25 rules taken out one by one, each fails. Taking the blanks off a line failed nothing at first, because `ApplyCommand` does it again; the test has blanks around `cont` now, where it matters.
+
+**Geant4's examples that compile unchanged**, before and now: run classes 141, 145 of 251; detectors 122, 133 of 328; main programs 11, 11 of 208. Nothing that compiled stopped. Compiling is all that this says.

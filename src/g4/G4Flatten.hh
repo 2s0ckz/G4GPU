@@ -54,6 +54,16 @@ struct FlatScene {
   std::vector<Style> styles;
   std::vector<G4String> names;
   std::vector<int> copies;  ///< the copy number of each, parallel to `volumes`
+  /// Each volume whose slot is to be split by copies (G4VPrimitiveScorer::split_depth), as it was when it was emitted: a replica's placement and a parameterised solid are
+  /// changed from copy to copy.
+  struct ScoredCopy {
+    int volume;
+    G4VPhysicalVolume* pv;
+    const G4Material* material;
+    std::vector<G4int> numbers;  ///< the copy numbers of the volume, its mother, and so on up to the world
+    G4double mass;               ///< density times the solid's volume, with nothing taken off for the daughters, as Geant4's dose scorer has it; 0 if nobody asked
+  };
+  std::vector<ScoredCopy> scored_copies;
 };
 
 /// Composes two world->local transforms: first @p parent, then @p child expressed in the
@@ -178,6 +188,10 @@ inline FlatScene flatten(G4double range_cut_mm = 0.7 /*mm*/) {
     std::exit(2);
   }
 
+  std::vector<G4int> above;  // the copy numbers from the world down to the mother of what is emitted next
+  // A solid without a formula takes millions of samples, so each is asked once. Not a parameterised one, which has another size in each copy.
+  std::map<const G4VSolid*, G4double> volume_of;
+
   // Emit one volume - one copy of @p p, with the solid and the material of that copy - returning its index.
   auto emit = [&](G4VPhysicalVolume* p, G4VSolid* solid, const G4Material* material, const geom::Transform<G4double>& x, int layer) {
     geom::Volume<G4double> v{};
@@ -241,6 +255,22 @@ inline FlatScene flatten(G4double range_cut_mm = 0.7 /*mm*/) {
                         && G4SDManager::GetSDMpointer()->PerVoxelFor(p->GetLogicalVolume());
     out.volumes[idx].score_per_voxel = v.score_per_voxel;
     if (v.score_index >= 0) { out.scoring_volumes.push_back(idx); }
+    const G4VPrimitiveScorer* const scorer = G4SDManager::GetSDMpointer()->SlotScorer(p->GetLogicalVolume());
+    if (v.score_index >= 0 && scorer->split_depth >= 0) {
+      FlatScene::ScoredCopy c{idx, p, material, {p->GetCopyNo()}, 0};
+      c.numbers.insert(c.numbers.end(), above.rbegin(), above.rend());
+      if (scorer->split_mass) {
+        if (p->IsParameterised()) {
+          c.mass = solid->GetCubicVolume() * material->GetDensity();
+        } else {  // the solid as the program gave it, also for the rings of a replica along kRho
+          const G4VSolid* const own = p->GetLogicalVolume()->GetSolid();
+          auto known = volume_of.find(own);
+          if (known == volume_of.end()) { known = volume_of.emplace(own, own->GetCubicVolume()).first; }
+          c.mass = known->second * material->GetDensity();
+        }
+      }
+      out.scored_copies.push_back(std::move(c));
+    }
     return idx;
   };
 
@@ -263,13 +293,16 @@ inline FlatScene flatten(G4double range_cut_mm = 0.7 /*mm*/) {
             }
             const geom::Transform<G4double> world_x = compose(parent_x, x);
             emit(p, solid, material, world_x, layer);
+            above.push_back(p->GetCopyNo());
             descend(p->GetLogicalVolume(), world_x, layer + 1, depth + 1);
+            above.pop_back();
           });
         }
       };
 
   const geom::Transform<G4double> world_x = placement_transform(world);
   out.world = emit(world, world->GetLogicalVolume()->GetSolid(), world->GetLogicalVolume()->GetMaterial(), world_x, kWorldLayer);
+  above = {world->GetCopyNo()};
   descend(world->GetLogicalVolume(), world_x, kWorldLayer + 1, 0);
 
   // Placements with an explicit layer sit directly in the world frame.
@@ -277,7 +310,9 @@ inline FlatScene flatten(G4double range_cut_mm = 0.7 /*mm*/) {
     if (p->ExplicitLayer() < 0) { continue; }
     const geom::Transform<G4double> x = placement_transform(p);
     emit(p, p->GetLogicalVolume()->GetSolid(), p->GetLogicalVolume()->GetMaterial(), x, p->ExplicitLayer());
+    above.push_back(p->GetCopyNo());
     descend(p->GetLogicalVolume(), x, p->ExplicitLayer() + 1, 0);
+    above.pop_back();
   }
 
   return out;

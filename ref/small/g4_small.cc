@@ -6,6 +6,7 @@
 #include "G4DataVector.hh"
 #include "G4PhysListFactory.hh"
 #include "G4PhysicalConstants.hh"
+#include "G4StatAnalysis.hh"
 #include "G4StatDouble.hh"
 #include "G4StateManager.hh"
 #include "G4SystemOfUnits.hh"

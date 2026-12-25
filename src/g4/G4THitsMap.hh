@@ -1,2 +1,8 @@
+// G4THitsMap: numbers of the program by a key. A scorer's map of one event (G4Event::GetHCofThisEvent) has the copy number as the key.
 #pragma once
-#error "G4THitsMap is refused: there are no hits of a program's own, because the steps are on the card. Score with a G4MultiFunctionalDetector and G4PSEnergyDeposit or G4PSDoseDeposit, or write the scorer as a G4VUserDeviceSteppingAction, which sees each step on the card."
+#include "g4/G4VTHitsMap.hh"
+
+namespace g4gpu::g4 {
+/// One in each file and not one of all: that one is certainly made before main().
+static const G4bool kThisFileReadsMaps = (MapsAreRead() = true);
+}  // namespace g4gpu::g4
