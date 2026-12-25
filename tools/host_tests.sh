@@ -75,8 +75,10 @@ one() {
     echo "$t $rc" >> "$HT_RES"
     [ $rc = 0 ] || echo "$t does not compile with nvcc: $(grep -m1 -a error "$HT_OUT/$t.nvcc.log" | cut -c1-200)"; return
   fi
+  # As in tools\build_tests.ps1, src alone: with src\g4 beside it a test that named "G4Event.hh" passed here and would have stopped the build. The others have src\g4 there too.
+  local g4=; [ -n "$k" ] || g4="/I\"$w\\src\\g4\" "
   { echo "@echo off"; echo "set VSCMD_SKIP_SENDTELEMETRY=1"; echo "call \"$w\\setupenv.bat\" >nul"
-    echo "cl /nologo /std:c++17 /O2 /EHsc /bigobj /TP /FI\"$o\\shim.h\" /I\"$w\\src\" /I\"$w\\src\\g4\" /I\"%CUDA_PATH%\\include\" /Fo\"$o\\$t.obj\" /Fe\"$o\\$t.exe\" \"$w\\tests\\$t.cu\" /link /LIBPATH:\"%CUDA_PATH%\\lib\\x64\" cudart_static.lib"; } | sed 's/$/\r/' > "$HT_OUT/$t.bat"
+    echo "cl /nologo /std:c++17 /O2 /EHsc /bigobj /TP /FI\"$o\\shim.h\" /I\"$w\\src\" $g4/I\"%CUDA_PATH%\\include\" /Fo\"$o\\$t.obj\" /Fe\"$o\\$t.exe\" \"$w\\tests\\$t.cu\" /link /LIBPATH:\"%CUDA_PATH%\\lib\\x64\" cudart_static.lib"; } | sed 's/$/\r/' > "$HT_OUT/$t.bat"
   rm -f "$HT_OUT/$t.exe"; cmd //c "$o\\$t.bat" > "$HT_OUT/$t.build.log" 2>&1
   if [ ! -e "$HT_OUT/$t.exe" ]; then echo "$t BUILD" >> "$HT_RES"; echo "$t does not build: $(grep -m1 -a error "$HT_OUT/$t.build.log" | cut -c1-200)"; return; fi
   rm -f "$HT_OUT/$t.obj"
