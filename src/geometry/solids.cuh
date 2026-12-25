@@ -40,6 +40,13 @@ template <typename real_t> __host__ __device__ constexpr real_t kSurfTolerance()
   return (sizeof(real_t) == 4) ? real_t(1e-4) : real_t(1e-9);
 }
 
+/// The band for deciding WHERE A RAY CROSSES A FACE, as against whether a point counts as inside: none in double. The two sides of a crossing are looked at 1e-6 mm before
+/// and behind it, and a ray at less than 0.06 degrees to the face is within 1e-9 mm of it there: with a band it was on both sides inside, and the way out was not seen
+/// (docs/RISK.md V1207). Float keeps one, for there the rounding of a coordinate is of the size of the probe.
+template <typename real_t> __host__ __device__ constexpr real_t kCrossingBand() {
+  return (sizeof(real_t) == 4) ? kSurfTolerance<real_t>() : real_t(0);
+}
+
 enum class SolidType : int {
   // Closed-form, validated against B1.
   kBox = 0,
@@ -369,7 +376,7 @@ namespace g4gpu::geom {
 
 template <typename real_t>
 __host__ __device__ inline bool inside(const SolidStore<real_t>& st, const Solid<real_t>& s,
-                                       const Vec3<real_t>& q_parent);
+                                       const Vec3<real_t>& q_parent, real_t band = kSurfTolerance<real_t>());
 
 /// Containment, with @p q already expressed in this solid's own frame.
 ///
@@ -381,7 +388,7 @@ __host__ __device__ inline bool inside(const SolidStore<real_t>& st, const Solid
 /// Recursion depth here is the depth of the boolean tree - see kMaxBooleanDepth.
 template <typename real_t>
 __host__ __device__ inline bool inside_local(const SolidStore<real_t>& st,
-                                             const Solid<real_t>& s, const Vec3<real_t>& q) {
+                                             const Solid<real_t>& s, const Vec3<real_t>& q, real_t band = kSurfTolerance<real_t>()) {
   switch (s.type) {
     case SolidType::kBox:
     // A voxel grid is a box as far as containment and entry go; what differs is that the
@@ -400,9 +407,9 @@ __host__ __device__ inline bool inside_local(const SolidStore<real_t>& st,
     case SolidType::kEllipticalCone:
     case SolidType::kParaboloid:
     case SolidType::kHype:
-      return quadric_inside(quadric_of(s), q);
+      return quadric_inside(quadric_of(s), q, band);
 
-    case SolidType::kTorus: return torus_inside(s.p, q);
+    case SolidType::kTorus: return torus_inside(s.p, q, band);
 
     case SolidType::kMesh: return mesh_inside(st, s, q);
 
@@ -410,38 +417,38 @@ __host__ __device__ inline bool inside_local(const SolidStore<real_t>& st,
     case SolidType::kPara: {
       real_t pl[24];
       const int n = para_planes(s.p, pl);
-      return planes_inside(pl, n, q);
+      return planes_inside(pl, n, q, band);
     }
     case SolidType::kTrap:
     case SolidType::kTet:
-      return (st.aux != nullptr) && planes_inside(st.aux + s.a, s.b, q);
+      return (st.aux != nullptr) && planes_inside(st.aux + s.a, s.b, q, band);
 
     case SolidType::kPolycone:
     case SolidType::kPolyhedra: {
       if (st.aux == nullptr) { return false; }
       const int sides = (s.type == SolidType::kPolyhedra) ? static_cast<int>(s.p[2] + real_t(0.5))
                                                           : 0;
-      if (!phi_ok(q.x, q.y, s.p[0], s.p[1])) { return false; }
+      if (!phi_ok(q.x, q.y, s.p[0], s.p[1], band)) { return false; }
       for (int i = 0; i < s.b; ++i) {
         const real_t* a = st.aux + s.a + 3 * i;
         if (sides > 0) {
-          if (polyhedra_section_inside(a, sides, s.p[0], q)) { return true; }
+          if (polyhedra_section_inside(a, sides, s.p[0], q, band)) { return true; }
         } else {
           const Solid<real_t> sec = polycone_section(s, st.aux, i);
           const real_t zmid = polycone_zmid(s, st.aux, i);
           const Vec3<real_t> v{q.x, q.y, q.z - zmid};
-          if (quadric_inside(quadric_of(sec), v)) { return true; }
+          if (quadric_inside(quadric_of(sec), v, band)) { return true; }
         }
       }
       return false;
     }
 
     case SolidType::kUnion:
-      return inside(st, st.solids[s.a], q) || inside(st, st.solids[s.b], q);
+      return inside(st, st.solids[s.a], q, band) || inside(st, st.solids[s.b], q, band);
     case SolidType::kSubtraction:
-      return inside(st, st.solids[s.a], q) && !inside(st, st.solids[s.b], q);
+      return inside(st, st.solids[s.a], q, band) && !inside(st, st.solids[s.b], q, band);
     case SolidType::kIntersection:
-      return inside(st, st.solids[s.a], q) && inside(st, st.solids[s.b], q);
+      return inside(st, st.solids[s.a], q, band) && inside(st, st.solids[s.b], q, band);
   }
   return false;
 }
@@ -449,10 +456,10 @@ __host__ __device__ inline bool inside_local(const SolidStore<real_t>& st,
 /// Containment for a point in this solid's PARENT frame: applies the placement, then defers.
 template <typename real_t>
 __host__ __device__ inline bool inside(const SolidStore<real_t>& st, const Solid<real_t>& s,
-                                       const Vec3<real_t>& q_parent) {
+                                       const Vec3<real_t>& q_parent, real_t band) {
   const Vec3<real_t> q =
       (s.xform >= 0 && st.xforms != nullptr) ? to_local(st.xforms[s.xform], q_parent) : q_parent;
-  return inside_local(st, s, q);
+  return inside_local(st, s, q, band);
 }
 
 /// Every ray parameter at which the ray meets a bounding surface of @p s, written into @p t
@@ -539,8 +546,9 @@ __host__ __device__ inline bool is_crossing_to(const SolidStore<real_t>& st,
                                                const Vec3<real_t>& d, real_t tc,
                                                bool want_inside) {
   const real_t probe = kProbe<real_t>();
-  if (inside_local(st, s, q + (tc + probe) * d) != want_inside) { return false; }
-  return inside_local(st, s, q + (tc - probe) * d) != want_inside;
+  const real_t band = kCrossingBand<real_t>();
+  if (inside_local(st, s, q + (tc + probe) * d, band) != want_inside) { return false; }
+  return inside_local(st, s, q + (tc - probe) * d, band) != want_inside;
 }
 
 /// Full distance dispatch, carrying the boolean recursion depth. The closed forms are used
@@ -575,7 +583,7 @@ __host__ __device__ inline real_t boolean_dist(const SolidStore<real_t>& st,
     real_t step = kInfinity<real_t>();
     for (int side = 0; side < 2; ++side) {
       const Solid<real_t>& c = (side == 0) ? L : R;
-      const bool in_c = inside(st, c, q);
+      const bool in_c = inside(st, c, q, kCrossingBand<real_t>());
       const real_t dc = dist_any(st, c, q, d, !in_c, depth + 1);
       if (dc < step) { step = dc; }
     }
@@ -583,15 +591,15 @@ __host__ __device__ inline real_t boolean_dist(const SolidStore<real_t>& st,
     const real_t crossing = travelled + step;
     travelled = crossing + probe;
     q = p + travelled * d;
-    if (inside_local(st, s, q) == want_inside) { return crossing; }
+    if (inside_local(st, s, q, kCrossingBand<real_t>()) == want_inside) { return crossing; }
   }
   return kInfinity<real_t>();
 }
 
 /// Distance along @p d from @p p to the first surface where containment becomes
-/// @p want_inside. This is the single engine behind both dist_in and dist_out.
+/// @p want_inside. This is the single engine behind both dist_in and dist_out. See generic_dist, which asks for a point that has left already.
 template <typename real_t>
-__host__ __device__ inline real_t generic_dist(const SolidStore<real_t>& st,
+__host__ __device__ inline real_t next_crossing(const SolidStore<real_t>& st,
                                                const Solid<real_t>& s, const Vec3<real_t>& p,
                                                const Vec3<real_t>& d, bool want_inside,
                                                int depth) {
@@ -627,7 +635,7 @@ __host__ __device__ inline real_t generic_dist(const SolidStore<real_t>& st,
           n = planes_candidates(pl, no, q, dd, cand);
           for (int k = 0; k < n; ++k) {
             const real_t tc = cand[k];
-            if (tc <= kSurfTolerance<real_t>() || tc >= best) { continue; }
+            if (tc <= kCrossingBand<real_t>() || tc >= best) { continue; }
             if (is_crossing_to(st, s, q, dd, tc, want_inside)) { best = tc; }
           }
           if (a[1] > real_t(0) || a[4] > real_t(0)) {
@@ -635,7 +643,7 @@ __host__ __device__ inline real_t generic_dist(const SolidStore<real_t>& st,
             n = planes_candidates(pl, ni, q, dd, cand);
             for (int k = 0; k < n; ++k) {
               const real_t tc = cand[k];
-              if (tc <= kSurfTolerance<real_t>() || tc >= best) { continue; }
+              if (tc <= kCrossingBand<real_t>() || tc >= best) { continue; }
               if (is_crossing_to(st, s, q, dd, tc, want_inside)) { best = tc; }
             }
           }
@@ -651,7 +659,7 @@ __host__ __device__ inline real_t generic_dist(const SolidStore<real_t>& st,
         }
         for (int k = 0; k < n; ++k) {
           const real_t tc = cand[k];
-          if (tc <= kSurfTolerance<real_t>() || tc >= best) { continue; }
+          if (tc <= kCrossingBand<real_t>() || tc >= best) { continue; }
           if (is_crossing_to(st, s, q, dd, tc, want_inside)) { best = tc; }
         }
       }
@@ -664,12 +672,43 @@ __host__ __device__ inline real_t generic_dist(const SolidStore<real_t>& st,
       real_t best = kInfinity<real_t>();
       for (int k = 0; k < n; ++k) {
         const real_t tc = cand[k];
-        if (tc <= kSurfTolerance<real_t>() || tc >= best) { continue; }
+        if (tc <= kCrossingBand<real_t>() || tc >= best) { continue; }
         if (is_crossing_to(st, s, q, dd, tc, want_inside)) { best = tc; }
       }
       return best;
     }
   }
+}
+
+/// The way out of the solid from a point in it or in the band around it; and next_crossing as it is for the way in.
+///
+/// The push takes a track 1e-7 mm along its way across a face, and the band of the face is 1e-9 mm wide: at less than 0.6 degrees to the face - one exit in ten thousand of an
+/// isotropic flux - the track is still inside for `inside`, while the face lies behind it. Until V1207 the answer was then the way out on the far side of a hollow solid, or
+/// none at all, and the track went on for ever in a volume that it had left (docs/RISK.md V1207). It is the way out of the band. Geant4's navigator needs no such thing, for it
+/// knows which volume a track has just left; where it finds none forward it steps by 1e-7 mm, ten times at zero length first (G4Navigator, fActionThreshold_NoZeroSteps).
+template <typename real_t>
+__host__ __device__ inline real_t generic_dist(const SolidStore<real_t>& st,
+                                               const Solid<real_t>& s, const Vec3<real_t>& p,
+                                               const Vec3<real_t>& d, bool want_inside,
+                                               int depth) {
+  if (want_inside) { return next_crossing(st, s, p, d, true, depth); }
+  real_t band = kCrossingBand<real_t>();
+  if (inside(st, s, p, band)) {
+    const real_t t = next_crossing(st, s, p, d, false, depth);
+    if (t < kInfinity<real_t>()) { return t; }  // none only for a point that is inside by rounding
+  } else {
+    band = kSurfTolerance<real_t>();
+  }
+  real_t hi = kProbe<real_t>();
+  if (!inside(st, s, p + hi * d, band)) { return real_t(0); }
+  real_t lo = hi;
+  while (hi < real_t(1e7) && inside(st, s, p + hi * d, band)) { lo = hi; hi *= real_t(4); }
+  for (int i = 0; i < 60; ++i) {
+    const real_t mid = real_t(0.5) * (lo + hi);
+    if (mid <= lo || mid >= hi) { break; }
+    if (inside(st, s, p + mid * d, band)) { lo = mid; } else { hi = mid; }
+  }
+  return hi;
 }
 
 template <typename real_t>

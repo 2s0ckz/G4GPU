@@ -25887,3 +25887,48 @@ places too. Open: whether the kernels compiled with the copies also stepped slow
 
 **The build looks now** (P64): `build_engine_unit.bat` counts the traps in each finished object (`tools/unit_check.ps1 -Traps 16`, the instruction's own code word in the machine code) and refuses the
 unit above 16. Counted: the muons 1 and the neutrals 2 with the word, the neutrals 390 without it, and in ba89's library 296 (muons), 284 (neutrals), 201 (ions, alphas), 1,029 (captures at rest).
+
+### V1207: a daughter flush with its mother was not entered, and tracks were lost behind phi faces (P64, 2026-12-24, repaired)
+
+In every version up to gate ba89. Found by comparing the volumes along rays with 11.1.1's navigator, for replicas; no test had followed a ray from the world's face to the world's face through every solid.
+`tests/test_ray_exits.cu` does now, step by step as a track goes and in the transport's double, and asks at seven points of each piece who owns it (`locate`, which knows nothing of the steps).
+
+**What was wrong**, 200,000 rays each, uniform, with ba89's geometry:
+
+| set-up | pieces | lost for ever | pieces in the wrong volume |
+|---|---|---|---|
+| G4Tubs, wedge of 400 mm radius | 274,823 | 8,159 | 90 |
+| the same of 50 mm radius | 287,883 | 850 | 1 |
+| G4Cons, G4Sphere, G4Polycone, G4Polyhedra cut in phi, 400 mm | about 290,000 | 6,471 to 6,791 | 41 to 139 |
+| any other curved or slanted solid | 280,000 to 470,000 | 2 to 8 | 0 to 1 |
+| a rod in a pipe of the same length | 486,949 | 13 | 12,433 |
+| four slices that fill a tube | 549,841 | 9 | 86,432 |
+| a mesh that fills its box | 454,525 | 0 | 77,016 |
+| a mesh with one face on its box's | 600,582 | 0 | 6,517 |
+| boxes, voxel phantoms (also flush with their box), a mesh inside a larger box, example B1's volumes | | 0 | 0 |
+
+1. *Several volumes that begin at one place.* The first in the list was entered, the mother. A box finds its daughter in the next step, of no length; as the way into any other solid is not found from
+   inside it, the track crossed the whole mother in the mother's material. `step_to_boundary` leaves it to `locate` now, whenever another volume begins within the push of 1e-7 mm.
+2. *The band behind the end face of a phi wedge was an angle*, 1e-9 rad. From 100 mm of radius on it is wider than the push: the track was still "inside" after it had left, no face lay ahead, and it went
+   on in the solid's material without an end. It is a length now, and lies behind both faces.
+3. *Rays nearly parallel to a face.* Whether a ray crosses a face was asked 1e-6 mm before and behind it, with a band of 1e-9 mm: at less than 0.06 degrees both sides were "inside" and the way out was not
+   seen; and at less than 0.6 degrees a track that had left was within the band behind the face, as in 2. Crossings are judged without a band now (`kCrossingBand`), and `generic_dist` gives a point that
+   stands outside in the band the way out of the band. Geant4 needs neither: its navigator knows the volume just left and blocks it, and pushes by 1e-7 mm after ten steps of no length. Here a track
+   carries only its volume. No way of the 40 million tried has more than 30 steps.
+4. *A quadric nearly parallel to its axis* had one root, the straight line's, below a leading term of 1e-9: 0.1 um off, too far to be seen as a crossing. A beam of 0.001 degrees around the axis of a
+   G4Paraboloid flew through it.
+5. *G4Torus* was searched in 96 pieces for a change of sign, so a ray that dipped into it and out within one piece, up to 6 mm at 300 mm, met nothing: 42 of 20,000 rays at a torus of 3 mm by 300 mm.
+   Between the zeros of its derivatives the quartic is monotone; the roots are bracketed by them.
+6. *A mesh asked for a point 1e-10 mm behind its face* counted that face as passed.
+
+**After it:** 0 lost and 0 wrong in 98 set-ups of 200,000 rays, a quarter of them parallel to an axis and a quarter within 1e-9 to 0.1 of it: every solid alone; every solid three deep in itself and turned by
+90 degrees, so that each face of a daughter lies on one of its mother; a ring, disc or wedge on each kind of face of a tube; sisters that share a face; phantoms and meshes. Each also with the last bit of every
+coordinate moved at random after every step, for the rounding of a card (the hybrid's test `ray_exits`, P63, which has the same set-ups and more for its own navigator).
+Each repair taken out makes the test fail: 1 with 94 failures, 2 with one, 3 with 4 and 86, 4 with 4, 5 with 4, 6 with 2. **2 is hidden by 3**: alone it no longer loses a track, and what fails is a point on
+the face where phi begins, which was outside.
+
+**What does not change:** the ways through example B1's volumes, 27 boxes face to face, a phantom in the world and a mesh in a box are those of ba89 to the last bit, and a box, trapezoid, orb, hyperboloid
+and two booleans alone as well. For daughters flush with a box, a phantom that fills its box among them, a step of no length is gone: the same way, but another number of steps, so runs differ by their
+random numbers. The renderer (float) keeps its bands; `test_float_render` and `test_render_layers` print what they printed.
+
+**Open:** nothing of this has run on a card yet, neither the dose before and after nor the price in time. A G4Trap whose side faces are no planes is refused by 11.1.1 (GeomSolids0002) and accepted here.

@@ -241,6 +241,15 @@ __host__ __device__ inline bool always_outranks(const Geometry<real_t>& g, int i
   return volume_rank(layer_lo_of(g, i), i) > rank;
 }
 
+/// Push a point just across a boundary so the next locate() resolves unambiguously.
+template <typename real_t> __host__ __device__ constexpr real_t kPushDistance() {
+  // Must clear the boundary decisively at the type precision, yet stay negligible against
+  // mm-scale volumes. Float has ~1.5e-5 mm of absolute precision at the 180 mm world edge,
+  // so 1e-3 mm is ~66 epsilon - enough that a track cannot re-land on the surface it just
+  // crossed (which showed up as non-terminating tracks bouncing between two volumes).
+  return (sizeof(real_t) == 4) ? real_t(1e-3) : real_t(1e-7);  // mm
+}
+
 /// Distance along @p dir from @p p to the next point where locate() would return something
 /// other than @p vol, and the volume that takes over there.
 ///
@@ -256,7 +265,11 @@ __host__ __device__ inline bool always_outranks(const Geometry<real_t>& g, int i
 /// entering its box is not the answer and a cell walk is; that walk is bounded by the best
 /// distance already found, so a grid the ray merely clips costs a few cells.
 ///
-/// @param[out] next_volume  volume entered, or kOutsideWorld when @p vol was left, in which
+/// VOLUMES THAT BEGIN AT THE SAME PLACE - a daughter flush with its mother, the slices of a tube - are entered together: the caller's push of kPushDistance ends inside
+/// all of them. Which one owns the point is then a question for locate(). Until V1207 the first one in the list was taken, which is the mother; and as the way into a G4Tubs, a
+/// G4Orb or a G4Cons is not found from inside it, the track crossed the whole mother without ever meeting the daughter.
+///
+/// @param[out] next_volume  volume entered, or kOutsideWorld when @p vol was left or several were entered, in which
 ///                          case the caller resolves the new volume with resolve_after_step
 template <typename real_t>
 __host__ __device__ inline real_t step_to_boundary(const Geometry<real_t>& g, int vol,
@@ -267,6 +280,16 @@ __host__ __device__ inline real_t step_to_boundary(const Geometry<real_t>& g, in
   next_volume = kOutsideWorld;
 
   const long long cur_rank = volume_rank_at(g, vol, p);
+  real_t second = kInfinity<real_t>();  // where the next but one of them begins
+  const auto enter = [&](real_t t, int i) {
+    if (t < best) {
+      if (next_volume != kOutsideWorld) { second = best; }
+      best = t;
+      next_volume = i;
+    } else if (t < second) {
+      second = t;
+    }
+  };
   for (int i = 0; i < g.n_volumes; ++i) {
     if (i == vol || !could_outrank(g, i, cur_rank)) { continue; }
     const Volume<real_t>& u = g.volumes[i];
@@ -284,18 +307,12 @@ __host__ __device__ inline real_t step_to_boundary(const Geometry<real_t>& g, in
       }
       const real_t tw = voxel_first_outranking(g.voxels, grid, ql + t0 * dl, dl, i, u.layer,
                                                cur_rank, best - t0);
-      if (tw < kInfinity<real_t>() && t0 + tw < best) {
-        best = t0 + tw;
-        next_volume = i;
-      }
+      if (tw < kInfinity<real_t>()) { enter(t0 + tw, i); }
       continue;
     }
-    const real_t t = dist_in(g.store, u.solid, ql, dl);
-    if (t < best) {
-      best = t;
-      next_volume = i;
-    }
+    enter(dist_in(g.store, u.solid, ql, dl), i);
   }
+  if (second <= best + kPushDistance<real_t>()) { next_volume = kOutsideWorld; }
 
   // Inside a voxel grid, a step also ends where the *material* changes from one cell to the
   // next. Identical neighbouring cells are crossed in one step, so a homogeneous region of a
@@ -332,15 +349,6 @@ __host__ __device__ inline int material_at(const Geometry<real_t>& g, int vol,
   // A cell with no material assigned falls back to the volume's own, so an incompletely
   // classified import still transports rather than dropping tracks into a void.
   return (cell >= 0) ? cell : v.material;
-}
-
-/// Push a point just across a boundary so the next locate() resolves unambiguously.
-template <typename real_t> __host__ __device__ constexpr real_t kPushDistance() {
-  // Must clear the boundary decisively at the type precision, yet stay negligible against
-  // mm-scale volumes. Float has ~1.5e-5 mm of absolute precision at the 180 mm world edge,
-  // so 1e-3 mm is ~66 epsilon - enough that a track cannot re-land on the surface it just
-  // crossed (which showed up as non-terminating tracks bouncing between two volumes).
-  return (sizeof(real_t) == 4) ? real_t(1e-3) : real_t(1e-7);  // mm
 }
 
 /// Resolves the volume after a boundary crossing. A volume that was *entered* is known
