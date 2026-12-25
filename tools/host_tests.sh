@@ -36,6 +36,11 @@ cat > "$HT_OUT/shim.h" <<'H'
 #define __global__
 #endif
 template <typename T, typename V> inline T atomicAdd(T* p, V v) { const T o = *p; *p = T(*p + v); return o; }
+// The books of the seats' kernels (track_buffer.cuh) stand in a header that most tests read; no host test calls them. A warp of one lane.
+inline unsigned int __ballot_sync(unsigned int, bool p) { return p ? 1u : 0u; }
+inline bool __any_sync(unsigned int, bool p) { return p; }
+inline int __popc(unsigned int x) { int n = 0; for (; x != 0; x &= x - 1) { ++n; } return n; }
+static const uint3 threadIdx{0, 0, 0};
 // core/stop.cuh has it for nvcc alone; host/pe_upload.cuh names it, and a test that reads the engine's header reads that.
 #include <cstdlib>
 namespace g4gpu { template <typename... Why> [[noreturn]] inline void exit_after_cuda_error(int code, Why...) { std::exit(code); } }
