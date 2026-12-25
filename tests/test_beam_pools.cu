@@ -156,6 +156,35 @@ int main() {
     b.run(1000, [](int i) { return i == 999 ? proton(i) : photon(i); });
     Check(b.shrunk(), "999 photons and one proton: pools");
   }
+  if (room) {
+    // The way back: a run of more than ten batches of photons gives the pools back, a shorter one does not (V1215).
+    const auto soft = [](int) { return Shot{"gamma", 1.0}; };
+    double kept[2], back[2], again = 0;
+    int many = 0, one = 0;
+    {
+      Engine a;
+      a.run(20000, proton);
+      many = 10 * a.batch() + 100000;
+      one = a.batch0 / 100 * 95;
+      a.run(200000, soft);
+      Check(a.shrunk(), "a short run of photons after protons leaves the pools");
+      back[0] = a.run(many, soft);
+      Check(a.batch() > 0.95 * a.batch0, "a long one gives them back, and the tracks have their memory again");
+      // Wider than a batch beside the pools: what was made for that batch would be written past its end.
+      back[1] = a.run(one, soft);
+      again = a.run(20000, proton);
+      Check(a.shrunk(), "protons after that: pools again");
+    }
+    {
+      Engine a;
+      kept[0] = a.run(many, soft);
+      kept[1] = a.run(one, soft);
+    }
+    std::printf("  photons of 1 MeV after the way back %.12g %.12g, in an engine without pools %.12g %.12g MeV; protons again %.12g\n", back[0], back[1], kept[0],
+                kept[1], again);
+    Check(kept[0] > 0 && std::fabs(back[0] / kept[0] - 1) < 1e-10 && std::fabs(back[1] / kept[1] - 1) < 1e-10, "the same dose as in an engine that never had pools");
+    Check(again == pr[0], "protons after it as before it");
+  }
   if (!room) { std::printf("  NOT CHECKED: this card has no room for the pools, so which beam gets them cannot be seen\n"); }
   std::printf("\n%s (%d failures)\n", g_fails == 0 ? "PASSED" : "FAILED", g_fails);
   return g_fails == 0 ? 0 : 1;

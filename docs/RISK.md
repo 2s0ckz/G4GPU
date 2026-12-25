@@ -25498,8 +25498,7 @@ the 20, 40 and 70 MeV rows with the engine named below):
 
 So none for photons, electrons and muons, none for p and n up to 30 MeV and for pi+- up to 10 (V1008; it was 30), and for everything else yes. The rule looks at the
 beam and never at the memory, since the two ways give other digits; one primary above the border is enough, and one line of the
-output says which way and why. Once built they stay until the next Upload: photons after protons in one process run as before
-this change. Where they do not fit beside a quarter of the tracks the run keeps the thread path and says that.
+output says which way and why. Once built they stay until the next Upload, or until a long run of a beam without use for them (V1215). Where they do not fit beside a quarter of the tracks the run keeps the thread path and says that.
 
 With them the track arena is given back and made anew, and a tenth more interaction slots come on top, as Upload gave them; without
 those Fe56 at 1 GeV per nucleon was 1.3% slower. Against the final stage before, the same dose to every digit: Fe56 0.5%
@@ -27148,3 +27147,19 @@ elements at 300 K and half an atmosphere has 2.725 mg/cm3 (for N8O2), 2.926 by t
 
 **Proof:** `test_geometry_api`, part 6 (15 lines), `test_own_materials` (6,706 lines now), both against 11.1.1 in every digit; `test_rerun`: a run after `DefineWorldVolume(Construct())`, and one with a world that has no
 box. Six rules taken out one at a time, each with a failing test: the copy, the detector of the constructor, null, what the new world does not hold, the base material's refusal, the gas's density.
+
+### V1215: the flat pools are asked for in one place, `PreparePools`; a long photon run after hadrons gives them back; NOT YET COMPILED OR RUN ON A CARD (P64, 2026-12-25)
+
+V1126 put the choice of the pools into `BeamOn`. The hybrid's engine has no beam and goes in by `Serve`: it had none and nothing said so (V1230, P61). In the standalone there is no other way to
+the reactions than `BeamOn`: run manager, macros, `g4dose`, the viewer and the builder's projects all come through it (read, not run).
+
+- **`TransportEngine::PreparePools(primaries, n, run_events)`** holds the choice, and `BeamOn` calls it with its first batch. Without primaries nobody knows the beam, and the pools are built: that is
+  the call for `Serve`. The rule for a beam is V1126's and V1008's, unchanged.
+- **One line** if a Binary or a light-ion reaction comes up in the final stage and nobody has asked.
+- **The way back.** Pools of an earlier beam stayed until the next Upload, and photons beside them run 5% slower (V1126). A run of more than ten batches gives them back: arena, pools and extra slots go, and the
+  tracks take what they had before, less the stack and the code of these kernels where a reaction has loaded them. Never wider than Upload's batch, which the scores are made for. The primaries' array is made
+  by the first run, so after hadrons it is as short as their batch: it is made again. A shorter run keeps the pools and says so: the exchange costs 0.4 s each way by V1126's measurement of the building.
+- **A card without room** was asked again at every run, with the track arena torn down each time. Now once an Upload.
+- An engine without nuclear reactions builds no pools for a hadron beam.
+
+`tests/test_beam_pools.cu` (extras) has the way back: protons, a short run of photons, a long one, one wider than the hadrons' batch, protons, against an engine that never had pools.

@@ -1138,6 +1138,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
       if (flat_ion_pool_().ok()) { flat_ion_pool_free(flat_ion_pool_()); }
       p41_drain_lanes_free_();
       flat_stack_planned_() = false;
+      pools_asked_ = pools_said_ = pools_refused_ = false;
     }
     long long seat_pool = 0;  // P49: places for tracks when the seat scheduler runs, else 0
     memory_mark("before the track buffers");
@@ -2193,6 +2194,212 @@ std::shared_ptr<seats::Service> TransportEngine<real_t, StepHook>::Serve(const s
 }
 
 template <typename real_t, typename StepHook>
+void TransportEngine<real_t, StepHook>::free_track_arena_() {
+  for (int i = 0; i < 2; ++i) { tracks_[i].free_all(); }
+  cudaFree(d_track_arena_);
+  d_track_arena_ = nullptr;
+}
+/// As many places as @ref pool_ says.
+template <typename real_t, typename StepHook>
+void TransportEngine<real_t, StepHook>::make_track_arena_() {
+  arena_half_ = track_arena_half_bytes<real_t>(pool_);
+  G4GPU_CUDA_CHECK(cudaMalloc(&d_track_arena_, arena_half_ * 2));
+  for (int i = 0; i < 2; ++i) {
+    TrackSlab slab;
+    slab.base = d_track_arena_ + arena_half_ * i;
+    slab.capacity = arena_half_;
+    tracks_[i].alloc(static_cast<int>(pool_), &slab);
+    tracks_[i].view.nonfinite = d_nonfinite_;
+    tracks_[i].view.dropped_event = d_dropped_;
+    tracks_[i].view.dropped_count = d_dropped_count_;
+    tracks_[i].view.dropped_capacity = dropped_capacity_;
+  }
+}
+
+template <typename real_t, typename StepHook>
+void TransportEngine<real_t, StepHook>::rebuild_interaction_slots_(int n) {
+  interaction_bytes_ -= interaction_pool_.bytes;
+  had::free_interaction_pool<real_t>(interaction_pool_);
+  n_interaction_slots_ = n;
+  interaction_pool_ = had::build_interaction_pool<real_t>(n_interaction_slots_, level_storage_.view(),
+                                                          /*verbose=*/false);
+  if (!interaction_pool_.ok) {
+    std::printf("\nFATAL: the interaction pool (%d slots) could not be built; see "
+                "host/interaction_pool_build.cuh.\n", n_interaction_slots_);
+    seats::leave(1);
+  }
+  interaction_bytes_ += interaction_pool_.bytes;
+}
+
+/// What the flat pools need is given back by the track arena, which is made again in what is left: the memory that was free stays free, because the interaction
+/// kernels' stack and the score window still come out of it. The batch shrinks with the arena; what else was sized by it is only wider than needed. A tenth of
+/// the interaction slots comes on top, for some 2% of the tracks: Upload gave a run with pools as many, and without them Fe56 at 1 GeV per nucleon took 1.3%
+/// longer. A card with no room keeps the thread path.
+template <typename real_t, typename StepHook>
+void TransportEngine<real_t, StepHook>::flat_pools_in_(const char* beam) {
+  if constexpr (std::is_same<StepHook, StepTap<double>>::value && std::is_same<real_t, double>::value) {
+    size_t before = 0, total = 0;
+    cudaMemGetInfo(&before, &total);
+    const std::size_t arena = arena_half_ * 2;
+    const std::size_t reserve =
+        StackRaiseBytes() + sizeof(had::PendingInteraction<real_t>) * static_cast<std::size_t>(kPendingCap)
+        + (std::size_t(768) << 20);  // the score window's 256 MB and Upload's own margin of 512
+    // What their kernels' stack takes beyond the one that Upload planned with. The interaction slots were sized without
+    // it and give it back, down to the 128 a pool is first built with, so that the tracks keep theirs (V1181).
+    const std::size_t thread_path = StackRaiseBytes();
+    flat_stack_planned_() = true;
+    const std::size_t deeper = StackRaiseBytes() - thread_path;
+    free_track_arena_();
+    const int full = batch_;
+    // The code of these kernels stays loaded, so a second time takes no room for it.
+    const std::size_t code = flat_stack_reserved_() ? 0 : kFlatCodeBytes;
+    pools_from_ = {batch_, n_interaction_slots_, pool_, deeper + code};
+    const bool slots_by_caller =
+        interaction_slots_request_ > 0 || std::getenv("G4GPU_INTERACTION_SLOTS") != nullptr;
+    const int slots_were = n_interaction_slots_;
+    const std::size_t per_slot = interaction_pool_.slot_bytes;
+    int given = 0;
+    if (!slots_by_caller && interaction_pool_.ok && per_slot > 0) {
+      given = std::min(static_cast<int>((deeper + per_slot - 1) / per_slot), std::max(slots_were - 128, 0));
+    }
+    const std::size_t have = before + arena + static_cast<std::size_t>(given) * per_slot;
+    const std::size_t free_kept = std::min(before, reserve) + deeper;
+    const std::size_t spoken = free_kept + arena / 4;  // a quarter of the tracks at the least
+    if (given > 0) { rebuild_interaction_slots_(slots_were - given); }
+    flat_pools_build_(have > spoken ? have - spoken : 0, queue_capacity_);
+    const std::size_t flat_b = flat_pool_().bytes + flat_ion_pool_().bytes;
+    int slots = n_interaction_slots_;
+    if (!slots_by_caller && interaction_pool_.ok) { slots = std::min(slots + slots / 10, 2048); }
+    const std::size_t slots_b =
+        static_cast<std::size_t>(std::max(slots - n_interaction_slots_, 0)) * interaction_pool_.slot_bytes;
+    // Their code is loaded at the first cascade, when the stack has been raised (V1006).
+    const std::size_t kept = flat_b + slots_b + free_kept + code;
+    const std::size_t budget = std::min(arena, have > kept ? have - kept : 0);
+    const bool seats = seats_selected();  // P49: the seats' table takes the arena as it is, whatever the batch
+    if (flat_pool_().ok() && budget >= arena / 4) {
+      if (seats) {
+        long long a = 1024, b = pool_;
+        while (a < b) {
+          const long long mid = a + (b - a + 1) / 2;
+          if (track_arena_half_bytes<real_t>(mid) * 2 <= budget) { a = mid; } else { b = mid - 1; }
+        }
+        pool_ = a;
+      }
+      int lo = seats ? batch_ : 1, hi = batch_;
+      while (lo < hi) {
+        const int mid = lo + (hi - lo + 1) / 2;
+        if (track_arena_half_bytes<real_t>(static_cast<long long>(mid * live_per_event_)) * 2 <= budget) {
+          lo = mid;
+        } else {
+          hi = mid - 1;
+        }
+      }
+      batch_ = lo;
+      if (slots > n_interaction_slots_) { rebuild_interaction_slots_(slots); }
+      std::printf("flat cascade pools: built for %s; batch %d events instead of %d, %.2f GB of "
+                  "track buffers, %d interaction slots\n",
+                  beam, batch_, full,
+                  double(budget) / 1073741824.0, n_interaction_slots_);
+    } else {
+      if (flat_pool_().ok()) { flat_binary_pool_free(flat_pool_()); }
+      if (flat_ion_pool_().ok()) { flat_ion_pool_free(flat_ion_pool_()); }
+      flat_stack_planned_() = false;
+      if (n_interaction_slots_ != slots_were) { rebuild_interaction_slots_(slots_were); }
+      pools_refused_ = true;
+      std::printf("flat cascade pools: no room beside the tracks on this card; nuclear reactions run one a thread, "
+                  "which is slower and the same physics\n");
+    }
+    if (!seats) { pool_ = static_cast<long long>(batch_ * live_per_event_); }
+    make_track_arena_();
+  }
+}
+
+/// The other way, for a beam that does not gain by them: 6 MeV photons ran 5% slower beside the pools of an earlier beam (V1126). What the pools had goes to the
+/// tracks. So does what was kept free for their stack and code, unless a reaction has come: then the stack is raised, and it does not come down before Upload.
+/// Never more tracks than before the pools, because the scores are as wide as that. The primaries' array may have been made for the smaller batch: made again.
+template <typename real_t, typename StepHook>
+void TransportEngine<real_t, StepHook>::flat_pools_out_(const char* beam) {
+  if constexpr (std::is_same<StepHook, StepTap<double>>::value && std::is_same<real_t, double>::value) {
+    const bool raised = flat_stack_reserved_();
+    std::size_t budget = arena_half_ * 2 + flat_pool_().bytes + flat_ion_pool_().bytes + (raised ? 0 : pools_from_.kept_free) + interaction_pool_.bytes;
+    free_track_arena_();
+    if (flat_pool_().ok()) { flat_binary_pool_free(flat_pool_()); }
+    if (flat_ion_pool_().ok()) { flat_ion_pool_free(flat_ion_pool_()); }
+    p41_drain_lanes_free_();  // views of the interaction pool
+    flat_stack_planned_() = false;
+    if (n_interaction_slots_ > pools_from_.slots || (!raised && n_interaction_slots_ != pools_from_.slots)) { rebuild_interaction_slots_(pools_from_.slots); }
+    budget -= std::min(budget, interaction_pool_.bytes);
+    if (seats_selected()) {
+      long long a = pool_, b = pools_from_.places;
+      while (a < b) {
+        const long long mid = a + (b - a + 1) / 2;
+        if (track_arena_half_bytes<real_t>(mid) * 2 <= budget) { a = mid; } else { b = mid - 1; }
+      }
+      pool_ = a;
+    } else {
+      int lo = batch_, hi = pools_from_.batch;
+      while (lo < hi) {
+        const int mid = lo + (hi - lo + 1) / 2;
+        if (track_arena_half_bytes<real_t>(static_cast<long long>(mid * live_per_event_)) * 2 <= budget) { lo = mid; } else { hi = mid - 1; }
+      }
+      batch_ = lo;
+      pool_ = static_cast<long long>(batch_ * live_per_event_);
+    }
+    if (d_primaries_ != nullptr) { cudaFree(d_primaries_); d_primaries_ = nullptr; }
+    make_track_arena_();
+    std::printf("flat cascade pools: given back, %s makes too few nuclear reactions to gain by them; batch %d events, %.2f GB of track buffers\n", beam, batch_,
+                double(arena_half_ * 2) / 1073741824.0);
+  }
+}
+
+/// THE FLAT POOLS, NOW THAT THE BEAM IS KNOWN (docs/RISK.md V1126). One primary that gains by them is enough, so a mixed beam and one read from a file have them.
+/// It is asked in every way in: when the code stood in BeamOn alone, the hybrid, which has no beam, ran every nuclear reaction on the thread path and nothing
+/// said so (V1215, V1230).
+template <typename real_t, typename StepHook>
+void TransportEngine<real_t, StepHook>::PreparePools(const Primary<real_t>* primaries, int n, long long run_events) {
+  if constexpr (std::is_same<StepHook, StepTap<double>>::value && std::is_same<real_t, double>::value) {
+    if (primaries != nullptr && n <= 0) { return; }
+    pools_asked_ = true;
+    if (!flat_requested_() || !flat_stage_(had_stage_) || d_queue_ == nullptr || !interaction_pool_.ok) { return; }
+    const char* always = std::getenv("G4GPU_CASCADE_FLAT");
+    int who = (primaries == nullptr || (always != nullptr && always[0] == '1')) ? 0 : -1;
+    for (int i = 0; i < n && who < 0; ++i) {
+      if (primary_wants_flat_pools_(primaries[i].particle, primaries[i].ekin)) { who = i; }
+    }
+    char beam[96] = "events that nobody knows yet";
+    if (primaries != nullptr) {
+      const Primary<real_t>& p = primaries[std::max(who, 0)];
+      std::snprintf(beam, sizeof beam, "this beam (%s of %g MeV)", particle_name(p.particle), static_cast<double>(p.ekin));
+    }
+    if (who >= 0) {
+      if (!flat_pool_().ok() && !pools_refused_) { flat_pools_in_(beam); }
+    } else if (flat_pool_().ok()) {
+      // It costs 0.4 s, and as much again when a beam of hadrons comes back. The tracks give 5% (V1126), and nothing to a run that is one batch.
+      if (run_events > 10LL * batch_) {
+        flat_pools_out_(beam);
+      } else if (!pools_said_) {
+        std::printf("flat cascade pools: they stay from an earlier beam, though %s has little use for them; a run of more than %lld events gives them back\n", beam,
+                    10LL * batch_);
+      }
+      pools_said_ = true;
+    } else if (!pools_said_) {  // once, and again only when the choice has changed
+      std::printf("flat cascade pools: not built, %s makes too few nuclear reactions to gain by them\n", beam);
+      pools_said_ = true;
+    }
+    if (who >= 0) { pools_said_ = false; }
+  }
+}
+
+/// One line where a reaction that the flat pools are for comes up in the final stage and PreparePools was never asked. The physics is the same.
+template <typename real_t, typename StepHook>
+void TransportEngine<real_t, StepHook>::say_no_pools_(int waiting) {
+  if (waiting <= 0 || pools_asked_ || flat_pool_().ok() || !flat_requested_() || !flat_stage_(had_stage_)) { return; }
+  pools_asked_ = true;
+  std::printf("flat cascade pools: nobody has asked for them (TransportEngine::PreparePools), so the nuclear reactions of this run go one a thread, which is "
+              "slower\n");
+}
+
+template <typename real_t, typename StepHook>
 RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<real_t>& feed,
                                          unsigned long long seed,
                                          std::vector<double>& score_sum,
@@ -2337,137 +2544,14 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
     }
     };
 
-    // ---- P64: THE FLAT POOLS, NOW THAT THE BEAM IS KNOWN (docs/RISK.md V1126). One primary that gains by them is enough,
-    // so a mixed beam and one read from a file have them. The track arena is given back, the pools are built, and the arena is
-    // made again in what is left: the memory that was free stays free, because the interaction kernels' stack and the
-    // score window still come out of it. The batch shrinks with the arena; what else was sized by it is only wider than
-    // needed. A tenth of the interaction slots comes on top, for some 2% of the tracks: Upload gave a run with pools as many,
-    // and without them Fe56 at 1 GeV per nucleon took 1.3% longer. The pools stay until the next Upload. A card with no
-    // room for them keeps the thread path.
-    if constexpr (std::is_same<StepHook, StepTap<double>>::value &&
-                  std::is_same<real_t, double>::value) {
-      if (flat_requested_() && flat_stage_(had_stage_) && !flat_pool_().ok()) {
-        const char* always = std::getenv("G4GPU_CASCADE_FLAT");
-        int who = (always != nullptr && always[0] == '1') ? 0 : -1;
-        // The run's primaries come a window at a time (PrimaryFeed), so its first batch decides. A beam that changes to
-        // hadrons later has no pools: slower, the same physics.
-        run_clock.at(RunClock::kSetUp);
-        int n_seen = 0;
-        const Primary<real_t>* primaries = feed.Take(0, std::min(n_events, batch_), &n_seen);
-        run_clock.at(RunClock::kPrimaries);
-        for (int i = 0; i < n_seen && who < 0; ++i) {
-          if (primary_wants_flat_pools_(primaries[i].particle, primaries[i].ekin)) { who = i; }
-        }
-        static int said = 0;  // one line, and again only when the choice changes
-        if (n_seen <= 0) {
-          // Nothing to run; the loop below finds that out.
-        } else if (who < 0) {
-          if (said != 1) {
-            std::printf("flat cascade pools: not built, this beam makes too few nuclear reactions to gain by them (%s)\n",
-                        particle_name(primaries[0].particle));
-          }
-          said = 1;
-        } else {
-          size_t before = 0, total = 0;
-          cudaMemGetInfo(&before, &total);
-          const std::size_t arena = arena_half_ * 2;
-          const std::size_t reserve =
-              StackRaiseBytes() + sizeof(had::PendingInteraction<real_t>) * static_cast<std::size_t>(kPendingCap)
-              + (std::size_t(768) << 20);  // the score window's 256 MB and Upload's own margin of 512
-          // What their kernels' stack takes beyond the one that Upload planned with. The interaction slots were sized without
-          // it and give it back, down to the 128 a pool is first built with, so that the tracks keep theirs (V1181).
-          const std::size_t thread_path = StackRaiseBytes();
-          flat_stack_planned_() = true;
-          const std::size_t deeper = StackRaiseBytes() - thread_path;
-          for (int i = 0; i < 2; ++i) { tracks_[i].free_all(); }
-          cudaFree(d_track_arena_);
-          d_track_arena_ = nullptr;
-          const int full = batch_;
-          const bool slots_by_caller =
-              interaction_slots_request_ > 0 || std::getenv("G4GPU_INTERACTION_SLOTS") != nullptr;
-          const int slots_were = n_interaction_slots_;
-          const std::size_t per_slot = interaction_pool_.slot_bytes;
-          int given = 0;
-          if (!slots_by_caller && interaction_pool_.ok && per_slot > 0) {
-            given = std::min(static_cast<int>((deeper + per_slot - 1) / per_slot), std::max(slots_were - 128, 0));
-          }
-          const auto rebuild_slots = [&](int n) {
-            interaction_bytes_ -= interaction_pool_.bytes;
-            had::free_interaction_pool<real_t>(interaction_pool_);
-            n_interaction_slots_ = n;
-            interaction_pool_ = had::build_interaction_pool<real_t>(n_interaction_slots_, level_storage_.view(),
-                                                                    /*verbose=*/false);
-            if (!interaction_pool_.ok) {
-              std::printf("\nFATAL: the interaction pool (%d slots) could not be built; see "
-                          "host/interaction_pool_build.cuh.\n", n_interaction_slots_);
-              seats::leave(1);
-            }
-            interaction_bytes_ += interaction_pool_.bytes;
-          };
-          const std::size_t have = before + arena + static_cast<std::size_t>(given) * per_slot;
-          const std::size_t free_kept = std::min(before, reserve) + deeper;
-          const std::size_t spoken = free_kept + arena / 4;  // a quarter of the tracks at the least
-          if (given > 0) { rebuild_slots(slots_were - given); }
-          flat_pools_build_(have > spoken ? have - spoken : 0, queue_capacity_);
-          const std::size_t flat_b = flat_pool_().bytes + flat_ion_pool_().bytes;
-          int slots = n_interaction_slots_;
-          if (!slots_by_caller && interaction_pool_.ok) { slots = std::min(slots + slots / 10, 2048); }
-          const std::size_t slots_b =
-              static_cast<std::size_t>(std::max(slots - n_interaction_slots_, 0)) * interaction_pool_.slot_bytes;
-          // Their code is loaded at the first cascade, when the stack has been raised (V1006).
-          const std::size_t kept = flat_b + slots_b + free_kept + kFlatCodeBytes;
-          const std::size_t budget = std::min(arena, have > kept ? have - kept : 0);
-          const bool seats = seats_selected();  // P49: the seats' table takes the arena as it is, whatever the batch
-          if (flat_pool_().ok() && budget >= arena / 4) {
-            if (seats) {
-              long long a = 1024, b = pool_;
-              while (a < b) {
-                const long long mid = a + (b - a + 1) / 2;
-                if (track_arena_half_bytes<real_t>(mid) * 2 <= budget) { a = mid; } else { b = mid - 1; }
-              }
-              pool_ = a;
-            }
-            int lo = seats ? batch_ : 1, hi = batch_;
-            while (lo < hi) {
-              const int mid = lo + (hi - lo + 1) / 2;
-              if (track_arena_half_bytes<real_t>(static_cast<long long>(mid * live_per_event_)) * 2 <= budget) {
-                lo = mid;
-              } else {
-                hi = mid - 1;
-              }
-            }
-            batch_ = lo;
-            if (slots > n_interaction_slots_) { rebuild_slots(slots); }
-            std::printf("flat cascade pools: built for this beam (%s of %g MeV); batch %d events instead of %d, %.2f GB of "
-                        "track buffers, %d interaction slots\n",
-                        particle_name(primaries[who].particle), static_cast<double>(primaries[who].ekin), batch_, full,
-                        double(budget) / 1073741824.0, n_interaction_slots_);
-          } else {
-            if (flat_pool_().ok()) { flat_binary_pool_free(flat_pool_()); }
-            if (flat_ion_pool_().ok()) { flat_ion_pool_free(flat_ion_pool_()); }
-            flat_stack_planned_() = false;
-            if (n_interaction_slots_ != slots_were) { rebuild_slots(slots_were); }
-            if (said != 3) {
-              std::printf("flat cascade pools: no room beside the tracks on this card; nuclear reactions run one a thread, "
-                          "which is slower and the same physics\n");
-            }
-          }
-          said = flat_pool_().ok() ? 2 : 3;
-          if (!seats) { pool_ = static_cast<long long>(batch_ * live_per_event_); }
-          arena_half_ = track_arena_half_bytes<real_t>(pool_);
-          G4GPU_CUDA_CHECK(cudaMalloc(&d_track_arena_, arena_half_ * 2));
-          for (int i = 0; i < 2; ++i) {
-            TrackSlab slab;
-            slab.base = d_track_arena_ + arena_half_ * i;
-            slab.capacity = arena_half_;
-            tracks_[i].alloc(static_cast<int>(pool_), &slab);
-            tracks_[i].view.nonfinite = d_nonfinite_;
-            tracks_[i].view.dropped_event = d_dropped_;
-            tracks_[i].view.dropped_count = d_dropped_count_;
-            tracks_[i].view.dropped_capacity = dropped_capacity_;
-          }
-        }
-      }
+    // P64: whether the flat pools are there for this beam. The run's primaries come a window at a time (PrimaryFeed), so its first batch decides. A beam that
+    // changes to hadrons later has no pools: slower, the same physics.
+    if constexpr (std::is_same<StepHook, StepTap<double>>::value && std::is_same<real_t, double>::value) {
+      run_clock.at(RunClock::kSetUp);
+      int n_seen = 0;
+      const Primary<real_t>* primaries = feed.Take(0, std::min(n_events, batch_), &n_seen);
+      run_clock.at(RunClock::kPrimaries);
+      if (primaries != nullptr) { PreparePools(primaries, n_seen, n_events); }
     }
 
     // The primaries, uploaded a batch at a time. Sized once for the batch rather than for the
@@ -2667,6 +2751,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       int flat_done = 0;  // reactions a flat drain finished, by its own count
       int acc = 0;
       for (int b = 0; b < kNB; ++b) { qoff.base[b] = acc; acc += nb[b]; }
+      say_no_pools_(nb[static_cast<int>(had::InteractionBucket::kBinary)] + nb[static_cast<int>(had::InteractionBucket::kLightIon)]);
       G4GPU_CUDA_CHECK(cudaMemset(d_qcount_, 0, sizeof(int) * kNB));
       scatter_interactions<real_t><<<qblocks, threads_>>>(items, n, d_qidx_, qoff, d_qcount_);
       prof.memop(2);
