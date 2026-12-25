@@ -72,7 +72,17 @@ constexpr G4StepStatus fGeomBoundary = G4StepStatus::fGeomBoundary;
 constexpr G4StepStatus fWorldBoundary = G4StepStatus::fWorldBoundary;
 constexpr G4StepStatus fPostStepDoItProc = G4StepStatus::fPostStepDoItProc;
 constexpr G4StepStatus fAlongStepDoItProc = G4StepStatus::fAlongStepDoItProc;
-constexpr G4StepStatus fStopAndKill = G4StepStatus::fStopAndKill;
+constexpr G4StepStatus fAtRestDoItProc = G4StepStatus::fAtRestDoItProc;
+
+/// And of G4TrackStatus, so that `step.GetTrack()->SetTrackStatus(fStopAndKill)` compiles as it does there. Until V1075 the bare name was
+/// a step status, and that line did not compile.
+using G4TrackStatus = g4gpu::TrackStatus;
+constexpr G4TrackStatus fAlive = G4TrackStatus::fAlive;
+constexpr G4TrackStatus fStopButAlive = G4TrackStatus::fStopButAlive;
+constexpr G4TrackStatus fStopAndKill = G4TrackStatus::fStopAndKill;
+constexpr G4TrackStatus fKillTrackAndSecondaries = G4TrackStatus::fKillTrackAndSecondaries;
+constexpr G4TrackStatus fSuspend = G4TrackStatus::fSuspend;
+constexpr G4TrackStatus fPostponeToNextEvent = G4TrackStatus::fPostponeToNextEvent;
 
 /// The identity of the process that defined a step. Geant4 hands back a G4VProcess* and you
 /// compare its GetProcessName(); there is no process object on the device, so this is an enum.

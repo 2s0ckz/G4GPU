@@ -274,6 +274,22 @@ const Beam kStrangeBeams[] = {
     {"anti_deuteron", 20, 60, 1, 0.5}, {"anti_deuteron", 200, 40, 0, 1, 2000}, {"anti_triton", 300, 60, -5, 1}, {"anti_triton", 3000, 60, -5, 1},
     {"anti_triton", 20, 60, 1, 0.5}, {"anti_He3", 600, 60, -5, 1}, {"anti_He3", 3000, 60, -5, 1}, {"anti_He3", 60, 60, 1, 0.5},
     {"anti_alpha", 800, 60, -5, 1}, {"anti_alpha", 4000, 60, -5, 1}, {"anti_alpha", 60, 60, 1, 0.5}, {"anti_alpha", 800, 40, 0, 1, 2000}};
+/// Hyperons that stop within their lifetime (V1075), a recording of their own: about one in 200 has a decay limit the step in which the loss
+/// takes all its energy, and then does not decay in it.
+const Beam kSlowBeams[] = {
+    {"xi-", 0.2, 3000, 1, 0.5}, {"omega-", 0.2, 3000, 1, 0.5}, {"sigma-", 0.2, 3000, 1, 0.5}, {"sigma+", 0.2, 3000, 1, 0.5},
+    {"anti_sigma-", 0.2, 3000, 1, 0.5}, {"anti_sigma+", 0.2, 3000, 1, 0.5}, {"xi-", 0.5, 2000, -5, 1}, {"omega-", 0.5, 2000, -5, 1}};
+/// Below 1 keV, where Geant4 takes one more step over the range that is left (V1075): begun there, 1 nm before a face, and scattered to it
+/// by an elastic scattering, whose recoil may be as light as the hadron. These begin in the air 1e-5 mm before the water, for the lengths that
+/// are shortened are drawn in a track's first step.
+const Beam kColdBeams[] = {
+    {"proton", 0.0009, 40, 1, 0.5}, {"proton", 0.00005, 40, 1, 0.5}, {"proton", 0.0009, 80, 99.999999, 1}, {"proton", 0.0009, 40, -1e-6, 1},
+    {"proton", 0.002, 1500, -1e-5, 1, 0.3, 0, 0, 1e-6}, {"proton", 0.005, 1000, -1e-5, 1, 0.3, 0, 0, 1e-6}, {"deuteron", 0.0009, 40, 1, 0.5},
+    {"deuteron", 0.002, 1000, -1e-5, 1, 0.3, 0, 0, 1e-6}, {"triton", 0.0009, 40, 1, 0.5}, {"triton", 0.002, 600, -1e-5, 1, 0.3, 0, 0, 1e-6},
+    {"He3", 0.0009, 40, 1, 0.5}, {"alpha", 0.0009, 40, 1, 0.5}, {"alpha", 0.003, 1000, -1e-5, 1, 0.3, 0, 0, 1e-6}, {"ion", 0.0009, 40, 1, 0.5, 0.3, 6, 12},
+    {"ion", 0.005, 600, -1e-5, 1, 0.3, 6, 12, 1e-6}, {"mu-", 0.0009, 60, 1, 0.5}, {"mu+", 0.0009, 60, 99.999999, 1}, {"pi+", 0.0009, 60, 1, 0.5},
+    {"pi-", 0.0009, 60, 1, 0.5}, {"pi-", 0.0015, 1500, -1e-5, 1, 0.3, 0, 0, 1e-6}, {"kaon+", 0.0009, 60, 1, 0.5}, {"kaon-", 0.0009, 60, 1, 0.5},
+    {"kaon-", 0.002, 600, -1e-5, 1, 0.3, 0, 0, 1e-6}, {"anti_proton", 0.0009, 60, 1, 0.5}};
 const Beam* g_beam = &kBeams[0];
 
 class Gun : public G4VUserPrimaryGeneratorAction {
@@ -337,7 +353,7 @@ int main(int argc, char** argv) {
   G4Random::setTheEngine(&g_tape);
   G4RunManager run;
   const std::string mode = argc > 2 ? argv[2] : "";
-  const bool strange = mode == "strange" || mode == "strange_metals", metals = mode == "metals" || mode == "strange_metals";
+  const bool slow = mode == "slow", strange = slow || mode == "strange" || mode == "strange_metals", metals = mode == "metals" || mode == "strange_metals";
   if (metals) { g_names = kMetals; }
   run.SetUserInitialization(new Block);
   run.SetUserInitialization(make_qbbc(mode == "repair"));
@@ -402,6 +418,8 @@ int main(int argc, char** argv) {
   std::vector<Beam> beams(std::begin(kBeams), std::end(kBeams));
   if (metals) { beams.assign(std::begin(kMetalBeams), std::end(kMetalBeams)); }
   if (strange) { beams.assign(std::begin(kStrangeBeams), std::end(kStrangeBeams)); }
+  if (slow) { beams.assign(std::begin(kSlowBeams), std::end(kSlowBeams)); }
+  if (mode == "cold") { beams.assign(std::begin(kColdBeams), std::end(kColdBeams)); }
   for (const Beam& b : beams) {
     g_beam = &b;
     g_kind.clear();

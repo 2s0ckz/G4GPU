@@ -409,7 +409,7 @@ __device__ __noinline__ void flat_emit(
   real_t edep = q.edep;
   bool alive = false;
   if (outc.rejected_by_integral_xs) {
-    alive = (p.ekin > em::kHadronTrackingCut<real_t>() && p.volume != geom::kOutsideWorld);
+    alive = (p.ekin > real_t(0) && p.volume != geom::kOutsideWorld);
   } else if (outc.ran) {
     had::fill_result_into<real_t, kCap, had::kInteractionSecondaryCap>(
         fs, p.dir, /*track_global_time=*/real_t(0), p.weight,
@@ -426,7 +426,7 @@ __device__ __noinline__ void flat_emit(
     if (filled.status == fhp::TrackStatusChange::kAlive) {
       p.ekin = filled.energy;
       p.dir = filled.momentum_direction;
-      alive = (p.ekin > em::kHadronTrackingCut<real_t>() && p.volume != geom::kOutsideWorld);
+      alive = (p.ekin > real_t(0) && p.volume != geom::kOutsideWorld);
     } else {
       p.ekin = real_t(0);
     }
@@ -475,6 +475,7 @@ __device__ __noinline__ void flat_emit(
   ds.sec_last = em.last_secondary;
   ds.status = srep.status;
   ds.process = srep.process;
+  p.status = status_after_step<real_t>(alive, p.ekin);
   hook(ds);
   const bool requeue = resolve_track_status<real_t>(alive, p.status);
   if (status_warn != nullptr && is_unsupported_track_status(p.status)) {

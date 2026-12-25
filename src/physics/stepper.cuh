@@ -380,7 +380,7 @@ __host__ __device__ inline bool step_gamma(const Scene<real_t>& s, TrackState<re
 
   if (p.ekin < em::kPhotonAbsorbCut<real_t>()) {
     rep.material = geom::material_at(s.geometry, p.volume, p.pos);
-    rep.status = StepStatus::fStopAndKill;
+    rep.status = StepStatus::fPostStepDoItProc;  // Geant4's photoelectric effect takes it
     rep.process = ProcessId::fBelowTrackingCut;
     if (s.geometry.volumes[p.volume].score_index >= 0) { edep = p.ekin; }
     return false;
@@ -593,7 +593,6 @@ __host__ __device__ inline bool step_gamma(const Scene<real_t>& s, TrackState<re
     // and both halves of the ledger say so.
     had::book_refusal<real_t>(had->books, had::HadronicRefusal::kInelasticQueueFull, p.ekin);
     had::book_refusal<real_t>(had->books, had::HadronicRefusal::kPhotoNuclear, p.ekin);
-    rep.status = StepStatus::fStopAndKill;
     if (slot >= 0) { edep = p.ekin; }
     p.ekin = real_t(0);
     return false;
@@ -696,6 +695,23 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
   if (queued != nullptr) { *queued = false; }
   if (p.volume == geom::kOutsideWorld) { return false; }
 
+  // ---- at rest: a positron whose last step took all its energy annihilates in a step of its own (V1075).
+  if (is_positron && p.ekin <= real_t(0)) {
+    rep.material = geom::material_at(s.geometry, p.volume, p.pos);
+    rep.status = StepStatus::fAtRestDoItProc;
+    rep.process = ProcessId::fAnnihilation;
+    const auto a = em::sample_annihilation_at_rest<real_t>(rng);
+#if G4GPU_G4_PHYSICS >= 1150
+    em.parent_time -= em::kTauParaPositronium<real_t>() * log(rng.uniform());  // V954
+#endif
+    em.pos = p.pos;
+    em.volume = p.volume;
+    em.event = p.event;
+    em.push(ParticleType::kGamma, a.dir1, a.energy1, p.event);
+    em.push(ParticleType::kGamma, a.dir2, a.energy2, p.event);
+    return false;
+  }
+
   const ParticleType lepton_type =
       is_positron ? ParticleType::kPositron : ParticleType::kElectron;
 
@@ -720,7 +736,6 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
                 static_cast<double>(p.ekin));
     }
 #endif
-    rep.status = StepStatus::fStopAndKill;
     rep.process = ProcessId::fNotDefined;
     return false;
   }
@@ -752,9 +767,9 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
   const int mat0 = geom::material_at(s.geometry, p.volume, p.pos);
   rep.material = mat0;
 
-  const bool below_cut = (p.ekin < em::kElectronTrackingCut<real_t>());
+  // P52 (V1078): what starts below 1 keV, or was left there by an interaction, takes that last step too, as in Geant4.
   // ---- end P44
-  if (!below_cut) {
+  if (p.ekin > real_t(0)) {
     const int mat = mat0;
     const real_t range = s.range_table->lookup(mat, is_positron, p.ekin);
 
@@ -905,6 +920,7 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
         fmin(fmin(fmin(fmin(d_delta, d_brem), fmin(d_annih, d_coul)), d_enuc), max_step);
 
     const ParticleDef<real_t> lpd = particle_def<real_t>(lepton_type);
+    const bool msc_active = em::msc_is_active(p.ekin, lpd.mass, fmin(d_others, range));
     // `[[maybe_unused]]` on this and the six below, and it is KEPT with
     // `em::kWentzelLeptonMscWired` now true: the attribute says these may be unused in some
     // instantiation, not that they are unused in this one, and building the port with the flag
@@ -923,7 +939,9 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     real_t t_msc = geom::kInfinity<real_t>();
     [[maybe_unused]] em::WentzelMscState<real_t> st{};
     [[maybe_unused]] em::WentzelElementXs<real_t> els{};
-    if (!wv_msc) {
+    if (!msc_active) {
+      // nothing is asked, and nothing below is used
+    } else if (!wv_msc) {
       lambda0 = s.msc->lambda_at(mat, is_positron, p.ekin);
       t_msc = em::urban_step_limit(uc, lambda0, p.ekin, range, safety, max_step, is_positron, rng,
                                    p.msc_tlimit, p.msc_tlimitmin);
@@ -958,7 +976,9 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     [[maybe_unused]] real_t wv_lambda_end = real_t(0);
     [[maybe_unused]] real_t wv_cos_max_end = real_t(0);
     real_t z_step = t_step;
-    if (!wv_msc) {
+    if (!msc_active) {
+      // the true path is the straight one
+    } else if (!wv_msc) {
       real_t lambda1 = real_t(-1);
       const real_t rfin = fmax(range - t_step, real_t(0.01) * range);
       const real_t e_rfin = s.range_table->energy_from_range(mat, is_positron, rfin);
@@ -982,7 +1002,9 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
 
     // ...and the energy loss and scattering act on the true length that corresponds to it.
     real_t step_len = geom_step;
-    if (!wv_msc) {
+    if (!msc_active) {
+      // as it is
+    } else if (!wv_msc) {
       step_len = em::urban_true_path(geom_step, t_step, msc_state);
     } else if constexpr (em::kWentzelLeptonMscWired) {
       if (s.processes.multiple_scattering) {
@@ -1212,12 +1234,14 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     // `AlongStepDoIt`'s guard on calling SampleScattering at all. Written out for the
     // WentzelVI branch and folded into `lat_disp` for the Urban one, which is where it has
     // always been - `urban_sample_scattering` carries the rest of Geant4's guards inside it.
-    const bool do_scatter = (step_len < range) && (step_len > em::kGeomMin<real_t>());
+    const bool do_scatter = msc_active && (step_len < range) && (step_len > em::kGeomMin<real_t>());
     const bool lat_disp =
         do_scatter && (wv_msc || !(range * uc.doverra < safety));
     Vec3<real_t> msc_dir = p.dir;
     Vec3<real_t> msc_disp{real_t(0), real_t(0), real_t(0)};
-    if (!wv_msc) {
+    if (!msc_active) {
+      // straight on
+    } else if (!wv_msc) {
       const real_t e_scat =
           // G4VMscModel::GetDEDX: the summed table of the loss process (V1059), not the formulas it was made from.
           em::urban_scatter_energy(e_before, step_len, range, e_after_mean,
@@ -1298,7 +1322,6 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
       // leaves the positron's rest mass where it was.
       had::book_refusal<real_t>(had->books, had::HadronicRefusal::kInelasticQueueFull, p.ekin);
       had::book_refusal<real_t>(had->books, had::HadronicRefusal::kLeptoNuclear, p.ekin);
-      rep.status = StepStatus::fStopAndKill;
       if (eslot >= 0) { edep += p.ekin; }
       p.ekin = real_t(0);
     }
@@ -1310,10 +1333,10 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     // annihilation) puts its `G4UniformRand()`. A rejected interaction leaves the step defined by
     // its process and the track untouched, as Geant4's `return &fParticleChange` does. A positron
     // the step brought to rest is not thinned: Geant4's G4VEmProcess returns on fStopButAlive
-    // before the rejection, and the at-rest annihilation below is that branch.
-    bool do_annih = annihilates, do_brem = emits_brem, do_delta = emits_delta;
+    // before the rejection, and the positron annihilates in its step at rest.
+    bool do_annih = annihilates && p.ekin > real_t(0), do_brem = emits_brem, do_delta = emits_delta;
     if (llt != nullptr && p.ekin > real_t(0)) {
-      if (annihilates) {
+      if (do_annih) {
         do_annih = em::integral_accept(annih_xs, em::annihilation_xs(s.materials[mat], p.ekin),
                                        rng);
       } else if (emits_brem) {
@@ -1326,14 +1349,7 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
 
     // In-flight annihilation consumes the positron: two photons, no track survives.
     if (do_annih) {
-      // If the step took the positron to rest, Geant4 takes the at-rest branch; the
-      // in-flight sampler divides by tau and would produce a NaN direction at zero.
-      const auto a = (p.ekin > real_t(0))
-                         ? em::sample_annihilation_in_flight(p.ekin, p.dir, rng)
-                         : em::sample_annihilation_at_rest<real_t>(rng);
-#if G4GPU_G4_PHYSICS >= 1150
-      if (!(p.ekin > real_t(0))) { em.parent_time -= em::kTauParaPositronium<real_t>() * log(rng.uniform()); }  // V954
-#endif
+      const auto a = em::sample_annihilation_in_flight(p.ekin, p.dir, rng);
       em.pos = p.pos;
       em.volume = p.volume;
       em.event = p.event;
@@ -1403,30 +1419,88 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
                         : real_t(-1));
     }
 
-    if (p.ekin >= em::kElectronTrackingCut<real_t>() && p.volume != geom::kOutsideWorld) {
+    if (p.ekin > real_t(0) && p.volume != geom::kOutsideWorld) {
       return true;
     }
   }
 
-  // Dying: deposit whatever is left, then annihilate if it is a positron.
-  //
-  // Reached both by a track that was already below its cut on entry and by one that fell below
-  // it during the step, so the process that defined the step is left alone if the transport
-  // above already determined one. And by one that left the world alive, which has not stopped: its step ended on a
-  // boundary, and the kernel turns that into fWorldBoundary for a stepping action (docs/RISK.md V1067).
-  if (p.volume != geom::kOutsideWorld) { rep.status = StepStatus::fStopAndKill; }
-  if (rep.process == ProcessId::fNotDefined) { rep.process = ProcessId::fBelowTrackingCut; }
+  // The track has stopped, or started without energy. The step keeps the status and
+  // the process of what limited it, as in Geant4, where G4VEnergyLossProcess::AlongStepDoIt stops the track inside the step (V1075). One
+  // that left the world alive ends here too; the kernel makes its boundary fWorldBoundary (V1067).
+  if (rep.process == ProcessId::fNotDefined) {
+    rep.status = StepStatus::fAlongStepDoItProc;
+    rep.process = ProcessId::fBelowTrackingCut;
+  }
   if (p.volume >= 0 && s.geometry.volumes[p.volume].score_index >= 0) { edep += p.ekin; }
-  if (is_positron && p.volume != geom::kOutsideWorld) {  // one that left the world alive does not stop there
-    const auto a = em::sample_annihilation_at_rest<real_t>(rng);
-#if G4GPU_G4_PHYSICS >= 1150
-    em.parent_time -= em::kTauParaPositronium<real_t>() * log(rng.uniform());  // V954
-#endif
-    em.pos = p.pos;
-    em.volume = p.volume;
-    em.event = p.event;
-    em.push(ParticleType::kGamma, a.dir1, a.energy1, p.event);
-    em.push(ParticleType::kGamma, a.dir2, a.energy2, p.event);
+  // fStopButAlive for a positron, which has a process at rest: back to the pool with no energy, so that a stepping action sees the
+  // stop first and may end the track there. A NaN fails the comparison and ends the track, which reports it (V1121).
+  if (is_positron && p.volume != geom::kOutsideWorld && p.ekin <= real_t(0)) {
+    p.ekin = real_t(0);
+    return true;
+  }
+  return false;
+}
+
+/// The step of a hadron or a muon that stands still: G4SteppingManager::InvokeAtRestDoItProcs. Length 0, no energy before or after,
+/// status fAtRestDoItProc, and the track ends. The step before it left the track in the pool with no kinetic energy, fStopButAlive.
+///
+/// Of the processes at rest the one with the shortest time acts. G4HadronStoppingProcess::AtRestGetPhysicalInteractionLength
+/// (G4HadronStoppingProcess.cc:115) returns 0, which no `-log(rand) * tau` beats, so a species that has a capture is always captured, and
+/// decays only where the stage has the captures inactivated on the Geant4 side as well (`decay_at_rest_allowed`).
+///
+/// ONE FUNCTION for the charged and the neutral, and a step of its own since V1075. Until then the products were made in the step that
+/// stopped the track: a stepping action that killed a stopped muon still got its decay, where Geant4 never comes to it.
+template <typename real_t, typename Rng, typename Emitter>
+__host__ __device__ inline bool at_rest_step(const Scene<real_t>& s, TrackState<real_t>& p, ParticleType type,
+                                             const had::HadronicWiring<real_t>& had, Rng& rng, Emitter& em, real_t& edep,
+                                             StepReport<real_t>& rep, bool* queued) {
+  rep.material = geom::material_at(s.geometry, p.volume, p.pos);
+  rep.true_length = real_t(0);
+  rep.status = StepStatus::fAtRestDoItProc;
+  rep.process = ProcessId::fNotDefined;
+  em.pos = p.pos;
+  em.volume = p.volume;
+  em.event = p.event;
+  if (had.decay && had::decay_at_rest_allowed(type, had.stage)) {
+    rep.process = ProcessId::fDecay;
+    // The products are built in the parent's rest frame and stay there (`at_rest`). They are born when it decays, not when it stopped:
+    // AtRestGetPhysicalInteractionLength gives the lengths left times the mean life, 2.2 us for a mu+. A new draw for the lengths left has
+    // the same law (V1075).
+    const real_t dir3[3] = {p.dir.x, p.dir.y, p.dir.z};
+    decay::DecayProducts<real_t> products;
+    rep.rest_time = decay::at_rest_interaction_length<real_t>(pdg_code(type), -log(rng.uniform()));
+    em.parent_time += rep.rest_time;
+    p.wait_at_rest(rep.rest_time);
+    decay::sample_decay<real_t>(pdg_code(type), particle_def<real_t>(type).mass, real_t(0), dir3, true, rng, products);
+    if (products.status == decay::DecayStatus::kOK) {
+      had::emit_decay_products<real_t>(products, em, had.books);
+    } else if (products.status != decay::DecayStatus::kStable) {
+      had::book_refusal<real_t>(had.books, had::HadronicRefusal::kDecayChannel, real_t(0));
+    }
+    return false;
+  }
+  if (type == ParticleType::kTriton) {  // G4Decay::DecayIt returns at once for a stable particle, and the track ends
+    rep.process = ProcessId::fDecay;
+    return false;
+  }
+  // Captured. The interaction kernel runs `stopping::at_rest` and finishes this step, as it finishes an inelastic one in flight. The
+  // bucket needs no uniform: `G4StoppingPhysics::ConstructProcess` gives a species one nuclear model by NAME.
+  rep.process = ProcessId::fHadronAtRest;
+  const had::HadronicRefusal r = had::stopped_refusal(type);
+  if (had.stage != had::HadronicStage::kFinal) { return false; }
+  if (had.hadron_at_rest && had::has_at_rest_arm(type) && had.queue.items != nullptr) {
+    if (had::enqueue_interaction<real_t>(
+            had.queue, p, had::InteractionKind::kAtRest, type, rep, edep, real_t(0), p.pos, p.dir, p.volume,
+            s.geometry.volumes[p.volume].score_index, static_cast<unsigned int>(em.child_count), em.last_secondary,
+            StepStatus::fAtRestDoItProc, real_t(0), had::at_rest_bucket(type), had::InelasticModel::kNone)) {
+      if (queued != nullptr) { *queued = true; }
+      return false;
+    }
+    had::book_refusal<real_t>(had.books, had::HadronicRefusal::kInelasticQueueFull, real_t(0));
+  }
+  // `hadron_at_rest` off, a full queue, or a species `has_at_rest_arm` does not cover: a hole worth the whole rest mass, booked by name.
+  if (r != had::HadronicRefusal::kNumHadronicRefusals) {
+    had::book_refusal<real_t>(had.books, r, had::stopped_refusal_energy<real_t>(type, real_t(0)));
   }
   return false;
 }
@@ -1565,6 +1639,10 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
   if (queued != nullptr) { *queued = false; }
   if (p.volume == geom::kOutsideWorld || s.hadron_range == nullptr) { return false; }
 
+  if (p.ekin <= real_t(0) && had::has_at_rest_process(type, had)) {
+    return at_rest_step(s, p, type, had, rng, em, edep, rep, queued);
+  }
+
   // ---- WHICH PARTICLE THIS IS, and for `kGenericIon` that is two answers.
   //
   // `type` is the species: it selects the process, the model, the table row and the elastic
@@ -1594,7 +1672,6 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
   // keeps writing up, so it is a counter and a deposit instead.
   if (kt == ParticleType::kGenericIon && !(pd.mass > real_t(0))) {
     had::book_refusal<real_t>(had.books, had::HadronicRefusal::kIonWithoutNuclide, p.ekin);
-    rep.status = StepStatus::fStopAndKill;
     rep.process = ProcessId::fBelowTrackingCut;
     if (p.volume >= 0 && s.geometry.volumes[p.volume].score_index >= 0) { edep += p.ekin; }
     return false;
@@ -1646,7 +1723,10 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
   // boundary after a tenth of a nanometre of water and it crosses on that step, which is the
   // same dose to the digits a run prints. P45 owns the GenericIon branch of
   // this function; this condition is shared by every hadron, a nucleus included.
-  if (p.ekin >= em::kHadronTrackingCut<real_t>()) {
+  //
+  // P52 (V1078): and no stop below 1 keV without a step. What starts there, or was left there by an elastic scattering, Geant4 carries over the
+  // range that remains, nanometres, across a face if one is nearer; `e_before <= kHadronTrackingCut` below takes the whole energy.
+  if (p.ekin > real_t(0)) {
   // ---- end P44 (the block's body is unchanged)
     const real_t cut = mm.cut_electron;
 
@@ -1952,6 +2032,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // step; for the eleven other species the line does not exist after `is_muon` folds.
     if (is_muon) { t_other = fmin(t_other, d_munuc); }
     if (radiates) { t_other = fmin(t_other, fmin(d_mubrem, d_mupair)); }
+    const bool msc_on = s.processes.multiple_scattering && em::msc_is_active(p.ekin, pd.mass, t_other);
 
     const real_t safety = geom::compute_safety(s.geometry, p.volume, p.pos);
     rep.safety = safety;
@@ -1969,7 +2050,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     real_t t_msc = geom::kInfinity<real_t>();
     if (urban_msc) {
       const auto lim = urban_hadron_limit(mm, pd, p.ekin, range, safety, fmin(max_step, range),  // not t_other: V1125
-                                          s.processes.multiple_scattering, rng, p.msc_tlimit);
+                                          msc_on, rng, p.msc_tlimit);
       urban_lambda0 = lim.lambda0;
       t_msc = lim.t_msc;
     } else {
@@ -1997,7 +2078,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
       // and no warning anywhere.
       em::wv_transport_xs(mm, pd, type, p.ekin, cut, kCosThetaLim, real_t(1),
                           st.cos_tet_max_nuc, els, st.xtsec);
-      if (s.processes.multiple_scattering) {
+      if (msc_on) {
         if (s.wv_lepton == nullptr) { em::wentzel_table_missing(); }
         st.lambda_eff = s.wv_lepton->hadron_lambda_at(type, mat, p.ekin);
         t_msc = em::wv_step_limit(mm, pd, type, p.ekin, range, st.lambda_eff,
@@ -2018,11 +2099,11 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     };
     real_t z_step = t_step;
     if (urban_msc) {
-      if (s.processes.multiple_scattering) {
+      if (msc_on) {
         z_step = urban_hadron_geom_path(s, mm, h, mat, urban_lambda0, range, t_step, p.ekin,
                                         urban_state);
       }
-    } else if (s.processes.multiple_scattering) {
+    } else if (msc_on) {
       z_step = em::wv_geom_path(st, t_step, at_mean);
     }
 
@@ -2030,7 +2111,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     const real_t geom_step = hits_boundary ? d_boundary : z_step;
 
     real_t step_len = geom_step;
-    if (s.processes.multiple_scattering) {
+    if (msc_on) {
       if (urban_msc) {
         step_len = em::urban_true_path(geom_step, t_step, urban_state);
       } else {
@@ -2229,6 +2310,10 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
       }
       e_after = e_before - loss;
       loss = fmax(loss, real_t(0));  // `finalT = preStepKinEnergy - eloss`, and only then `eloss = std::max(eloss, 0.0)`
+      if (e_after <= em::kHadronTrackingCut<real_t>()) {  // `finalT <= lowestKinEnergy`: with this step's loss, in the volume it started in
+        loss = e_before;
+        e_after = real_t(0);
+      }
     }
 
     // ---- nuclear stopping, G4NuclearStopping::AlongStepDoIt.
@@ -2284,7 +2369,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // WentzelVI it is only the random part of one: `SampleScattering` still walks the step in halves, turned by the first
     // one's angle and by every single scatter, and returns where that ends against the straight line (V1066). Until then
     // this function threw it away, and a proton's lateral spread came from its angles between whole steps alone.
-    if (s.processes.multiple_scattering) {
+    if (msc_on) {
       if (urban_msc) {
         // G4VMultipleScattering::AlongStepDoIt's own guard: a step that ran out the whole
         // range is not scattered, and neither is one below geomMin. The rest of the guards are
@@ -2493,7 +2578,6 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
         // disposal, and NOT what Geant4 does with it.
         had::book_refusal<real_t>(had.books, had::HadronicRefusal::kChargedHadronInelastic,
                                   p.ekin);
-        rep.status = StepStatus::fStopAndKill;
         if (p.volume >= 0 && s.geometry.volumes[p.volume].score_index >= 0) { edep += p.ekin; }
         // AND THE TRACK'S ENERGY IS ZEROED, which the dying branch below does not have to do
         // and this branch does. A track that runs out of range dies with a few tens of keV
@@ -2512,7 +2596,7 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // lepto-nuclear block, which this is the muon's copy of). The muon comes back ALIVE from
     // `G4MuonVDNuclearModel` - unchanged below 563.5 MeV, scattered above - so the interaction
     // kernel writes it back into the pool; a stopped mu- is not this branch's business, its
-    // at-rest capture is queued from the dying branch below as P15 wired it.
+    // capture is `at_rest_step`'s.
     if (interacts_muon_nuclear && p.ekin > real_t(0)) {
       const int mslot = (p.volume >= 0) ? s.geometry.volumes[p.volume].score_index : -1;
       if (had.emx_queue.items != nullptr
@@ -2531,7 +2615,6 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
       // energy is zeroed as well as deposited.
       had::book_refusal<real_t>(had.books, had::HadronicRefusal::kInelasticQueueFull, p.ekin);
       had::book_refusal<real_t>(had.books, had::HadronicRefusal::kLeptoNuclear, p.ekin);
-      rep.status = StepStatus::fStopAndKill;
       if (mslot >= 0) { edep += p.ekin; }
       p.ekin = real_t(0);
       return false;
@@ -2544,7 +2627,10 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // the decay sees the energy and direction the step left the particle with. It deposits
     // nothing: `energyDeposit` in DecayIt is zero on the in-flight branch, and the parent's
     // whole four-momentum goes into the products.
-    if (decays) {
+    //
+    // Not where the loss took all the energy: G4Decay::PostStepDoIt returns at once for a track that is fStopButAlive. The step is still
+    // the decay's, and the track goes on to its step at rest, where a negative hyperon is captured (V1075).
+    if (decays && p.ekin > real_t(0)) {
       const real_t dir3[3] = {p.dir.x, p.dir.y, p.dir.z};
       decay::DecayProducts<real_t> products;
       decay::sample_decay<real_t>(pdg_code(type), pd.mass, p.ekin, dir3, false, rng, products);
@@ -2562,133 +2648,29 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
         // happen for the species this stepper transports - so it is counted rather than trusted.
         had::book_refusal<real_t>(had.books, had::HadronicRefusal::kDecayChannel, p.ekin);
       }
-      // The step report was already written in the read-back block above -
-      // `(fPostStepDoItProc, fDecay)` - and it is NOT rewritten here. This branch used to set
-      // `fStopAndKill`, which is wrong twice over. `core/step_report.cuh` reserves
-      // `fStopAndKill` for the tracking-cut death and pairs it with `fBelowTrackingCut`, and
-      // the port's own at-rest decay below reports `(fStopAndKill, fDecay)` because
-      // G4StepStatus has no `fAtRestDoItProc` equivalent here - so an in-flight decay marked
-      // `fStopAndKill` was indistinguishable from an at-rest one, and a stepping action
-      // counting stopped pions would have counted every pion that decayed in flight as well.
-      // `step_lepton`'s in-flight annihilation - the same shape of process, a PostStepDoIt that
-      // consumes its primary - leaves `fPostStepDoItProc` standing for exactly this reason.
       return false;
     }
 
-    if (p.ekin >= em::kHadronTrackingCut<real_t>() && p.volume != geom::kOutsideWorld) {
+    if (p.ekin > real_t(0) && p.volume != geom::kOutsideWorld) {
       return true;
     }
   }
 
-  // Dying: whatever is left is deposited here.
-  //
-  // WHICH DEATH THIS IS matters, because only one of the two has an at-rest process. A track
-  // that crossed the world boundary is gone with its energy; a track that ran out of range
-  // STOPPED, and a stopped unstable particle is what `G4Decay`'s at-rest branch and P12's
-  // stopping processes compete for. The port's stop is at `kHadronTrackingCut` (the 10 um
-  // residual-range floor that stood beside it went with P45 for a nucleus and P44 for every
-  // species), so the residual kinetic energy is
-  // deposited - which is also `G4Decay::DecayIt`'s own `energyDeposit` on the at-rest branch
-  // (the parent is at rest by definition, so it is normally zero).
-  const bool stopped_in_world = (p.volume >= 0) && (p.volume != geom::kOutsideWorld);
-  if (p.volume != geom::kOutsideWorld) { rep.status = StepStatus::fStopAndKill; }  // one that left alive did not stop (V1067)
-  if (rep.process == ProcessId::fNotDefined) { rep.process = ProcessId::fBelowTrackingCut; }
+  // The track has stopped, or started without energy. The step keeps the status and the process of what limited it, as in Geant4 (V1075). A track that
+  // left the world is gone with its energy (V1067).
+  if (rep.process == ProcessId::fNotDefined) {
+    rep.status = StepStatus::fAlongStepDoItProc;
+    rep.process = ProcessId::fBelowTrackingCut;
+  }
   if (p.volume >= 0 && s.geometry.volumes[p.volume].score_index >= 0) { edep += p.ekin; }
-
-  // `!h.is_real_ion()` for the reason the in-flight draw gives: a stopped nuclide's decay is
-  // G4RadioactiveDecay's and QBBC registers none.
-  if (stopped_in_world && had.decay && !h.is_real_ion()
-      && had::decay_at_rest_allowed(type, had.stage)) {
-    // The at-rest branch does NOT boost: the products are built in the parent's rest frame and
-    // stay there. See P4's `sample_decay`, whose `at_rest` argument is exactly this.
-    const real_t dir3[3] = {p.dir.x, p.dir.y, p.dir.z};
-    decay::DecayProducts<real_t> products;
-    // The products are born when it decays, not when it stopped: AtRestGetPhysicalInteractionLength gives the lengths left
-    // times the mean life, 2.2 us for a mu+. A new draw for the lengths left has the same law (V1075).
-    em.parent_time += decay::at_rest_interaction_length<real_t>(pdg_code(type), -log(rng.uniform()));
-    decay::sample_decay<real_t>(pdg_code(type), pd.mass, p.ekin, dir3, true, rng, products);
-    em.pos = p.pos;
-    em.volume = p.volume;
-    em.event = p.event;
-    if (products.status == decay::DecayStatus::kOK) {
-      had::emit_decay_products<real_t>(products, em, had.books);
-      rep.process = ProcessId::fDecay;
-    } else if (products.status != decay::DecayStatus::kStable) {
-      had::book_refusal<real_t>(had.books, had::HadronicRefusal::kDecayChannel, p.ekin);
-    }
-  } else if (stopped_in_world && had.stage == had::HadronicStage::kFinal) {
-    // No decay at rest, in the FINAL stage: a stopping process pre-empted it.
-    // `G4HadronStoppingProcess::AtRestGetPhysicalInteractionLength` returns 0.0
-    // (G4HadronStoppingProcess.cc:115), which is a pre-emption and not a race - no sample of
-    // `-log(rand)*tau` beats zero - so a stopped negative hadron is CAPTURED, always.
-    //
-    // THE STAGE CONDITION IS NOT DECORATION. In stage 1 the three at-rest captures are
-    // inactivated on the Geant4 side, so a stopped pi-, K- or mu- decays there and here -
-    // `decay_at_rest_allowed` took that branch - and a stopped ANTIPROTON does nothing on
-    // either side, because it is stable (so `G4Decay::IsApplicable` is false for it) and its
-    // only at-rest process is the one that was switched off.
-    //
-    // WIRED SINCE P15, and this is where the three counters stopped being the answer. It used
-    // to book `kStoppedNegativeHadron`, `kStoppedMuonMinus` or `kStoppedAntiProton` with the
-    // whole rest mass - 139.6 MeV for a pi-, 1876 for a pbar - because P12's chain had no
-    // caller. It has one now: the capture is queued exactly as an in-flight interaction is, and
-    // the same interaction kernel runs `stopping::at_rest`. The three counters remain for the
-    // run that has `hadron_at_rest` switched off, which is the only configuration that can
-    // still reach them.
-    const had::HadronicRefusal r = had::stopped_refusal(type);
-    const bool has_arm = had::has_at_rest_arm(type);
-    if (had.hadron_at_rest && has_arm && had.queue.items != nullptr) {
-      // THE RESIDUAL KINETIC ENERGY IS NOT DEPOSITED TWICE. The dying branch above has already
-      // added `p.ekin` to `edep`, which is the port's own stop-at-the-tracking-cut convention
-      // and is also `G4Decay::DecayIt`'s `energyDeposit` on the at-rest branch. The queue entry
-      // carries that `edep` and the capture's own local deposit is added to it, not in place
-      // of it - so the track's last few tens of keV are scored once, here, and the capture
-      // scores only what `AtRestResult::local_deposit_MeV` says.
-      // The at-rest bucket needs no uniform at all: `G4StoppingPhysics::ConstructProcess` gives
-      // a species one nuclear model by NAME, and `at_rest_bucket` is that table.
-      const bool ok = had::enqueue_interaction<real_t>(
-          had.queue, p, had::InteractionKind::kAtRest, type, rep, edep, ekin_pre_step,
-          pos_before, dir_pre_step, volume_pre_step,
-          (p.volume >= 0) ? s.geometry.volumes[p.volume].score_index : -1,
-          static_cast<unsigned int>(em.child_count), em.last_secondary,
-          StepStatus::fStopAndKill, real_t(0), had::at_rest_bucket(type),
-          had::InelasticModel::kNone);
-      if (!ok) {
-        had::book_refusal<real_t>(had.books, had::HadronicRefusal::kInelasticQueueFull, p.ekin);
-        if (r != had::HadronicRefusal::kNumHadronicRefusals) {
-          had::book_refusal<real_t>(had.books, r,
-                                    had::stopped_refusal_energy<real_t>(type, p.ekin));
-        }
-      } else if (queued != nullptr) {
-        *queued = true;
-      }
-    } else if (r != had::HadronicRefusal::kNumHadronicRefusals) {
-      // `hadron_at_rest` off, or a species `has_at_rest_arm` does not cover. A hole worth the
-      // whole rest mass, booked by name as it has been since P8.
-      had::book_refusal<real_t>(had.books, r,
-                                had::stopped_refusal_energy<real_t>(type, p.ekin));
-    }
+  // fStopButAlive for a species with a process at rest, as G4VEnergyLossProcess asks its process manager: back to the pool with no
+  // energy, and `at_rest_step` is the next step. A NaN fails the comparison and ends the track, which reports it (V1121).
+  if (p.volume != geom::kOutsideWorld && p.ekin <= real_t(0) && !h.is_real_ion()
+      && had::has_at_rest_process(type, had)) {
+    p.ekin = real_t(0);
+    return true;
   }
   return false;
-}
-
-/// G4Decay::AtRestDoIt of a neutral track: the products are born when it decays, the lengths left times the mean life later
-/// (AtRestGetPhysicalInteractionLength; docs/RISK.md V1075, V1076). False, and nothing done, where the species does not decay at rest.
-template <typename real_t, typename Rng, typename Emitter>
-__host__ __device__ inline bool decay_at_rest_step(ParticleType type, const Vec3<real_t>& dir, const had::HadronicWiring<real_t>& had,
-                                                   Rng& rng, Emitter& em, StepReport<real_t>& rep) {
-  if (!had.decay || !had::decay_at_rest_allowed(type, had.stage)) { return false; }
-  const real_t dir3[3] = {dir.x, dir.y, dir.z};
-  decay::DecayProducts<real_t> products;
-  em.parent_time += decay::at_rest_interaction_length<real_t>(pdg_code(type), -log(rng.uniform()));
-  decay::sample_decay<real_t>(pdg_code(type), particle_def<real_t>(type).mass, real_t(0), dir3, true, rng, products);
-  if (products.status == decay::DecayStatus::kOK) {
-    had::emit_decay_products<real_t>(products, em, had.books);
-    rep.process = ProcessId::fDecay;
-  } else if (products.status != decay::DecayStatus::kStable) {
-    had::book_refusal<real_t>(had.books, had::HadronicRefusal::kDecayChannel, real_t(0));
-  }
-  return true;
 }
 
 /// Advances one neutral hadron - a neutron or a pi0 - by a single step.
@@ -2788,15 +2770,7 @@ __host__ __device__ inline bool step_neutral(const Scene<real_t>& s, TrackState<
   // ---- at rest. An elastic scattering that leaves a neutron less than the last bit of its total energy, some 6e-8 eV, leaves it
   // none: it stops, alive, and of its processes only G4Decay acts at rest - 880 s later, for the time cut below is the general
   // process's and that is not asked (V1076). One scattering in 90 on hydrogen at 5e-6 eV, one in 18,000 at 1e-3 eV.
-  if (!(p.ekin > real_t(0))) {
-    rep.status = StepStatus::fStopAndKill;
-    rep.process = ProcessId::fBelowTrackingCut;
-    em.pos = p.pos;
-    em.volume = p.volume;
-    em.event = p.event;
-    decay_at_rest_step(type, p.dir, had, rng, em, rep);
-    return false;
-  }
+  if (p.ekin <= real_t(0)) { return at_rest_step(s, p, type, had, rng, em, edep, rep, queued); }
 
   // ---- the neutron time cut. Before geometry, before the cross section, as above.
   //
@@ -2806,7 +2780,7 @@ __host__ __device__ inline bool step_neutral(const Scene<real_t>& s, TrackState<
   // clock matters, which is P4's business rather than this function's.
   if (type == ParticleType::kNeutron
       && p.global_time >= had::kNeutronTimeLimit<real_t>()) {
-    rep.status = StepStatus::fStopAndKill;
+    rep.status = StepStatus::fPostStepDoItProc;  // the general process's PostStepDoIt
     rep.process = ProcessId::fNeutronKiller;
     // No deposit. See the note above: this is the one death in this stepper that does not
     // hand its energy to the volume it happened in, and `edep` stays zero deliberately.
@@ -3068,7 +3042,6 @@ __host__ __device__ inline bool step_neutral(const Scene<real_t>& s, TrackState<
     // No queue (a run built without the interaction pool), or the queue was full: the disposal
     // this branch has used since P8d, with its counter.
     had::book_refusal<real_t>(had.books, had::HadronicRefusal::kNeutronInelastic, p.ekin);
-    rep.status = StepStatus::fStopAndKill;
     if (scores) { edep = p.ekin; }
     p.ekin = real_t(0);  // deposited; see the same line in step_hadron's queue-full branch
     return false;
@@ -3125,7 +3098,7 @@ __host__ __device__ inline bool step_neutral(const Scene<real_t>& s, TrackState<
   // The neutron always dies: `SetStatusChange(stopAndKill)` is the second line of
   // `ApplyYourself`, and it dies even on the branch that emits nothing (an unbound capture -
   // H3 + n has Q = -1.60 MeV, which is the case in P7's oracle grid where it fires).
-  rep.status = StepStatus::fStopAndKill;
+  rep.status = StepStatus::fPostStepDoItProc;
   rep.process = ProcessId::fNeutronCapture;
   if (sub_from_general && s.materials[mat].n_elements > 1) {
     (void)had::neutron_sub_xs_per_volume<real_t>(had.neutron.capture, s.materials[mat], p.ekin,
@@ -3336,33 +3309,12 @@ __host__ __device__ inline bool step_neutral_strange(const Scene<real_t>& s, Tra
     // No queue, or it was full: `step_hadron`'s disposal and its SIZE counter, which names
     // every hadron but the neutron.
     had::book_refusal<real_t>(had.books, had::HadronicRefusal::kChargedHadronInelastic, p.ekin);
-    rep.status = StepStatus::fStopAndKill;
     if (score_slot >= 0) { edep += p.ekin; }
     p.ekin = real_t(0);
     return false;
   }
 
-  // ---- at rest. `step_hadron`'s dying branch, for a particle that has nothing to deposit.
-  rep.true_length = real_t(0);
-  rep.status = StepStatus::fStopAndKill;
-  rep.process = ProcessId::fBelowTrackingCut;
-  if (!decay_at_rest_step(type, p.dir, had, rng, em, rep) && had.stage == had::HadronicStage::kFinal) {
-    // The Fritiof annihilation of a neutral anti-hyperon, queued as `step_hadron` queues a
-    // stopped antiproton's.
-    const had::HadronicRefusal r = had::stopped_refusal(type);
-    if (had.hadron_at_rest && had::has_at_rest_arm(type) && had.queue.items != nullptr
-        && had::enqueue_interaction<real_t>(
-               had.queue, p, had::InteractionKind::kAtRest, type, rep, edep, ekin_pre,
-               pos_before, dir_pre, volume_pre, score_slot,
-               static_cast<unsigned int>(em.child_count), em.last_secondary,
-               StepStatus::fStopAndKill, real_t(0), had::at_rest_bucket(type),
-               had::InelasticModel::kNone)) {
-      if (queued != nullptr) { *queued = true; }
-    } else if (r != had::HadronicRefusal::kNumHadronicRefusals) {
-      had::book_refusal<real_t>(had.books, r, had::stopped_refusal_energy<real_t>(type, p.ekin));
-    }
-  }
-  return false;
+  return at_rest_step(s, p, type, had, rng, em, edep, rep, queued);
 }
 
 }  // namespace g4gpu

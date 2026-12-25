@@ -36,12 +36,18 @@ target_link_libraries(hadron_steps ${Geant4_LIBRARIES})
 # The same of neutrons, pi0 and the neutral strange hadrons (V1076): neutral_steps.csv, neutral_steps_metals.csv
 add_executable(neutral_steps neutral_steps.cc repair2531.cc)
 target_link_libraries(neutral_steps ${Geant4_LIBRARIES})
+# The step that stops a track and the step at rest after it (V1075): stops.csv
+add_executable(stops stops.cc)
+target_link_libraries(stops ${Geant4_LIBRARIES})
 # Whole calls of the Binary cascade of p, n and pions (V957): bic_calls.exe <directory>, two files; run.bat takes the directory as output
 add_executable(bic_calls bic_calls.cc)
 target_link_libraries(bic_calls ${Geant4_LIBRARIES})
 # One collision of two hadrons in the Binary cascade, and the decays of its resonances (V960, V961): nn_collisions.exe <directory>, two files
 add_executable(nn_collisions nn_collisions.cc)
 target_link_libraries(nn_collisions ${Geant4_LIBRARIES})
+# e- of 0.3 MeV in air onto five tiles, and Geant4's safety against the true distance (V1078): air_tiles <events> <seed>
+add_executable(air_tiles air_tiles.cc)
+target_link_libraries(air_tiles ${Geant4_LIBRARIES})
 # The spread of a pencil beam in water (V1066): pencil <particle> <MeV> <events> <seed> <depth mm>...
 add_executable(pencil pencil.cc)
 target_link_libraries(pencil ${Geant4_LIBRARIES})

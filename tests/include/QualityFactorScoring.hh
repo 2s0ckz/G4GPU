@@ -29,6 +29,11 @@ class QualityFactorScoring : public G4VUserDeviceSteppingAction<QualityFactorSco
       : weighted_(weighted), plain_(plain), sec_walked_(sec_walked), n_events_(n_events),
         slot_(slot) {}
 
+  /// What the action does with a track that has stopped (docs/RISK.md V1075), and what it counts of each species in `ends`.
+  enum Kill : int { kNone = 0, kStopped = 1, kFirstStep = 2 };
+  enum End : int { kStops = 0, kDecays = 1, kAnnihilations = 2, kCaptures = 3, kMadeAtRest = 4, kSteps = 5, kEnds = 6 };
+  QualityFactorScoring(int* ends, int kill) : ends_(ends), kill_(kill) {}
+
   /// Called once per real step of every track.
   ///
   /// Written in Geant4's spellings throughout - GetTotalEnergyDeposit, GetStepLength,
@@ -37,6 +42,7 @@ class QualityFactorScoring : public G4VUserDeviceSteppingAction<QualityFactorSco
   /// differences are visible in the signature, not the body: the method is __device__, and the
   /// step arrives by reference rather than as a G4Step*.
   __device__ void UserSteppingAction(const G4DeviceStep& step) const {
+    if (ends_ != nullptr) { CountEnds(step); }
     if (weighted_ == nullptr) { return; }
     if (step.GetScoreSlot() != slot_) { return; }
     if (step.GetTotalEnergyDeposit() == 0) { return; }
@@ -93,12 +99,30 @@ class QualityFactorScoring : public G4VUserDeviceSteppingAction<QualityFactorSco
   }
 
  private:
+  /// Written as a Geant4 user would, bare names and all.
+  __device__ void CountEnds(const G4DeviceStep& step) const {
+    int* const mine = ends_ + kEnds * static_cast<int>(step.GetTrack()->GetDefinition());
+    atomicAdd(&mine[kSteps], 1);
+    if (step.GetPostStepPoint()->GetStepStatus() == fAtRestDoItProc) {
+      const G4ProcessId by = step.GetPostStepPoint()->GetProcessDefinedStep();
+      atomicAdd(&mine[by == G4ProcessId::fDecay ? kDecays : by == G4ProcessId::fAnnihilation ? kAnnihilations : kCaptures], 1);
+      atomicAdd(&mine[kMadeAtRest], step.GetNumberOfSecondariesInCurrentStep());
+    }
+    if (step.GetTrack()->GetTrackStatus() == fStopButAlive) {
+      atomicAdd(&mine[kStops], 1);
+      if (kill_ == kStopped) { step.GetTrack()->SetTrackStatus(fStopAndKill); }
+    }
+    if (kill_ == kFirstStep && step.GetTrack()->GetParentID() == 0) { step.GetTrack()->SetTrackStatus(fStopAndKill); }
+  }
+
   G4double* weighted_ = nullptr;
   G4double* plain_ = nullptr;
   /// [0] secondaries walked, [1] secondaries reported, [2] total energy excess.
   G4double* sec_walked_ = nullptr;
   int n_events_ = 0;
   int slot_ = 0;
+  int* ends_ = nullptr;
+  int kill_ = kNone;
 };
 
 #endif  // QualityFactorScoring_h

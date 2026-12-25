@@ -23,13 +23,9 @@ transport is stepping, exactly as they would in Geant4 where `GetTrack()` hands 
 `G4Track*`. Const on the step does not propagate through the pointer, deliberately: Geant4's
 `UserSteppingAction` receives a `const G4Step*` and can still call
 `step->GetTrack()->SetTrackStatus(fStopAndKill)`, which is the single most common reason to
-write a stepping action at all. That line needs two changes here. The step comes as a reference,
-and the bare `fStopAndKill` is the *step* status of the table below, so the track status is
-written with its enum:
-
-```cpp
-step.GetTrack()->SetTrackStatus(g4gpu::TrackStatus::fStopAndKill);
-```
+write a stepping action at all. That line
+compiles here as it stands. The step comes as a reference, so `step.GetTrack()` is as good, and
+`g4gpu::TrackStatus::fStopAndKill` is the same name written out.
 
 ---
 
@@ -62,7 +58,7 @@ step.GetTrack()->SetTrackStatus(g4gpu::TrackStatus::fStopAndKill);
 | `GetKineticEnergy()`, `GetTotalEnergy()`, `GetMass()`, `GetCharge()` | **yes** | |
 | `GetBeta()` | **yes** | exactly 1 for a massless particle, not 0/0 |
 | `GetGamma()` | **yes** | 0 for a massless particle. Geant4 returns `DBL_MAX`; 0 is returned here so a value that is not meaningful cannot silently poison an average it is folded into |
-| `GetStepStatus()` | **yes** | `fGeomBoundary`, `fWorldBoundary`, `fPostStepDoItProc`, `fAlongStepDoItProc`, `fStopAndKill`. **Not Geant4's for a track that ends by its energy loss:** it reports `fStopAndKill`, and what happens to it at rest (annihilation, decay, capture) is part of the same step. In Geant4 that step is `fAlongStepDoItProc` and the process at rest a step of its own, `fAtRestDoItProc`. An action that asks for either does not see these tracks |
+| `GetStepStatus()` | **yes** | `fGeomBoundary`, `fWorldBoundary`, `fPostStepDoItProc`, `fAlongStepDoItProc`, `fAtRestDoItProc`: Geant4's of the same step. A track that runs out of energy keeps the status of what limited its last step, and what happens to it at rest is a step of its own, see **A track that stops** |
 | `GetProcessDefinedStep()` | **yes** | a `G4ProcessId` enum, not a `G4VProcess*` — see below |
 | `GetSafety()` | **yes** | pre-step; negative when the stepper had no reason to compute one |
 | `GetMaterial()` | **yes** | a material **index**, on the pre-step point |
@@ -150,15 +146,24 @@ for `G4IonFluctuations` and which is now defined once and shared.
 A secondary inherits its parent's global time at the moment of creation and starts its local and
 proper clocks at zero. A primary starts at the vertex time the generator asked for.
 
+## A track that stops
+
+As in Geant4, a track that loses all its energy ends there only if its particle has no process at rest: electrons, protons, deuterons,
+He3, alphas, ions. The action finds those with `GetTrackStatus() == fStopAndKill`. A positron, muon, pion, kaon, hyperon, triton or
+antiproton is found `fStopButAlive`, and takes one more step: length 0, no energy before or after, `GetStepStatus() ==
+fAtRestDoItProc`, and `fAnnihilation`, `fDecay` or `fHadronAtRest` as its process. The secondaries of the annihilation, the decay or the
+capture belong to that step, and for a decay `GetDeltaTime()` is the time the track waited. **An action that kills a stopped track gets no decay
+and no capture**, and one that counts steps counts this one, both as in Geant4 (`docs/RISK.md` V1075).
+
 ## Killing a track
 
 `GetTrack()->SetTrackStatus(...)` is honoured by the kernel the instant the hook returns. The
-enum is Geant4's complete `G4TrackStatus`, not the subset this transport can act on. Write each
-name as `g4gpu::TrackStatus::fStopAndKill`; without the prefix it does not compile, see above:
+enum is Geant4's complete `G4TrackStatus`, not the subset this transport can act on. The bare
+names are Geant4's, `fStopAndKill` and the rest; with the prefix, `g4gpu::TrackStatus::fStopAndKill`, they compile too:
 
 | status | what happens |
 |---|---|
-| `fAlive`, `fStopButAlive` | the physics decision stands |
+| `fAlive`, `fStopButAlive` | the physics decision stands. `fStopButAlive` is what the action finds on a track that has stopped and has a process at rest; it does not stop a track that still moves |
 | `fStopAndKill` | the track is not requeued |
 | `fKillTrackAndSecondaries` | the track is not requeued, **but its secondaries survive** — they reached their buffers before the hook ran |
 | `fSuspend`, `fPostponeToNextEvent` | cannot be honoured: every track in flight is in a species buffer being stepped in lockstep, and there is nowhere to set one aside. The track is killed |

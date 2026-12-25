@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "core/step_hook.cuh"
+#include "g4/G4VUserDeviceSteppingAction.hh"
 
 using namespace g4gpu;
 using real_t = double;
@@ -48,6 +49,36 @@ void CheckClose(double got, double want, double tol, const char* what) {
                 tol);
     ++g_fails;
   }
+}
+
+/// An action as docs/G4STEP.md writes it, in Geant4's bare names: ends every track that has stopped (docs/RISK.md V1075).
+class EndsStopped : public G4VUserDeviceSteppingAction<EndsStopped> {
+ public:
+  explicit EndsStopped(int* seen) : seen_(seen) {}
+  __device__ void UserSteppingAction(const G4DeviceStep& step) const {
+    if (step.GetPostStepPoint()->GetStepStatus() == fAtRestDoItProc) { atomicAdd(&seen_[0], 1); }
+    if (step.GetTrack()->GetTrackStatus() != fStopButAlive) { return; }
+    atomicAdd(&seen_[1], 1);
+    step->GetTrack()->SetTrackStatus(fStopAndKill);  // as it stands in a Geant4 action
+  }
+
+ private:
+  int* seen_;
+};
+
+/// The end of a stepping kernel, for tracks that come out of their step with `alive` and the energy they have.
+template <typename Hook>
+__global__ void EndStep(TrackState<real_t>* tracks, const int* alive, int* requeue, int n, Hook hook) {
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= n) { return; }
+  TrackState<real_t> p = tracks[i];
+  DeviceStep<real_t> s{};
+  s.track_ptr = &p;
+  s.alive = alive[i] != 0;
+  s.status = i == 3 ? StepStatus::fAtRestDoItProc : StepStatus::fAlongStepDoItProc;
+  p.status = status_after_step<real_t>(s.alive, p.ekin);
+  hook(s);
+  requeue[i] = resolve_track_status<real_t>(s.alive, p.status) ? 1 : 0;
 }
 
 /// Drives a hook over an array of steps, one thread each, exactly as the stepping kernels do.
@@ -573,6 +604,67 @@ int main() {
     Check(!k.IsLastStepInVolume(), "an along-step step is not the last in its volume");
     k.status = StepStatus::fWorldBoundary;
     Check(k.IsLastStepInVolume(), "leaving the world is also leaving the volume");
+  }
+
+  // ---------------------------------------------------------------- 11. a track that stops
+  //
+  // Four tracks at the end of their step: one that moves on, one that has stopped and has a process at rest, one that ended, and one in
+  // its step at rest. Untouched, the first two go back to the pool; an action that ends what has stopped keeps the second out of it.
+  std::printf("a track that stops\n");
+  {
+    constexpr int kN = 4;
+    const real_t ekin[kN] = {1, 0, 0, 0};
+    const int alive[kN] = {1, 1, 0, 0};
+    TrackState<real_t> tracks[kN] = {};
+    for (int i = 0; i < kN; ++i) {
+      tracks[i].begin(Vec3<real_t>{0, 0, 0}, Vec3<real_t>{0, 0, 1}, ekin[i], 0, 0u, ProcessId::fNotDefined, 0, 1);
+      tracks[i].ekin = ekin[i];
+      Check((tracks[i].flags & kFirstStepInVolume) != 0u, "a new track is on the first step in its volume");
+    }
+    TrackState<real_t>* d_tracks = nullptr;
+    int* d_int = nullptr;  // alive, requeue, seen
+    cudaMalloc(&d_tracks, sizeof tracks);
+    cudaMalloc(&d_int, sizeof(int) * (2 * kN + 2));
+    for (const bool ends : {false, true}) {
+      cudaMemcpy(d_tracks, tracks, sizeof tracks, cudaMemcpyHostToDevice);
+      cudaMemset(d_int, 0, sizeof(int) * (2 * kN + 2));
+      cudaMemcpy(d_int, alive, sizeof alive, cudaMemcpyHostToDevice);
+      if (ends) {
+        EndStep<<<1, kN>>>(d_tracks, d_int, d_int + kN, kN, EndsStopped(d_int + 2 * kN));
+      } else {
+        EndStep<<<1, kN>>>(d_tracks, d_int, d_int + kN, kN, NoStepHook{});
+      }
+      int got[2 * kN + 2] = {};
+      Check(cudaMemcpy(got, d_int, sizeof got, cudaMemcpyDeviceToHost) == cudaSuccess, "the kernel ran");
+      Check(got[kN] == 1, "a track that moves is requeued");
+      Check(got[kN + 1] == (ends ? 0 : 1), ends ? "a stopped track that the action ended takes no step at rest" : "a stopped track goes back for its step at rest");
+      Check(got[kN + 2] == 0 && got[kN + 3] == 0, "a track that ended is not requeued");
+      if (ends) { Check(got[2 * kN] == 1 && got[2 * kN + 1] == 1, "the action finds one step at rest and one stopped track"); }
+    }
+    cudaFree(d_tracks);
+    cudaFree(d_int);
+    // The arrow of a Geant4 action, on a step that is const and on one that is not, and the track status in each of its spellings.
+    auto a = MakeStep(0.25, 0.5, 3, 1);
+    const auto& c = a;
+    Check(a.operator->() == &a && c.operator->() == &a, "step-> is the step itself, const or not");
+    CheckClose(c->GetTotalEnergyDeposit(), 0.25, 0, "step->GetTotalEnergyDeposit()");
+    c->GetTrack()->SetTrackStatus(fStopAndKill);
+    Check(a->GetTrack()->GetTrackStatus() == fStopAndKill, "step->GetTrack()->SetTrackStatus(fStopAndKill), const");
+    a->GetTrack()->SetTrackStatus(fStopButAlive);
+    Check(c.GetTrack()->GetTrackStatus() == g4gpu::TrackStatus::fStopButAlive, "and not const");
+    c.GetTrack()->SetTrackStatus(g4gpu::TrackStatus::fStopAndKill);
+    Check(c->GetTrack()->GetTrackStatus() == fStopAndKill, "with the prefix, and with a point");
+    auto r = MakeStep(0, 0, 0, 0, ParticleType::kMuonPlus, /*ekin_pre=*/0.0);
+    r.rest_time = 2197;
+    CheckClose(r.GetDeltaTime(), 2197, 0, "the time of a step at rest is the wait");
+    TrackState<real_t> t = tracks[1];
+    t.wait_at_rest(5);
+    Check(t.global_time == 5 && t.local_time == 5 && t.proper_time == 5, "the three clocks wait");
+    t.end_step(false, true);
+    Check((t.flags & kFirstStepInVolume) != 0u, "a stopped track keeps the flag for its step at rest");
+    t.ekin = 1;
+    t.end_step(false, true);
+    Check((t.flags & kFirstStepInVolume) == 0u, "and one that moves loses it");
   }
 
   std::printf("\n%s (%d failures)\n", g_fails ? "FAILED" : "PASSED", g_fails);

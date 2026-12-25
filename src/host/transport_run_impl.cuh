@@ -188,8 +188,7 @@ __device__ __forceinline__ StepEnd one_step_gamma(const Scene<real_t>& scene, co
   p.advance(srep.true_length, ekin_pre, particle_def<real_t>(kSpecies).mass);
   // Whether the NEXT step of this track starts on a boundary. What THIS step should report
   // was captured into first_in_vol before the step ran.
-  p.flags = (srep.status == StepStatus::fGeomBoundary) ? (p.flags | kFirstStepInVolume)
-                                                       : (p.flags & ~kFirstStepInVolume);
+  p.end_step(srep.status == StepStatus::fGeomBoundary, alive);
   if (edep != real_t(0) && slot >= 0) {
     atomicAdd(&score[static_cast<size_t>(slot) * batch + p.event], static_cast<double>(edep));
     if (vcell >= 0) { atomicAdd(&voxel_score[vcell], static_cast<double>(edep)); }
@@ -207,6 +206,7 @@ __device__ __forceinline__ StepEnd one_step_gamma(const Scene<real_t>& scene, co
   ds.ekin_post = (alive || escaped) ? p.ekin : real_t(0);
   ds.edep = edep;
   ds.length = srep.true_length;
+  ds.rest_time = srep.rest_time;
   ds.pos_pre = pos_pre;
   ds.pos_post = p.pos;
   ds.dir_pre = dir_pre;
@@ -232,6 +232,7 @@ __device__ __forceinline__ StepEnd one_step_gamma(const Scene<real_t>& scene, co
   ds.status = (escaped && srep.status == StepStatus::fGeomBoundary) ? StepStatus::fWorldBoundary
                                                                    : srep.status;
   ds.process = srep.process;
+  p.status = status_after_step<real_t>(alive, p.ekin);
   hook(ds);
   // A stepping action may have killed the track. Its request is resolved here rather than
   // inside the hook so that every kernel does it identically, and anything this transport
@@ -332,8 +333,7 @@ __device__ __forceinline__ StepEnd one_step_lepton(const Scene<real_t>& scene, c
   p.advance(srep.true_length, ekin_pre, particle_def<real_t>(kSpecies).mass);
   // Whether the NEXT step of this track starts on a boundary. What THIS step should report
   // was captured into first_in_vol before the step ran.
-  p.flags = (srep.status == StepStatus::fGeomBoundary) ? (p.flags | kFirstStepInVolume)
-                                                       : (p.flags & ~kFirstStepInVolume);
+  p.end_step(srep.status == StepStatus::fGeomBoundary, alive);
   if (edep != real_t(0) && slot >= 0) {
     atomicAdd(&score[static_cast<size_t>(slot) * batch + p.event], static_cast<double>(edep));
     if (vcell >= 0) { atomicAdd(&voxel_score[vcell], static_cast<double>(edep)); }
@@ -351,6 +351,7 @@ __device__ __forceinline__ StepEnd one_step_lepton(const Scene<real_t>& scene, c
   ds.ekin_post = (alive || escaped) ? p.ekin : real_t(0);
   ds.edep = edep;
   ds.length = srep.true_length;
+  ds.rest_time = srep.rest_time;
   ds.pos_pre = pos_pre;
   ds.pos_post = p.pos;
   ds.dir_pre = dir_pre;
@@ -376,6 +377,7 @@ __device__ __forceinline__ StepEnd one_step_lepton(const Scene<real_t>& scene, c
   ds.status = (escaped && srep.status == StepStatus::fGeomBoundary) ? StepStatus::fWorldBoundary
                                                                    : srep.status;
   ds.process = srep.process;
+  p.status = status_after_step<real_t>(alive, p.ekin);
   hook(ds);
   // A stepping action may have killed the track. Its request is resolved here rather than
   // inside the hook so that every kernel does it identically, and anything this transport
@@ -488,8 +490,7 @@ __device__ __forceinline__ StepEnd one_step_hadron(const Scene<real_t>& scene, c
   p.advance(srep.true_length, ekin_pre, track_mass);
   // Whether the NEXT step of this track starts on a boundary. What THIS step should report
   // was captured into first_in_vol before the step ran.
-  p.flags = (srep.status == StepStatus::fGeomBoundary) ? (p.flags | kFirstStepInVolume)
-                                                       : (p.flags & ~kFirstStepInVolume);
+  p.end_step(srep.status == StepStatus::fGeomBoundary, alive);
   if (edep != real_t(0) && slot >= 0) {
     atomicAdd(&score[static_cast<size_t>(slot) * batch + p.event], static_cast<double>(edep));
     if (vcell >= 0) { atomicAdd(&voxel_score[vcell], static_cast<double>(edep)); }
@@ -507,6 +508,7 @@ __device__ __forceinline__ StepEnd one_step_hadron(const Scene<real_t>& scene, c
   ds.ekin_post = (alive || escaped) ? p.ekin : real_t(0);
   ds.edep = edep;
   ds.length = srep.true_length;
+  ds.rest_time = srep.rest_time;
   ds.pos_pre = pos_pre;
   ds.pos_post = p.pos;
   ds.dir_pre = dir_pre;
@@ -532,6 +534,7 @@ __device__ __forceinline__ StepEnd one_step_hadron(const Scene<real_t>& scene, c
   ds.status = (escaped && srep.status == StepStatus::fGeomBoundary) ? StepStatus::fWorldBoundary
                                                                    : srep.status;
   ds.process = srep.process;
+  p.status = status_after_step<real_t>(alive, p.ekin);
   hook(ds);
   // A stepping action may have killed the track. Its request is resolved here rather than
   // inside the hook so that every kernel does it identically, and anything this transport
@@ -643,8 +646,7 @@ __device__ __forceinline__ StepEnd one_step_neutral(const Scene<real_t>& scene, 
   // a charged track - a neutron thermalising in a shield takes microseconds of flight to cross
   // millimetres, and 10 us is reached by the clock and not by the geometry.
   p.advance(srep.true_length, ekin_pre, particle_def<real_t>(kSpecies).mass);
-  p.flags = (srep.status == StepStatus::fGeomBoundary) ? (p.flags | kFirstStepInVolume)
-                                                       : (p.flags & ~kFirstStepInVolume);
+  p.end_step(srep.status == StepStatus::fGeomBoundary, alive);
   // The time cut discards the kinetic energy rather than depositing it, so it is booked here
   // where the pre-step energy is still in hand. Recorded before the hook, so a stepping action
   // that reads the step sees a consistent set of numbers.
@@ -665,6 +667,7 @@ __device__ __forceinline__ StepEnd one_step_neutral(const Scene<real_t>& scene, 
   ds.ekin_post = (alive || escaped) ? p.ekin : real_t(0);
   ds.edep = edep;
   ds.length = srep.true_length;
+  ds.rest_time = srep.rest_time;
   ds.pos_pre = pos_pre;
   ds.pos_post = p.pos;
   ds.dir_pre = dir_pre;
@@ -686,6 +689,7 @@ __device__ __forceinline__ StepEnd one_step_neutral(const Scene<real_t>& scene, 
   ds.status = (escaped && srep.status == StepStatus::fGeomBoundary) ? StepStatus::fWorldBoundary
                                                                    : srep.status;
   ds.process = srep.process;
+  p.status = status_after_step<real_t>(alive, p.ekin);
   hook(ds);
   const bool goes_on = resolve_track_status<real_t>(alive, p.status);
   const bool requeue = goes_on && !ends_wrongly(out.grants.books, goes_on);
@@ -792,8 +796,7 @@ __device__ __forceinline__ StepEnd one_step_strange(const Scene<real_t>& scene, 
   }
   ++p.step;
   p.advance(srep.true_length, ekin_pre, track_mass);
-  p.flags = (srep.status == StepStatus::fGeomBoundary) ? (p.flags | kFirstStepInVolume)
-                                                       : (p.flags & ~kFirstStepInVolume);
+  p.end_step(srep.status == StepStatus::fGeomBoundary, alive);
   if (edep != real_t(0) && slot >= 0) {
     atomicAdd(&score[static_cast<size_t>(slot) * batch + p.event], static_cast<double>(edep));
     if (vcell >= 0) { atomicAdd(&voxel_score[vcell], static_cast<double>(edep)); }
@@ -806,6 +809,7 @@ __device__ __forceinline__ StepEnd one_step_strange(const Scene<real_t>& scene, 
   ds.ekin_post = (alive || escaped) ? p.ekin : real_t(0);
   ds.edep = edep;
   ds.length = srep.true_length;
+  ds.rest_time = srep.rest_time;
   ds.pos_pre = pos_pre;
   ds.pos_post = p.pos;
   ds.dir_pre = dir_pre;
@@ -827,6 +831,7 @@ __device__ __forceinline__ StepEnd one_step_strange(const Scene<real_t>& scene, 
   ds.status = (escaped && srep.status == StepStatus::fGeomBoundary) ? StepStatus::fWorldBoundary
                                                                    : srep.status;
   ds.process = srep.process;
+  p.status = status_after_step<real_t>(alive, p.ekin);
   hook(ds);
   const bool goes_on = resolve_track_status<real_t>(alive, p.status);
   const bool requeue = goes_on && !ends_wrongly(out.grants.books, goes_on);

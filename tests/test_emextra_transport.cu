@@ -1155,7 +1155,7 @@ int main() {
       q += a[i].queued;
       if (a[i].process == static_cast<int>(ProcessId::fPhotoNuclear)) {
         ++pn_steps;
-        if (!a[i].queued && a[i].status == static_cast<int>(StepStatus::fStopAndKill)
+        if (!a[i].queued && a[i].status == static_cast<int>(StepStatus::fPostStepDoItProc)
             && a[i].edep == e0 && a[i].ekin == 0.0 && a[i].alive == 0) {
           ++disposed;
         }

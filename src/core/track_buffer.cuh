@@ -294,7 +294,7 @@ __host__ __device__ inline int ion_a_of(unsigned short za) {
 
 /// Bits in TrackState::flags.
 enum TrackFlag : unsigned int {
-  /// The previous step of this track ended on a boundary, so this step starts on one.
+  /// This step is the track's first, or the one before it ended on a boundary: G4Transportation's `fNewTrack || fLastStepInVolume`.
   /// G4Step::IsFirstStepInVolume reads it.
   kFirstStepInVolume = 1u << 0,
   /// G4Track::IsBelowThreshold. Set by nothing in this transport yet; a stepping action may
@@ -526,7 +526,7 @@ struct TrackState {
                                  real_t kinetic, int vol, unsigned int parent,
                                  ProcessId creator, real_t t_global, real_t w) {
     status = TrackStatus::fAlive;
-    flags = 0u;
+    flags = kFirstStepInVolume;  // until V1075 only a primary had it on its first step
     // G4NeutronGeneralProcess::StartTracking and G4SteppingManager::SetInitialStep: a new track
     // carries no interaction length and has no previous step. Outside the switch below, because
     // it is physics and not an accessor.
@@ -582,6 +582,21 @@ struct TrackState {
     local_time += dt;
     const real_t e_total = ekin_pre + mass;
     if (e_total > real_t(0)) { proper_time += dt * (mass / e_total); }
+  }
+
+  /// The clocks of a track that waits `dt` ns at rest: G4ParticleChangeForDecay::UpdateStepForAtRest (docs/RISK.md V1075).
+  __host__ __device__ void wait_at_rest(real_t dt) {
+    if (!kFullTrackState) { return; }
+    global_time += dt;
+    local_time += dt;
+    proper_time += dt;
+  }
+
+  /// Whether the next step is the first in its volume. A track that has stopped keeps the answer of the step that stopped it: no
+  /// transportation acts at rest, and G4Step holds the flag until one does.
+  __host__ __device__ void end_step(bool on_boundary, bool alive) {
+    if (alive && !(ekin > real_t(0))) { return; }
+    flags = on_boundary ? (flags | kFirstStepInVolume) : (flags & ~kFirstStepInVolume);
   }
 
   /// `stepData.GetPreStepPoint()->GetVelocity()` - the one velocity a whole step is timed with.

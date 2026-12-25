@@ -2069,9 +2069,7 @@ class SeatTable final : public seats::Table {
              static_cast<ProcessId>(h.creator_process), real_t(h.global_time), real_t(h.weight));
     step_state_in(h, t);
     const unsigned int kept = h.flags & (kBelowThreshold | kGoodForTracking | kBornInEngine);
-    const bool primary = h.parent_key == 0;
-    t->flags = kHostMark | kept
-               | (h.has_state ? (h.flags & kFirstStepInVolume) : (primary ? kFirstStepInVolume : 0u));
+    t->flags = kHostMark | kept | (h.has_state ? (h.flags & kFirstStepInVolume) : kFirstStepInVolume);  // any new track's first step (V1075)
     if (kFullTrackState) {
       t->local_time = real_t(h.local_time);
       t->proper_time = real_t(h.proper_time);

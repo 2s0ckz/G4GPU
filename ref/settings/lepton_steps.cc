@@ -239,6 +239,10 @@ const Beam kMetalBeams[] = {{"e-", 14, 60, -1, 1}, {"e+", 14, 60, -1, 1}, {"e-",
                             {"e-", 1000, 30, -5, 1}, {"e+", 1000, 30, -5, 1}, {"e-", 100, 40, 100.5, 1}, {"e+", 100, 40, 100.5, 1},
                             {"e-", 100, 40, -699, 1, 2000}, {"e+", 300, 30, -699, 1, 2000},
                             {"e-", 1000, 30, -5, 1, 0.3, true}, {"e+", 300, 30, -5, 1, 0.3, true}};
+/// Below 1 keV, where Geant4 takes one more step over the range that is left (V1078): begun there, 1 nm before a face, and in air.
+const Beam kColdBeams[] = {{"e-", 0.0009, 1500, 1, 0.5}, {"e+", 0.0009, 1500, 1, 0.5}, {"e-", 0.00005, 500, 1, 0.5}, {"e+", 0.00005, 500, 1, 0.5},
+                           {"e-", 0.0009, 1500, 99.999999, 1}, {"e+", 0.0009, 1500, 99.999999, 1}, {"e-", 0.0009, 1000, -5, 1}, {"e+", 0.0009, 1000, -0.01, 1},
+                           {"e-", 0.0011, 2000, 1, 0.5}, {"e+", 0.0011, 2000, 1, 0.5}, {"e-", 0.002, 300, -5, 1}, {"e+", 0.002, 300, 129.999999, 1}};
 const Beam* g_beam = nullptr;
 
 class Gun : public G4VUserPrimaryGeneratorAction {
@@ -321,7 +325,7 @@ int main(int argc, char** argv) {
   if (metals) { g_names = kMetals; }
   run.SetUserInitialization(new Block);
   run.SetUserInitialization(make_qbbc(argc > 2 && std::string(argv[2]) == "repair"));
-  g_keep = mode == "keep" || mode == "keep_metals";
+  g_keep = mode == "keep" || mode == "keep_metals" || mode == "cold";
   run.SetUserAction(new Gun);
   run.SetUserAction(new Tracking);
   run.SetUserAction(new Stepping);
@@ -377,6 +381,7 @@ int main(int argc, char** argv) {
   g_ready = true;
   std::vector<Beam> beams(std::begin(kBeams), std::end(kBeams));
   if (metals) { beams.assign(std::begin(kMetalBeams), std::end(kMetalBeams)); }
+  if (mode == "cold") { beams.assign(std::begin(kColdBeams), std::end(kColdBeams)); }
   for (const Beam& b : beams) {
     g_beam = &b;
     run.BeamOn(b.events);
