@@ -73,7 +73,7 @@ tables](#physics) below say exactly what is there and what is not.
 **Doses were wrong in some geometries in every version before that of 2026-12-25** (RISK V1207). Run a result of an earlier version again if its
 geometry has one of these:
 
-- *a G4Tubs, G4Cons, G4Sphere, G4Torus, G4Polycone or G4Polyhedra with a phi cut-out* (a segment, not the full circle). Of rays through such solids of
+- *a G4Tubs, G4Cons, G4Sphere, G4Torus or G4Polycone with a phi cut-out* (a segment, not the full circle). Of rays through such solids of
   400 mm radius, 3 to 4% were never let out again and went on in the solid's material; at 50 mm radius 0.4%.
 - *a daughter, other than a box or a voxel phantom, with a face on a face of its mother*, such as a rod in a pipe of the same length, slices that fill a
   tube, or an imported mesh that touches the box around it. A track that came in through that face crossed the mother's material. Wrong pieces of
@@ -121,14 +121,16 @@ right, but it was divided by a wrong mass:
 It concerned `G4PSDoseDeposit`, the builder and its generated projects, and the viewer: compile your project again. Energies in MeV, the `.dose` files (MeV per cell) and phantoms whose cells
 all have the volume's own material were right, and example B1 has not changed in any digit.
 
-**Boolean solids nested more than 4 deep were wrong in every version before this one, without any message**; now such a solid is refused by name before the run (RISK V1260). `G4SubtractionSolid`,
-`G4UnionSolid` and `G4IntersectionSolid` may be built from each other four times in a chain. From the fifth on, some surfaces were missing for the particles: they flew past the solid or entered it too late,
-so the dose was wrong. The common case is a plate or collimator with 5 or more holes subtracted one after the other. Run such a result again, and either
+**Chains of boolean solids, and some G4Polyhedra, were wrong in every version before this one, without any message.** Now such a solid is refused by name before the run (RISK V1260 to V1262). Run such a
+result again if its geometry has one of these:
 
-- place the holes as daughter volumes of the plate, or
-- unite the holes in pairs, the pairs in pairs, and subtract that one union, so that no chain is longer than 4.
+- *Boolean solids nested more than 4 deep:* `G4SubtractionSolid`, `G4UnionSolid` and `G4IntersectionSolid` may be built from each other four times in a chain. From the fifth on, some surfaces were missing for the
+  particles: they flew past the solid or entered it too late. The common case is a plate or collimator with 5 or more holes subtracted one after the other. Place the holes as daughter volumes of the plate, or
+  unite them in pairs, the pairs in pairs, and subtract that one union: 8 holes need 4 levels. Runs with a chain of 4 could also stop with an illegal memory access; the memory for it is reserved now.
+- *`G4Polyhedra`:* with 13 to 16 sides 1 to 4% of the paths were wrong, with 17 or more the solid was not there at all, and over a part of the circle it had another shape than in Geant4. 3 to 12 sides over the full circle
+  were right and are what this version takes.
 
-Solids with at most 4 booleans in a chain, all other solids, meshes, voxel phantoms and example B1 were right. The limit itself will go in a later version.
+All other solids, meshes, voxel phantoms and example B1 were right. Both limits will go in a later version.
 
 **Seeds given in the program's code did not work before the version of 2026-12-25** (RISK V1208). `G4Random::setTheSeed(n)` before the run manager was
 made was lost: every job gave the same run, whatever its seed. After it, the seed reached only the beam's random numbers and not the showers, so the jobs were not
