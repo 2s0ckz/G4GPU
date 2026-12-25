@@ -123,25 +123,20 @@ rem The hook class lives in tests\include so that the generated units and the pr
 rem see it, which is where a Geant4 project's action class lives anyway.
 call "%~dp0build_hook_engine.bat" "%~dp0tests\include\QualityFactorScoring.hh" ^
   QualityFactorScoring qfs || exit /b 1
-%NVG% -I "%SRC%\g4" -I "%~dp0tests\include" -I "%G4GPU_HOOK_INC%" ^
-  -c -o out\test_custom_hook.obj tests\test_custom_hook.cu || exit /b 1
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\keep_program.ps1" -Exe tests\test_custom_hook.exe ^
+  -Src "tests\test_custom_hook.cu;src\scenes\scene_b1.cu" -Lib "%G4GPU_HOOK_LIB%" -Inc "%~dp0tests\include;%G4GPU_HOOK_INC%" || exit /b 1
 call :hook_object_gate test_custom_hook || exit /b 1
-%NVG% -I "%SRC%\g4" -o tests\test_custom_hook.exe out\test_custom_hook.obj ^
-  src\scenes\scene_b1.cu "%G4GPU_HOOK_LIB%" ^
-  -Xlinker /IMPLIB:out/test_custom_hook.lib || exit /b 1
 for %%T in (%TESTS_SCENE%) do (
-  %NVG% -I "%SRC%\g4" -o tests\%%T.exe tests\%%T.cu src\scenes\scene_b1.cu ^
-    "%~dp0out\transport_run.lib" -Xlinker /IMPLIB:out/%%T.lib || exit /b 1
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\keep_program.ps1" -Exe tests\%%T.exe ^
+    -Src "tests\%%T.cu;src\scenes\scene_b1.cu" -Lib "%~dp0out\transport_run.lib" || exit /b 1
 )
 rem The second custom-hook project, and it gets the same treatment for the same reason: its
 rem eighteen kernels are CellTap's rather than QualityFactorScoring's, so they are a second
 rem archive. It links no scene, for the reason its own comment above gives.
 call "%~dp0build_hook_engine.bat" "%~dp0tests\include\CellTap.hh" CellTap cell || exit /b 1
-%NVG% -I "%SRC%\g4" -I "%~dp0tests\include" -I "%G4GPU_HOOK_INC%" ^
-  -c -o out\test_voxel_scoring.obj tests\test_voxel_scoring.cu || exit /b 1
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\keep_program.ps1" -Exe tests\test_voxel_scoring.exe ^
+  -Src "tests\test_voxel_scoring.cu" -Lib "%G4GPU_HOOK_LIB%" -Inc "%~dp0tests\include;%G4GPU_HOOK_INC%" || exit /b 1
 call :hook_object_gate test_voxel_scoring || exit /b 1
-%NVG% -I "%SRC%\g4" -o tests\test_voxel_scoring.exe out\test_voxel_scoring.obj ^
-  "%G4GPU_HOOK_LIB%" -Xlinker /IMPLIB:out/test_voxel_scoring.lib || exit /b 1
 rem From here on they are just tests - run and counted with the rest; the host-only list is kept
 rem apart because the run schedules the two kinds differently, and every project and scene test
 rem runs on the GPU.
@@ -150,6 +145,20 @@ set TESTS_RUN_GPU=%TESTS_PROJECT% %TESTS_SCENE% %TESTS_HOOK%
 set TESTS=%TESTS% %TESTS_PROJECT% %TESTS_SCENE% %TESTS_HOOK%
 echo BUILD OK
 if "%MODE%"=="build" exit /b 0
+
+rem From here on everything runs on the card, so the card's lock is taken here and given back after the last check, whatever
+rem happens in between (build_all.bat, docs/RISK.md V263). G4GPU_CARD_HELD=1: the caller holds it already.
+if "%G4GPU_CARD_HELD%"=="1" (
+  call :gpu_phase
+  exit /b !ERRORLEVEL!
+)
+call "%~dp0tools\card.bat" take "build_extras %MODE%"
+call :gpu_phase
+set "GPU_RC=%ERRORLEVEL%"
+call "%~dp0tools\card.bat" give
+exit /b %GPU_RC%
+
+:gpu_phase
 
 echo.
 echo --- running tests ---

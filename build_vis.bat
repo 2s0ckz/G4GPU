@@ -15,13 +15,13 @@ set G4GPU_VIS_OBJ=%~dp0out\vis_manager.obj
 set FRESH=stale
 rem Against the recipe too, as build_hook_engine.bat since docs/RISK.md V239: the object carries
 rem device code for whatever G4GPU_ARCH said when it was compiled.
-for /f "usebackq delims=" %%R in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\freshness.ps1" -Obj "%~dp0out\vis_manager.obj" -Unit "%~dp0src\render\vis_manager.cu" -SrcDir "%~dp0src" -Recipe "%~dp0out\vis_manager.obj.recipe" -RecipeNow "%G4GPU_ARCH%"`) do set FRESH=%%R
+for /f "usebackq delims=" %%R in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\freshness.ps1" -Target "%~dp0out\vis_manager.obj" -Deps "%~dp0out\vis_manager.d" -Recipe "%~dp0out\vis_manager.obj.recipe" -RecipeNow "%G4GPU_ARCH%"`) do set FRESH=%%R
 if /i "%FRESH%"=="fresh" (
   popd
   echo vis_manager.obj is up to date
   exit /b 0
 )
-nvcc -std=c++17 -O2 %G4GPU_ARCH% -I "%~dp0src" -I "%~dp0src\g4" -c ^
+nvcc -std=c++17 -O2 %G4GPU_ARCH% -I "%~dp0src" -I "%~dp0src\g4" -c -MD -MF out\vis_manager.d ^
   -o out\vis_manager.obj src\render\vis_manager.cu
 if errorlevel 1 (
   popd

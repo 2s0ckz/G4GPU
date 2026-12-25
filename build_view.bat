@@ -10,22 +10,11 @@ call "%~dp0setupenv.bat" || exit /b 1
 call "%~dp0build_engine.bat" || exit /b 1
 call "%~dp0build_vis.bat" || exit /b 1
 
-rem A running executable cannot be relinked, and the linker says only
-rem "LNK1104: cannot open file 'g4view.exe'" with no hint that a window is open. The same
-rem check is at the top of build_all.bat, and it is here as well because a GUI process can
-rem outlive the wait that started it.
-tasklist /fi "imagename eq g4view.exe" 2>nul | findstr /i /c:"g4view.exe" >nul
-if not errorlevel 1 (
-  echo FATAL: g4view.exe is running, and a running executable cannot be relinked.
-  echo        Close its window - or: taskkill /f /im g4view.exe
-  exit /b 1
-)
-
+rem What has not changed is neither compiled nor linked again; a viewer that is open is refused there, and only if it has to be linked.
 pushd "%~dp0"
-nvcc -std=c++17 -O2 %G4GPU_ARCH% -I "%~dp0src" -I "%~dp0src\g4" -o g4view.exe ^
-  src\host\g4view.cu src\scenes\scene_b1.cu src\scenes\scene_b1mesh.cu ^
-  "%G4GPU_ENGINE_OBJ%" "%G4GPU_VIS_OBJ%" -lopengl32 -luser32 -lgdi32 ^
-  -Xlinker /IMPLIB:out/g4view.lib
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\keep_program.ps1" -Exe g4view.exe ^
+  -Src "src\host\g4view.cu;src\scenes\scene_b1.cu;src\scenes\scene_b1mesh.cu" -Lib "%G4GPU_ENGINE_OBJ%;%G4GPU_VIS_OBJ%" ^
+  -Link "-lopengl32 -luser32 -lgdi32"
 if errorlevel 1 (
   popd
   exit /b 1
