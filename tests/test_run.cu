@@ -133,16 +133,17 @@ int main(int argc, char** argv) {
     std::string said;
     const int code = again(argv[0], "-program " + std::to_string(i), &said);
     mine.push_back("program " + std::to_string(i));
-    int runs = 0, single = 0;
+    int runs = 0, single = 0, threads = 0;
     std::istringstream in(said);
     for (std::string l; std::getline(in, l);) {
       if (l.compare(0, 2, "% ") == 0) { mine.push_back(l.substr(2)); }
+      threads += l.rfind("4 threads were asked for", 0) == 0;  // once a run, and not in one without events
       if (l.compare(0, 2, "& ") == 0) { std::sscanf(l.c_str(), "& %d %d", &runs, &single); }
     }
     // Only a plain G4Run without an event action leaves the engine alone with its events.
     const int want = i == 5 ? 0 : 3;
-    if (code != 0 || runs != 3 || single != want) {
-      std::printf("  FAIL program %d: code %d, %d runs, %d of them event by event, should be 3 and %d\n", i, code, runs, single, want);
+    if (code != 0 || runs != 3 || single != want || threads != 3) {
+      std::printf("  FAIL program %d: code %d, %d runs, %d of them event by event, should be 3 and %d; %d of them speak of the threads\n", i, code, runs, single, want, threads);
       ++g_fails;
     }
   }

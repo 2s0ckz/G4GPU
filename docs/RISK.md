@@ -26416,7 +26416,7 @@ these make a material with a base material; that can now be made and asked, and 
 touches a dose.
 
 **One of 11.1.1's, copied:** `ConstructNewIdealGasMaterial` gives a gas 6.9% too thin. It takes the masses of the atoms in MeV and divides by Avogadro's number, which leaves 931.494 where 1000 belongs: air by its
-elements at 300 K and half an atmosphere has 2.725 mg/cm3 (for N8O2), 2.926 by the gas law.
+elements at 300 K and half an atmosphere has 2.725 mg/cm3 (for N8O2), 2.926 by the gas law. 11.5.0 still has it (docs/G4_FINDINGS.md 23).
 
 **Proof:** `test_geometry_api`, part 6 (15 lines), `test_own_materials` (6,706 lines now), both against 11.1.1 in every digit; `test_rerun`: a run after `DefineWorldVolume(Construct())`, and one with a world that has no
 box. Six rules taken out one at a time, each with a failing test: the copy, the detector of the constructor, null, what the new world does not hold, the base material's refusal, the gas's density.

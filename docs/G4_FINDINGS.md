@@ -9,6 +9,7 @@ the program was run on that version; "read" that only its source was compared.
 |---|---|---|---|
 | 1 | `G4UnstableFragmentBreakUp` | 11.1.1 run, 11.4.2 same file, 11.5.0 run | momentum not conserved: 1.4 MeV/c in the example; in 11.5.0 12.5 MeV/c and 10 keV |
 | 2 | `G4BinaryCascade` | 11.1.1 and 11.5.0 run, 11.4.2 read | 3 in 10,000 interactions of 800 MeV protons on C12 gain 230 MeV |
+| 23 | `G4NistManager::ConstructNewIdealGasMaterial` | 11.1.1 and 11.5.0 run, 11.4.2 read | every gas made by it has 93.15% of its density |
 
 ## 1. A forced decay of an unbound residual rebuilds its momentum
 
@@ -50,3 +51,23 @@ and the neutrons still get 0.1 to 5.1 MeV. A debug build prints "fail correction
 Every other interaction balances to 1 eV. The mean energy after an interaction is 0.05 to 0.11 MeV too high for
 p, n, pi+ and pi- at 800 MeV on carbon. None was seen in 20,000 protons on oxygen or 20,000 neutrons on
 aluminium at 800 MeV.
+
+## 23. An ideal gas made by G4NistManager is 6.9% too thin
+
+`G4NistMaterialBuilder::ConstructNewIdealGasMaterial`, G4NistMaterialBuilder.cc:434-442 (11.1.1), :400-408 (11.4.2), :451-460 (11.5.0).
+
+The mass of a molecule is added up as `atoms * GetAtomicMassAmu(Z) * CLHEP::amu_c2`, in MeV, and divided by `Avogadro * k_Boltzmann * temp / pres`; `AddMaterial` then takes the
+result for g/cm3. In place of the mass of a mole in gram there is its number in GeV, so every gas is 931.494/1000 of the density that the gas law gives. `amu / g` instead of
+`amu_c2`, and no `Avogadro`, would be right.
+
+`gas` (`ref/findings/gas.cc`), 293.15 K and 1 atm, the same digits in 11.1.1 and 11.5.0:
+
+| gas | made, mg/cm3 | gas law | the NIST entry |
+|---|--:|--:|--:|
+| N2 | 1.08478 | 1.16456 | 1.16520 |
+| Ar | 1.54691 | 1.66067 | 1.66201 |
+| CH4 | 0.62122 | 0.66691 | 0.66715 |
+| CO2 | 1.70419 | 1.82953 | 1.84212 |
+
+Only this one function is concerned, not `ConstructNewGasMaterial` or the NIST gases. A detector filled with such a gas gets 6.9% too little energy and too few interactions. In Geant4's own examples TestEm8 calls
+it. A program can give the density itself, with `ConstructNewMaterial`.

@@ -38,7 +38,7 @@ Commands that are neither in the last table nor the program's own are refused by
 | `G4UserSteppingAction` | one aggregated step an event for each scored volume, not single steps (`G4Step.hh`); refuses without a scored volume. Single steps: `G4VUserDeviceSteppingAction` | test_surface, test_step_hook |
 | `G4UserEventAction`, `G4Event` | number of the event. An event of several primaries is one event. Its vertices are there in `GeneratePrimaries` only, and refuse later | test_gun_run, test_surface |
 | `G4VUserActionInitialization::BuildForMaster` | not called, as in a Geant4 program without threads | - |
-| `G4RunManagerFactory::CreateRunManager(type, ...)`, `SetNumberOfThreads`, `/run/numberOfThreads` | no effect: there is one kind of run, and one thread calls the program's classes | test_run |
+| `G4RunManagerFactory::CreateRunManager(type, ...)`, `SetNumberOfThreads`, `/run/numberOfThreads` | no effect: there is one kind of run, and one thread calls the program's classes. A run says so once if more than one was asked for | test_run |
 | `GetNumberOfThreads` | 1, as Geant4's serial manager | test_run |
 | `SetVerboseLevel`, `SetPrintProgress`, `SetRandomNumberStore` | no effect: text and files only | - |
 | `G4Run`, `G4UserRunAction::GenerateRun`, `RecordEvent`, `Merge`, `isMaster`, `GetRunID`, `GetNonConstCurrentRun` | as in a sequential run of Geant4: one run object sees every event in order, after `EndOfEventAction`; `Merge` is never called (V1205) | test_run |
@@ -86,7 +86,7 @@ Commands that are neither in the last table nor the program's own are refused by
 | `GetRadlen`, `GetNuclearInterLength`, `GetElementVector`, `GetFractionVector`, the tables of elements and materials and their text | the same numbers and text | test_own_materials |
 | `SetChemicalFormula` | the stopping powers go by it, and the mean excitation energy if it comes before the last component, as in Geant4 | test_bragg, test_own_materials |
 | `BuildMaterialWithNewDensity`, `ConstructNewGasMaterial`, a `G4Material` with a base material | made and answer as in Geant4; a run with one in the geometry is refused: add the other material with the fraction 1 | test_own_materials |
-| `ConstructNewIdealGasMaterial` | as in Geant4, whose gas is 6.9% too thin (V1214) | test_own_materials |
+| `ConstructNewIdealGasMaterial` | as in Geant4, **whose gas is 6.9% too thin**, in 11.5.0 too (G4_FINDINGS 23). For the right density give it to `ConstructNewMaterial` | test_own_materials |
 | a `G4Element` put together from `G4Isotope` | compiles; a run with it is refused, the reactions draw the natural isotopes | test_own_materials |
 | `G4Material(name, z, a, density)`, `AddElement` | work, with Geant4's density effect (V1134) | test_own_materials, test_surface |
 | `G4Element` with a molar mass of its own | works. Its nuclei stay the natural isotopes, as in Geant4 | test_own_materials |

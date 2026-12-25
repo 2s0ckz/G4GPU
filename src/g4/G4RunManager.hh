@@ -277,7 +277,8 @@ class G4RunManager {
   void PhysicsHasBeenModified() { rebuild_ = true; }
   /// As Geant4's serial manager, and G4Threading says the same: one thread calls the program's classes, however many tracks the card has in flight. A program that
   /// shares its events or its arrays among so many threads is right with 1; with the number it asked for it would wait for workers that are not there.
-  void SetNumberOfThreads(G4int) {}
+  /// Each run says so once if more than one was asked for.
+  void SetNumberOfThreads(G4int n) { asked_threads_ = n; }
   G4int GetNumberOfThreads() const { return 1; }
   /// What draws the scene hears that it is another one.
   void SetSceneListener(std::function<void()> f) { scene_listener_ = std::move(f); }
@@ -606,6 +607,7 @@ class G4RunManager {
   struct Attached { G4LogicalVolume* lv; G4VSensitiveDetector *users, *slots; };
   std::vector<Attached> attached_;  ///< where PlanSlots put a detector of its own in the place of the user's
   std::vector<std::uint64_t> set_up_;
+  G4int asked_threads_ = 1;
   G4VPhysicalVolume* world_ = nullptr;
   G4bool rebuild_ = false, construct_again_ = false;
   std::function<void()> scene_listener_;
@@ -1208,6 +1210,7 @@ inline void G4RunManager::BeamOn(G4int n_events, const char* macro, G4int n_sele
   run_.reset();
   if (n_events <= 0) { return; }  // Geant4's "fake run": it makes the tables, and no user action hears of it
   G4StateManager::GetStateManager()->SetNewState(G4State_GeomClosed);
+  if (asked_threads_ > 1) { std::printf("%d threads were asked for: the engine uses the card, and one thread calls the program's classes\n", asked_threads_); }
   if (run_action_ != nullptr) { run_.reset(run_action_->GenerateRun()); }
   if (run_ == nullptr) { run_.reset(new G4Run); }
   run_->SetRunID(run_id_);
