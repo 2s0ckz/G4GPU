@@ -81,16 +81,16 @@ int a_world(int which, FILE* in) {
   return t.points > 0 && t.off == 0 && t.other_side == 0 ? 0 : 1;
 }
 
-/// Volumes that lie across each other, which Geant4 has not, by explicit layers or (@p cells) by a phantom whose classes have layers or are absent:
+/// Volumes that lie across each other, which Geant4 has not, by explicit layers, by a phantom whose classes have layers or are absent, or by an anchor:
 /// no point within the safety may belong to another volume, and the safety is the less of the two solids' own numbers, not zero.
-int layers(bool cells) {
+int layers(const std::string& what) {
   G4Material* const air = G4NistManager::Instance()->FindOrBuildMaterial("G4_AIR");
   const auto log = [&](G4VSolid* s) { return new G4LogicalVolume(s, air, s->GetName()); };
   auto* const top = new G4LogicalVolume(new G4Box("top", 200, 200, 200), air, "top");
   new G4PVPlacement(nullptr, G4ThreeVector(), top, "top", nullptr, false, 0);
   auto* const turn = new G4RotationMatrix;
   turn->rotateX(0.5);
-  if (cells) {
+  if (what == "cells") {
     // Bone cells take the orb's place, it takes that of the air cells, and through the third class one sees the orb or the mother.
     auto* const grid = new G4VoxelGrid("phantom", 60, 60, 60, 6, 6, 6);
     grid->ClassCells().resize(grid->Cells().size());
@@ -103,6 +103,10 @@ int layers(bool cells) {
     grid->ClassAbsent() = {0, 0, 1};
     new G4PVPlacement(nullptr, G4ThreeVector(), log(grid), "phantom", top, false, 0);
     new G4PVPlacement(nullptr, G4ThreeVector(40, 20, 15), log(new G4Orb("orb", 45)), "orb", top, false, 0);
+  } else if (what == "anchor") {
+    auto* const box = new G4PVPlacement(turn, G4ThreeVector(), log(new G4Box("box", 60, 60, 50)), "box", top, false, 0);
+    auto* const held = new G4PVPlacement(nullptr, G4ThreeVector(30, 0, 0), log(new G4Orb("held", 20)), "held", top, false, 0);
+    held->AnchorTo(box);
   } else {
     // A plate with a hole; an orb half in it; a turned box across both, whose daughter reaches no further than it does.
     auto* const plate = new G4SubtractionSolid("plate", new G4Box("p", 80, 80, 20), new G4Tubs("h", 0, 15, 30, 0, twopi), nullptr, G4ThreeVector(-30, 0, 0));
@@ -133,7 +137,7 @@ int layers(bool cells) {
   }
   int empty = 0;
   for (int k : found) { empty += k < 20; }
-  std::printf("%s: %d points in %d volumes, %d with another volume within the safety, %d without a safety\n", cells ? "cells with layers" : "layers", n, static_cast<int>(found.size()), beyond, nothing);
+  std::printf("%s: %d points in %d volumes, %d with another volume within the safety, %d without a safety\n", what.c_str(), n, static_cast<int>(found.size()), beyond, nothing);
   return beyond == 0 && nothing == 0 && empty == 0 && mothers == 0 ? 0 : 1;
 }
 
@@ -203,7 +207,7 @@ int the_solids(FILE* in) {
 int main(int argc, char** argv) {
   const std::string what = argc > 1 ? argv[1] : "";
   if (what == "-") { return the_solids(stdin) > 0 && fails == 0 ? 0 : 1; }
-  if (what == "layers" || what == "cells") { return layers(what == "cells"); }
+  if (what == "layers" || what == "cells" || what == "anchor") { return layers(what); }
   if (what == "world" && argc > 3) { return a_world(std::atoi(argv[2]), stdin); }  // the lines of one geometry from the standard input
   FILE* const f = std::fopen("ref/safety/g4_safety.txt", "r");
   if (f == nullptr) { std::printf("cannot read ref/safety/g4_safety.txt\ntest_safety: FAILED\n"); return 1; }
@@ -221,7 +225,7 @@ int main(int argc, char** argv) {
     if (std::system((std::string("\"") + argv[0] + "\" world " + std::to_string(w)).c_str()) != 0) { ++fails; }
   }
   std::fflush(stdout);
-  for (const char* arm : {"layers", "cells"}) {
+  for (const char* arm : {"layers", "cells", "anchor"}) {
     if (std::system((std::string("\"") + argv[0] + "\" " + arm).c_str()) != 0) { ++fails; }
   }
   std::printf(fails == 0 ? "test_safety: OK\n" : "test_safety: %d FAILED\n", fails);

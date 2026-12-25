@@ -224,10 +224,10 @@ inline FlatScene flatten(G4double range_cut_mm = 0.7 /*mm*/) {
 
   // Without an explicit layer a volume lies in its mother and beside its sisters, as Geant4 wants it. A layer may
   // put a volume across any other, so with one of them in the scene no mother is told. So may a phantom whose classes have layers, or are absent:
-  // in some of its cells it owns the place of a sister, and in others the sister owns its.
+  // in some of its cells it owns the place of a sister, and in others the sister owns its. And a volume tied to a sister (AnchorTo) may stand in her.
   const bool tree = std::none_of(placements.begin(), placements.end(), [](const G4VPhysicalVolume* p) {
     const auto* const grid = dynamic_cast<const G4VoxelGrid*>(p->GetLogicalVolume()->GetSolid());
-    return p->ExplicitLayer() >= 0 || (grid != nullptr && (!grid->ClassLayers().empty() || !grid->ClassAbsent().empty()));
+    return p->ExplicitLayer() >= 0 || p->GetAnchor() != nullptr || (grid != nullptr && (!grid->ClassLayers().empty() || !grid->ClassAbsent().empty()));
   });
 
   // Once for each logical volume, however often it is placed.
