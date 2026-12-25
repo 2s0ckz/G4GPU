@@ -648,7 +648,11 @@ closed - the same question has the mechanism.
 | 30 `G4VSolid` primitives + boolean operations, `Inside`/`DistanceToIn`/`DistanceToOut` against Geant4's own | `test_solids` |
 | layered navigation, safety, voxel grids, tessellated meshes | `test_navigation`, `test_voxels`, `test_mesh` |
 | `G4ParticleGun` position and direction sampling | `test_gun_position` |
-| the Geant4-shaped API — `G4NistManager`, `G4Box`, `G4LogicalVolume`, `G4PVPlacement`, `G4MultiFunctionalDetector`, the action chain, `G4UImanager` macros | example B1 builds and runs unmodified |
+| the Geant4-shaped API — `G4NistManager`, `G4Box`, `G4LogicalVolume`, `G4PVPlacement`, `G4MultiFunctionalDetector`, the action chain, `G4UImanager` macros | [`examples/B1`](examples/B1): Geant4's example B1 written again for this port, with the same classes and calls. **Geant4's own source folder of B1 does not build unchanged yet**, see below |
+
+**How much of Geant4's own example code compiles unchanged** (11.1.1, counted 2026-12-25): 13 of 328 detector classes, 31 of 251 run classes, and none of the
+197 complete programs. Most need a physics list other than `QBBC`, which this port refuses by name, or a call it does not have, such as `SetNumberOfThreads`. A program has to be
+adapted; [`examples/B1`](examples/B1) shows how. An earlier version of this page said that B1 builds unmodified, which was true of the copy in this repository only.
 
 ### Particles transported
 
@@ -1231,7 +1235,7 @@ src/
 tests/        147 tests - 137 in build_all.bat, 10 in build_extras.bat; test_custom_hook is a whole project, built as a user would build one
 tools/        extractors, generators, comparison scripts, quick.ps1
 ref/          the Geant4-linked oracle dumper and reference programs
-examples/B1/  Geant4's example B1, unmodified in shape
+examples/B1/  Geant4's example B1, written again for this port
 docs/         HADRONIC_PLAN.md (the port plan), RESULT.md (what is measured), RISK.md (what went wrong and why), PORTED.md (the inventory)
 ```
 
