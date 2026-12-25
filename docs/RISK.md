@@ -25790,3 +25790,33 @@ each time (the encoding only after a case was made for it).
 
 **How far that carries,** sources of Geant4's examples that compile unchanged: generators (`*rimary*.cc`) 161 of 244, 61 before; messengers 103 of 334. The largest obstacle in both is `class G4VPhysicalVolume;`
 declared by the program (34 and 65 files), which is an alias here; after that `ConstructParticle` of an own physics list (44).
+
+### V1204: the analysis manager: histograms, profiles and ntuples in csv files, those of 11.1.1 to the byte (P64)
+
+`G4AnalysisManager` did not exist; 307 source files of Geant4's examples use it. Now: H1, H2, H3, P1, P2 and ntuples with everything that the class offers, the commands of `/analysis/`, the ASCII output, activation, own
+files and directories, cycles after several `Write()`, `G4CsvAnalysisManager`. It is host code beside the engine, whose units read none of it.
+
+**Files are csv.** `root`, `xml` and `hdf5` are refused by name, and so is drawing into a postscript file. `SetDefaultFileType("root")` is taken, and the program ends at `OpenFile`, before the run, with what
+to do: `/analysis/setDefaultFileType csv` in the macro is enough, unless the name in the program ends in `.root`. `G4RootAnalysisManager.hh` and its like do not compile and say why. Merging of ntuples gives 11.1.1's warning.
+
+**Compared with a running Geant4 11.1.1** (`ref/analysis`, `tests/test_analysis.cu`): 20 small programs, one source compiled for both, each a process of its own. 6,958 lines agree: what they print, among it numbers
+in 17 digits, every warning with its place, the messages of all four levels of `/analysis/verbose`, the codes of 76 commands, the exit code, and the 140 files they leave (equal in every byte when the directories
+were compared). **The macros of the examples:** 237 have `/analysis/` commands, 1,114 lines. Each went through a program with 60 H1, 20 H2 and three ntuples in both; codes, bins and files are the same in 237 of
+237. This was run once and is no test of the gate.
+
+**11.1.1's faults, seen in the running program and kept,** since the files are compared with those of Geant4:
+
+- `CreateH1(name, title, edges)` and all its relatives with lists of edges give no histogram: "Illegal value of x (min >= max)", id -1. No example of Geant4 uses them.
+- `/analysis/h2/setX` and `setY` (h3, p1, p2 too) do nothing but warn: the bins they read are kept in one place and those of another used. 24 macros of the examples give them, and their histograms stay as they were.
+- `/analysis/ntuple/setActivationToAll` switches the whole manager, `setFileNameToAll` renames the manager's file.
+- An ntuple's file belongs to the name that `Write()` gives it: the second `Write()` without `Reset()` warns and returns false.
+- **`G4CsvAnalysisManager` loses the first run's files:** with a second `OpenFile` of another name, its `Write()` makes the files of the first anew, and `CloseFile()` deletes them as empty. `G4AnalysisManager` with the
+  type csv does not do that. The first is refused nowhere, but `G4AnalysisManager` is the one to take.
+- `IsActive()` is false without `SetActivation(true)`. Scaling a profile leaves its sums of squares.
+
+**Not kept,** because 11.1.1 crashes there: an ntuple filled before a file was opened (here a fatal exception with words), the title of a histogram that is not there (a warning and an empty text), `SetFirstNtupleId` after
+an ntuple was made.
+
+**Rules removed once,** each with a failing test: edges that are added up instead of multiplied (seen only after the edges were printed in 17 digits), `log10`, the empty bins of `setX`, a set histogram that is active again,
+the number of the cycle in the name, the third axis of the ASCII output with the bins of the second, a column that returns to 0 after its row, a doubled column's name, the ntuple that comes back after `Reset()`, `_bis`, files
+that stay when empty, the directories' lock, `CloseFile` that ends the cycle, `OpenFile` twice, `setActivationToAll`.

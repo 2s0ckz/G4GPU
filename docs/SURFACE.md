@@ -41,6 +41,8 @@ Commands that are neither in the last table nor the program's own are refused by
 | `G4RunManagerFactory::CreateRunManager(type, ...)`, `/run/numberOfThreads` | no effect: there is one kind of run | - |
 | `SetVerboseLevel`, `SetPrintProgress`, `SetRandomNumberStore` | no effect: text and files only | - |
 | `G4Run`, `G4Accumulable`, `G4AccumulableManager` | work; `Merge` has nothing to merge | the B1 runs |
+| `G4AnalysisManager`, `G4CsvAnalysisManager`, `/analysis/` | work; the files are csv, and equal to those of 11.1.1. root, xml, hdf5 and plotting are refused at `OpenFile`: `/analysis/setDefaultFileType csv` (V1204) | test_analysis |
+| `CreateH1(name, title, edges)`, `/analysis/h2/setX`, `setY` | do nothing but warn, as in 11.1.1 (V1204) | test_analysis |
 
 ## The primaries
 
