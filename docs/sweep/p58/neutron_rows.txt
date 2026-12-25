@@ -34,7 +34,7 @@ A FACTOR THAT MULTIPLIES EVERY DOSE: EXCLUDED, by calculation on 2026-12-24.
             p d t He3 alpha of 1 to 10 MeV: water -0.004 +- 0.005 %, bone -0.017 +- 0.005 %; e- e+ gamma: lead +0.023 +- 0.008, Al -0.032 +- 0.012,
             polyethylene -0.053 +- 0.015, air -0.031 +- 0.022. (Errors as if independent; one seed for all of them, so the true ones are larger.)
 
-THE RULE ON "COMMON", MADE FULL on 2026-12-24 at 22:08, still before any of rows 27 to 304 is compared (the question came from the lead):
+THE RULE ON "COMMON", MADE FULL on 2026-12-24 at 21:58, still before any of rows 27 to 304 is compared (the question came from the lead):
   All 278 rows from 27 on have the gun where B1 has it, so every beam crosses the phantom. The eight rows at the face are numbers 18 to 25, which are
   compared already and outside this mean. So nothing at the face can dilute it: the deciding mean stays the 274 rows without the neutron beams.
   Means named before; only the first is judged, limit 3 sigma, the others are reported. Expected errors from the stored rows:
