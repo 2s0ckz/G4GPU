@@ -10,6 +10,7 @@ the program was run on that version; "read" that only its source was compared.
 | 1 | `G4UnstableFragmentBreakUp` | 11.1.1 run, 11.4.2 same file, 11.5.0 run | momentum not conserved: 1.4 MeV/c in the example; in 11.5.0 12.5 MeV/c and 10 keV |
 | 2 | `G4BinaryCascade` | 11.1.1 and 11.5.0 run, 11.4.2 read | 3 in 10,000 interactions of 800 MeV protons on C12 gain 230 MeV |
 | 23 | `G4NistManager::ConstructNewIdealGasMaterial` | 11.1.1 and 11.5.0 run, 11.4.2 read | every gas made by it has 93.15% of its density |
+| 26 | `G4RegularNavigation`, `G4PhantomParameterisation` | 11.1.1 and 11.5.0 run, 11.4.2 read | electrons in a phantom of equal cells: 2% too much energy in it, 27% too little behind it |
 
 ## 1. A forced decay of an unbound residual rebuilds its momentum
 
@@ -71,3 +72,32 @@ result for g/cm3. In place of the mass of a mole in gram there is its number in 
 
 Only this one function is concerned, not `ConstructNewGasMaterial` or the NIST gases. A detector filled with such a gas gets 6.9% too little energy and too few interactions. In Geant4's own examples TestEm8 calls
 it. A program can give the density itself, with `ConstructNewMaterial`.
+
+## 26. Electrons in a phantom that skips equal materials have no displacement
+
+`G4RegularNavigation::ComputeStepSkippingEqualMaterials`, G4RegularNavigation.cc:119 (11.1.1), :116 (11.4.2), :94 (11.5.0), with `G4VMultipleScattering::AlongStepDoIt`,
+G4VMultipleScattering.cc:339, :338, :372.
+
+`G4PhantomParameterisation` has `SkipEqualMaterials` true by default: a step passes the walls between cells of equal material. At its end multiple scattering moves the track sideways, by no more than the
+safety there, and asks the navigator for it. The navigator's history still names the cell in which the step began. Seen from that cell the point is outside, `G4Box::DistanceToOut(p)` gives 0, and
+the displacement is dropped. Only a step that ends in its first cell keeps it.
+
+`phantom` (`ref/findings/phantom.cc`), e- of 20 MeV on 80 x 80 x 100 mm of water in cells of 2 mm, and 50 mm of water behind it, 40,000 events, MeV an electron in the cells / behind them:
+
+| | 11.1.1 | 11.5.0 |
+|---|--:|--:|
+| one `G4Box` | 17.262 / 0.947 | 17.291 / 0.922 |
+| the cells without the regular structure | 17.320 / 0.886 | 17.322 / 0.892 |
+| regular structure, `SetSkipEqualMaterials(false)` | 17.320 / 0.896 | 17.294 / 0.893 |
+| **regular structure as it comes** | **17.671 / 0.647** | **17.657 / 0.663** |
+
+Errors +- 0.016 / 0.010. 2% too much in the phantom and 27% too little behind it. With `/process/msc/LateralDisplacement false` (`phantom box 40000 102 nodisp`, 11.1.1) the box gives the same as the default does,
+17.642 / 0.658. In 11.4.2 the code is the same; it was read, not run. Photons of 6 MeV: no difference seen (0.6%). Protons of 150 MeV: the default agrees with the box (docs/RISK.md V1244).
+
+Setting `SetSkipEqualMaterials(false)` avoids it, as the DICOM example does. To ask for the safety of the cell the step ends in would not be enough either: the displacement of the whole step is then cut to
+half a cell at most.
+
+*In 11.1.1 there is a second fault with the same default.* The kernel gives a regular structure `G4ScoreSplittingProcess`, which hands a step's energy to the detector of each cell. For a step without a deposit
+`G4EnergySplitter` divides 0 by 0 (G4EnergySplitter.cc:232), and hits come with a deposit that is no number: 914,367 in the 40,000 events above. 11.4.2 returns first (:64), 11.5.0 gives none.
+
+The port ends the step of a charged particle at each wall and has neither fault.
