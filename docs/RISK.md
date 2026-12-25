@@ -27247,7 +27247,7 @@ the reactions than `BeamOn`: run manager, macros, `g4dose`, the viewer and the b
 `tests/test_beam_pools.cu` (extras) has the way back: protons, a short run of photons, a long one, one wider than the hadrons' batch, protons, against an engine that never had pools. On the Titan V with the layout's
 library the doses are the same in all printed digits. After the way back the batch is 2,056,536 events, 1,340,176 beside the pools and 2,142,144 before them.
 
-Four rules taken out one by one on the card: without a new array of primaries CUDA refuses the copy, and without the way back the test fails by its name. **Two were not noticed at first.** An engine that nobody asks for the
+Four rules taken out one by one on the card (transport_run of 0e18c709 without the rule, in the library of 13:19 that day, sha256 434b85aa; the message of 2a785042 names an older one): without a new array of primaries CUDA refuses the copy, and without the way back the test fails by its name. **Two were not noticed at first.** An engine that nobody asks for the
 pools passed for a card without room; that is only accepted now with less than 10 GB free, which is known to be enough on the Titan V (what the pools need at the least was not measured). And with the stack counted as
 not raised the tracks took 527 of the 591 MB that were free beside the pools, without any harm in that run; the test asks for the free memory now.
 
