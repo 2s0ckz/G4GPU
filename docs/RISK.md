@@ -25873,3 +25873,17 @@ them. So the object of `EndOfRunAction` has the sums that Geant4's has there in 
 **Proof** (`ref/run`, `tests/test_run.cu`): six programs, one source compiled against 11.1.1 and here, 243 lines agree: who is called when, the numbers of run and event, the state, what both managers give as the current
 event at every moment, when each object is deleted. Rules taken away once, each with a failing test: the run's number, the empty run, the count of a plain run, `GenerateRun`, the event manager's event during `RecordEvent`
 and the run manager's after it, the order of deletion, events only for who wants them (both ways), the events to be processed, `SetMaster`, `Merge`'s count, the preset of `GetPrintProgress`.
+
+### V1195: the end of a random stream was written into a kernel at every draw, and ptxas no longer finished a muon (P61, 2026-12-24, repaired)
+
+V1123 replaced `rng_stream_ended`, a function marked noinline, by `stop_run` (core/stop.cuh), which was not marked. Every draw then had its own store, fence and trap: 274 traps in the PTX of
+positive muons, 195 in that of neutrals, 30 in photons', where there had been 7, 0 and 2. ptxas had not finished the muons of the tree library after 1,821 CPU seconds; the kernels of the neutron and
+of the pi0 held 9,328 bytes of stack a thread each, instead of 8,544 and 3,056. The PTX is 1% longer, so nothing but the compile showed it. V1123 was accepted
+on the rate of 6 MeV photons alone.
+
+With `__noinline__` on `stop_run` there is one trap a unit; the muons take 438 CPU seconds (frame 6,080 bytes, spills 120/168; before V1123 6,032 and 124/172), the neutrals' frames are 8,592 and
+3,040 bytes. No draw changes: the branch is taken only where the run ends. Looked for and not to blame: the deposits' table (hybrid/scoring/event_table.cuh), whose search is inlined in several
+places too. Open: whether the kernels compiled with the copies also stepped slower.
+
+**The build looks now** (P64): `build_engine_unit.bat` counts the traps in each finished object (`tools/unit_check.ps1 -Traps 16`, the instruction's own code word in the machine code) and refuses the
+unit above 16. Counted: the muons 1 and the neutrals 2 with the word, the neutrals 390 without it, and in ba89's library 296 (muons), 284 (neutrals), 201 (ions, alphas), 1,029 (captures at rest).
