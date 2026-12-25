@@ -26164,6 +26164,17 @@ is an error too now: the copy after it succeeds, so it was the same endless loop
 
 **Not covered**: files a user's program holds open are not closed by `_Exit`; stdout and every C stream are flushed.
 
+### V985: an ion without a ground state in G4ENSDFSTATE made no delta ray; Geant4 gives it spin 0 and goes on (P62, 2026-12-25, FIXED)
+
+V260 refused the step by name rather than lean on `G4IonTable::CreateIon`'s default. The default is what Geant4 does: J = 0 and mu = 0, set before `FindIsotope` is asked (G4IonTable.cc, 11.1.1 and 11.5.0).
+`ion_ground_state` gives the same 0 and -1 for such a nuclide, checked for all 13,320 against `GetIon(Z,A,0)` (test_ion_delta, section 2; 10,350 have no row). So the two lines that skipped the
+channel are gone. The ion then lost only its restricted energy, and its electrons were missing.
+
+**How much**: 1,148 steps in 1.5 million events of Fe56 at 1 GeV/u, 1,915 of C12 at 300 MeV/u. No dose shows it.
+**Shown by** `test_hadron_steps`. 11.1.1: beams of H4, Li10, C19 and O25 at 1 GeV/u, recorded for this (`hadron_steps_bare.csv`): 368 steps of such nuclei, 42 of them ended by a delta ray, none
+different from Geant4's. 11.5.0: the 32,704 recorded steps had one, which was left out until now; it is Geant4's. With the old lines back all 368 and the one fail.
+`kIonDeltaRay` stays in the list of names and is 0 always. OPEN: not compiled for the card.
+
 ### V1181: the flat kernels' device stack was in no plan; the light ions' own frame covered it by luck until V945 made that smaller (P61)
 
 **Found** by the table of all nine units' frames, before anything was run on it. The reserve asked the five kernels of the thread path. The flat kernels

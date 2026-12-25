@@ -386,6 +386,8 @@ double mass_of(ParticleType t, const TrackState<real_t>& p) {
 
 int replay(const std::string& path, bool metals, bool strange = false, bool slow = false) {
   const bool cold = path.find("cold") != std::string::npos;  // below 1 keV (V1078)
+  const bool bare = path.find("bare") != std::string::npos;  // nuclei to which Geant4 has no ground state (V985)
+  int without_state = 0, without_state_ionised = 0;
   int on_tolerance = 0, low = 0, low_crossed = 0, low_left = 0;
   const int show = std::getenv("STEPS_SHOW") != nullptr ? std::atoi(std::getenv("STEPS_SHOW")) : 2;
   em::loss_tables_choice() = em::LossTables::k11_1_1;  // the running Geant4 is the released 11.1.1
@@ -528,6 +530,10 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
       ++rounded;
     } else {
       ++steps;
+      if (type == ParticleType::kGenericIon && !em::stepped_ion<real_t>(std::atoi(f[2].c_str()), std::atoi(f[3].c_str())).spin_known) {
+        ++without_state;
+        without_state_ionised += g4 == "ionisation";
+      }
       ++seen[g4];
       last.step = step;
       last.who = f[1];
@@ -644,7 +650,7 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
                         "hPairProd"}) {
     std::printf(" %s %d", k, seen[k]);
     const bool not_theirs = k[0] == 'C' || k[0] == 'm' || k[0] == 'h';  // no hyperon and no antinucleus has these in QBBC
-    all = all && seen[k] >= (slow || cold || (strange && not_theirs) ? 0 : 20);
+    all = all && seen[k] >= (slow || cold || bare || (strange && not_theirs) ? 0 : 20);
   }
   std::printf("; left out %d of isomers and %d with an interaction at less than 1e-8 of its length, %d with a range Geant4's safety does not see is short\n", isomers, rounded, stale);
   // A particle without a process at rest that starts with no energy: the tables are read at 0. It must end there and leave nothing.
@@ -674,7 +680,8 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
   if (slow) { std::printf("decays that a stop prevented: %d\n", undecayed); }
   if (on_tolerance > 0) { std::printf("left out: %d steps of length 0 across a face within Geant4's tolerance\n", on_tolerance); }
   std::printf("begun below 1 keV: %d, and %d of them crossed a face; left there by an elastic scattering: %d\n", low, low_crossed, low_left);
-  const bool ok = on_tolerance < (cold ? 100 : 20) && (!cold || (low > 500 && low_crossed > 50 && low_left > 50)) && zeros == 0 && gamma && all && steps > (slow ? 1000 : strange ? 4000 : 10000) && wrong == 0 && stale < 500 && (!slow || undecayed >= 20);
+  const bool ok = on_tolerance < (cold ? 100 : 20) && (!cold || (low > 500 && low_crossed > 50 && low_left > 50)) && (!bare || without_state_ionised > 30) && zeros == 0 && gamma && all && steps > (slow ? 1000 : strange ? 4000 : 10000) && wrong == 0 && stale < 500 && (!slow || undecayed >= 20);
+  if (bare) { std::printf("steps of nuclei without a ground state in G4ENSDFSTATE: %d, ended by a delta ray %d\n", without_state, without_state_ionised); }
   std::printf("%s: %d steps, %d not Geant4's\n", ok ? "PASS" : "FAIL", steps, wrong);
   return ok ? 0 : 1;
 }
@@ -693,6 +700,7 @@ int main(int argc, char** argv) {
   bad += replay("ref/oracle/hadron_steps_slow.csv", false, true, true);
   std::printf("below 1 keV\n");
   bad += replay("ref/oracle/hadron_steps_cold.csv", false);
+  bad += replay("ref/oracle/hadron_steps_bare.csv", false);  // nuclei without a ground state in G4ENSDFSTATE (V985)
   std::printf("%s\n", bad == 0 ? "PASS" : "FAIL");
   return bad == 0 ? 0 : 1;
 }
