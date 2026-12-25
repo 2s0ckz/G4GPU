@@ -23505,3 +23505,41 @@ I had reported the first two as findings at 5 sigma. They are not. The photons' 
 A single row's error is not touched by this. V1087's means for lead keep their size and lose significance: 10 GeV's +1.00% is no longer
 3.4 sigma. **To test a small common shift, each row needs a seed of its own on both sides**; the sweep driver gives
 them now, from the row's name, and writes them into runs.csv (seed1, seed2); `pool_rows.pl` refuses rows with equal seeds unless told `common`.
+
+### V1092: lead at 300 MeV and 1 GeV on the fixed engine: every row inside 3 sigma, the changes as predicted, but the 1 GeV mean is outside its limit
+
+The rule was written before the first dose (`docs/sweep/p58/closure.txt`): 3 sigma for a row, 2 for the mean of an energy, and the change of the port must
+agree with V1087's prediction. Port: tree 8fa5d53, 82 runs with seeds of their own (`docs/sweep/p58/rows.csv`). Geant4: the stored rows plus all unaltered
+pairs. The full table is `docs/sweep/p58/lead_300_1000.txt`; "was" is P59's port against the same Geant4 events.
+
+| row, lead | was, % | now, % | sigma | change | predicted |
+|---|--:|--:|--:|--:|--:|
+| anti_neutron 300 | +1.01 +- 0.52 | +0.56 +- 0.52 | +1.1 | -0.45 +- 0.22 | -0.32 +- 0.01 |
+| anti_proton 300 | -0.08 +- 0.27 | -0.02 +- 0.25 | -0.1 | +0.06 +- 0.15 | -0.02 +- 0.25 |
+| deuteron 300 | +0.27 +- 0.17 | -0.04 +- 0.15 | -0.3 | -0.31 +- 0.13 | -0.65 +- 0.11 |
+| kaon+ 300 | +0.65 +- 0.13 | +0.07 +- 0.12 | +0.6 | -0.58 +- 0.11 | -0.13 +- 0.29 |
+| kaon- 300 | +4.11 +- 0.23 | +0.27 +- 0.21 | +1.3 | -3.84 +- 0.16 | -4.30 +- 0.55 |
+| neutron 300 | +2.63 +- 0.48 | +0.15 +- 0.46 | +0.3 | -2.48 +- 0.20 | -2.42 +- 0.03 |
+| pi+ 300 | +0.55 +- 0.19 | +0.13 +- 0.18 | +0.7 | -0.42 +- 0.12 | -0.71 +- 0.20 |
+| pi- 300 | +1.12 +- 0.18 | +0.17 +- 0.17 | +1.0 | -0.95 +- 0.12 | -1.10 +- 0.20 |
+| proton 300 | +0.20 +- 0.13 | +0.14 +- 0.12 | +1.2 | -0.06 +- 0.09 | -0.17 +- 0.10 |
+| triton 300 | +0.98 +- 0.19 | +0.45 +- 0.17 | +2.6 | -0.52 +- 0.13 | -0.57 +- 0.18 |
+| anti_neutron 1000 | +0.40 +- 0.28 | +0.38 +- 0.28 | +1.3 | -0.03 +- 0.21 | -0.36 +- 0.01 |
+| anti_proton 1000 | +0.49 +- 0.27 | +0.23 +- 0.23 | +1.0 | -0.26 +- 0.21 | -0.31 +- 0.01 |
+| deuteron 1000 | +0.86 +- 0.36 | +0.36 +- 0.34 | +1.0 | -0.50 +- 0.19 | -0.25 +- 0.41 |
+| kaon+ 1000 | +4.14 +- 0.27 | +0.09 +- 0.26 | +0.3 | -4.06 +- 0.15 | -3.64 +- 0.60 |
+| kaon- 1000 | +6.03 +- 0.24 | +0.13 +- 0.21 | +0.6 | -5.89 +- 0.20 | -6.57 +- 0.53 |
+| neutron 1000 | +1.23 +- 0.29 | +0.16 +- 0.26 | +0.6 | -1.07 +- 0.22 | -1.06 +- 0.02 |
+| pi+ 1000 | +0.41 +- 0.21 | +0.13 +- 0.19 | +0.7 | -0.29 +- 0.14 | -0.36 +- 0.01 |
+| pi- 1000 | +0.64 +- 0.20 | +0.32 +- 0.19 | +1.7 | -0.32 +- 0.14 | -0.46 +- 0.01 |
+| proton 1000 | +0.72 +- 0.25 | +0.28 +- 0.24 | +1.2 | -0.43 +- 0.13 | -0.78 +- 0.23 |
+| triton 1000 | +0.01 +- 0.30 | -0.15 +- 0.27 | -0.5 | -0.16 +- 0.19 | -0.57 +- 0.57 |
+
+- **Rows**: 20 of 20 inside 3 sigma. The largest, triton 300 MeV/n at 2.6, gets a second look on new events alone (closure.txt).
+- **Changes**: 20 of 20 agree with the prediction inside 3 sigma, chi2 18.4 for 20. This, and not the rows alone, is what shows V1081 and V1082 to be the cause.
+- **300 MeV**: +0.140 +- 0.078%, 1.8 sigma: passes. It was +0.79%.
+- **1 GeV**: +0.193 +- 0.088%, 2.18 sigma: **does not pass**; the limit is 2. It was +1.9%. No cause is known for what is left.
+- **10 GeV**: not run yet on the fixed engine; V1087 predicts that a part of its +1.00 +- 0.45% stays.
+
+Both energies together stand at +0.159 +- 0.069% (looked at afterwards). A factor on every dose is excluded (mass, units, event count, rounding; stopping
+ions at the face show none at 0.02%). `docs/sweep/p58/neutron_rows.txt` has the rule by which 274 rows with independent seeds decide whether a common offset exists.
