@@ -95,9 +95,9 @@ class G4RunManager {
   /// to SetRandomSeed or /random/setSeeds could reproduce a freshly started process: the
   /// showers would replay and the primaries would not.
   ///
-  /// Here rather than in Initialize() because a project that wants its own host seed writes
-  /// G4Random::setTheSeed() in main() after constructing the run manager, as Geant4's examples
-  /// do, and last writer wins. Doing it in Initialize() would silently outrank that.
+  /// Only if the program has not seeded the engine before: 11 of the 25 examples of Geant4 that call
+  /// G4Random::setTheSeed do it before they make the run manager. Such a seed was overwritten here
+  /// until V1208, and every job of such a program gave the same run.
   G4RunManager() {
     engine_ = new g4gpu::host::TransportEngine<G4double, G4StepHook>();
     // QBBC AS IT SHIPS, since V1126. The engine's own member still starts in stage 1, the comparison partner from the
@@ -106,9 +106,18 @@ class G4RunManager {
     // default that a user meets; the member itself is in a header that every kernel unit reads.
     engine_->SetHadronicStage(g4gpu::had::HadronicStage::kFinal);
     Instance() = this;
-    G4Random::setTheSeed(static_cast<long>(seed_));
+    if (G4Random::getTheEngine()->SeedStamp() <= Seeds().stamp) {  // the program has said nothing since the last manager
+      if (Seeds().given) {
+        seed_ = Seeds().s1; seed2_ = Seeds().s2; stream_pos_ = Seeds().pos;
+      } else {
+        G4Random::setTheSeed(static_cast<long>(seed_));
+        Seeds().stamp = G4Random::getTheEngine()->SeedStamp();
+      }
+    }
+    TakeSeeds();
   }
   ~G4RunManager() {
+    Seeds().s1 = seed_; Seeds().s2 = seed2_; Seeds().pos = stream_pos_;
     run_.reset();  // before the actions, as in Geant4: a program's run may use what its run action owns
     if (Instance() == this) { Instance() = nullptr; }
     engine_->Free();
@@ -227,13 +236,15 @@ class G4RunManager {
     seed2_ = s2;
     stream_pos_ = 0;
     G4Random::setBothSeeds(static_cast<long>(s1), s2);
+    Seeds().stamp = G4Random::getTheEngine()->SeedStamp();
+    Seeds().given = false;
   }
-  unsigned int GetRandomSeed() const { return seed_; }
-  unsigned int GetSecondRandomSeed() const { return seed2_; }
+  unsigned int GetRandomSeed() const { TakeSeeds(); return seed_; }
+  unsigned int GetSecondRandomSeed() const { TakeSeeds(); return seed2_; }
   /// How far into the seed's stream the next run will start. Advances by one per primary.
   /// Exposed so a test can assert that it moved, which is the observable behind "two runs in
   /// one process are not the same run".
-  long long GetRandomStreamPosition() const { return stream_pos_; }
+  long long GetRandomStreamPosition() const { TakeSeeds(); return stream_pos_; }
 
   /// Accepted for source compatibility. There is no per-event seed file to write: a run is
   /// reproducible from its seed and event index alone.
@@ -602,8 +613,31 @@ class G4RunManager {
   G4int batch_asked_ = 0, batch_chosen_ = 0;
   G4int verbose_ = 0;
   G4int print_progress_ = -1;
-  unsigned int seed_ = 0xF00Du;
-  unsigned int seed2_ = 0u;
+  /// The seed of the host's engine is the card's, whoever gave it: G4Random::setTheSeed is all that most programs call (V1208). Only a LATER seeding counts.
+  /// A program that goes back to an engine of before would else start the card's streams again, and replay showers.
+  void TakeSeeds() const {
+    const CLHEP::HepRandomEngine* const e = G4Random::getTheEngine();
+    if (e->SeedStamp() <= Seeds().stamp) { return; }
+    const auto s = static_cast<unsigned long long>(static_cast<unsigned long>(e->getSeed()));  // 32 bits here, 64 on Linux
+    seed_ = static_cast<unsigned int>(s);
+    seed2_ = static_cast<unsigned int>(e->SecondSeed()) ^ static_cast<unsigned int>(s >> 32);
+    stream_pos_ = 0;
+    Seeds().stamp = e->SeedStamp();
+    Seeds().given = true;
+  }
+  /// For the next manager of the process: the last seeding that was taken, and where the streams of a program's own seed stand.
+  struct LastSeeds {
+    unsigned long long stamp = 0;
+    unsigned int s1 = 0, s2 = 0;
+    long long pos = 0;
+    bool given = false;
+  };
+  static LastSeeds& Seeds() {
+    static LastSeeds s;
+    return s;
+  }
+  mutable unsigned int seed_ = 0xF00Du;
+  mutable unsigned int seed2_ = 0u;
   /// Where the next run starts in the seed's random stream, in primaries.
   ///
   /// Zero at construction, so a process that runs N events gets the same N events every time
@@ -617,7 +651,7 @@ class G4RunManager {
   /// shower - every track's Philox stream was keyed on (seed, index-within-run), so run two
   /// fired different primaries into identical showers, and a generator that drew nothing
   /// repeated the run exactly. Both halves carry on now.
-  long long stream_pos_ = 0;
+  mutable long long stream_pos_ = 0;
   g4gpu::ProcessFlags processes_{};
   G4bool initialised_ = false;
 };
@@ -1097,6 +1131,7 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
                 "events; the numbers in the engine's messages and in step records count the primaries.\n", n_events, primaries_.size());
   }
 
+  TakeSeeds();  // also what GeneratePrimaries or BeginOfRunAction has set
   // stream_pos_, and then advanced by what this run consumed. This is the whole of what makes
   // a second BeamOn in one process an independent sample rather than a repeat: the device
   // streams carry on from where the last run left them, exactly as CLHEP's engine does for the

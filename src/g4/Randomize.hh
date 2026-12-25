@@ -7,7 +7,6 @@
 // **This engine generates the primaries.** GeneratePrimaries runs on the host, once per event,
 // and every random number it draws - a beam spot, a Gaussian, a source chosen by weight - comes
 // from here. Reseeding it changes which primaries a run fires, and therefore the run's result.
-// A run is not reproducible from G4RunManager::SetRandomSeed alone.
 //
 // **It does not generate the shower.** Once a primary is on the device, every random number the
 // transport consumes is drawn by a counter-based Philox generator keyed on the track's own
@@ -15,9 +14,9 @@
 // primaries bit-reproducible regardless of batch size or thread count. The generator's own key
 // is G4RunManager::SetRandomSeed's.
 //
-// So a fully reproducible run needs both: this engine seeded for the primaries, and the run's
-// seed for the showers. /random/setSeeds sets both from its numbers - see G4UImanager, including
-// what it cannot do.
+// **One seed for both.** G4Random::setTheSeed, setTheSeeds, SetRandomSeed and /random/setSeeds
+// each seed this engine and the card's generator. Until V1208 the first two reached this engine
+// alone, and not even that if they stood before the run manager's constructor.
 //
 // **Both streams carry on across runs within a process**, which is why two successive
 // /run/beamOn calls give different answers and a freshly started program replays them. This
@@ -55,8 +54,20 @@ class HepRandomEngine {
   /// The number that the last seed was given.
   long getSeed() const { return seed_; }
 
+  /// The card's streams get the same seeds (G4RunManager::TakeSeeds). A later stamp is a later seeding, of whichever engine; 0 is never.
+  long long SecondSeed() const { return second_; }
+  unsigned long long SeedStamp() const { return stamp_; }
+  void NoteSeeds(long s1, long long s2) {
+    static unsigned long long last = 0;
+    seed_ = s1; second_ = s2; stamp_ = ++last;
+  }
+
  protected:
   long seed_ = 0;
+
+ private:
+  long long second_ = 0;
+  unsigned long long stamp_ = 0;
 };
 
 /// The default: a 64-bit Mersenne twister. Host side only.
@@ -64,11 +75,11 @@ class MixMaxRng : public HepRandomEngine {
  public:
   G4double flat() override { return dist_(gen_); }
   const char* name() const override { return "MixMaxRng"; }
-  void setSeed(long s, int = 0) override { seed_ = s; gen_.seed(static_cast<unsigned long long>(s)); }
+  void setSeed(long s, int = 0) override { NoteSeeds(s, 0); gen_.seed(static_cast<unsigned long long>(s)); }
   void setSeeds(const long* seeds, int = -1) override { setSeeds(seeds[0], (seeds[0] != 0) ? seeds[1] : 0); }
   /// Two numbers in one 64-bit seed; with a second of 0 it is `setSeed` of the first.
   void setSeeds(long long s1, long long s2) {
-    seed_ = static_cast<long>(s1);
+    NoteSeeds(static_cast<long>(s1), s2);
     gen_.seed(s2 == 0 ? static_cast<unsigned long long>(s1)
                       : (static_cast<unsigned long long>(static_cast<unsigned int>(s2)) << 32)
                             | static_cast<unsigned int>(s1));
@@ -103,17 +114,26 @@ class HepRandom {
   static void setTheEngine(HepRandomEngine* e) {
     Current() = (e != nullptr) ? e : &Default();
     std::printf(
-        "note: G4Random::setTheEngine(%s) applies to host-side code only. The transport\n"
-        "      draws from a device Philox stream keyed on each track; see g4/Randomize.hh.\n",
+        "note: G4Random::setTheEngine(%s) is for the primaries. The card draws the showers from\n"
+        "      its own generator, with the seed that this engine is given; see g4/Randomize.hh.\n",
         Current()->name());
   }
 
   /// The seed goes to the engine in use. It went to the default one until V1133: a program that set an engine and then a seed, as
   /// Geant4's examples do, seeded an engine that nobody asked, and fired the same primaries in every job.
-  static void setTheSeed(long s, int lux = 0) { Current()->setSeed(s, lux); }
+  /// It is the card's seed too, before and after the run manager is made (V1208).
+  static void setTheSeed(long s, int lux = 0) {
+    const unsigned long long before = Current()->SeedStamp();
+    Current()->setSeed(s, lux);
+    if (Current()->SeedStamp() == before) { Current()->NoteSeeds(s, 0); }  // an engine of the program's own
+  }
 
   /// CLHEP's `setTheSeeds(const long*, int)`, whose list ends at a zero. The first two count.
-  static void setTheSeeds(const long* seeds, int aux = -1) { Current()->setSeeds(seeds, aux); }
+  static void setTheSeeds(const long* seeds, int aux = -1) {
+    const unsigned long long before = Current()->SeedStamp();
+    Current()->setSeeds(seeds, aux);
+    if (Current()->SeedStamp() == before) { Current()->NoteSeeds(seeds[0], seeds[0] != 0 ? seeds[1] : 0); }
+  }
   /// The run manager's: two numbers, either of which may be zero.
   static void setBothSeeds(long long s1, long long s2) {
     if (auto* ours = dynamic_cast<MixMaxRng*>(Current())) {

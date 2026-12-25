@@ -25848,3 +25848,23 @@ them. So the object of `EndOfRunAction` has the sums that Geant4's has there in 
 **Proof** (`ref/run`, `tests/test_run.cu`): six programs, one source compiled against 11.1.1 and here, 243 lines agree: who is called when, the numbers of run and event, the state, what both managers give as the current
 event at every moment, when each object is deleted. Rules taken away once, each with a failing test: the run's number, the empty run, the count of a plain run, `GenerateRun`, the event manager's event during `RecordEvent`
 and the run manager's after it, the order of deletion, events only for who wants them (both ways), the events to be processed, `SetMaster`, `Merge`'s count, the preset of `GetPrintProgress`.
+
+### V1208: G4Random::setTheSeed did not reach the card, and before the run manager it was lost: every job of such a program was the same run (P64)
+
+Two faults, in the published f7a4888 and before:
+
+- **Before the run manager.** `G4RunManager`'s constructor seeded the host's engine with its default 0xF00D and overwrote the program's seed. 25 example programs of Geant4 11.1.1 call `setTheSeed`; 11 of
+  them do it there. Every job gave the same digits, whatever its seed.
+- **After it.** The seed was the primaries' alone; the card's streams kept the default key. With a beam that draws no random number the jobs were the same again. With one that does, the jobs shared the
+  random numbers of their showers, so they were not independent and the error of their mean is not the one that their number promises.
+
+`/random/setSeeds` and `G4RunManager::SetRandomSeed` seeded both and were right. V1133 said that `setTheSeed` works; it had looked at the host's engine alone. What showed it: three seeds of
+`test_weighted_dose` with the same digits.
+
+**Now there is one seed.** Each seeding of an engine gets a stamp, and the run manager takes the seeds of the engine in use when they are newer than the last it took: when it is made, before the engine is
+started, and when it is asked for its seed. Newer, and not other: a program that goes back to an engine of before would else start the card's streams again and replay its showers. An engine of the
+program's own, whose `setSeed` does nothing, passes the seed on too. A second run manager in a process goes on where the first one stopped if the program gave a seed; without one it begins as a new process
+does, as before. **A program that never seeds has the digits of before.**
+
+**Proof:** `tests/test_seed_calls.cu`, host only, with an engine that notes the key, the position and the first primary; 22 checks over all these orders. Taken out one at a time, each with a failing test:
+the seed before the manager, the seed taken before the run, newer and not other, the way to the second manager, a program's own engine, the second number, the start of the streams, the manager's own seed.
