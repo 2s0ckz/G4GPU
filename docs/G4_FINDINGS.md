@@ -11,6 +11,7 @@ the program was run on that version; "read" that only its source was compared.
 | 2 | `G4BinaryCascade` | 11.1.1 and 11.5.0 run, 11.4.2 read | 3 in 10,000 interactions of 800 MeV protons on C12 gain 230 MeV |
 | 23 | `G4NistManager::ConstructNewIdealGasMaterial` | 11.1.1 and 11.5.0 run, 11.4.2 read | every gas made by it has 93.15% of its density |
 | 26 | `G4RegularNavigation`, `G4PhantomParameterisation` | 11.1.1 and 11.5.0 run, 11.4.2 read | electrons in a phantom of equal cells: 2% too much energy in it, 27% too little behind it |
+| 28 | `G4PhantomParameterisation` | 11.1.1 and 11.5.0 run, 11.4.2 read | cells below 1.41 mm: tracks stand still ten steps at a wall, and some runs do not end |
 
 ## 1. A forced decay of an unbound residual rebuilds its momentum
 
@@ -101,3 +102,27 @@ half a cell at most.
 `G4EnergySplitter` divides 0 by 0 (G4EnergySplitter.cc:232), and hits come with a deposit that is no number: 914,367 in the 40,000 events above. 11.4.2 returns first (:64), 11.5.0 gives none.
 
 The port ends the step of a charged particle at each wall and has neither fault.
+
+## 28. A phantom with cells below 1.41 mm holds tracks on its walls
+
+`G4PhantomParameterisation::GetReplicaNo`, G4PhantomParameterisation.cc:278 (11.1.1), :276 (11.4.2, 10.7.3), :252 (11.5.0). Known: a user named the cause and the cure in the Geant4 forum in 2020
+(geant4-forum.web.cern.ch/t/2275, 10.6). The answers there were that the test is right, and in 2022 that 11.0 should have solved it. It has not.
+
+`fx - nx < kCarTolerance*fVoxelHalfX` asks whether a point is on a wall. `fx - nx` is a number of cells and the other side a length times a length. On a wall the left side is kCarTolerance / (2 h), so the
+test holds only for 2 h h > 1 mm2: cells above 1.414 mm. In finer ones a track in the negative direction is put into the cell it has just left and makes steps of length 0, until the navigator pushes it on
+after ten.
+
+`small_cells` (`ref/findings/small_cells.cc`), e- of 20 MeV on a cube of water of 60 mm, `SetSkipEqualMaterials(false)`, 100 events:
+
+| cells | 11.1.1: steps an event, of length 0, "track stuck" | 11.5.0 |
+|---|--:|--:|
+| 1.42 mm | 168, 0, 0 | 165, 0, 0 |
+| 1.41 mm | 374, 183, 2,038 | 392, 201, 2,238 |
+| 1 mm | 512, 273, 3,038 | 590, 312, 3,470 |
+| 1 mm, the test with a length on both sides | 220, 0, 0 | not run |
+
+3 of 30 runs of 100 events at 1 mm in 11.1.1 did not come to an end, nor did the one of 0.5 mm in 11.5.0: no step ends any more. Where they turn was not followed; with the corrected test 3,000 events ran
+through. The energy in the water is the same, 12.496 +- 0.044 against 12.548 +- 0.043 MeV an electron. With the default, equal cells skipped, one material shows nothing, and blocks of water and bone 139 steps for
+133, without a warning (the default has no. 26 instead).
+
+The cure is `(fx - nx) * 2 * fVoxelHalfX < 2 * kCarTolerance`; `GetReplicaNo` is virtual, and the program has it as a derived class. The port has a grid of its own.
