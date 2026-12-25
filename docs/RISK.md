@@ -26483,6 +26483,35 @@ It was to fail if pi- in water stayed above 3.3 s of rounds. Event by event no d
 **What these runs do not show.** A nucleon below 45 MeV goes to PreCompound and is never thrown at the nucleus, so the neutrons of 20 and 40 MeV that were run too say nothing about this change; `test_bic_points` has
 neutrons and protons of 60 MeV and more. The build of these runs had no flat pools for pions of 20 MeV (V1008 gives them); that beam is left for the build of this line.
 
+### V1020: every capture at rest waited for the 128 workspaces that only antibaryons need; they are launched apart now, and no digit moves (P49, 2026-12-25)
+
+One kernel does all captures at rest. Those of antibaryons and antinuclei are G4HadronicAbsorptionFritiof's and need a workspace of FTFP's, of which there are 128 where there are 766 slots (V285), so every launch of
+the kernel was 128 wide, also for the pions, muons and kaons that never touch one. The binning now lists the Fritiof captures first in the bucket's range, and the drain makes two launches of the same kernel: those at the width
+of FTFP's workspaces, all others on every slot. The kernel is not changed and no memory is added.
+
+**Why the digits stay.** A capture has a generator of its own, named by its track and step, so its place in the list and the launch it falls into do not enter. The order of the products in the pool does change, and with it the
+last bits of a sum.
+
+**Measured** (old loop, Titan V, the same build with and without it, ONE run each, no quiet machine: provisional), seconds:
+
+| beam | events | captures | at rest | loop |
+|---|---|---|---|---|
+| pi- 100 MeV, water | 100,000 | 74,292 | 3.10 -> 2.45 | 6.42 -> 5.80 |
+| pi- 40 MeV, bone | 50,000 | 48,061 | 2.41 -> 1.91 | 3.86 -> 3.33 |
+| mu- 40 MeV, bone | 200,000 | 199,917 | 0.99 -> 0.68 | 1.72 -> 1.35 |
+| antiproton 150 MeV, water | 50,000 | 48,447 | 1.50 -> 1.36 | 5.44 -> 5.44 |
+
+Predicted for pi- in water: 2.4 and 5.6. Antiprotons gain nothing in the loop, as they should not. Free card memory at the end is the same. Event by event no dose of the four differs by more than 9.7e-16 of itself.
+
+**It is a fifth, not a cure.** Six times the width takes 21% off, because a launch lasts as long as its longest capture: on one CPU thread a pi- in water has a median of 34 us, a mean of 101 and a 99th percentile of 453; in
+lead the mean is 579 and the percentile 2,658. What the rest needs is a Bertini cascade in stages, as the Binary one has (V300).
+
+**Tests.** `test_inelastic_transport` section 2 asks `at_rest_by_fritiof` against `stopping::stopping_arm` for every species. The same comparison in a small host program: 47 species, 10 of them Fritiof's, 0 disagree; with the
+anti-Lambda taken out of the rule it names -3122.
+
+**Not done yet.** (1) The run with the fault planted in the engine (no capture counts as Fritiof's, so antibaryons are launched 766 wide on 128 workspaces): built, not run. (2) `test_inelastic_transport` itself is not compiled
+with its new lines. (3) The seats go through the same drain, but only the front end of their unit was run on this. (4) `G4GPU_DRAIN_STREAMS=1` keeps the narrow launch for all captures. (5) Times on a quiet machine.
+
 ### V1183: the rounds of a slow kaon are played by all threads, the lowest that succeeds counts; and a K+ or K0 that no cascade can change ends at once (P61)
 
 The cure of V1182, in two parts.

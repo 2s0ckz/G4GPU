@@ -257,6 +257,10 @@ static void section_copies() {
            + std::string(particle_name(t)) + " (pdg " + std::to_string(pdg) + "): original "
            + (orig_has ? "has" : "has no") + " arm, copy " + (copy_has ? "has" : "has no"));
     }
+    // The drain launches Fritiof's captures apart, as wide as FTFP's workspaces (docs/RISK.md V1020).
+    if (had::at_rest_by_fritiof(t) != (arm == stop::NuclearArm::kFritiof)) {
+      fail("at_rest_by_fritiof disagrees with stopping::stopping_arm for " + std::string(particle_name(t)));
+    }
     if (copy_has != had::has_at_rest_arm(t)) {
       fail("has_at_rest_arm disagrees with at_rest_bucket for "
            + std::string(particle_name(t)));

@@ -525,17 +525,27 @@ static __global__ void copy_int_to_host(const int* src, int* host_out) {
 //
 // Both carry no physics and are templated on `real_t` alone, so they stay in the engine's own
 // object like the three utility kernels above.
+/// THE CAPTURES AT REST ARE LISTED IN TWO PARTS, those of antibaryons first (docs/RISK.md V1020).
+/// One kernel does both, but only they need a workspace of FTFP's, of which there are 128 where
+/// there are 766 slots; the pions waited for them in every launch.
+inline constexpr int kAtRestFtf = static_cast<int>(had::InteractionBucket::kNumInteractionBuckets);
+template <typename real_t>
+__host__ __device__ inline bool needs_ftf_at_rest(const had::PendingInteraction<real_t>& q) {
+  return q.bucket == had::InteractionBucket::kAtRest && had::at_rest_by_fritiof(q.species);
+}
+
 template <typename real_t>
 __global__ void count_interactions(const had::PendingInteraction<real_t>* items, int n,
                                    int* counts) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= n) { return; }
   atomicAdd(&counts[static_cast<int>(items[i].bucket)], 1);
+  if (needs_ftf_at_rest(items[i])) { atomicAdd(&counts[kAtRestFtf], 1); }
 }
 
-/// Start of each bucket's contiguous range in the one index list.
+/// Start of each bucket's contiguous range in the one index list, and of the captures at rest that need FTFP.
 struct InteractionOffsets {
-  int base[static_cast<int>(had::InteractionBucket::kNumInteractionBuckets)];
+  int base[kAtRestFtf + 1];
 };
 
 template <typename real_t>
@@ -543,7 +553,7 @@ __global__ void scatter_interactions(const had::PendingInteraction<real_t>* item
                                      int* list, InteractionOffsets off, int* cursors) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= n) { return; }
-  const int b = static_cast<int>(items[i].bucket);
+  const int b = needs_ftf_at_rest(items[i]) ? kAtRestFtf : static_cast<int>(items[i].bucket);
   list[off.base[b] + atomicAdd(&cursors[b], 1)] = i;
 }
 
@@ -1584,7 +1594,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
       G4GPU_CUDA_CHECK(cudaMalloc(&d_qidx_, sizeof(int) * queue_capacity_));
       G4GPU_CUDA_CHECK(cudaMalloc(
           &d_qcount_,
-          sizeof(int) * static_cast<int>(had::InteractionBucket::kNumInteractionBuckets)));
+          sizeof(int) * (kAtRestFtf + 1)));
       interaction_bytes_ = q_bytes + sizeof(int) + sizeof(int) * queue_capacity_;
 
       // The slots, the Binary cascade's channel table, FTFP's pool and P3's Fermi break-up pool,
@@ -2743,17 +2753,21 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       constexpr int kNB = static_cast<int>(had::InteractionBucket::kNumInteractionBuckets);
       prof.begin(LoopProfile::kQueueBin);
       const int qblocks = (n + threads_ - 1) / threads_;
-      G4GPU_CUDA_CHECK(cudaMemset(d_qcount_, 0, sizeof(int) * kNB));
+      G4GPU_CUDA_CHECK(cudaMemset(d_qcount_, 0, sizeof(int) * (kNB + 1)));
       count_interactions<real_t><<<qblocks, threads_>>>(items, n, d_qcount_);
-      int nb[kNB] = {};
-      G4GPU_CUDA_CHECK(cudaMemcpy(nb, d_qcount_, sizeof(int) * kNB, cudaMemcpyDeviceToHost));
+      int nb[kNB + 1] = {};
+      G4GPU_CUDA_CHECK(cudaMemcpy(nb, d_qcount_, sizeof(int) * (kNB + 1), cudaMemcpyDeviceToHost));
       InteractionOffsets qoff{};
       int flat_done = 0;  // reactions a flat drain finished, by its own count
       int acc = 0;
       for (int b = 0; b < kNB; ++b) { qoff.base[b] = acc; acc += nb[b]; }
       say_no_pools_(nb[static_cast<int>(had::InteractionBucket::kBinary)] + nb[static_cast<int>(had::InteractionBucket::kLightIon)]);
-      G4GPU_CUDA_CHECK(cudaMemset(d_qcount_, 0, sizeof(int) * kNB));
-      scatter_interactions<real_t><<<qblocks, threads_>>>(items, n, d_qidx_, qoff, d_qcount_);
+      const int at_rest = static_cast<int>(had::InteractionBucket::kAtRest), n_ftf_at_rest = nb[kAtRestFtf];
+      InteractionOffsets put = qoff;  // where the binning starts to fill; a bucket still begins at `qoff`
+      put.base[kAtRestFtf] = qoff.base[at_rest];
+      put.base[at_rest] += n_ftf_at_rest;
+      G4GPU_CUDA_CHECK(cudaMemset(d_qcount_, 0, sizeof(int) * (kNB + 1)));
+      scatter_interactions<real_t><<<qblocks, threads_>>>(items, n, d_qidx_, put, d_qcount_);
       prof.memop(2);
       prof.launch(2);
       prof.sync();
@@ -2785,32 +2799,33 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
         const char* v = std::getenv("G4GPU_INTERACTION_CHUNKED");
         return v != nullptr && v[0] == '1';
       }();
-#define G4GPU_DRAIN(BUCKET)                                                              \
+#define G4GPU_DRAIN(BUCKET) G4GPU_DRAIN_PART(BUCKET, 0, nb[static_cast<int>(BUCKET)], (BUCKET) == had::InteractionBucket::kFtfp)
+      // The entries [FROM, FROM + COUNT) of a bucket.
+#define G4GPU_DRAIN_PART(BUCKET, FROM, COUNT, NEEDS_FTF)                                     \
   do {                                                                                       \
-    const int b_ = static_cast<int>(BUCKET);                                                 \
+    const int b_ = static_cast<int>(BUCKET), from_ = (FROM), count_ = (COUNT);               \
     const int pc_ = LoopProfile::kIntBase + (b_ - static_cast<int>(had::InteractionBucket::kFtfp)); \
-    if (nb[b_] > 0) { prof.begin(pc_); }                                                     \
-    /* P32: the two buckets that reach FTFP are chunked at FTFP's own count (V285). */      \
-    const int w_ = (BUCKET == had::InteractionBucket::kFtfp                                  \
-                    || BUCKET == had::InteractionBucket::kAtRest)                            \
+    if (count_ > 0) { prof.begin(pc_); }                                                     \
+    /* P32: a launch that reaches FTFP is as wide as FTFP's own count at most (V285). */    \
+    const int w_ = (NEEDS_FTF)                                                               \
                        ? std::min(n_interaction_slots_, interaction_pool_.n_ftf_slots)       \
                        : n_interaction_slots_;                                               \
     /* P34 (V295): one launch, at most w_ threads, each walking the bucket with a stride;   \
        chunked (the old schedule) on request. */                                             \
-    const int chunk_ = chunked ? w_ : nb[b_];                                                \
-    for (int base = 0; base < nb[b_]; base += chunk_) {                                      \
-      const int n_this = (nb[b_] - base < chunk_) ? (nb[b_] - base) : chunk_;                \
+    const int chunk_ = chunked ? w_ : count_;                                                \
+    for (int base = 0; base < count_; base += chunk_) {                                      \
+      const int n_this = (count_ - base < chunk_) ? (count_ - base) : chunk_;                \
       const int width_ = (n_this < w_) ? n_this : w_;                                        \
       const int th_ = (kIth < width_) ? kIth : width_;                                       \
       const int blocks_ = chunked ? (n_this + kIth - 1) / kIth : width_ / th_;               \
       run_interaction<real_t, BUCKET><<<blocks_, chunked ? kIth : th_>>>(                    \
-          scene, items, d_qidx_, n_this - lose_one("thread"), qoff.base[b_] + base, out, stride, \
+          scene, items, d_qidx_, n_this - lose_one("thread"), qoff.base[b_] + from_ + base, out, stride, \
           d_win_score, d_voxel_score_, wiring, interaction_pool_.d_pool, traj,               \
           d_status_warn_, sec_, bk, hook_);                                                  \
       ++interaction_chunks_;                                                                 \
       prof.launch();                                                                         \
     }                                                                                        \
-    if (nb[b_] > 0) { prof.end(pc_, nb[b_]); }                                               \
+    if (count_ > 0) { prof.end(pc_, count_); }                                               \
   } while (0)
       // ---- P41 (docs/RISK.md V328): the thread-path drains BESIDE the flat drains. kFtfp then
       // kAtRest (FTF's workspaces) on one stream, kBertini on another, each on its own range of
@@ -2962,9 +2977,11 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       } else {
         G4GPU_DRAIN(had::InteractionBucket::kLightIon);
       }
-      G4GPU_DRAIN(had::InteractionBucket::kAtRest);
+      G4GPU_DRAIN_PART(had::InteractionBucket::kAtRest, 0, n_ftf_at_rest, true);
+      G4GPU_DRAIN_PART(had::InteractionBucket::kAtRest, n_ftf_at_rest, nb[at_rest] - n_ftf_at_rest, false);
       }  // P41: !p41_conc
 #undef G4GPU_DRAIN
+#undef G4GPU_DRAIN_PART
       // The kaons and hyperons that need more rounds than one thread should play, when every slot is free (V1183).
       if constexpr (std::is_same<StepHook, StepTap<double>>::value && std::is_same<real_t, double>::value) {
         constexpr int bt_ = static_cast<int>(had::InteractionBucket::kBertini);
