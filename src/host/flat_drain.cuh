@@ -127,6 +127,12 @@ const had::InteractionPool<double>* flat_pool_range(const had::InteractionPool<d
 /// the list that `flat_binary_drain` handed back. What it leaves is in its own pool's `strag`.
 std::size_t flat_heavy_lane_bytes();
 FlatPool flat_heavy_pool_build(int lanes, int k_steps, int strag_capacity);
+/// How many cascades it keeps, about 0.3 MB each; a program that has the memory sets it before `Upload` (the hybrid: 3,250). G4GPU_CASCADE_FLAT_HEAVY_LANES goes
+/// before it. The answers do not depend on it.
+inline int& flat_heavy_lanes() {
+  static int n = 1024;
+  return n;
+}
 std::size_t flat_heavy_stack_bytes(const char** kernel);
 void flat_heavy_pool_free(FlatPool& p);
 int flat_heavy_drain(FlatPool& pool, const Scene<double>& scene,

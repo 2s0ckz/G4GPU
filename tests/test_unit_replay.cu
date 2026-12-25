@@ -15,7 +15,7 @@
 //
 // -fault <flat unit>: a fault on the card in that unit's drain, which must end the program with code 1; the test runs itself so for both.
 //
-// Units: bertini binary ftfp lightion atrest photonuclear leptonuclear binary_flat lightion_flat; none named: all. -to runs the card alone and keeps its
+// Units: bertini binary ftfp lightion atrest photonuclear leptonuclear binary_flat lightion_flat binary_heavy; none named: all. -to runs the card alone and keeps its
 // results, -from compares them without a card, -host-to keeps the host's own, -list prints the first difference of each other event. The last three see no
 // card at all: the driver would otherwise open a context on the first one, which may be somebody's desktop.
 //
@@ -502,6 +502,113 @@ void replay_flat(const char* name, Card& c) {
   std::fflush(stdout);
 }
 
+/// The unit for heavy targets (docs/RISK.md V1025). The same 2,500 reactions in one round, again, in rounds of 100 and of 850, in the other order, with the
+/// halves of the round exchanged, on 300 lanes, and each beside a stranger, some of which the unit hands on: every track the same to the last bit. A choice of
+/// the width or a neighbour that reached an answer would let the schedule into the dose. Other keys must give other events, or the comparison is blind.
+template <typename Make>
+void replay_heavy(Card& c, const Make& make) {
+  constexpr int kMain = 2500;
+  const struct { const char* name; Case k; bool all; } groups[] = {{"p 1 GeV on lead", {P::kProton, 0, 0, 1000, 82}, true}, {"n 150 MeV on lead", {P::kNeutron, 0, 0, 150, 82}, true},
+                                                                  {"pi- 300 MeV on lead", {P::kPionMinus, 0, 0, 300, 82}, true}, {"p 600 MeV on copper", {P::kProton, 0, 0, 600, 29}, false}};
+  const Case strangers[] = {{P::kNeutron, 0, 0, 20, 82}, {P::kProton, 0, 0, 1400, 82}, {P::kNeutron, 0, 0, 800, 26}, {P::kPionPlus, 0, 0, 100, 82}, {P::kNeutron, 0, 0, 60, 82}};
+  Entry* items = nullptr;
+  int* idx = nullptr;
+  G4GPU_CUDA_CHECK(cudaMalloc(&items, sizeof(Entry) * 2 * kMain));
+  G4GPU_CUDA_CHECK(cudaMalloc(&idx, sizeof(int) * 2 * kMain));
+  host::FlatPool wide = host::flat_heavy_pool_build(1024, 1024, 2 * kMain), narrow = host::flat_heavy_pool_build(300, 1024, 2 * kMain);
+  if (!wide.ok() || !narrow.ok()) { check(false, "the pools for heavy targets could not be built"); return; }
+
+  struct Answer { std::vector<std::vector<Track>> of; std::vector<char> back; };
+  const auto run = [&](const std::vector<Entry>& q, const std::vector<int>& order, int width, host::FlatPool& fp) {
+    G4GPU_CUDA_CHECK(cudaMemcpy(items, q.data(), sizeof(Entry) * q.size(), cudaMemcpyHostToDevice));
+    G4GPU_CUDA_CHECK(cudaMemcpy(idx, order.data(), sizeof(int) * order.size(), cudaMemcpyHostToDevice));
+    c.clear();
+    Answer a;
+    a.of.resize(q.size());
+    a.back.assign(q.size(), 0);
+    host::FlatStats st;
+    const int n = static_cast<int>(order.size());
+    for (int base = 0; base < n; base += width) {
+      const int back = host::flat_heavy_drain(fp, c.scene, items, idx, std::min(width, n - base), base, c.out, 2 * kMain, nullptr, nullptr, c.wiring, c.pool.d_pool, kSlots,
+                                              vis::TrajectoryBuffer{}, nullptr, SecondaryArena{}, EmitterBooks{}, StepTap<double>{}, st);
+      std::vector<int> list(static_cast<std::size_t>(back));
+      if (back > 0) { G4GPU_CUDA_CHECK(cudaMemcpy(list.data(), fp.strag, sizeof(int) * list.size(), cudaMemcpyDeviceToHost)); }
+      for (int i : list) { a.back[static_cast<std::size_t>(i)] = 1; }
+    }
+    G4GPU_CUDA_CHECK(cudaDeviceSynchronize());
+    for (const Track& t : c.tracks()) { a.of[static_cast<std::size_t>(t.event)].push_back(t); }
+    return a;
+  };
+  const auto unlike = [&](const Answer& a, const Answer& b, bool exact) {
+    int n = 0;
+    for (std::size_t e = 0; e < kMain; ++e) {
+      if (!exact && (a.back[e] || b.back[e])) { continue; }
+      bool same = a.back[e] == b.back[e] && a.of[e].size() == b.of[e].size();
+      for (std::size_t k = 0; same && k < a.of[e].size(); ++k) {
+        const Track &x = a.of[e][k], &y = b.of[e][k];
+        same = x.species == y.species && x.za == y.za && x.key == y.key
+               && (exact ? x.ekin == y.ekin && x.dx == y.dx && x.dy == y.dy && x.dz == y.dz
+                         : std::fabs(x.ekin - y.ekin) <= 1e-9 * (1 + x.ekin) && std::fabs(x.dx - y.dx) + std::fabs(x.dy - y.dy) + std::fabs(x.dz - y.dz) <= 1e-6);
+      }
+      n += !same;
+    }
+    return n;
+  };
+  for (const auto& g : groups) {
+    std::vector<Entry> q(kMain), key(kMain), both(2 * kMain);
+    std::vector<int> up(kMain), down(kMain), halves(kMain), pairs(2 * kMain);
+    for (int i = 0; i < kMain; ++i) {
+      const std::size_t s = static_cast<std::size_t>(i);
+      q[s] = both[s] = make(g.k, i, 40000u);
+      key[s] = make(g.k, i, 90000u);
+      both[s + kMain] = make(strangers[i % 5], i + kMain, 60000u);
+      up[s] = i;
+      down[s] = kMain - 1 - i;
+      halves[s] = (i + kMain / 2) % kMain;
+      pairs[2 * s] = i;
+      pairs[2 * s + 1] = i + kMain;
+    }
+    const Answer one = run(q, up, kMain, wide);
+    int back = 0, ran = 0;
+    for (std::size_t e = 0; e < kMain; ++e) { back += one.back[e]; ran += !one.back[e] && !one.of[e].empty(); }
+    char msg[400];
+    std::snprintf(msg, sizeof msg, "binary_heavy, %s: %d of %d reactions made tracks, %d handed on", g.name, ran, kMain, back);
+    // Copper has a nucleus of 63 nucleons, which is the flat unit's own.
+    check(g.all ? back == 0 && ran > kMain / 2 : back > 0 && back < kMain && ran > kMain / 5, msg);
+    const Answer again = run(q, up, kMain, wide), r100 = run(q, up, 100, wide), r850 = run(q, up, 850, wide), other = run(q, down, kMain, wide),
+                 half = run(q, halves, kMain, wide), few = run(q, up, kMain, narrow), beside = run(both, pairs, 2 * kMain, wide);
+    int gone = 0;
+    for (std::size_t e = kMain; e < 2 * kMain; ++e) { gone += beside.back[e]; }
+    const int n[] = {unlike(one, again, true), unlike(one, r100, true), unlike(one, r850, true), unlike(one, other, true), unlike(one, half, true), unlike(one, few, true), unlike(one, beside, true)};
+    std::snprintf(msg, sizeof msg, "binary_heavy, %s: events that are not the same to the last bit: again %d, rounds of 100 %d, of 850 %d, the other order %d, halves exchanged %d, "
+                  "300 lanes %d, beside strangers %d (%d of those handed on)", g.name, n[0], n[1], n[2], n[3], n[4], n[5], n[6], gone);
+    check(std::all_of(std::begin(n), std::end(n), [](int x) { return x == 0; }) && gone > 0 && gone < kMain, msg);
+    const int blind = unlike(one, run(key, up, kMain, wide), true);
+    std::snprintf(msg, sizeof msg, "binary_heavy, %s: with other keys %d events are others", g.name, blind);
+    check(blind > (kMain - back) / 2, msg);
+
+    // Against the plain kernel, which rounds otherwise: a long cascade in some ten thousand goes another way from there (V1025).
+    G4GPU_CUDA_CHECK(cudaMemcpy(items, q.data(), sizeof(Entry) * q.size(), cudaMemcpyHostToDevice));
+    G4GPU_CUDA_CHECK(cudaMemcpy(idx, up.data(), sizeof(int) * up.size(), cudaMemcpyHostToDevice));
+    c.clear();
+    std::swap(c.items, items);
+    c.launch<Bucket::kBinary>(idx, kMain, 0, kSlots);
+    std::swap(c.items, items);
+    Answer plain;
+    plain.of.resize(kMain);
+    plain.back.assign(kMain, 0);
+    for (const Track& t : c.tracks()) { plain.of[static_cast<std::size_t>(t.event)].push_back(t); }
+    const int parted = unlike(one, plain, false);
+    std::snprintf(msg, sizeof msg, "binary_heavy, %s: %d other events than the plain kernel's, %d differ in some digit", g.name, parted, unlike(one, plain, true) - back);
+    check(parted <= limit(0), msg);
+    std::fflush(stdout);
+  }
+  host::flat_heavy_pool_free(wide);
+  host::flat_heavy_pool_free(narrow);
+  cudaFree(items);
+  cudaFree(idx);
+}
+
 /// This program again, with a fault on the card in the middle of a flat unit's drain: it must end by itself, with the error.
 void fault_ends(const char* self, const char* unit) {
   const int rc = std::system(("\"\"" + std::string(self) + "\" -fault " + unit + "\"").c_str());
@@ -574,31 +681,32 @@ int main(int argc, char** argv) {
     G4GPU_CUDA_CHECK(cudaMemcpy(c.idx, id.data(), sizeof(int) * kN, cudaMemcpyHostToDevice));
   }
 
+  const auto entry = [&](Bucket b, const Case& k, int i, unsigned salt) {
+    Entry e{};
+    e.bucket = b;
+    e.species = k.t;
+    e.kind = b == Bucket::kAtRest ? had::InteractionKind::kAtRest : had::InteractionKind::kInelastic;
+    e.material = static_cast<int>(std::find(kTargets, kTargets + kNTargets, k.target) - kTargets);
+    e.track.species = k.t;
+    e.track.ion_za = k.a > 0 ? ion_za_of(k.z, k.a) : static_cast<unsigned short>(0);
+    e.track.ekin = k.e * std::max(1, k.a);
+    const double phi = 0.7 * i, ct = std::cos(0.3 + 2.0 * (i % kEach) / kEach);
+    e.track.dir = Vec3<real_t>{std::sqrt(1 - ct * ct) * std::cos(phi), std::sqrt(1 - ct * ct) * std::sin(phi), ct};
+    e.track.weight = 1;
+    e.track.event = i;
+    e.track.step = 3u;
+    e.track.rng_key = 0x9E3779B9u * (static_cast<unsigned>(i) + salt);
+    e.ekin_pre = e.track.ekin;
+    if (b != Bucket::kAtRest && b != Bucket::kPhotoNuclear && b != Bucket::kLeptoNuclear) {
+      hxs::MaterialXs<real_t> mxs{};
+      e.xs_at_step_start = had::inelastic_xs_per_volume<real_t>(h.inelastic, h.mats[static_cast<std::size_t>(e.material)], k.t, e.track.ekin,
+                                                                k.t == P::kGenericIon ? k.z : 0, k.t == P::kGenericIon ? k.a : 0, mxs);
+    }
+    return e;
+  };
   const auto fill = [&](Bucket b, const Case* cases, unsigned salt) {
     std::vector<Entry> q(kN);
-    for (int i = 0; i < kN; ++i) {
-      const Case& k = cases[i / kEach];
-      Entry& e = q[static_cast<std::size_t>(i)];
-      e.bucket = b;
-      e.species = k.t;
-      e.kind = b == Bucket::kAtRest ? had::InteractionKind::kAtRest : had::InteractionKind::kInelastic;
-      e.material = static_cast<int>(std::find(kTargets, kTargets + kNTargets, k.target) - kTargets);
-      e.track.species = k.t;
-      e.track.ion_za = k.a > 0 ? ion_za_of(k.z, k.a) : static_cast<unsigned short>(0);
-      e.track.ekin = k.e * std::max(1, k.a);
-      const double phi = 0.7 * i, ct = std::cos(0.3 + 2.0 * (i % kEach) / kEach);
-      e.track.dir = Vec3<real_t>{std::sqrt(1 - ct * ct) * std::cos(phi), std::sqrt(1 - ct * ct) * std::sin(phi), ct};
-      e.track.weight = 1;
-      e.track.event = i;
-      e.track.step = 3u;
-      e.track.rng_key = 0x9E3779B9u * (static_cast<unsigned>(i) + salt);
-      e.ekin_pre = e.track.ekin;
-      if (b != Bucket::kAtRest && b != Bucket::kPhotoNuclear && b != Bucket::kLeptoNuclear) {
-        hxs::MaterialXs<real_t> mxs{};
-        e.xs_at_step_start = had::inelastic_xs_per_volume<real_t>(h.inelastic, h.mats[static_cast<std::size_t>(e.material)], k.t, e.track.ekin,
-                                                                  k.t == P::kGenericIon ? k.z : 0, k.t == P::kGenericIon ? k.a : 0, mxs);
-      }
-    }
+    for (int i = 0; i < kN; ++i) { q[static_cast<std::size_t>(i)] = entry(b, cases[i / kEach], i, salt); }
     if (card) { G4GPU_CUDA_CHECK(cudaMemcpy(c.items, q.data(), sizeof(Entry) * kN, cudaMemcpyHostToDevice)); }
     return q;
   };
@@ -611,6 +719,9 @@ int main(int argc, char** argv) {
   if (wanted("leptonuclear")) { replay<Bucket::kLeptoNuclear>("leptonuclear", c, h, fill(Bucket::kLeptoNuclear, kLepto, 30000u), kLepto, n_threads); }
   if (card && wanted("binary_flat")) { fill(Bucket::kBinary, kBinary, 5000u); replay_flat<Bucket::kBinary>("binary_flat", c); }
   if (card && wanted("lightion_flat")) { fill(Bucket::kLightIon, kLightIon, 15000u); replay_flat<Bucket::kLightIon>("lightion_flat", c); }
+  if (card && wanted("binary_heavy")) {
+    replay_heavy(c, [&](const Case& k, int i, unsigned salt) { return entry(Bucket::kBinary, k, i, salt); });
+  }
   std::printf("test_unit_replay: %s\n", fails == 0 ? "OK" : "FAILED");
   return fails == 0 ? 0 : 1;
 }

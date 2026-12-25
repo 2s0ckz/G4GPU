@@ -40,7 +40,6 @@ inline constexpr int kFlatIonDefaultLanes = 2048;
 inline constexpr int kFlatIonDefaultK = 160;
 // V1025: the heavy targets' pool. A drain of 1 GeV protons in lead has 350 to 1,530 of them, a lane is 0.3 MB. The longest cascade
 // seen has 252 steps, and one past K is run again on the thread path from its key.
-inline constexpr int kFlatHeavyDefaultLanes = 1024;
 inline constexpr int kFlatHeavyDefaultK = 1024;
 
 // P36 (docs/RISK.md V308-V311): the flat Binary cascade's pool and its run totals. Process
@@ -214,7 +213,7 @@ inline void flat_pools_build_(std::size_t room, int queue_capacity) {
       }
     }
     if (flat_pool_().ok() && flat_heavy_wanted_()) {
-      int hl = kFlatHeavyDefaultLanes;
+      int hl = std::max(1, flat_heavy_lanes());
       if (const char* v = std::getenv("G4GPU_CASCADE_FLAT_HEAVY_LANES")) { hl = std::max(1, std::atoi(v)); }
       const std::size_t hb = flat_heavy_lane_bytes() * static_cast<std::size_t>(hl);
       size_t f3 = 0, t3 = 0;
