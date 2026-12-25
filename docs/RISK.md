@@ -27148,7 +27148,7 @@ elements at 300 K and half an atmosphere has 2.725 mg/cm3 (for N8O2), 2.926 by t
 **Proof:** `test_geometry_api`, part 6 (15 lines), `test_own_materials` (6,706 lines now), both against 11.1.1 in every digit; `test_rerun`: a run after `DefineWorldVolume(Construct())`, and one with a world that has no
 box. Six rules taken out one at a time, each with a failing test: the copy, the detector of the constructor, null, what the new world does not hold, the base material's refusal, the gas's density.
 
-### V1215: the flat pools are asked for in one place, `PreparePools`; a long photon run after hadrons gives them back; NOT YET COMPILED OR RUN ON A CARD (P64, 2026-12-25)
+### V1215: the flat pools are asked for in one place, `PreparePools`; a long photon run after hadrons gives them back; compiled, NOT YET RUN ON A CARD (P64, 2026-12-25)
 
 V1126 put the choice of the pools into `BeamOn`. The hybrid's engine has no beam and goes in by `Serve`: it had none and nothing said so (V1230, P61). In the standalone there is no other way to
 the reactions than `BeamOn`: run manager, macros, `g4dose`, the viewer and the builder's projects all come through it (read, not run).
