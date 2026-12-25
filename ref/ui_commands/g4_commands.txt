@@ -300,6 +300,30 @@ state Idle
 400 /gen/bool x
   8 0 <two words> (1,2,3.5) 2.5 (1,2,3) 0 3000
 200 /gen/two 6 2.5
+0 /globalField/verbose 1
+level 1
+399 /globalField/verbose -1
+level 1
+400 /globalField/verbose x
+level 1
+400 /globalField/verbose
+level 1
+0 /globalField/setValue 0 0 0 tesla
+level 1
+0 /globalField/setValue 0 0 0 gauss
+level 1
+402 /globalField/setValue 0 0 tesla
+level 1
+503 /globalField/setValue 0 0 0 cm
+level 1
+403 /globalField/setValue 0 0 0
+level 1
+400 /globalField/setValue
+level 1
+100 /globalField/other 1
+level 1
+no field
+100 /globalField/verbose 1
 pc km m cm mm um nm Ang fm parsec kilometer meter centimeter millimeter micrometer nanometer angstrom fermi
  3.0856775807e+19 1000000 1000 10 1 0.001 1e-06 1e-07 1e-12 3.0856775807e+19 1000000 1000 10 1 0.001 1e-06 1e-07 1e-12
 km2 m2 cm2 mm2 barn mbarn mubarn nbarn pbarn kilometer2 meter2 centimeter2 millimeter2 barn millibarn microbarn nanobarn picobarn

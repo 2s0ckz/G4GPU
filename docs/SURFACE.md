@@ -66,7 +66,8 @@ Commands that are neither in the last table nor the program's own are refused by
 | the gun's own beams (rectangular, elliptical, isotropic, angular spread, spectrum file) | this program's, not Geant4's | test_gun_position, test_gun_run |
 | `G4Random::setTheEngine`, `setTheSeed`, `setTheSeeds` | work; every engine is one Mersenne twister, whatever its name. The seed is that of the primaries and of the card, given before or after the run manager is made, between two runs, or in `GeneratePrimaries`. The first two numbers of `setTheSeeds` count (V1208) | test_seed_calls, test_surface |
 | a program that never seeds | gives the same run every time, as in Geant4 | test_seed_calls |
-| `G4Random::saveEngineStatus`, `restoreEngineStatus` | not there: does not compile. A run is repeated by its seeds | - |
+| `G4Random::saveEngineStatus` | writes no file, and says so once: a run is repeated by its seeds (V1218) | test_small |
+| `G4Random::restoreEngineStatus` | refused: the run would not be the one that the file belongs to (V1218) | test_small |
 | `G4RandGauss`, `G4RandFlat`, `G4RandExponential`, `CLHEP::RandGauss` with the second number it keeps, `G4RandomDirection` | the same numbers from the same engine (V1201) | test_gps |
 | `G4GeneralParticleSource`, `G4SingleParticleSource`, the `G4SPS...Distribution`, every `/gps/` command | the same primaries from the same engine as 11.1.1, several sources too (V1201) | test_gps |
 | of these: the biases of `/gps/hist`, `/gps/ene/biasAlpha`, `applyEneWeight`, type `LW`, `/gps/source/flatsampling` | the same primaries and weights (V1202) | test_gps |
@@ -107,6 +108,7 @@ Commands that are neither in the last table nor the program's own are refused by
 | `G4ThreeVector`, `G4RotationMatrix`, `G4Transform3D`, `G4Translate3D`, `G4RotateX3D` and their kin | CLHEP's numbers to the last digit | test_geometry_api |
 | a detector as an argument of `G4LogicalVolume`, `G4LogicalVolume::SetSensitiveDetector` | works, and takes the place of the one before, as in Geant4 | test_geometry_api |
 | a field manager or `G4UserLimits` as an argument of `G4LogicalVolume` | refused unless null | - |
+| `G4GlobalMagFieldMessenger`, `/globalField/setValue`, `/globalField/verbose` | work for a field of zero, which is no field in Geant4 either; any other is refused (V1218) | test_ui_commands, test_small |
 | a `G4Trap` whose side faces are no planes | refused as in Geant4 (GeomSolids0002, more than 1e-6 mm off); the builder leaves it out and says why (V1211) | test_geometry_api |
 | `G4PVPlacement(..., pMany, copy, pSurfChk)` | `pMany` is not used in Geant4 either; `pSurfChk` only looks for overlaps there, here the builder does it | - |
 | `G4LogicalVolume::GetMass(forced, propagate)` | works, with the daughters and their copies; of rings along rho Geant4 takes the given solid for each, and so does this | test_own_materials, test_geometry_api |
@@ -160,12 +162,13 @@ Commands that are neither in the last table nor the program's own are refused by
 | `/control/`: `alias`, `unalias`, `{name}`, `loop`, `foreach`, `if`, `strif`, `doif`, `strdoif`, `ifBatch`, `ifInteractive`, `doifBatch`, `doifInteractive`, `add`, `subtract`, `multiply`, `divide`, `remainder`, `getVal`, `getEnv`, `macroPath`, `useDoublePrecision`, `verbose` | as in Geant4: 269 lines compared with 11.1.1 (V1137). `getVal` of a command of Geant4's own: `/gun/energy`, `position`, `direction`, `number`, `particle` | test_ui_commands |
 | `/control/saveHistory`, `stopSavingHistory`, `shell`, `listAlias`, `manual` | work | - |
 | `/control/createHTML` | refused | - |
-| a program's own: `G4UImessenger`, `G4UIcommand`, `G4UIparameter`, every `G4UIcmdWith...`, `G4GenericMessenger` | as in Geant4: 364 lines compared with 11.1.1 (V1137, test_ui_commands). A command that Geant4 has stays Geant4's |
+| a program's own: `G4UImessenger`, `G4UIcommand`, `G4UIparameter`, every `G4UIcmdWith...`, `G4GenericMessenger` | as in Geant4: 657 lines compared with 11.1.1 (V1137, V1218, test_ui_commands). A command that Geant4 has stays Geant4's |
 | `/gps/...` | as in Geant4, codes included, but for what is refused under "The primaries" (V1201, test_gps) |
 | `/run/setCut`, `/run/reinitializeGeometry`, `/run/geometryModified`, `/run/physicsModified`, `/control/suppressAbortion` | as in Geant4 (V1138, test_rerun) |
 | `/random/resetEngineFrom` | refused: no file of the engine is written; a run is repeated by `/random/setSeeds` |
 | `/random/setSavingFlag`, `saveThisRun`, `saveThisEvent`, `setDirectoryName` | no effect; they say that no file is written |
 | every `verbose`, `/run/printProgress`, `/run/numberOfThreads` | no effect |
+| `G4UIterminal` with `G4UItcsh`, `G4UIcsh` or another shell | reads commands until `exit` or the end of the input. They need their whole path: `ls`, `cd`, `help` and the history are not there (V1218) | test_small |
 | `/vis/...` | to the viewer; one that fails does not stop a macro |
 | `/run/setBatchSize`, `/gun/spectrum`, `/gun/beamRectangular` and the gun's other beams | this program's own |
 

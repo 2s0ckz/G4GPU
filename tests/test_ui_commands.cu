@@ -7,6 +7,7 @@
 #include <string>
 
 #include "g4/G4GenericMessenger.hh"
+#include "g4/G4GlobalMagFieldMessenger.hh"
 #include "g4/G4StateManager.hh"
 #include "g4/G4UIcmdWithoutParameter.hh"
 #include "g4/G4UImanager.hh"

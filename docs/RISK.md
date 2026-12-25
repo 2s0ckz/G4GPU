@@ -27248,3 +27248,17 @@ geometry stands for the engine**: the way from the kernels' slots to the maps ha
 
 **Geant4's examples that compile unchanged** (9c25f6bf, now): run classes 116, 141 of 251; detectors 116, 122 of 328; main programs 11, 11 of 208; whole programs 1, 1 of 197. Nothing that compiled stopped. Most
 whole programs stop at a physics list of their own or at `FTFP_BERT`.
+
+### V1218: small things that stopped Geant4's examples: a field of zero, the terminal, the engine's status (P64, 2026-12-25)
+
+- **`G4GlobalMagFieldMessenger` with a field of (0, 0, 0)** works, with `/globalField/setValue` and `/globalField/verbose`. The basic examples make one that way, and in Geant4 it means no field. A field that is not zero
+  ends the program, from the constructor and from the command: tracks go straight on the card. All other field classes are refused as before.
+- **`G4UIterminal`** with `G4UItcsh`, `G4UIcsh` or a program's own shell reads commands until `exit`. The end of the input is an `exit`, and a line that ends with `_` goes on in the next, as in Geant4.
+  **Different from Geant4**: a command needs its whole path, for `ls`, `cd`, `pwd`, `help` and the history are not there and say so; the last line counts even without a newline, which Geant4 drops; a value that is not among the
+  candidates is refused in the same words but without the list of them.
+- **`G4Random::saveEngineStatus`** writes no file and says so once. **`restoreEngineStatus`** ends the program: the run would not be the one that the file belongs to.
+
+Compared with Geant4 11.1.1: 24 lines more of `ref/ui_commands` for the messenger's commands, 657 in all, 0 differ (`test_ui_commands`). The refusals and the terminal are programs of their own in `test_small`; the terminal's words were
+written after its source and not compared line by line. 25 rules taken out one by one, each fails. Taking the blanks off a line failed nothing at first, because `ApplyCommand` does it again; the test has blanks around `cont` now, where it matters.
+
+**Geant4's examples that compile unchanged**, before and now: run classes 141, 145 of 251; detectors 122, 133 of 328; main programs 11, 11 of 208. Nothing that compiled stopped. Compiling is all that this says.

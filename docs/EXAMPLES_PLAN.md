@@ -5,7 +5,7 @@ each source and noted every Geant4 name that is used and not here. That finds wh
 below is an upper limit**. The compiler's first complaint is in the script's list for 111 of the 118 programs where it names a header; the other seven are six headers in a `shared` folder that
 the compile run did not look into, and one random engine.
 
-**File by file** (V1216, 2026-12-25): 141 of 251 run classes, 122 of 328 detectors and 11 of 208 main programs compile unchanged; 116, 116 and 11 at 9c25f6bf. Compiling is all that says.
+**File by file** (V1218, 2026-12-25): 145 of 251 run classes, 133 of 328 detectors and 11 of 208 main programs compile unchanged; 116, 116 and 11 at 9c25f6bf. Compiling is all that says.
 
 **First thing in the way** (compiler): a physics list of the program's own 63 programs, `FTFP_BERT` 27, parallel worlds or scoring meshes 15, fields 7, all others 6 or fewer.
 
