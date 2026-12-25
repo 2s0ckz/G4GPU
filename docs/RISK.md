@@ -27762,3 +27762,28 @@ ray meets the opposite one after 18.95 mm (asked of the class itself). The elect
 
 **Proof that the test sees it:** with the old functions 19 of the 22 kinds and all three geometries fail. Without the mothers the first geometry fails (5 of 250 points). With only daughters
 asked in a scene of layers another volume lies within the safety at 15,378 of 20,000 points.
+
+### V1025: a unit of its own for the Binary cascade on nuclei above 64 nucleons; open: written, not compiled for the card, not run (P49, 2026-12-25)
+
+`transport_run_int_binary_heavy.cu` holds the flat cascade on a record for 240 nucleons, where the flat path stops at 64 and the thread
+path takes the rest. Two stages are shared out over the 32 lanes of a warp: the search for a new track's collisions over the nucleus
+(`collision_search.cuh`) and the widths of the evaporation channels (`deex::WidthCrew`). What it gains was measured in a program of its own
+(V1018); in the engine nothing is measured yet, and the choice between the two paths by nucleus, energy and width of the round is still owed.
+
+**Proven on the host** (`test_bic_heavy`, 2,160 calls of protons, neutrons and pions of 30 MeV to 1.4 GeV on Cu-65, Ag-107, Pb-208 and
+U-238): every final state is `bic::apply_yourself`'s from the same key to the last bit, none handed back. 22,153 searches found 305
+absorptions and 84,668 scatterings; in 2,141 calls the lanes worked out the widths. Faults, calls that then differ:
+
+| planted | how | differ |
+|---|---|---|
+| lane 3's nucleons are not asked | in the test | 91 of 200 |
+| a pion is absorbed with the wrong second nucleon | in the test | 38 of 200 |
+| lane 3 does not work out its width | once by hand | 260 of 2,160 |
+| scatterings go into the list before absorptions | once by hand | 142 of 2,160 |
+| the lanes' answers go into the list backwards | once by hand | **0 of 2,160: not seen** |
+
+The last row is a gap of the test. `GetNextCollision` takes the first of equal times, so the order of two nucleons counts only where their
+times are equal to the bit, and none of these calls had such a pair that mattered. `add_found` keeps the target list's order by its
+construction; no test here would notice if it stopped.
+
+**Not proven:** the warp itself, that is the lanes at the same time instead of one after another, and the hand-over in the engine.
