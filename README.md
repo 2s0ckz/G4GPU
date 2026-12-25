@@ -145,6 +145,19 @@ back, every run they concern prints which form it used, and the gate compares wi
 
 - *The range table of μ⁻, π⁻, K⁻ and the antiproton* (Geant4's problem 2531, repaired in 11.1.2).
   `G4GPU_LOSS_TABLES=11.1.1` brings the released table back (RISK V1057).
+
+  μ⁻ of 100 MeV in example B1, scoring volume of compact bone, dose per million primaries; the errors are statistics:
+
+  | | µGy |
+  |---|--:|
+  | Geant4 11.1.1, as released | 2.0779 ± 0.0006 |
+  | G4GPU with `G4GPU_LOSS_TABLES=11.1.1` | 2.0793 ± 0.0004 |
+  | Geant4 11.5.0, as released | 2.3734 ± 0.0014 |
+  | G4GPU as delivered | 2.3756 ± 0.0010 |
+
+  The muon stops in the trapezoid, so its dose hangs on the range: 11.1.1 as released is 12.4% below 11.5.0 here, and G4GPU
+  as delivered agrees with 11.5.0 (+0.09 ± 0.07%).
+
 - *Neutrons below 1 keV* were captured at the rate they have at 1 keV, 200 times too rarely at thermal energy.
 - *Neutrons behind a boundary*: the step up to it was charged with the next material's mean free path, so too many
   reacted there: 224.9 instead of 133.5 nGy in example B1 at 100 MeV. A block alone, with no other material in front
