@@ -25979,3 +25979,20 @@ does, as before. **A program that never seeds has the digits of before.**
 
 **Proof:** `tests/test_seed_calls.cu`, host only, with an engine that notes the key, the position and the first primary; 22 checks over all these orders. Taken out one at a time, each with a failing test:
 the seed before the manager, the seed taken before the run, newer and not other, the way to the second manager, a program's own engine, the second number, the start of the streams, the manager's own seed.
+
+### V1213: protons below 2 MeV and alphas below 8 MeV in G4_GRAPHITE had the stopping power of an element, up to 8% less than Geant4's (P64)
+
+In 11.1.1 a NIST material has a chemical formula, and that of G4_GRAPHITE is "Graphite", with which `G4PSTARStopping` and `G4ASTARStopping` give it the measured powers of porous graphite. The name alone is not in
+their list, and our NIST materials had no formula. So G4_GRAPHITE got the fit for carbon (Geant4's own numbers, MeV cm2/g):
+
+| proton | graphite in Geant4 | fit for carbon | |
+|---|---|---|---|
+| 0.01 MeV | 423.5 | 398.7 | -5.9% |
+| 0.1 MeV | 780.7 | 717.4 | -8.1% |
+| 1 MeV | 229.5 | 226.1 | -1.5% |
+| 1.9 MeV | 146.2 | 144.7 | -1.0% |
+
+These are the last 40 um of a proton's way in graphite; above 2 MeV the 1% of the step between the two models dies out with 1/E. The heavier ions go through the same two functions at the same energies per
+nucleon. The other 308 materials had the right row. G4_C and carbon of one's own are right as they are. The versions up to V363 have the fault; with ICRU 90 switched on graphite was right in them too.
+
+**Proof:** `test_own_materials` compares PSTAR and ASTAR at two energies each for all 309 NIST materials with 11.1.1. Without the formula it fails for G4_GRAPHITE alone.

@@ -43,6 +43,7 @@ class G4NistManager {
       mat->AddElement(FindOrBuildElement(z), entry->components[i].fraction);
     }
     mat->SetMeanExcitationEnergy(entry->mean_excitation_eV * eV);
+    if (name == "G4_GRAPHITE") { mat->SetChemicalFormula("Graphite"); }  // Geant4 finds its measured stopping powers by this, not by the name (V1213)
     if (entry->has_sternheimer) {
       mat->SetDensityEffectParameters(entry->cbar, entry->x0, entry->x1, entry->a, entry->m,
                                       entry->delta0);
