@@ -695,8 +695,8 @@ class SeatTable final : public seats::Table {
     const int lanes = w == seats::Work::kBinary ? e_.flat_lanes[0] : w == seats::Work::kLightIon ? e_.flat_lanes[1] : 0;
     const std::vector<Pending>& q = filed_[static_cast<int>(w)];
     if (lanes <= 0) { return e_.pool_slots; }
-    const ll each = !asks(w) ? tune_.max_device_products : q.empty() ? 1 : places_for(q.back());
-    return std::clamp<ll>((staging_.view.capacity - tune_.max_device_products) / each, 1, lanes);
+    const double each = !asks(w) ? tune_.max_device_products : q.empty() ? 1 : places_for(q.back()) * yield(w);
+    return std::clamp<ll>(static_cast<ll>(static_cast<double>(staging_.view.capacity - tune_.max_device_products) / each), 1, lanes);
   }
   /// Products expected of one reaction at the most: every nucleon of the target and of the projectile alone, a pion for each 100 MeV, 16 photons and
   /// electrons (P61). NOT a limit, for a cascade of photons has none. It only says how many are worth starting; who finds no place comes again.
@@ -712,7 +712,15 @@ class SeatTable final : public seats::Table {
                                                               : static_cast<double>(particle_def<real_t>(p.species).mass);
     return static_cast<ll>(target + std::ceil(mass / 930.0) + static_cast<double>(p.track.ekin) / 100.0) + 16;
   }
+  /// Of the places above, the part to hold for a reaction of this kind: half as much again as those made so far in the run took, all of them before the first. A proton of
+  /// 1 GeV in lead makes 9 products where 235 are possible, and a round of the flat path costs the card as much with 1,000 reactions as with 16,384: held
+  /// in full, the rounds were too narrow by an order of magnitude (docs/RISK.md V1017). Too little held costs a reaction made twice, and nothing else.
+  double yield(seats::Work w) const {
+    const Yield& y = yield_[static_cast<int>(w)];
+    return guess_ > 0 || y.held <= 0 ? 1.0 : std::clamp(1.5 * y.made / y.held, 1e-3, 1.0);
+  }
   double fullest_round() const override { return fullest_; }
+
 
   ll react(seats::Work w, ll n, bool low_first, double* seconds) override {
     std::vector<Pending>& q = filed_[static_cast<int>(w)];
@@ -726,12 +734,13 @@ class SeatTable final : public seats::Table {
     }
     if (n <= 0) { return 0; }
     order(&q, low_first);
-    ll expected = 0;
+    double expected = 0;
+    const double part = yield(w);
     if (asks(w)) {
       ll fits = 0;
       for (; fits < n; ++fits) {
-        const ll more = places_for(q[q.size() - 1 - static_cast<std::size_t>(fits)]);
-        if (fits > 0 && expected + more > staging_room()) { break; }
+        const double more = part * static_cast<double>(places_for(q[q.size() - 1 - static_cast<std::size_t>(fits)]));
+        if (fits > 0 && expected + more > static_cast<double>(staging_room())) { break; }
         expected += more;
       }
       n = fits;
@@ -779,7 +788,11 @@ class SeatTable final : public seats::Table {
         uncount(q[at].track.event, 1);
       }
     }
-    if (expected > 0 && asked >= 16) { fullest_ = std::max(fullest_, static_cast<double>(made) / static_cast<double>(expected)); }
+    if (expected > 0 && asked >= 16) { fullest_ = std::max(fullest_, static_cast<double>(made) / expected); }
+    if (asks(w) && n > 0) {  // who came back has made nothing: its share of the places is not counted
+      yield_[static_cast<int>(w)].made += static_cast<double>(made);
+      yield_[static_cast<int>(w)].held += expected / part * static_cast<double>(n) / static_cast<double>(asked);
+    }
     seats::Ledger::Queue& b = books.queue[static_cast<int>(w)];
     b.by_device += static_cast<std::uint64_t>(n);
     b.products += static_cast<std::uint64_t>(made);
@@ -2191,6 +2204,8 @@ class SeatTable final : public seats::Table {
   std::vector<int> back_;
   had::HadronicWiring<real_t> round_wiring_{};
   double fullest_ = 0;
+  struct Yield { double made = 0, held = 0; };
+  Yield yield_[seats::kNumWork];  ///< products of the run's reactions of a kind, and the most that places_for thought possible
   int guess_ = seat_env("G4GPU_SEATS_ROOM_GUESS", 0);  ///< for the test: places expected of every reaction, and a small buffer: many find none
   SeatBlock* d_block_ = nullptr;
   CaptainBlock* d_captain_ = nullptr;
