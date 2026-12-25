@@ -27780,10 +27780,17 @@ absorptions and 84,668 scatterings; in 2,141 calls the lanes worked out the widt
 | a pion is absorbed with the wrong second nucleon | in the test | 38 of 200 |
 | lane 3 does not work out its width | once by hand | 260 of 2,160 |
 | scatterings go into the list before absorptions | once by hand | 142 of 2,160 |
-| the lanes' answers go into the list backwards | once by hand | **0 of 2,160: not seen** |
+| the lanes' answers go into the list backwards | once by hand | 0 of 2,160, but the test of equal times fails |
 
-The last row is a gap of the test. `GetNextCollision` takes the first of equal times, so the order of two nucleons counts only where their
-times are equal to the bit, and none of these calls had such a pair that mattered. `add_found` keeps the target list's order by its
-construction; no test here would notice if it stopped.
+`GetNextCollision` takes the first of equal times, so the order of two nucleons counts only where their times are equal to the bit, and none
+of these cascades had such a pair that mattered. So the test makes one: four nucleons at the same depth before a proton and before a pi+, in
+three lanes and three rows. The whole list must be that of the thread path's loop, entry by entry, and with the lanes read backwards it is not.
 
 **Not proven:** the warp itself, that is the lanes at the same time instead of one after another, and the hand-over in the engine.
+
+**The compile** (sm_70, form `whole`): 17 minutes and 6.6 GB of ptxas, with one to three others beside it for its second half; 14 kernels, none
+with more than 5.6 kB of stack. The program it was measured in took 6 minutes and has 12.
+
+**Geant4's side of the check on the card** (11.1.1 as it ships, photo- and lepto-nuclear reactions off, `ref/b1mat`, seeds fixed beforehand, all
+chunks used): p 1 GeV in lead 523.04 +- 1.07 nGy for 400,000 events, n 150 MeV in lead 142.52 +- 0.33 nGy for 1,000,000. The port's rows need
+`G4GPU_NEUTRONS=11.1.1` and `G4GPU_LOSS_TABLES=11.1.1`. They are not run yet.

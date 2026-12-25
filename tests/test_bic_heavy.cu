@@ -5,8 +5,8 @@
 // The comparison must see a lane whose nucleons are not asked and a pion absorbed with the wrong second nucleon, and the calls must have
 // what the shared-out code is for: absorptions, and residuals whose widths the lanes worked out. None may be handed back.
 //
-// WHAT IT DOES NOT SEE: the order in which two nucleons' answers go into the collision list. That order counts only where two times are
-// equal, and with the lanes read backwards every call here came out the same (V1025). `add_found` keeps the order all the same.
+// The order of two nucleons' answers in the collision list counts only where their times are equal, and none of the cascades had such a pair
+// that mattered. `equal_times` makes one.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -231,6 +231,57 @@ unsigned long long by_stages(Bench& b, int pdg, double ekin, int z, int a, unsig
   return 0;
 }
 
+/// Nucleons at the same depth before a track along z, so that all their collisions have the same time to the bit: the only case in which the
+/// order of the list counts, and one that 2,160 cascades did not have. In places 5, 9, 37 and 70 of the pool, which are three lanes and three
+/// rows; the rest of the pool is out of reach. Returns the number of equal times, or -1 when the list is not that of the thread path's loop.
+int equal_times(Bench& b, int pdg, int second_pdg) {
+  Totals t;
+  struct Item { double time; int primary, target, target2, generator; };
+  std::vector<Item> list[2];
+  int next[2] = {-1, -1};
+  for (int way = 0; way < 2; ++way) {
+    Rec& c = *b.rec;
+    bf::flat_start(c, 0, pdg, 200.0, 82, 208, Philox<double>(1u, 7u, had::kInteractionRngPurpose));
+    const bic::CascadeSpecies sp = bf::flat_species();
+    c.colls.clear();  // `flat_start` leaves the last cascade's; the set-up of a nucleus empties it
+    c.st.lists.n_pool = 80;
+    for (int i = 0; i < 80; ++i) {
+      bic::CascadeTrack& k = c.st.lists.pool[i];
+      k = bic::CascadeTrack{};
+      k.pdg = (i == 0) ? pdg : (i % 2) ? 2112 : second_pdg;
+      k.charge = (k.pdg == 2212 || k.pdg == 211) ? 1 : (k.pdg == -211) ? -1 : 0;
+      k.pdg_mass = sp.mass_of(k.pdg);
+      const double p = (i == 0) ? 300.0 : 0.0;
+      k.momentum = bic::imr::LorentzVector(deex::Vec3d{0.0, 0.0, p}, std::sqrt(p * p + k.pdg_mass * k.pdg_mass));
+      const double side = (i == 5) ? 0.4 : (i == 9) ? -0.4 : (i == 37) ? 0.3 : (i == 70) ? -0.3 : 50.0;
+      k.position = (i == 0) ? deex::Vec3d{0.0, 0.0, 0.0} : deex::Vec3d{side * 1e-12, 0.0, 3e-12};  // fm in mm
+      k.list = (i == 0) ? bic::kListSecondary : bic::kListTarget;
+    }
+    const int track = 0;
+    bic::CascadeRefusal ref;
+    if (way == 0) {
+      bf::flat_find_collisions(c.st, c.colls, &track, 1, b.env, c.prop, c.rng, *b.scr, ref);
+    } else {
+      const HostSearch search{b.search.get(), b.ta.data(), b.ts.data(), b.pa.data(), kNoFault, &t};
+      bf::flat_find_collisions(c.st, c.colls, &track, 1, b.env, c.prop, c.rng, *b.scr, ref, search);
+    }
+    for (int i = 0; i < c.colls.n; ++i) {
+      const auto& e = c.colls.items[i];
+      list[way].push_back({e.collision_time, e.primary, e.target, e.target2, e.generator});
+    }
+    const int n = c.colls.next_collision();
+    next[way] = n < 0 ? -1 : c.colls.items[n].target;
+  }
+  if (list[0].size() != list[1].size() || next[0] != next[1]) { return -1; }
+  int equal = 0;
+  for (std::size_t i = 0; i < list[0].size(); ++i) {
+    const Item &x = list[0][i], &y = list[1][i];
+    if (x.time != y.time || x.primary != y.primary || x.target != y.target || x.target2 != y.target2 || x.generator != y.generator) { return -1; }
+    equal += i > 0 && x.time == list[0][i - 1].time;
+  }
+  return equal;
+}
+
 struct Case {
   int pdg;
   double e;
@@ -302,6 +353,11 @@ int main() {
   check(unlike == 0, "every final state is the thread path's to the last bit");
   check(handed == 0 && refused == 0, "and none is handed back or refused");
   check(all.absorptions > 0 && all.scatterings > 0 && all.evaporated > 0, "pions were absorbed, nucleons scattered and residuals evaporated by the lanes");
+
+  // A proton finds scatterings only, a pion absorptions and scatterings.
+  const int by_proton = equal_times(b, 2212, 2212), by_pion = equal_times(b, 211, 2212);
+  std::printf("  nucleons at equal depth: %d and %d collisions at the time of the one before\n", by_proton, by_pion);
+  check(by_proton >= 3 && by_pion >= 3, "collisions at equal times stand in the list in the order of the thread path");
 
   const char* names[3] = {"", "a lane's nucleons are not asked", "a pion is absorbed with the wrong second nucleon"};
   for (int f = kLaneNotAsked; f <= kWrongPartner; ++f) {
