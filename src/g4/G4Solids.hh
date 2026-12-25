@@ -1034,7 +1034,11 @@ class G4TessellatedSolid : public G4VSolid {
       closed_ = false;
       return;
     }
-    for (const auto& f : facets_) { f->Triangulate(tri_); }
+    cut_ = CutIntoVoxels();
+    for (const auto& f : facets_) {
+      to_origin_ = to_origin_ || f->GetNumberOfVertices() > 3;
+      f->Triangulate(tri_);
+    }
     facets_.clear();
     if (tri_.size() < 9) {
       std::printf("\nFATAL: G4TessellatedSolid \"%s\" was closed with no facets.\n",
@@ -1092,7 +1096,7 @@ class G4TessellatedSolid : public G4VSolid {
                              0.5 * (bmax[1] + bmin[1]), 0.5 * (bmax[2] + bmin[2]), volume_,
                              g4gpu::geom::mesh_winding(tri_.data(), n)});
     s.a = root;
-    s.b = n;
+    s.b = !cut_ ? 0 : to_origin_ ? -n : n;
     return pool.add_solid(s);
   }
 
@@ -1107,6 +1111,53 @@ class G4TessellatedSolid : public G4VSolid {
   G4String GetEntityType() const override { return "G4TessellatedSolid"; }
 
  private:
+  /// Whether G4Voxelizer (11.1.1) cuts the facets into more than one voxel. It decides the solid's
+  /// DistanceToIn(p), which is the way to the bounding box if it does and to the nearest facet if not
+  /// (geometry/safety.cuh, mesh_safety_in). It does from ten facets on, where below ten a quadrangle
+  /// counts twice; but it then joins the slabs until about as many voxels are left as there are facets,
+  /// and of a box of six quadrangles one voxel is left.
+  G4bool CutIntoVoxels() const {
+    const std::size_t n = facets_.size() + tri_.size() / 9;
+    std::size_t counted = n;
+    if (n < 10) {
+      for (const auto& f : facets_) { counted += f->GetNumberOfVertices() > 3; }
+    }
+    if (counted < 10) { return false; }
+    if (n >= 8) { return true; }  // with n voxels asked for, one axis at least keeps two slabs
+    G4int slabs[3];
+    for (int k = 0; k < 3; ++k) {
+      const auto of = [k](const G4ThreeVector& v) { return k == 0 ? v.x() : k == 1 ? v.y() : v.z(); };
+      std::vector<G4double> at;
+      const auto add = [&at](G4double lo, G4double hi) { at.push_back(lo - 1e-8 * mm); at.push_back(hi + 1e-8 * mm); };
+      for (const auto& f : facets_) {
+        G4double lo = of(f->GetVertex(0)), hi = lo;
+        for (int i = 1; i < f->GetNumberOfVertices(); ++i) { lo = std::min(lo, of(f->GetVertex(i))); hi = std::max(hi, of(f->GetVertex(i))); }
+        if (f->GetNumberOfVertices() > 3) { lo = std::min(lo, 0.); hi = std::max(hi, 0.); }  // see to_origin_
+        add(lo, hi);
+      }
+      for (std::size_t t = 0; t + 8 < tri_.size(); t += 9) {
+        add(std::min({tri_[t + k], tri_[t + 3 + k], tri_[t + 6 + k]}), std::max({tri_[t + k], tri_[t + 3 + k], tri_[t + 6 + k]}));
+      }
+      std::sort(at.begin(), at.end());
+      std::vector<G4double> kept;
+      for (const G4double x : at) {
+        if (kept.empty() || x - kept.back() > 1e-11 * mm) { kept.push_back(x); }
+      }
+      slabs[k] = static_cast<G4int>(kept.size()) - 1;
+    }
+    const G4double all = static_cast<G4double>(slabs[0]) * slabs[1] * slabs[2];
+    if (static_cast<G4double>(n) >= all) { return all > 1; }
+    const G4double keep = std::pow(static_cast<G4double>(n) / all, 1. / 3.);  // G4Voxelizer::SetReductionRatio
+    for (const G4int m : slabs) {
+      if (static_cast<G4int>(keep * m) >= 2) { return true; }  // BuildReduceVoxels2: that many slabs, at least one
+    }
+    return false;
+  }
+
+  G4bool cut_ = false;
+  /// G4QuadrangularFacet::Extent begins its search for the furthest vertex at 0, so the box of a
+  /// quadrangle always reaches to the solid's origin, and with it the box that DistanceToIn(p) goes by.
+  G4bool to_origin_ = false;
   std::vector<std::unique_ptr<G4VFacet>> facets_;
   std::vector<G4double> tri_;
   G4double volume_ = 0;

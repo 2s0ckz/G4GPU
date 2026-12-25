@@ -23,6 +23,8 @@
 namespace g4gpu::geom {
 
 constexpr int kOutsideWorld = -1;
+/// Volume::mother of a volume that says nothing about its place among the others.
+constexpr int kNoMother = -1;
 
 /// One placed solid. `layer` is the overlap priority; the world is the only layer 0.
 template <typename real_t>
@@ -65,6 +67,10 @@ struct Volume {
   /// builds Volumes with positional brace-init, and a field inserted in the middle silently
   /// shifts every one of those initialisers by one.
   bool has_absent_classes = false;
+  /// The volume this one is a daughter of, where every placement of the scene names a mother as in
+  /// Geant4 (the world names itself); kNoMother in a scene of layers. A track in a volume can then only come
+  /// into its daughters, and the isotropic safety asks no other (geometry/safety.cuh, compute_safety).
+  int mother = kNoMother;
 };
 
 template <typename real_t>
