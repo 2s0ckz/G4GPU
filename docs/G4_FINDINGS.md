@@ -1,6 +1,6 @@
 # Faults found in Geant4 itself
 
-What this port found in Geant4 while matching it. The port reproduces each one, because the standard is Geant4
+What this port found in Geant4 while matching it. The port reproduces each one but number 25, because the standard is Geant4
 as it is. One entry a fault: versions, class and line, what happens, size, how to see it with Geant4 alone.
 The reproducers are `ref/findings/findings.cc`, built with CMake against any Geant4 install. "Run" means that
 the program was run on that version; "read" that only its source was compared.
@@ -10,6 +10,7 @@ the program was run on that version; "read" that only its source was compared.
 | 1 | `G4UnstableFragmentBreakUp` | 11.1.1 run, 11.4.2 same file, 11.5.0 run | momentum not conserved: 1.4 MeV/c in the example; in 11.5.0 12.5 MeV/c and 10 keV |
 | 2 | `G4BinaryCascade` | 11.1.1 and 11.5.0 run, 11.4.2 read | 3 in 10,000 interactions of 800 MeV protons on C12 gain 230 MeV |
 | 23 | `G4NistManager::ConstructNewIdealGasMaterial` | 11.1.1 and 11.5.0 run, 11.4.2 read | every gas made by it has 93.15% of its density |
+| 25 | `G4Hype` | 11.1.1 run, 11.4.2 read; not in 11.5.0 (run) | a ray in the bore passes the wall: 2% of them with stereo angles of 5 and 20 degrees |
 
 ## 1. A forced decay of an unbound residual rebuilds its momentum
 
@@ -71,3 +72,22 @@ result for g/cm3. In place of the mass of a mole in gram there is its number in 
 
 Only this one function is concerned, not `ConstructNewGasMaterial` or the NIST gases. A detector filled with such a gas gets 6.9% too little energy and too few interactions. In Geant4's own examples TestEm8 calls
 it. A program can give the density itself, with `ConstructNewMaterial`.
+
+## 25. A ray in the bore of a G4Hype can pass its wall
+
+`G4Hype::DistanceToIn(p, v)`, G4Hype.cc:583 (11.1.1), :673 (11.4.2). 11.5.0 has the correction.
+
+A hit on the inner surface is dropped if the ray does not go outwards there, by the surface's normal. The normal is taken with the stereo angle of the outer surface. When the outer angle
+is the larger one, a ray that runs outwards along the axis has the wrong sign, the function returns infinity or the outer wall, and the track goes on through the solid as if it were not there.
+With `tanInnerStereo2` in place of `tanOuterStereo2`, as 11.5.0 has it, it is right.
+
+`hype_bore` (`ref/findings/hype_bore.cc`), a million rays from the bore that meet the inner wall (inner radius 10 mm and 5 degrees, half length 40 mm):
+
+| outer stereo angle | 11.1.1 miss the wall | 11.5.0 |
+|--:|--:|--:|
+| 5 | 0 | 0 |
+| 7 | 0 | 0 |
+| 10 | 197 | 0 |
+| 20 | 20,788 | 0 |
+
+Nothing is concerned but a G4Hype with a bore and with angles that differ. The port does not copy this one: its rays end at the wall. One recorded step of 19,590 shows the difference (docs/RISK.md V1270).
