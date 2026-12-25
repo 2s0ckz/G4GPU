@@ -123,6 +123,20 @@ int flat_binary_drain(FlatPool& pool, const Scene<double>& scene,
 const had::InteractionPool<double>* flat_pool_range(const had::InteractionPool<double>* d_pool,
                                                      int first, int count, bool with_ftf);
 
+/// The same cascade on targets of more than 64 nucleons (docs/RISK.md V1025), from transport_run_int_binary_heavy.cu: the same contract, for
+/// the list that `flat_binary_drain` handed back. What it leaves is in its own pool's `strag`.
+std::size_t flat_heavy_lane_bytes();
+FlatPool flat_heavy_pool_build(int lanes, int k_steps, int strag_capacity);
+std::size_t flat_heavy_stack_bytes(const char** kernel);
+void flat_heavy_pool_free(FlatPool& p);
+int flat_heavy_drain(FlatPool& pool, const Scene<double>& scene,
+                     const had::PendingInteraction<double>* items, const int* idx, int n, int base,
+                     TrackBuffer<double> out, int batch, double* score, double* voxel_score,
+                     const had::HadronicWiring<double>& had,
+                     const had::InteractionPool<double>* pool_ptr, int n_tail_slots,
+                     vis::TrajectoryBuffer traj, int* status_warn, SecondaryArena sec,
+                     EmitterBooks books, StepTap<double> hook, FlatStats& stats);
+
 /// The light-ion reaction's flat path (docs/RISK.md V310): the same contract for the kLightIon
 /// bucket, from transport_run_int_lightion_flat.cu.
 std::size_t flat_ion_lane_bytes();

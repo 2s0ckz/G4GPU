@@ -97,6 +97,11 @@ template <class P, class = void>
 struct IsHeavy : std::false_type {};
 template <class P>
 struct IsHeavy<P, std::enable_if_t<P::kHeavy>> : std::true_type {};
+template <class Pol>
+const char* model_name() {
+  if (IsHeavy<Pol>::value) { return "Binary (heavy targets)"; }
+  return (Pol::kModel == had::InelasticModel::kBinary) ? "Binary" : "light-ion";
+}
 
 template <class Pol>
 struct FlatSide {
@@ -1302,7 +1307,7 @@ FlatPool pool_build(int lanes, int k_steps, int strag_capacity) {
         p.bytes += big.bytes;
         std::printf("flat %s tail pool: %d entries of %zu B + %d emission buffers of %zu B + %d "
                     "continuation workspaces, %.1f MB (docs/RISK.md V326)\n",
-                    (Pol::kModel == had::InelasticModel::kBinary) ? "Binary" : "light-ion", w,
+                    model_name<Pol>(), w,
                     sizeof(typename Pol::Tail), ew, sizeof(Filled), big.n,
                     double(p.tail_bytes) / 1048576.0);
       }
@@ -1469,12 +1474,12 @@ FlatPool& fp, const Scene<double>& scene, const had::PendingInteraction<double>*
   static TailStats tstat;
   static GrowStats gstat;
   if (a.grow) { gstat.used = true; }
-  tstat.model = (Pol::kModel == had::InelasticModel::kBinary) ? "Binary" : "light-ion";
+  tstat.model = model_name<Pol>();
   if (!clk.on) {
     const char* v = std::getenv("G4GPU_FLAT_PROFILE");
     if (v != nullptr && v[0] == '1') {
       clk.on = true;
-      clk.model = (Pol::kModel == had::InelasticModel::kBinary) ? "Binary" : "light-ion";
+      clk.model = model_name<Pol>();
       for (cudaEvent_t& e : ev) { cudaEventCreate(&e); }
       for (cudaEvent_t& e : tev) { cudaEventCreate(&e); }
       cudaEventCreate(&evp[0]);
