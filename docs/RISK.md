@@ -27495,3 +27495,38 @@ Compared with Geant4 11.1.1: 24 lines more of `ref/ui_commands` for the messenge
 written after its source and not compared line by line. 25 rules taken out one by one, each fails. Taking the blanks off a line failed nothing at first, because `ApplyCommand` does it again; the test has blanks around `cont` now, where it matters.
 
 **Geant4's examples that compile unchanged**, before and now: run classes 141, 145 of 251; detectors 122, 133 of 328; main programs 11, 11 of 208. Nothing that compiled stopped. Compiling is all that this says.
+
+### V1260: a chain of five booleans had surfaces that no particle met, and nothing said so (P61, 2026-12-25)
+
+`boolean_dist` answers "no surface" below the fourth boolean (`kMaxBooleanDepth`) and after 128 crossings, while `inside` goes to the bottom. In every version since the
+first (5 September). Shown on the processor with the headers of ccbbb488: a plate with holes subtracted one after the other is right with 1 to 4 holes; with 5 its face is
+not found from outside, and the way from its edge to the first hole is 25 mm instead of 5. A rod of slabs joined one after the other is entered 20 mm too late with 5
+unions and 90 mm with 12. A particle that comes from outside passes such a solid. On the card see V1262.
+
+**Such a solid is refused by name before the run now** (`G4VSolid::Refusal`), counted as the routines count: 4 deep passes and 5 does not, on either operand; a tree of 5
+booleans that is 3 deep passes. The message says what to do: daughter volumes, or a tree, which holds 8 holes in 4 levels. The crossings are counted from the operands
+(`geometry/solid_limits.hh`): two for a convex solid, up to ten for a sphere, a torus with a hole or a phi cut, and up to six for each section of a polycone. With 16
+operands that are boxes, tubes or cones 128 is not reached, with 16 cut spheres or tori it would be. **It is with a polycone of 64 sections or more as an operand**, a long thread or bellows that lies partly outside the other operand.
+
+Every way to the card goes through `Build`: `G4Flatten`, the viewer, the mass of a volume. The builder's window asks first and leaves the solid out with a message, as it
+does with a bent trap; a program that it writes is refused when it runs. Not concerned: the hybrid's geometry tree, which has Geant4's own solids without these limits.
+
+**The other places that answer "no surface" or "not inside" at a limit**, each looked at: the mesh's stack of 40 (the tree halves by count and has 2^40 leaves, enough), the walk
+through a voxel grid (twice its cells along the diagonal and 8, more than a line can cross), the 12 candidates of a quadric (a sphere with every cut has exactly 12), a mesh as an
+operand (refused since long), the bounding radius below 8 booleans (0 means unknown there and costs only time). And the polyhedra, V1261.
+
+**Proof:** `test_geometry_api`: 7 programs that must be refused, 11 rays at solids that lie on the limits. Without the refusal the 7 run through. With a walk of 3 levels and 60
+crossings under the same refusal 6 of the rays fail. **To repair it for good** the walk must follow every depth and the stack must be taken for the scene's own (V1262): with the next kernels.
+
+### V1261: a G4Polyhedra of more than 12 sides, or of a part of the circle, was another solid (P61, 2026-12-25)
+
+Found while looking for V1260's relatives, by 20,000 rays at each of 32 solids against Geant4 11.1.1's own classes. Until now without a word:
+
+- **13 to 16 sides:** `planes_candidates` keeps 12 planes. The faces after the twelfth are not met: 1% (13 sides) to 4% (16) of the rays from outside go in too late or not at all, and
+  up to 3% of those from inside get a way out that is far too long.
+- **more than 16 sides:** `polyhedra_planes` gives no plane at all. No point is inside and no ray meets it.
+- **a part of the circle:** Geant4 spreads the sides over the part, the port over the full circle and cuts the part out. Other faces, other volume: with 3 sides over 180 degrees 5% of the
+  points are inside for one of the two only, with 6 sides over 90 degrees 0.5%, and up to a quarter of the ways are different (270 degrees). V1207 measured this solid's exits against its own `inside`, which was right.
+
+3 to 12 sides over the full circle agree in every ray, as do a sphere and a torus with every cut, polycones and polyhedra with steps, and a polycone of 200 sections alone and taken out of a box.
+**Refused by name now**, also as an operand. The repair is small (the faces over the part, 18 candidates) and belongs into the next kernels: it changes the stack of all of them.

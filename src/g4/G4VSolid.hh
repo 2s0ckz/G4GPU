@@ -13,12 +13,15 @@
 #pragma once
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <vector>
 #include "g4/G4SystemOfUnits.hh"
 #include "g4/G4ThreeVector.hh"
 #include "g4/G4Types.hh"
 #include "geometry/bvh_build.hh"
+#include "geometry/solid_limits.hh"
 #include "geometry/solids.cuh"
 #include "geometry/volume_of.cuh"
 #include "geometry/voxels.cuh"
@@ -186,6 +189,18 @@ class G4VSolid {
     return g4gpu::geom::solid_volume(pool.store(), pool.solids[idx]) * mm3;
   }
 
+  /// Why the engine cannot carry this solid, or nothing: beyond a fixed limit of its distance routines a surface would silently not be there
+  /// (docs/RISK.md V1260). `Build` ends the program with it; the window, where the user is still at work, asks first and leaves the solid out.
+  virtual G4String Refusal() const { return {}; }
+  /// Boolean operations on the longest way from this solid down to a plain one: 0 for a plain one, n for n holes subtracted one after the other.
+  virtual G4int BooleanLevels() const { return 0; }
+  /// How often a line can cross its surface, at most (geometry/solid_limits.hh).
+  virtual G4int MostCrossings() const {
+    g4gpu::g4::SolidPool pool;
+    const G4int idx = Build(pool);
+    return g4gpu::geom::most_crossings(pool.store(), pool.solids[idx]);
+  }
+
   /// Another number after every change of the shape, by which the run manager sees that the card has the old one.
   virtual std::uint64_t Version() const { return version_; }
 
@@ -197,6 +212,12 @@ class G4VSolid {
 
  protected:
   void Changed() { ++version_; }
+  void EndIfRefused() const {
+    if (const G4String why = Refusal(); !why.empty()) {
+      std::printf("\nFATAL: solid \"%s\": %s\n", GetName().c_str(), why.c_str());
+      std::exit(2);
+    }
+  }
   /// The angles as Geant4's solids give them back: a full turn starts at 0, and another start lies in 0 to 2 pi, or below 0 if the solid goes across it.
   static G4double DeltaPhi(G4double dphi) { return dphi >= kTurn - 0.5e-9 ? kTurn : dphi; }
   static G4double StartPhi(G4double sphi, G4double dphi) {

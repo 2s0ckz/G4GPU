@@ -136,7 +136,8 @@ int main(int argc, char** argv) {
   const G4double zz[4] = {-200, 0, 0, 250}, i4[4] = {100, 100, 0, 0}, o4[4] = {300, 400, 350, 200};
   alone("G4Polycone, a part of 400 mm", 420, new G4Polycone("s", 0.4, 2, 4, zz, i4, o4));
   alone("G4Polyhedra", 60, new G4Polyhedra("s", 0, twopi, 6, 4, z, in, out));
-  alone("G4Polyhedra, a part of 400 mm", 420, new G4Polyhedra("s", 0.4, 2, 5, 4, zz, i4, o4));
+  // Not a part of the circle: it was right by its own `inside` here and not the shape of Geant4, and is refused (docs/RISK.md V1261).
+  alone("G4Polyhedra of 400 mm and 12 sides", 420, new G4Polyhedra("s", 0.4, twopi, 12, 4, zz, i4, o4));
   alone("G4UnionSolid", 60, new G4UnionSolid("s", new G4Tubs("a", 0, 30, 20, 0, twopi), new G4Orb("b", 25), nullptr, G4ThreeVector(20, 0, 10)));
   alone("G4SubtractionSolid", 60, new G4SubtractionSolid("s", new G4Tubs("a", 0, 50, 40, 0, twopi), new G4Tubs("b", 0, 20, 50, 0, twopi), nullptr, G4ThreeVector(10, 0, 0)));
   alone("G4IntersectionSolid", 60, new G4IntersectionSolid("s", new G4Box("a", 40, 40, 40), new G4Orb("b", 50)));

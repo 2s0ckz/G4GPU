@@ -523,9 +523,10 @@ __host__ __device__ inline int surface_candidates(const SolidStore<real_t>& st,
   }
 }
 
-/// Deepest boolean nesting the distance routines will follow. Four levels is enough for the
-/// GUI's compose-then-compose editing and keeps the device stack bounded.
+/// Deepest boolean nesting the distance routines will follow, and the most crossings of its two operands that one walk passes. Beyond either the
+/// answer is "no surface", which is wrong and says nothing: a scene that can reach one is refused before the run (geometry/solid_limits.hh, V1260).
 constexpr int kMaxBooleanDepth = 4;
+constexpr int kMaxBooleanCrossings = 128;
 
 template <typename real_t>
 __host__ __device__ inline real_t generic_dist(const SolidStore<real_t>& st,
@@ -579,7 +580,7 @@ __host__ __device__ inline real_t boolean_dist(const SolidStore<real_t>& st,
 
   real_t travelled = real_t(0);
   Vec3<real_t> q = p;
-  for (int iter = 0; iter < 128; ++iter) {
+  for (int iter = 0; iter < kMaxBooleanCrossings; ++iter) {
     real_t step = kInfinity<real_t>();
     for (int side = 0; side < 2; ++side) {
       const Solid<real_t>& c = (side == 0) ? L : R;

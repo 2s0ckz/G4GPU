@@ -85,6 +85,75 @@ std::string follow(const g4::FlatScene& s, const G4ThreeVector& from, const G4Th
 struct Nested : geometry_case::Boxes { G4bool IsNested() const override { return true; } };
 struct Nothing : G4VPVParameterisation { void ComputeTransformation(const G4int, G4VPhysicalVolume*) const override {} };
 
+/// n boxes in a row along x, 10 mm wide and 20 apart, the first at `from`, joined to `s` one after the other.
+G4VSolid* chain(G4VSolid* s, int n, double from, bool hole, bool first) {
+  auto* const box = new G4Box("piece", 5, 5, 60);
+  for (int i = 0; i < n; ++i) {
+    const G4ThreeVector at(from + 20 * i, 0, 0);
+    if (hole) { s = new G4SubtractionSolid("drilled", s, box, nullptr, at); }
+    else if (first) { s = new G4UnionSolid("row", s, box, nullptr, at); }
+    else { s = new G4UnionSolid("row", box, s, nullptr, G4ThreeVector(20, 0, 0)); }  // the chain on the second operand
+  }
+  return s;
+}
+/// A union of 2^levels boxes, 20 mm apart along x, `levels` deep.
+G4VSolid* tree(int levels) {
+  if (levels == 0) { return new G4Box("piece", 5, 5, 60); }
+  auto* const half = tree(levels - 1);
+  return new G4UnionSolid("tree", half, half, nullptr, G4ThreeVector(20 * (1 << (levels - 1)), 0, 0));
+}
+/// A rod of n sections that swells and shrinks: a line along it crosses its surface up to 2 n times.
+G4VSolid* bellows(int n) {
+  std::vector<double> z, r0, r1;
+  for (int i = 0; i <= n; ++i) { z.push_back(-n / 2. + i); r0.push_back(0); r1.push_back(i % 2 ? 8 : 6); }
+  return new G4Polycone("bellows", 0, twopi, n + 1, z.data(), r0.data(), r1.data());
+}
+G4VSolid* polyhedra(int sides, double turn) {
+  const double z[2] = {-20, 20}, r0[2] = {0, 0}, r1[2] = {40, 40};
+  return new G4Polyhedra("prism", 0, turn, sides, 2, z, r0, r1);
+}
+/// Solids at a limit of the distance routines (docs/RISK.md V1260, V1261): 13 to 19 lie beyond one and must be refused, those of `at_the_limit` lie on it.
+void limits(int n, G4LogicalVolume* w) {
+  G4VSolid* s = nullptr;
+  auto* const plate = new G4Box("plate", 100, 50, 50);
+  if (n == 13) { s = chain(plate, 5, -80, true, true); }
+  if (n == 14) { s = chain(new G4Box("piece", 5, 5, 60), 5, 20, false, true); }
+  if (n == 15) { s = chain(new G4Box("piece", 5, 5, 60), 5, 20, false, false); }
+  if (n == 16) { s = new G4SubtractionSolid("too wavy", plate, bellows(64), nullptr, {}); }
+  if (n == 17) { s = polyhedra(13, twopi); }
+  if (n == 18) { s = polyhedra(6, pi); }
+  if (n == 19) { s = new G4UnionSolid("with a prism", plate, polyhedra(17, twopi), nullptr, G4ThreeVector(0, 0, 60)); }
+  new G4PVPlacement(nullptr, {}, new G4LogicalVolume(s, geometry_case::matter(0), "s"), "s", w, false, 0);
+}
+/// What lies on a limit is placed, and a ray meets every surface of it.
+int at_the_limit() {
+  int bad = 0;
+  const auto ray = [&bad](const char* what, G4VSolid* s, Vec3<double> p, Vec3<double> d, bool in, double truth) {
+    g4gpu::g4::SolidPool pool;
+    const int i = s->Build(pool);
+    const double got = in ? geom::dist_out(pool.store(), pool.solids[i], p, d) : geom::dist_in(pool.store(), pool.solids[i], p, d);
+    if (!(std::fabs(got - truth) < 1e-5)) { std::printf("  FAIL %s: %g mm, and it is %g\n", what, got, truth); ++bad; }
+  };
+  auto* const plate = new G4Box("plate", 100, 50, 50);
+  auto* const four = chain(plate, 4, -80, true, true);
+  ray("to the face of a plate with 4 holes", four, {-95, 30, -70}, {0, 0, 1}, false, 20);
+  ray("to its first hole", four, {-95, 0, 0}, {1, 0, 0}, true, 10);
+  ray("to its last hole", four, {-30, 0, 0}, {1, 0, 0}, true, 5);
+  ray("to the first box of a chain of 4", chain(new G4Box("piece", 5, 5, 60), 4, 20, false, true), {-25, 0, 0}, {1, 0, 0}, false, 20);
+  ray("to the deepest box of a chain on the second operand", chain(new G4Box("piece", 5, 5, 60), 4, 20, false, false), {105, 0, 0}, {-1, 0, 0}, false, 20);
+  auto* const eight = new G4SubtractionSolid("eight holes", plate, tree(3), nullptr, G4ThreeVector(-70, 0, 0));  // 8 booleans, 4 deep
+  ray("to the face of a plate with 8 holes in a tree", eight, {-95, 30, -70}, {0, 0, 1}, false, 20);
+  ray("to its first hole", eight, {-95, 0, 0}, {1, 0, 0}, true, 20);
+  ray("to its last hole", eight, {95, 0, 0}, {-1, 0, 0}, true, 20);
+  auto* const five = new G4UnionSolid("five", tree(2), chain(new G4Box("piece", 5, 5, 60), 1, 20, false, true), nullptr, G4ThreeVector(80, 0, 0));  // 5 booleans, 3 deep
+  ray("to the last box of a tree of 5 booleans", five, {125, 0, 0}, {-1, 0, 0}, false, 20);
+  // The line along the bellows at a radius of 7 mm meets it at every half section, 0.5 mm from its ends, the box begins at 30 mm and the last wave reaches 7 mm at 31.
+  auto* const wavy = new G4IntersectionSolid("wavy", bellows(63), new G4Box("end", 50, 50, 1), nullptr, G4ThreeVector(0, 0, 31));
+  ray("through 60 waves to what is left of the last", wavy, {7, 0, -40}, {0, 0, 1}, false, 71);
+  ray("to the twelfth face of a prism", polyhedra(12, twopi), {60 * std::cos(-pi / 12), 60 * std::sin(-pi / 12), 0}, {-std::cos(-pi / 12), -std::sin(-pi / 12), 0}, false, 20);
+  return bad;
+}
+
 /// Programs that must not run. Those of 11.1.1's own words end by G4Exception, the others by a refusal.
 int must_end(int n) {
   std::vector<G4LogicalVolume*> none;
@@ -108,6 +177,7 @@ int must_end(int n) {
   if (n == 10) { new G4PVReplica("none", cell, mother, kZAxis, 0, 10); }
   if (n == 11) { new G4PVReplica("turned", cell, mother, kPhi, 10, 10); }
   if (n == 12) { new G4Trap("bent", 35, 0, 0, 30, 20, 30, 0, 25, 15, 25, 0); }
+  if (n > 12) { limits(n, w); }
   g4::flatten();
   std::printf("not refused\n");
   return 0;
@@ -148,9 +218,11 @@ int main(int argc, char** argv) {
     std::fflush(stdout);
     if (std::system((me + " compare " + std::to_string(part)).c_str()) != 0) { ++fails; }
   }
-  static const char* const says[12] = {"GeomVol0002", "GeomVol0002", "\"too thin\": its solid is not the cell", "\"too few\": its solid is not the cell", "\"rings\" along kRho with a volume in it",
-                                       "a nested parameterisation", "\"a phantom\" with more than 100000 copies", "GeomMgt0002", "GeomVol0002", "GeomVol0002", "\"turned\": its solid is not the cell", "GeomSolids0002"};
-  for (int n = 1; n <= 12; ++n) {
+  if (const int bad = at_the_limit(); bad > 0) { fails += bad; } else { std::printf("on the limits: 11 rays, every surface met\n"); }
+  static const char* const says[19] = {"GeomVol0002", "GeomVol0002", "\"too thin\": its solid is not the cell", "\"too few\": its solid is not the cell", "\"rings\" along kRho with a volume in it",
+                                       "a nested parameterisation", "\"a phantom\" with more than 100000 copies", "GeomMgt0002", "GeomVol0002", "GeomVol0002", "\"turned\": its solid is not the cell", "GeomSolids0002", "\"drilled\": 5 boolean operations deep, and the engine follows 4", "\"row\": 5 boolean operations deep", "\"row\": 5 boolean operations deep",
+                                       "\"too wavy\": a line can cross its operands up to 130 times", "\"prism\": a G4Polyhedra of 13 sides", "\"prism\": a G4Polyhedra of 6 sides over 180 degrees", "\"with a prism\": its operand \"prism\": a G4Polyhedra of 17"};
+  for (int n = 1; n <= 19; ++n) {
     std::fflush(stdout);
     std::string all;
     FILE* const out = _popen((me + " " + std::to_string(n) + " 2>&1").c_str(), "r");

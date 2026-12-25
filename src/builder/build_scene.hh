@@ -389,6 +389,13 @@ inline G4VSolid* ModelDetector::BuildSolid(int idx) {
                   ShapeName(s.shape));
       break;
   }
+  // As for the trap above: the engine's own refusal ends the program, which is wrong in a window. Without its solid a volume is not placed.
+  if (out != nullptr) {
+    if (const G4String why = out->Refusal(); !why.empty()) {
+      std::printf("solid \"%s\": %s\n  Skipped: it is NOT in the scene and not in the run.\n", s.name.c_str(), why.c_str());
+      out = nullptr;
+    }
+  }
   solids_[idx] = out;
   return out;
 }
