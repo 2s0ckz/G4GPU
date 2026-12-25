@@ -38,12 +38,16 @@
 // unit by build_hook_engine.bat, because eighteen of them in this file is the unit ptxas
 // refuses (docs/RISK.md V65).
 //
+// 3. AND WITH THE WEIGHT OF ITS PRIMARY (docs/RISK.md V1209): protons, whose reactions deposit in other kernels than their steps, with another weight for each event. Then
+// 200,000 of them with one weight of 1/2 and with 1: from the same seed every cell must have exactly half, and so many take the flat pools.
+//
 // The geometry is a stack of 64 identical water slabs, which is the worst case on purpose:
 // nothing about the material changes from cell to cell, so the only thing that can end a step
 // at a boundary is the per-voxel rule. A phantom of mixed materials would pass assertion 1 by
 // accident wherever the material happened to change.
 #include <cuda_runtime.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -141,6 +145,10 @@ class Phantom : public G4VUserDetectorConstruction {
   G4PSEnergyDeposit3D* scorer_ = nullptr;
 };
 
+/// The weight of an event in part 3. Powers of two and their sums, so that a product is exact.
+double g_weight_of_all = 0;
+double WeightOf(int event) { return g_weight_of_all != 0 ? g_weight_of_all : 0.25 + 0.5 * (event % 5); }
+
 /// A pencil beam of 6 MeV gammas down the axis, entering the front face.
 class Beam : public G4VUserPrimaryGeneratorAction {
  public:
@@ -153,7 +161,18 @@ class Beam : public G4VUserPrimaryGeneratorAction {
     if (G4RunManager::Instance() != nullptr) { G4RunManager::Instance()->SetGun(gun_); }
   }
   ~Beam() override { delete gun_; }
-  void GeneratePrimaries(G4Event* e) override { gun_->GeneratePrimaryVertex(e); }
+  void GeneratePrimaries(G4Event* e) override {
+    gun_->GeneratePrimaryVertex(e);
+    if (!protons) { return; }
+    G4PrimaryVertex& v = *e->GetPrimaryVertex();
+    v.SetWeight(WeightOf(e->GetEventID()));
+  }
+  void Protons() {
+    protons = true;
+    gun_->SetParticleDefinition(G4ParticleTable::GetParticleTable()->FindParticle("proton"));
+    gun_->SetParticleEnergy(200.0 * MeV);
+  }
+  bool protons = false;
 
  private:
   G4ParticleGun* gun_ = nullptr;
@@ -167,7 +186,8 @@ int main() {
   auto* rm = new G4RunManager;
   auto* det = new Phantom;
   rm->SetUserInitialization(det);
-  rm->SetUserAction(new Beam);
+  auto* const beam = new Beam;
+  rm->SetUserAction(beam);
   rm->SetCutValue(0.7 * mm);
   rm->Initialize();
 
@@ -292,6 +312,42 @@ int main() {
     const double rel = (dev_total > 0) ? std::fabs(dev_total - host_total) / dev_total : 0.0;
     Check(rel < 1e-12, "and the totals agree, so nothing is lost as well as misplaced");
   }
+
+  // ---- 3. With weights.
+  beam->Protons();
+  cudaMemset(d_ctl, 0, sizeof(int) * 2);
+  rm->BeamOn(kEvents);
+  cudaMemcpy(ctl, d_ctl, sizeof(ctl), cudaMemcpyDeviceToHost);
+  Check(ctl[1] == 0 && ctl[0] > 1000, "the protons are recorded, and none of their steps is dropped");
+  rec.resize(static_cast<size_t>(ctl[0] < capacity ? ctl[0] : capacity));
+  if (!rec.empty()) { cudaMemcpy(rec.data(), d_rec, sizeof(CellRec) * rec.size(), cudaMemcpyDeviceToHost); }
+  std::fill(host.begin(), host.end(), 0.0);
+  long long other = 0;
+  for (const auto& r : rec) {
+    other += r.weight != WeightOf(r.event);
+    const int k = CellOfZ(r.pre_z);
+    if (k >= 0) { host[static_cast<size_t>(k)] += r.edep * WeightOf(r.event); }
+  }
+  std::printf("\n  weights: %zu steps of protons and what they make, %lld with another weight than their primary\n", rec.size(), other);
+  Check(other == 0, "every track has the weight of its primary, secondaries of reactions too");
+  double off = 0;
+  const std::vector<G4double> weighted = det->Scorer()->cells;
+  for (int k = 0; k < kNz; ++k) { off = std::fmax(off, std::fabs(weighted[static_cast<size_t>(k)] / host[static_cast<size_t>(k)] - 1)); }
+  std::printf("  worst disagreement of a cell with its steps times the weights %.3e\n", off);
+  Check(off < 1e-9, "every cell has each deposit times the weight of its primary");
+
+  rm->SetStepHook(CellTap());
+  std::vector<G4double> cells[2];
+  for (int half = 0; half < 2; ++half) {
+    g_weight_of_all = half ? 0.5 : 1.0;
+    rm->SetRandomSeed(815);
+    rm->BeamOn(200000);
+    cells[half] = det->Scorer()->cells;
+  }
+  off = 0;
+  for (int k = 0; k < kNz; ++k) { off = std::fmax(off, std::fabs(cells[1][static_cast<size_t>(k)] / cells[0][static_cast<size_t>(k)] - 0.5)); }
+  std::printf("  200,000 protons of weight 1/2: worst cell %.3e off half of what they leave with weight 1\n", off);
+  Check(off < 1e-9, "half the weight leaves half the energy in every cell");
 
   cudaFree(d_rec);
   cudaFree(d_ctl);

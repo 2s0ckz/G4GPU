@@ -497,11 +497,8 @@ int main() {
     // a copy every one of these would compile, run, and change nothing - which is the
     // failure this test exists to make impossible.
     auto w = e.GetTrack();
-    w.SetWeight(0.25);
-    CheckClose(e.GetTrack().GetWeight(), 0.25, 0.0,
-               "SetWeight is seen through a second handle - GetTrack() is not a copy");
     w.SetPolarization(Vec3<real_t>{0, 1, 0});
-    CheckClose(e.GetTrack().GetPolarization().y, 1.0, 0.0, "SetPolarization writes through");
+    CheckClose(e.GetTrack().GetPolarization().y, 1.0, 0.0, "SetPolarization is seen through a second handle - GetTrack() is not a copy");
     w.SetUserInformation(0xABCDu);
     Check(e.GetTrack().GetUserInformation() == 0xABCDu, "user data survives on the track");
     w.SetBelowThresholdFlag(true);

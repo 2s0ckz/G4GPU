@@ -26088,7 +26088,7 @@ point; the two differ in the last digits, as the order of adding does). The even
 
 **The assumption** stands at `G4RunManager::EventBook`: nothing changes a weight within a run. Splitting, roulette, forced interactions and biased cross sections need the weight in the kernels; the track has the
 field and hands it on. What would bring them in is refused by name: `G4GenericBiasingPhysics`, `G4ImportanceBiasing`, `G4WeightWindowBiasing`, `G4GeometrySampler`, `G4IStore`, `G4VBiasingOperator` do not
-compile and say why; commands such as `/process/em/setSecBiasing` are unknown (code 100). **Open until the layout build:** a program's own step hook can call `SetWeight` on a track, and the scorers take
+compile and say why; commands such as `/process/em/setSecBiasing` are unknown (code 100). **Closed by V1209:** a program's own step hook can call `SetWeight` on a track, and the scorers take
 no notice, before this package too. The setter is in a file that every kernel unit reads.
 
 **What does not know it.** The cells of a `G4PSEnergyDeposit3D` are added up on the card over the events: with a weight that is not 1 such a run is refused until the kernels multiply there. A step hook of the
@@ -26332,3 +26332,16 @@ the radii of the rings, a copy's material, dimensions and number, the given soli
 cell, the sibling of a replica.
 
 **Open:** no run on a card with copies yet; the price of a long list of volumes is not measured. A scorer has one sum over all copies.
+
+### V1209: the cells of a voxel grid did not know the weight of a primary, and a step hook read 1 (P64)
+
+V1202 put the weights in on the host, after the card, and refused a weighted primary with a `G4PSEnergyDeposit3D`, whose cells the card adds up over the events, and with a step hook of the program's own.
+Now `Primary` carries the weight (80 bytes instead of 72), the seeding kernel writes it into the track, the secondaries inherit it as before, and the eight places that add to a cell multiply by it, those of
+the reactions and of the flat pools too. With weight 1 the product is the deposit to the last bit.
+
+The sums of volumes stay with the host: the card's sum of an event has to be without weights for `G4Step::GetTotalEnergyDeposit` in a stepping action. So **`G4Track::SetWeight` in a step hook does not compile
+any more**: the volumes would not see it. It was there and did nothing to a scorer.
+
+**Proof:** `test_weights` (host): what the engine is handed. `test_voxel_scoring` (card, with the extras): 2,000 protons of 200 MeV with another weight for each event, every recorded step has the weight of its
+primary, and each cell is the sum of its steps times it; 200,000 protons with weight 1/2 leave half of what they leave with weight 1 in every cell. **Open until the layout build:** neither has run on the card,
+and the price is not measured.

@@ -488,8 +488,8 @@ struct TrackState {
   /// G4Track::GetCreatorProcess - which process made this track. fNotDefined for a primary,
   /// which is what Geant4 reports too, as a null pointer.
   ProcessId creator_process;
-  /// G4Track::GetWeight. There is no variance reduction here so nothing changes it, but a
-  /// stepping action may, and it is then carried and inherited like any other track state.
+  /// G4Track::GetWeight: the primary's, inherited by every secondary and changed by nothing. The run manager weights the sums of the
+  /// volumes by primary (docs/RISK.md V1202) and the kernels the cells of a voxel grid by track, so both rest on that.
   real_t weight;
   /// G4Track::GetPolarization. No process in this transport produces or consumes it - there
   /// is no polarised Compton and there are no optical photons - so it is user-owned state: a
@@ -730,7 +730,10 @@ struct TrackBuffer {
     t.rad_word1 = radiates ? rad_word1[i] : real_t(0);
     t.status = static_cast<TrackStatus>(status[i]);
     t.flags = flags[i];
-    if (!kFullTrackState) { return; }
+    if (!kFullTrackState) {
+      t.weight = real_t(1);  // the cells of a voxel grid multiply by it
+      return;
+    }
     t.parent_key = parent_key[i];
     t.global_time = global_time[i];
     t.local_time = local_time[i];
@@ -1042,7 +1045,7 @@ template <typename real_t>
 __host__ __device__ inline void seed_track_slot(TrackBuffer<real_t>& v, int slot,
                                                 const Vec3<real_t>& pos,
                                                 const Vec3<real_t>& dir, real_t ekin, int vol,
-                                                real_t t0, unsigned short ion_za = 0) {
+                                                real_t t0, unsigned short ion_za = 0, real_t weight = real_t(1)) {
   // The nuclide, for a `kGenericIon` primary (P30: `/gun/ion Z A`, carried on
   // `Primary::ion_za`), and zero for every other species. It is the ONLY thing a primary ion
   // needs that a primary proton does not: `step_hadron` derives the mass (AME2012 and the rest of
@@ -1073,7 +1076,7 @@ __host__ __device__ inline void seed_track_slot(TrackBuffer<real_t>& v, int slot
   v.vertex_ekin[slot] = ekin;
   v.vertex_volume[slot] = vol;
   v.creator_process[slot] = static_cast<int>(ProcessId::fNotDefined);
-  v.weight[slot] = real_t(1);
+  v.weight[slot] = weight;
   v.polx[slot] = real_t(0);
   v.poly[slot] = real_t(0);
   v.polz[slot] = real_t(0);

@@ -410,7 +410,7 @@ __global__ void seed_from_primaries(TrackBuffer<real_t> pool,
   // The nuclide goes in with it (P30): a `kGenericIon` primary from `/gun/ion Z A` carries
   // `ion_za_of(Z, A)` on its record, and that one field is what makes it the same track a
   // secondary C12 is - see seed_track_slot. Zero for every other species.
-  seed_track_slot(*buf, slot, p.pos, p.dir, p.ekin, buf->volume[slot], p.t0, p.ion_za);
+  seed_track_slot(*buf, slot, p.pos, p.dir, p.ekin, buf->volume[slot], p.t0, p.ion_za, p.weight);
 }
 
 

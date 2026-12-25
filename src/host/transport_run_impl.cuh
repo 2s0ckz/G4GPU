@@ -183,7 +183,7 @@ __global__ void run_step_gamma(Scene<real_t> scene, TrackBuffer<real_t> in, cons
                                                        : (p.flags & ~kFirstStepInVolume);
   if (edep != real_t(0) && slot >= 0) {
     atomicAdd(&score[static_cast<size_t>(slot) * batch + p.event], static_cast<double>(edep));
-    if (vcell >= 0) { atomicAdd(&voxel_score[vcell], static_cast<double>(edep)); }
+    if (vcell >= 0) { atomicAdd(&voxel_score[vcell], static_cast<double>(edep) * static_cast<double>(p.weight)); }
   }
   const bool escaped = (p.volume == geom::kOutsideWorld);
   // Everything a G4Step carries that the kernel already holds. Assigned by name rather than
@@ -305,7 +305,7 @@ __global__ void run_step_lepton(Scene<real_t> scene, TrackBuffer<real_t> in, con
                                                        : (p.flags & ~kFirstStepInVolume);
   if (edep != real_t(0) && slot >= 0) {
     atomicAdd(&score[static_cast<size_t>(slot) * batch + p.event], static_cast<double>(edep));
-    if (vcell >= 0) { atomicAdd(&voxel_score[vcell], static_cast<double>(edep)); }
+    if (vcell >= 0) { atomicAdd(&voxel_score[vcell], static_cast<double>(edep) * static_cast<double>(p.weight)); }
   }
   const bool escaped = (p.volume == geom::kOutsideWorld);
   // Everything a G4Step carries that the kernel already holds. Assigned by name rather than
@@ -439,7 +439,7 @@ __global__ void run_step_hadron(Scene<real_t> scene, TrackBuffer<real_t> in, con
                                                        : (p.flags & ~kFirstStepInVolume);
   if (edep != real_t(0) && slot >= 0) {
     atomicAdd(&score[static_cast<size_t>(slot) * batch + p.event], static_cast<double>(edep));
-    if (vcell >= 0) { atomicAdd(&voxel_score[vcell], static_cast<double>(edep)); }
+    if (vcell >= 0) { atomicAdd(&voxel_score[vcell], static_cast<double>(edep) * static_cast<double>(p.weight)); }
   }
   const bool escaped = (p.volume == geom::kOutsideWorld);
   // Everything a G4Step carries that the kernel already holds. Assigned by name rather than
@@ -579,7 +579,7 @@ __global__ void run_step_neutral(Scene<real_t> scene, TrackBuffer<real_t> in, co
   }
   if (edep != real_t(0) && slot >= 0) {
     atomicAdd(&score[static_cast<size_t>(slot) * batch + p.event], static_cast<double>(edep));
-    if (vcell >= 0) { atomicAdd(&voxel_score[vcell], static_cast<double>(edep)); }
+    if (vcell >= 0) { atomicAdd(&voxel_score[vcell], static_cast<double>(edep) * static_cast<double>(p.weight)); }
   }
   const bool escaped = (p.volume == geom::kOutsideWorld);
   DeviceStep<real_t> ds{};
@@ -696,7 +696,7 @@ __global__ void run_step_strange(Scene<real_t> scene, TrackBuffer<real_t> in, co
                                                        : (p.flags & ~kFirstStepInVolume);
   if (edep != real_t(0) && slot >= 0) {
     atomicAdd(&score[static_cast<size_t>(slot) * batch + p.event], static_cast<double>(edep));
-    if (vcell >= 0) { atomicAdd(&voxel_score[vcell], static_cast<double>(edep)); }
+    if (vcell >= 0) { atomicAdd(&voxel_score[vcell], static_cast<double>(edep) * static_cast<double>(p.weight)); }
   }
   const bool escaped = (p.volume == geom::kOutsideWorld);
   DeviceStep<real_t> ds{};

@@ -99,7 +99,7 @@ namespace g4gpu {
 ///                                               GetVolume() returns the index.
 ///   GetSensitiveDetector                        GetScoreSlot() on the step is the analogue.
 ///   GetPolarization                             not tracked.
-///   GetWeight                                   there is no variance reduction; it is 1.
+///   GetWeight                                   on the track: it is the weight of the primary.
 template <typename real_t>
 struct DeviceStepPoint {
   Vec3<real_t> position;
@@ -319,7 +319,12 @@ struct DeviceTrack {
                   "default and costs 8% of throughput. See track_buffer.cuh.");
     return t->weight;
   }
-  __host__ __device__ void SetWeight(real_t w) { t->weight = w; }
+  /// Refused: G4PSEnergyDeposit and its kin multiply by the weight of the primary after the run, and would not see another one.
+  template <typename W>
+  __host__ __device__ void SetWeight(W) {
+    static_assert(sizeof(W) == 0, "G4Track::SetWeight in a step hook is refused: the scorers of volumes take the weight of the primary. Keep a factor of your own in "
+                  "SetUserInformation(), and use it in a StepTally of your own. See docs/RISK.md V1209.");
+  }
   __host__ __device__ Vec3<real_t> GetPolarization() const {
     static_assert(kFullTrackState, "This G4Track accessor needs the per-track state block, "
                   "which this build turned off with -DG4GPU_FULL_TRACK_STATE=0. It is on by "

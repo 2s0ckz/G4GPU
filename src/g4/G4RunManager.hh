@@ -457,18 +457,6 @@ class G4RunManager {
     std::size_t event_ = 0;
   };
 
-  /// Where the weight of a primary would be lost: in the cells of a grid, which the card adds up over the events, and in a step hook of the program's own.
-  static void RefuseWeights() {
-    for (G4VPrimitiveScorer* const s : G4SDManager::GetSDMpointer()->Scorers()) {
-      if (dynamic_cast<G4PSEnergyDeposit3D*>(s) != nullptr) {
-        g4gpu::g4::Refuse("a primary with a weight and a G4PSEnergyDeposit3D", "The cells are added up on the card, which does not know the weight yet. A G4PSEnergyDeposit for a volume has it.");
-      }
-    }
-    if (!std::is_same<G4StepHook, g4gpu::StepTap<G4double>>::value) {
-      g4gpu::g4::Refuse("a primary with a weight and a step hook of the program's own (G4STEP_HOOK)", "Its GetWeight() would give 1.");
-    }
-  }
-
   /// Refuses a species this transport does not carry, by name, before the engine sees it.
   ///
   /// The engine has the same guard - it is the one that cannot be bypassed - but it only has
@@ -1074,7 +1062,7 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
         }
         const G4double w = vtx.GetWeight() * pp.GetWeight();
         if (w != 1 && weights.empty()) {
-          RefuseWeights();
+          if (!g4gpu::kFullTrackState) { g4gpu::g4::Refuse("a primary with a weight", "This build carries no weight on a track (-DG4GPU_FULL_TRACK_STATE=0), and the cells of a voxel grid need it."); }
           weights.reserve(static_cast<std::size_t>(n_events));
           weights.assign(primaries_.size(), 1.);
         }
@@ -1082,6 +1070,7 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
           if (!std::isfinite(w)) { g4gpu::g4::Refuse("a primary whose weight is no number", "Look at the source: a bin without content or a spectrum of 0 gives such a weight."); }
           weights.push_back(w);
         }
+        rec.weight = w;
         primaries_.push_back(rec);
       }
     }
