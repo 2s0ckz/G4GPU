@@ -119,8 +119,8 @@ daughters near its corners it is too small, 6% in our test. It concerns `G4PSDos
 
 **Known faults: chains of boolean solids, and some G4Polyhedra**, in this version and all before it; found on 2026-12-25, checked in the next version before a run starts.
 
-- *Boolean solids nested 3 or more deep:* `G4SubtractionSolid`, `G4UnionSolid` and `G4IntersectionSolid` built from each other, for example a plate with 3 holes subtracted one after the other. The run ends with
-  "an illegal memory access". **Do not get round it with `G4GPU_STACK_BYTES`:** from 5 on, the solid is then not there for the particles, and the dose is wrong without a message (a plate with 5 holes got no dose at all
+- *Boolean solids built from each other* (`G4SubtractionSolid`, `G4UnionSolid`, `G4IntersectionSolid`), for example a plate with holes subtracted one after the other. The run ends with "an illegal memory access":
+  with neutrons from 2 in a chain on, with photons and electrons from 3 on; other particles are being tested. **Do not get round it with `G4GPU_STACK_BYTES`:** from 5 on, the solid is then not there for the particles, and the dose is wrong without a message (a plate with 5 holes got no dose at all
   from 6 MeV photons). Place the holes as daughter volumes of the plate.
 - *`G4Polyhedra`:* only 3 to 12 sides over the full circle are right. With 13 to 16 sides 1 to 4% of the paths are wrong, with 17 or more the solid is not there at all. Over a part of the circle it has another shape than
   in Geant4. This comes without a message.
