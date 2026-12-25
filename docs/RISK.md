@@ -27380,13 +27380,17 @@ cost photons 0.13 s of 8.4; it looks at every 61st now, and the time is gone (24
 
 `test_seats` holds the rule: all in flight can step and not many more could, photons keep their batch. Without the limit two of its checks fail, with 48 places for every beam two others.
 
-### V1024: a reaction of the flat Binary cascade costs the engine more than the hybrid, with the same kernels; open (P49, 2026-12-25)
+### V1024: a reaction of the flat Binary cascade costs the engine more than the hybrid; open (P49, 2026-12-25)
 
 In rounds of about 8,000 a reaction costs the two-copy loop 11.7 us (n 100 MeV) and 12.3 us (p 150 MeV); the hybrid's rounds fit 30 ms + 5.7 or 6.7 us a reaction (P61, four rows of 1,000 to 16,000), 9.5 and 10.5 us at that width. Drains of 14,000 instead of 8,000
-saved 0.2 s of the 0.6 that the formula promises. The number of tracks in flight does not change it (V1023). Two suspects:
+saved 0.2 s of the 0.6 that the formula promises. The number of tracks in flight does not change it (V1023). Three suspects:
 
 1. The stop at the end of a random stream, inlined at every draw since V1123 and not since V1195. The hybrid's library has the repair, the engine measured here and the released 920158cb do not. **Decides it:** the same two beams on the first
 build that has V1195; if the price falls to the formula, one unit with and without the word.
-2. Something else in which the two libraries differ. ptxas gives the flat kernels the same registers, frames and no spills in both builds whose logs are kept, but the hybrid's log may be older than V1195.
+2. The physics. The hybrid's library is built for Geant4 11.5.0 (`G4GPU_G4_PHYSICS=1150`, core/g4_physics.hh) and the engine for 11.1.1, and the two differ in the cascade's state, its de-excitation and the level data.
+A first form of this entry said "with the same kernels": that was wrong. **Decides it:** the times of the single kernels (`G4GPU_FLAT_PROFILE=1`) of both at one width; a difference in the tail alone would point here.
+3. Something else in which the two libraries differ.
+
+Registers do not explain it: by ptxas's own log the stepping kernels have the same in the hybrid's build with the repair of V1195, in the engine's without it and in the layout build with it; no build spills, and only frames of the tail differ.
 
 What the stop costs in the kernel is not known: V1195 found it by the time of the compile and says so.
