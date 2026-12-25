@@ -26581,8 +26581,8 @@ names (the first one only is counted):
 `ReinitializeGeometry` did not exist, `Initialize()` a second time built a second world beside the first, a scorer added later scored nothing without a word, and a cut set later was refused.
 Now `BeamOn` compares volumes, scorers, detectors and cut with those the tables were made from; if one differs, it makes tables and scene anew. `/run/reinitializeGeometry`, `/run/geometryModified`,
 `/run/physicsModified` and `/run/setCut` between runs work, a second `Initialize()` without a change does nothing, and an open viewer window draws the new scene.
-What is not seen without `GeometryHasBeenModified()`: a cell of a `G4VoxelGrid` changed in place. Refused: another geometry after a grid whose classes have layers, since the engine would
-free three arrays twice (the cure is one line in it, for the next build of all units).
+What is not seen without `GeometryHasBeenModified()`: a cell of a `G4VoxelGrid` changed in place. Another geometry after a grid whose classes have layers was refused, since the engine
+freed three arrays twice; since V1210 it forgets their addresses, and `test_surface -rerun` has three such changes (written for the layout build, not run on a card yet).
 
 **A macro** ends at the first command that fails, with Geant4's code (100, 200, 399, 400, 501 ... , also through a macro in a macro), and is read by the rules of `G4UIbatch`: a line goes on after `\` or `_`,
 `#` ends it only at the beginning of a word, `exit` ends the macro. A file that cannot be opened is code 400 and stops the macro that asked for it, as in Geant4.
@@ -26657,7 +26657,7 @@ point; the two differ in the last digits, as the order of adding does). The even
 
 **The assumption** stands at `G4RunManager::EventBook`: nothing changes a weight within a run. Splitting, roulette, forced interactions and biased cross sections need the weight in the kernels; the track has the
 field and hands it on. What would bring them in is refused by name: `G4GenericBiasingPhysics`, `G4ImportanceBiasing`, `G4WeightWindowBiasing`, `G4GeometrySampler`, `G4IStore`, `G4VBiasingOperator` do not
-compile and say why; commands such as `/process/em/setSecBiasing` are unknown (code 100). **Open until the layout build:** a program's own step hook can call `SetWeight` on a track, and the scorers take
+compile and say why; commands such as `/process/em/setSecBiasing` are unknown (code 100). **Closed by V1209:** a program's own step hook can call `SetWeight` on a track, and the scorers take
 no notice, before this package too. The setter is in a file that every kernel unit reads.
 
 **What does not know it.** The cells of a `G4PSEnergyDeposit3D` are added up on the card over the events: with a weight that is not 1 such a run is refused until the kernels multiply there. A step hook of the
@@ -26703,7 +26703,7 @@ The spread of single events is 0.995 to 1.003 of Geant4's in all 16 comparisons.
   definition; a primary of them is refused in the run. A new gun has a geantino, as in Geant4, and so has a new general source.
 - `FindParticle` of a name that is none gives null, and `G4ParticleGun::SetParticleDefinition(nullptr)` ends the program as in Geant4 (Event0101); `/gun/particle` with such a name gives code 500 and
   stops a macro. It ended the program with a list of names.
-- A light nucleus had Z = A = 0. The masses of kaon+-, sigma+ and its antiparticle differ from Geant4's in the last digit in the kernels' table; a program gets Geant4's now, **the kernels keep theirs until the layout build**.
+- A light nucleus had Z = A = 0. The masses of kaon+-, sigma+ and its antiparticle differ from Geant4's in the last digit in the kernels' table; a program gets Geant4's now, and so do the kernels since the layout build (`test_particles` asks for every digit).
 - `G4IonTable::GetIon(2212)` gives null in 11.1.1, with a warning: kept.
 
 **New:** `G4ParticleDefinition.hh`, `G4IonTable.hh`, `G4ParticleTypes.hh` and 50 classes such as `G4Electron` (their functions return a `G4ParticleDefinition*`, so `G4Electron* e = ...` does not compile);
@@ -26918,7 +26918,7 @@ Both were made to hit the fault with the whole beam; they say how large it can b
 **Our own results are not touched.** B1 and the sweep, the depth-dose phantom, the neutron slab, voxel phantoms and the scenes of the tests are boxes, or curved solids that lie free: 0 lost and 0 wrong in ba89 too,
 with 200,000 rays each (the depth-dose phantom with 40 plates of 5 mm). The project that the builder writes in its selftest loses one of 200,000 rays at a sphere. What a user has built was not looked at.
 
-**Open:** the doses after it, and the price in time. A G4Trap whose side faces are no planes is refused by 11.1.1 (GeomSolids0002) and accepted here.
+**Open:** the doses after it, and the price in time. A G4Trap whose side faces are no planes was accepted (V1211).
 
 ### V1208: G4Random::setTheSeed did not reach the card, and before the run manager it was lost: every job of such a program was the same run (P64)
 
@@ -26945,6 +26945,18 @@ first event's is the only one that is there when the streams start; until then a
 engine's windows, the number of events and `/run/numberOfThreads` change nothing. In a later run without such seeds the card takes the newest seed that the program gave. `test_seed_calls` has eight checks
 of this; with all primaries made first five fail, with the seed taken before the first event six and the older one for a single seed. (P52)
 
+**A seed in `GeneratePrimaries` of every event, in 11.1.1 itself** (`ref/seeds`, 400 photons of 6 MeV into 20 cm of water, two runs one after the other, the energy of each event; the serial manager,
+one and four worker threads, four tasks: all alike):
+
+| the program's seed | events of the first run | the second run |
+|---|---|---|
+| none | independent | another sample: none of the 173 doses comes again |
+| the same one in every event | **one event 400 times**, dose for dose | the same again |
+| one by the event's number | independent | **the first run again**, 165 of 165 doses to the last digit |
+
+So in Geant4 a program that seeds in every event gains nothing from a second run, whatever the number of threads, and with one seed for all it has one shower. Here the streams of a run have one seed, that of
+the first event, and its events are independent in both cases; a second run with the same seeds is the first one again, as there.
+
 ### V1206: a detector with replicas, parameterised volumes or a G4Transform3D did not compile (P64)
 
 `G4PVPlacement` was the only volume, with one of Geant4's four constructors, and `G4VPhysicalVolume` another name for it; `G4ThreeVector` had a third of CLHEP's members. Now there are `G4VPhysicalVolume`
@@ -26961,7 +26973,7 @@ a box, a tube in a tube along z and phi, and along rho, where each ring gets its
 **Refused by name:** nested parameterisations, rings with volumes in them, a field manager, a detector or `G4UserLimits` as an argument of `G4LogicalVolume`; with 11.1.1's own words a volume in itself,
 a second daughter beside a replica, and a replica without a mother or without copies.
 
-Of the 328 sources in Geant4's examples that name a detector construction or a placement, 77 compile unchanged; before it was 13. What stops most of the others: hits of the program's own (`G4VHit`, 22), `G4UserLimits`
+Of the 328 sources in Geant4's examples that name a detector construction or a placement, 77 compile unchanged with this, 97 with V1212; before it was 13. What stops most of the others: hits of the program's own (`G4VHit`, 22), `G4UserLimits`
 (20), magnetic fields (28), parallel worlds (12), `G4ProductionCuts` (10).
 
 **Proof** (`ref/geometry`, `tests/test_geometry_api.cu`): one source compiled against 11.1.1 and here. 661 lines of vectors, matrices and transformations agree in every digit. In four geometries - the four
@@ -26971,3 +26983,79 @@ the radii of the rings, a copy's material, dimensions and number, the given soli
 cell, the sibling of a replica.
 
 **Open:** no run on a card with copies yet; the price of a long list of volumes is not measured. A scorer has one sum over all copies.
+
+### V1209: the cells of a voxel grid did not know the weight of a primary, and a step hook read 1 (P64)
+
+V1202 put the weights in on the host, after the card, and refused a weighted primary with a `G4PSEnergyDeposit3D`, whose cells the card adds up over the events, and with a step hook of the program's own.
+Now `Primary` carries the weight (80 bytes instead of 72), the seeding kernel writes it into the track, the secondaries inherit it as before, and the eight places that add to a cell multiply by it, those of
+the reactions and of the flat pools too. With weight 1 the product is the deposit to the last bit.
+
+The sums of volumes stay with the host: the card's sum of an event has to be without weights for `G4Step::GetTotalEnergyDeposit` in a stepping action. So **`G4Track::SetWeight` in a step hook does not compile
+any more**: the volumes would not see it. It was there and did nothing to a scorer.
+
+**Proof:** `test_weights` (host): what the engine is handed. `test_voxel_scoring` (card, with the extras): 2,000 protons of 200 MeV with another weight for each event, every recorded step has the weight of its
+primary, and each cell is the sum of its steps times it; 200,000 protons with weight 1/2 leave half of what they leave with weight 1 in every cell. **Open until the layout build:** neither has run on the card,
+and the price is not measured.
+
+### V1211: a G4Trap with side faces that are no planes was transported as another volume; Geant4 refuses it (P64)
+
+Our trapezoid is six planes, each through three corners of a face. If the fourth corner is not in that plane, the volume is not the one of the program, without a word. 11.1.1 ends such a program in the
+constructor (`G4Trap::MakePlanes`, GeomSolids0002) if a corner is more than 1e-6 mm off, and so do we now, with its words and its number; `SetAllParameters` too. One of our own tests had such a trapezoid
+(`test_step_replay`).
+
+In the builder a volume like that is left out, and the terminal says why and which lengths have to go together. A project saved with one loses the volume; Geant4 would not have run it.
+
+**Proof:** `test_geometry_api`, part 5: 800 trapezoids of 11.1.1, planes, others, and some with one corner 1e-9 to 1e-3 mm off: 478 refused, 322 not, the same ones with the same six digits. With a
+tolerance twice as large 14 lines differ, without the check in the constructor 239.
+
+### V1212: a program could make a material and ask nothing of it; `GetIonisation()->SetMeanExcitationEnergy`, which 19 of Geant4's examples call for water, did not compile (P64)
+
+Elements, isotopes, materials and `G4NistManager` have Geant4's calls now: the radiation and the nuclear interaction length, the vectors of elements, fractions and atoms, the tables of elements and
+materials and their text, `ConstructNewMaterial`, elements by symbol, and `G4IonisParamMat`. What they answer is read out of the record that the card gets.
+
+**The mean excitation energy goes Geant4's way.** The density effect is worked out with the energy of the composition, and moved by the logarithm when the program sets another one; working it out anew
+with the new energy, as this port did for its own `G4Material::SetMeanExcitationEnergy` and the builder's field, gives other x0 and x1: for water by its elements with 78 eV 0.2 and 2 instead of
+0.2533 and 2.0533. A chemical formula of ICRU 37's list brings its own energy if it is there before the last component, and not after.
+
+**A name that NIST does not have gives a null pointer**, as in Geant4, and no longer ends the program: messengers ask for names that a user types. A line says so. A volume without a material does not run.
+
+**Refused by name:** a material with a base material (Geant4 scales the base's tables, if both are in the geometry), and a run with an element that is put together from isotopes: the reactions here draw the
+natural ones. The number of components has to be the declared one. `GetAtomsVector`, the Sandia table, the property tables for light and `ComputeDensityEffectOnFly` are not there.
+
+**Proof:** `test_own_materials`, third part: 6,630 lines of 11.1.1, among them the text of all 309 NIST materials and of all elements and isotopes, are the same in every digit. Seven rules taken out one at a
+time: each fails. The records of the 309 NIST materials and of the 25 of the second part are those of before to the last bit, but for G4_GRAPHITE (V1213).
+
+### V1213: protons below 2 MeV and alphas below 8 MeV in G4_GRAPHITE had the stopping power of an element, up to 8% less than Geant4's (P64)
+
+In 11.1.1 a NIST material has a chemical formula, and that of G4_GRAPHITE is "Graphite", with which `G4PSTARStopping` and `G4ASTARStopping` give it the measured powers of porous graphite. The name alone is not in
+their list, and our NIST materials had no formula. So G4_GRAPHITE got the fit for carbon (Geant4's own numbers, MeV cm2/g):
+
+| proton | graphite in Geant4 | fit for carbon | |
+|---|---|---|---|
+| 0.01 MeV | 423.5 | 398.7 | -5.9% |
+| 0.1 MeV | 780.7 | 717.4 | -8.1% |
+| 1 MeV | 229.5 | 226.1 | -1.5% |
+| 1.9 MeV | 146.2 | 144.7 | -1.0% |
+
+These are the last 40 um of a proton's way in graphite; above 2 MeV the 1% of the step between the two models dies out with 1/E. The heavier ions go through the same two functions at the same energies per
+nucleon. The other 308 materials had the right row. G4_C and carbon of one's own are right as they are. The versions up to that of gate ba89 (2026-12-24) have the fault; with ICRU 90 switched on graphite was right in them too.
+
+**Proof:** `test_own_materials` compares PSTAR and ASTAR at two energies each for all 309 NIST materials with 11.1.1 (here among the lines of V1212). Without the formula it fails for G4_GRAPHITE alone.
+
+### V1214: what the card cannot do has a header that says why; and `SetVisAttributes` with a temporary kept its address (P64)
+
+A program with hits of its own, a field, regions, user limits or a parallel world stopped at "no such file". 31 headers of these names now stop it with the reason and with what is there instead (`G4VHit`, `G4THitsMap`,
+`G4UniformMagField`, `G4FieldManager`, `G4UserLimits`, `G4StepLimiterPhysics`, `G4Region`, `G4ProductionCuts`, `G4VUserParallelWorld`, `G4Navigator` and their kin).
+
+New and as in 11.1.1: `G4LogicalVolume::SetSensitiveDetector`, also as the constructor's argument (it takes the place of the one before, and null takes it away), `G4RunManager::DefineWorldVolume`, all setters of
+`G4VisAttributes` and `G4Colour` (the viewer shows visibility, colour, opacity and wire frames), and `BuildMaterialWithNewDensity`, `ConstructNewGasMaterial`, `ConstructNewIdealGasMaterial`. The first two of
+these make a material with a base material; that can now be made and asked, and only a run with it in the geometry is refused.
+
+**Two faults of ours:** `SetVisAttributes(G4VisAttributes(false))` kept the address of the temporary, so the viewer read what lay there later; it is copied now. `G4Colour::Brown()` was another brown. Neither
+touches a dose.
+
+**One of 11.1.1's, copied:** `ConstructNewIdealGasMaterial` gives a gas 6.9% too thin. It takes the masses of the atoms in MeV and divides by Avogadro's number, which leaves 931.494 where 1000 belongs: air by its
+elements at 300 K and half an atmosphere has 2.725 mg/cm3 (for N8O2), 2.926 by the gas law. 11.5.0 still has it (docs/G4_FINDINGS.md 23).
+
+**Proof:** `test_geometry_api`, part 6 (15 lines), `test_own_materials` (6,706 lines now), both against 11.1.1 in every digit; `test_rerun`: a run after `DefineWorldVolume(Construct())`, and one with a world that has no
+box. Six rules taken out one at a time, each with a failing test: the copy, the detector of the constructor, null, what the new world does not hold, the base material's refusal, the gas's density.

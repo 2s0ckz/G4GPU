@@ -304,9 +304,9 @@ __host__ __device__ inline ParticleDef<real_t> particle_def(ParticleType t) {
               real_t(-0.613 * 1115.683 / 938.272013
                      * (-0.613 * 1115.683 / 938.272013) - 1)};
     case ParticleType::kSigmaPlus:
-      // G4SigmaPlus.cc: `1.18937*GeV`, +eplus, 2*spin = 1, moment 2.458 mN.
-      return {real_t(1189.37), real_t(1), real_t(0.5), false, false, false,
-              real_t(2.458 * 1189.37 / 938.272013 * (2.458 * 1189.37 / 938.272013) - 1)};
+      // G4SigmaPlus.cc: `1.18937*GeV`, +eplus, 2*spin = 1, moment 2.458 mN. The product, whose last bit is not that of 1189.37.
+      return {real_t(1.18937 * 1000), real_t(1), real_t(0.5), false, false, false,
+              real_t(2.458 * 1.18937 * 1000 / 938.272013 * (2.458 * 1.18937 * 1000 / 938.272013) - 1)};
     case ParticleType::kSigmaMinus:
       // G4SigmaMinus.cc: `1.197449*GeV`, -eplus, 2*spin = 1, moment -1.160 mN.
       return {real_t(1197.449), real_t(-1), real_t(0.5), false, false, false,
@@ -338,8 +338,8 @@ __host__ __device__ inline ParticleDef<real_t> particle_def(ParticleType t) {
               real_t(0.613 * 1115.683 / 938.272013 * (0.613 * 1115.683 / 938.272013) - 1)};
     case ParticleType::kAntiSigmaPlus:
       // G4AntiSigmaPlus.cc: `1.18937*GeV`, -eplus, moment -2.458 mN.
-      return {real_t(1189.37), real_t(-1), real_t(0.5), false, false, false,
-              real_t(-2.458 * 1189.37 / 938.272013 * (-2.458 * 1189.37 / 938.272013) - 1)};
+      return {real_t(1.18937 * 1000), real_t(-1), real_t(0.5), false, false, false,
+              real_t(-2.458 * 1.18937 * 1000 / 938.272013 * (-2.458 * 1.18937 * 1000 / 938.272013) - 1)};
     case ParticleType::kAntiSigmaZero:
       // G4AntiSigmaZero.cc: `1.192642*GeV`, neutral, no moment.
       return {real_t(1192.642), real_t(0), real_t(0.5), false, false, false, real_t(-1)};

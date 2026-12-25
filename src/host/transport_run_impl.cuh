@@ -191,7 +191,7 @@ __device__ __forceinline__ StepEnd one_step_gamma(const Scene<real_t>& scene, co
   p.end_step(srep.status == StepStatus::fGeomBoundary, alive);
   if (edep != real_t(0) && slot >= 0) {
     atomicAdd(&score[static_cast<size_t>(slot) * batch + p.event], static_cast<double>(edep));
-    if (vcell >= 0) { atomicAdd(&voxel_score[vcell], static_cast<double>(edep)); }
+    if (vcell >= 0) { atomicAdd(&voxel_score[vcell], static_cast<double>(edep) * static_cast<double>(p.weight)); }
     books.add_non_ionizing(score, slot, batch, p.event, srep.non_ionizing);
   }
   const bool escaped = (p.volume == geom::kOutsideWorld);
@@ -336,7 +336,7 @@ __device__ __forceinline__ StepEnd one_step_lepton(const Scene<real_t>& scene, c
   p.end_step(srep.status == StepStatus::fGeomBoundary, alive);
   if (edep != real_t(0) && slot >= 0) {
     atomicAdd(&score[static_cast<size_t>(slot) * batch + p.event], static_cast<double>(edep));
-    if (vcell >= 0) { atomicAdd(&voxel_score[vcell], static_cast<double>(edep)); }
+    if (vcell >= 0) { atomicAdd(&voxel_score[vcell], static_cast<double>(edep) * static_cast<double>(p.weight)); }
     books.add_non_ionizing(score, slot, batch, p.event, srep.non_ionizing);
   }
   const bool escaped = (p.volume == geom::kOutsideWorld);
@@ -493,7 +493,7 @@ __device__ __forceinline__ StepEnd one_step_hadron(const Scene<real_t>& scene, c
   p.end_step(srep.status == StepStatus::fGeomBoundary, alive);
   if (edep != real_t(0) && slot >= 0) {
     atomicAdd(&score[static_cast<size_t>(slot) * batch + p.event], static_cast<double>(edep));
-    if (vcell >= 0) { atomicAdd(&voxel_score[vcell], static_cast<double>(edep)); }
+    if (vcell >= 0) { atomicAdd(&voxel_score[vcell], static_cast<double>(edep) * static_cast<double>(p.weight)); }
     books.add_non_ionizing(score, slot, batch, p.event, srep.non_ionizing);
   }
   const bool escaped = (p.volume == geom::kOutsideWorld);
@@ -656,7 +656,7 @@ __device__ __forceinline__ StepEnd one_step_neutral(const Scene<real_t>& scene, 
   }
   if (edep != real_t(0) && slot >= 0) {
     atomicAdd(&score[static_cast<size_t>(slot) * batch + p.event], static_cast<double>(edep));
-    if (vcell >= 0) { atomicAdd(&voxel_score[vcell], static_cast<double>(edep)); }
+    if (vcell >= 0) { atomicAdd(&voxel_score[vcell], static_cast<double>(edep) * static_cast<double>(p.weight)); }
     books.add_non_ionizing(score, slot, batch, p.event, srep.non_ionizing);
   }
   const bool escaped = (p.volume == geom::kOutsideWorld);
@@ -799,7 +799,7 @@ __device__ __forceinline__ StepEnd one_step_strange(const Scene<real_t>& scene, 
   p.end_step(srep.status == StepStatus::fGeomBoundary, alive);
   if (edep != real_t(0) && slot >= 0) {
     atomicAdd(&score[static_cast<size_t>(slot) * batch + p.event], static_cast<double>(edep));
-    if (vcell >= 0) { atomicAdd(&voxel_score[vcell], static_cast<double>(edep)); }
+    if (vcell >= 0) { atomicAdd(&voxel_score[vcell], static_cast<double>(edep) * static_cast<double>(p.weight)); }
     books.add_non_ionizing(score, slot, batch, p.event, srep.non_ionizing);
   }
   const bool escaped = (p.volume == geom::kOutsideWorld);

@@ -1,0 +1,12 @@
+= serial  no seed                    threads 1 at first, then 1; different doses in run 1: 155 of 400; events with a dose that run 2 repeats:   0 of 157; MeV/event 1.654501 1.820307
+= serial  one seed in every event    threads 1 at first, then 1; different doses in run 1:   1 of 400; events with a dose that run 2 repeats: 400 of 400; MeV/event 5.076023 5.076023
+= serial  a seed by the event's id   threads 1 at first, then 1; different doses in run 1: 166 of 400; events with a dose that run 2 repeats: 165 of 165; MeV/event 1.732152 1.732152
+= mt1     no seed                    threads 2 at first, then 1; different doses in run 1: 173 of 400; events with a dose that run 2 repeats:   0 of 173; MeV/event 1.824811 1.745182
+= mt1     one seed in every event    threads 2 at first, then 1; different doses in run 1:   1 of 400; events with a dose that run 2 repeats: 400 of 400; MeV/event 5.076023 5.076023
+= mt1     a seed by the event's id   threads 2 at first, then 1; different doses in run 1: 166 of 400; events with a dose that run 2 repeats: 165 of 165; MeV/event 1.732152 1.732152
+= mt4     no seed                    threads 2 at first, then 4; different doses in run 1: 173 of 400; events with a dose that run 2 repeats:   0 of 173; MeV/event 1.824811 1.745182
+= mt4     one seed in every event    threads 2 at first, then 4; different doses in run 1:   1 of 400; events with a dose that run 2 repeats: 400 of 400; MeV/event 5.076023 5.076023
+= mt4     a seed by the event's id   threads 2 at first, then 4; different doses in run 1: 166 of 400; events with a dose that run 2 repeats: 165 of 165; MeV/event 1.732152 1.732152
+= tasks4  no seed                    threads 0 at first, then 4; different doses in run 1: 173 of 400; events with a dose that run 2 repeats:   0 of 173; MeV/event 1.824811 1.745182
+= tasks4  one seed in every event    threads 0 at first, then 4; different doses in run 1:   1 of 400; events with a dose that run 2 repeats: 400 of 400; MeV/event 5.076023 5.076023
+= tasks4  a seed by the event's id   threads 0 at first, then 4; different doses in run 1: 166 of 400; events with a dose that run 2 repeats: 165 of 165; MeV/event 1.732152 1.732152

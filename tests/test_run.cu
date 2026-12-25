@@ -133,16 +133,17 @@ int main(int argc, char** argv) {
     std::string said;
     const int code = again(argv[0], "-program " + std::to_string(i), &said);
     mine.push_back("program " + std::to_string(i));
-    int runs = 0;
+    int runs = 0, threads = 0;
     std::istringstream in(said);
     for (std::string l; std::getline(in, l);) {
       if (l.compare(0, 2, "% ") == 0) { mine.push_back(l.substr(2)); }
+      threads += l.rfind("4 threads were asked for", 0) == 0;  // once a run, and not in one without events
       if (l.compare(0, 2, "& ") == 0) { std::sscanf(l.c_str(), "& %d", &runs); }
     }
     // Whether the engine gives its events one by one is no longer asked: the primaries come in windows, so nobody knows at the start whether a later event has
     // several, and the book (G4RunManager::EventBook) hears of every one. Until it has something to do that is one call an event.
-    if (code != 0 || runs != 3) {
-      std::printf("  FAIL program %d: code %d, %d runs, should be 3\n", i, code, runs);
+    if (code != 0 || runs != 3 || threads != 3) {
+      std::printf("  FAIL program %d: code %d, %d runs, should be 3; %d of them speak of the threads\n", i, code, runs, threads);
       ++g_fails;
     }
   }

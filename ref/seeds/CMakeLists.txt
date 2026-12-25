@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(g4_seeds)
+find_package(Geant4 REQUIRED)
+include(${Geant4_USE_FILE})
+add_executable(g4_seeds g4_seeds.cc)
+target_link_libraries(g4_seeds ${Geant4_LIBRARIES})

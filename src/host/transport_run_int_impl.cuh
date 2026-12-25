@@ -350,7 +350,7 @@ __device__ __forceinline__ bool run_interaction_entry(
     atomicAdd(&score[static_cast<size_t>(q.score_slot) * batch + p.event],
               static_cast<double>(edep));
     if (vcell >= 0 && voxel_score != nullptr) {
-      atomicAdd(&voxel_score[vcell], static_cast<double>(edep));
+      atomicAdd(&voxel_score[vcell], static_cast<double>(edep) * static_cast<double>(p.weight));
     }
     books.add_non_ionizing(score, q.score_slot, batch, p.event, srep.non_ionizing);
   }
@@ -613,7 +613,7 @@ __global__ void run_emextra_drain(Scene<real_t> scene, const had::PendingInterac
       atomicAdd(&score[static_cast<size_t>(q.score_slot) * batch + p.event],
                 static_cast<double>(edep));
       if (vcell >= 0 && voxel_score != nullptr) {
-        atomicAdd(&voxel_score[vcell], static_cast<double>(edep));
+        atomicAdd(&voxel_score[vcell], static_cast<double>(edep) * static_cast<double>(p.weight));
       }
       books.add_non_ionizing(score, q.score_slot, batch, p.event, srep.non_ionizing);
     }

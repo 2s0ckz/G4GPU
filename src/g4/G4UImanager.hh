@@ -396,7 +396,12 @@ inline G4int G4UImanager::ApplyCommand(const G4String& command_in) {
     if (rm != nullptr) { rm->SetBatchSize(static_cast<G4int>(num(1))); }
     return 0;
   }
-  if (head == "/run/numberOfThreads" || head == "/run/verbose"
+  if (head == "/run/numberOfThreads") {
+    if (!Numbers(tok, 1, 1, true)) { Echo("/run/numberOfThreads needs an integer"); return 1; }
+    if (rm != nullptr) { rm->SetNumberOfThreads(static_cast<G4int>(num(1))); }
+    return 0;
+  }
+  if (head == "/run/verbose"
       || head == "/run/printProgress" || head == "/run/particle/verbose") {
     // Accepted and ignored: threading is the GPU's, and progress is reported per run.
     return 0;

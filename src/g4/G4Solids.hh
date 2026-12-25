@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "g4/G4Exception.hh"
 #include "g4/G4Material.hh"   // G4VoxelGrid translates its cells through G4Material::device_index
 #include "g4/G4VSolid.hh"
 
@@ -110,7 +111,30 @@ class G4Trap : public G4VSolid {
          G4double dx1, G4double dx2, G4double alp1, G4double dy2, G4double dx3, G4double dx4,
          G4double alp2)
       : G4VSolid(name), dz_(dz), theta_(theta), phi_(phi), dy1_(dy1), dx1_(dx1), dx2_(dx2),
-        alp1_(alp1), dy2_(dy2), dx3_(dx3), dx4_(dx4), alp2_(alp2) {}
+        alp1_(alp1), dy2_(dy2), dx3_(dx3), dx4_(dx4), alp2_(alp2) { CheckSides(); }
+
+  /// Geant4 takes a side face for a plane if no corner is further off it than this (G4Trap::MakePlane: 1000 * kCarTolerance).
+  static constexpr G4double kPlanar = 1e-6 * mm;
+  /// How far the corners of a side face are off the plane through their centre, with the sign of the furthest: G4Trap::MakePlanes and MakePlane.
+  /// @param p     the constructor's eleven numbers in its order
+  /// @param side  -Y, +Y, -X, +X
+  static G4double SideOffPlane(const G4double (&p)[11], int side) {
+    const G4double tx = p[0] * std::tan(p[1]) * std::cos(p[2]), ty = p[0] * std::tan(p[1]) * std::sin(p[2]);
+    const G4double s1 = p[3] * std::tan(p[6]), s2 = p[7] * std::tan(p[10]);
+    const G4ThreeVector pt[8] = {{-tx - s1 - p[4], -ty - p[3], -p[0]}, {-tx - s1 + p[4], -ty - p[3], -p[0]}, {-tx + s1 - p[5], -ty + p[3], -p[0]},
+                                 {-tx + s1 + p[5], -ty + p[3], -p[0]}, {tx - s2 - p[8], ty - p[7], p[0]},    {tx - s2 + p[8], ty - p[7], p[0]},
+                                 {tx + s2 - p[9], ty + p[7], p[0]},    {tx + s2 + p[9], ty + p[7], p[0]}};
+    constexpr int kFace[4][4] = {{0, 4, 5, 1}, {2, 3, 7, 6}, {0, 2, 6, 4}, {1, 5, 7, 3}};
+    const auto corner = [&](int k) { return pt[kFace[side][k]]; };
+    const G4ThreeVector n = (corner(3) - corner(1)).cross(corner(2) - corner(0)).unit();
+    const G4double d = -n.dot((corner(0) + corner(1) + corner(2) + corner(3)) * 0.25);
+    G4double off = 0;
+    for (int k = 0; k < 4; ++k) {
+      const G4double dist = n.dot(corner(k)) + d;
+      if (std::fabs(dist) > std::fabs(off)) { off = dist; }
+    }
+    return off;
+  }
 
   /// The simple constructor: a right trapezoid, no tilts.
   G4Trap(const G4String& name, G4double dz, G4double dy1, G4double dx1, G4double dx2,
@@ -181,10 +205,23 @@ class G4Trap : public G4VSolid {
   G4double GetAlpha1() const { return alp1_; }
   G4double GetAlpha2() const { return alp2_; }
   void SetAllParameters(G4double dz, G4double theta, G4double phi, G4double dy1, G4double dx1, G4double dx2, G4double alp1, G4double dy2, G4double dx3, G4double dx4, G4double alp2) {
-    dz_ = dz; theta_ = theta; phi_ = phi; dy1_ = dy1; dx1_ = dx1; dx2_ = dx2; alp1_ = alp1; dy2_ = dy2; dx3_ = dx3; dx4_ = dx4; alp2_ = alp2; Changed();
+    dz_ = dz; theta_ = theta; phi_ = phi; dy1_ = dy1; dx1_ = dx1; dx2_ = dx2; alp1_ = alp1; dy2_ = dy2; dx3_ = dx3; dx4_ = dx4; alp2_ = alp2; CheckSides(); Changed();
   }
 
  private:
+  /// The transport has six planes, each through three corners: with a side that is none the volume would be another one than the program describes (V1211).
+  void CheckSides() const {
+    static const char* const kSide[4] = {"~-Y", "~+Y", "~-X", "~+X"};
+    const G4double p[11] = {dz_, theta_, phi_, dy1_, dx1_, dx2_, alp1_, dy2_, dx3_, dx4_, alp2_};
+    for (int side = 0; side < 4; ++side) {
+      const G4double off = SideOffPlane(p, side);
+      if (std::fabs(off) <= kPlanar) { continue; }
+      G4ExceptionDescription what;
+      what << "Side face " << kSide[side] << " is not planar for solid: " << GetName() << "\nDiscrepancy: " << off / mm << " mm\n";
+      G4Exception("G4Trap::MakePlanes()", "GeomSolids0002", FatalException, what);
+    }
+  }
+
   G4double dz_, theta_, phi_, dy1_, dx1_, dx2_, alp1_, dy2_, dx3_, dx4_, alp2_;
 };
 

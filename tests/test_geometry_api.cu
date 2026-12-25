@@ -16,6 +16,7 @@
 #include "g4/G4Solids.hh"
 #include "g4/G4SystemOfUnits.hh"
 #include "g4/G4Transform3D.hh"
+#include "g4/G4VVisManager.hh"
 #include "../ref/geometry/geometry.inc"
 
 namespace {
@@ -106,6 +107,7 @@ int must_end(int n) {
   if (n == 9) { new G4PVReplica("none", cell, static_cast<G4LogicalVolume*>(nullptr), kZAxis, 10, 10); }
   if (n == 10) { new G4PVReplica("none", cell, mother, kZAxis, 0, 10); }
   if (n == 11) { new G4PVReplica("turned", cell, mother, kPhi, 10, 10); }
+  if (n == 12) { new G4Trap("bent", 35, 0, 0, 30, 20, 30, 0, 25, 15, 25, 0); }
   g4::flatten();
   std::printf("not refused\n");
   return 0;
@@ -124,6 +126,12 @@ int main(int argc, char** argv) {
       mine.clear();
       for (std::size_t a = 0; a < whole.size();) { const std::size_t b = whole.find('\n', a); mine.push_back(whole.substr(a, b - a)); a = b + 1; }
       compare(0, mine, 1e-13);
+    } else if (which == 6) {
+      geometry_case::looks(print);
+      compare(6, mine, 0);
+    } else if (which == 5) {
+      geometry_case::traps(print);
+      compare(5, mine, 1e-13);
     } else {
       std::vector<G4LogicalVolume*> looked_at;
       geometry_case::build(which - 1, looked_at);
@@ -136,13 +144,13 @@ int main(int argc, char** argv) {
   }
   if (argc > 1) { return must_end(std::atoi(argv[1])); }
   const std::string me = std::string("\"") + argv[0] + "\"";
-  for (int part = 0; part < 5; ++part) {
+  for (int part = 0; part < 7; ++part) {
     std::fflush(stdout);
     if (std::system((me + " compare " + std::to_string(part)).c_str()) != 0) { ++fails; }
   }
-  static const char* const says[11] = {"GeomVol0002", "GeomVol0002", "\"too thin\": its solid is not the cell", "\"too few\": its solid is not the cell", "\"rings\" along kRho with a volume in it",
-                                       "a nested parameterisation", "\"a phantom\" with more than 100000 copies", "GeomMgt0002", "GeomVol0002", "GeomVol0002", "\"turned\": its solid is not the cell"};
-  for (int n = 1; n <= 11; ++n) {
+  static const char* const says[12] = {"GeomVol0002", "GeomVol0002", "\"too thin\": its solid is not the cell", "\"too few\": its solid is not the cell", "\"rings\" along kRho with a volume in it",
+                                       "a nested parameterisation", "\"a phantom\" with more than 100000 copies", "GeomMgt0002", "GeomVol0002", "GeomVol0002", "\"turned\": its solid is not the cell", "GeomSolids0002"};
+  for (int n = 1; n <= 12; ++n) {
     std::fflush(stdout);
     std::string all;
     FILE* const out = _popen((me + " " + std::to_string(n) + " 2>&1").c_str(), "r");

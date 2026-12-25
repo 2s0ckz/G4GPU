@@ -37,6 +37,7 @@ struct Scene {
   std::function<G4Material*()> material = [] { return G4NistManager::Instance()->FindOrBuildMaterial("G4_WATER"); };
   std::function<void(G4LogicalVolume* near, G4LogicalVolume* far, const std::function<void(G4LogicalVolume*, G4VSensitiveDetector*)>& attach)> scorers;
   std::function<double()> near_half = [] { return 50.; };  // mm, along the beam
+  std::function<bool()> far_is_grid = [] { return false; };  // of cells with a layer of their class, and one class that is not there
 };
 class Boxes : public G4VUserDetectorConstruction {
  public:
@@ -45,7 +46,21 @@ class Boxes : public G4VUserDetectorConstruction {
     auto* world_l = new G4LogicalVolume(new G4Box("World", 300, 300, 300), G4NistManager::Instance()->FindOrBuildMaterial("G4_AIR"), "World");
     auto* world = new G4PVPlacement(nullptr, G4ThreeVector(), world_l, "World", nullptr, false, 0);
     near_ = new G4LogicalVolume(new G4Box("Near", 100, 100, s_.near_half()), s_.material(), "Near");
-    far_ = new G4LogicalVolume(new G4Box("Far", 150, 150, 50), s_.material(), "Far");
+    G4VSolid* far_solid = new G4Box("Far", 150, 150, 50);
+    if (s_.far_is_grid()) {
+      auto* const grid = new G4VoxelGrid("Far", 150, 150, 50, 6, 6, 5);
+      const G4Material* const of[] = {G4NistManager::Instance()->FindOrBuildMaterial("G4_BONE_COMPACT_ICRU"), G4NistManager::Instance()->FindOrBuildMaterial("G4_LUNG_ICRP"), s_.material()};
+      grid->ClassCells().resize(grid->Cells().size());
+      for (std::size_t i = 0; i < grid->Cells().size(); ++i) {
+        const int c = static_cast<int>(i * 7 % 3);
+        grid->ClassCells()[i] = static_cast<short>(c);
+        grid->Cells()[i] = static_cast<short>(of[c]->device_index);
+      }
+      grid->ClassColours() = {0xff000000u, 0xff808080u, 0xffffffffu};
+      grid->ClassLayers() = {4, 1, g4gpu::geom::kNullLayerTag};
+      far_solid = grid;
+    }
+    far_ = new G4LogicalVolume(far_solid, s_.material(), "Far");
     new G4PVPlacement(nullptr, G4ThreeVector(0, 0, -100), near_, "Near", world_l, false, 0);
     new G4PVPlacement(nullptr, G4ThreeVector(0, 0, 100), far_, "Far", world_l, false, 0);
     return world;
@@ -436,13 +451,15 @@ void scorers() {
 // ---- 5. a program that changes its detector, its scorers and its cut between two runs has the numbers of one that was started with them (docs/RISK.md V1138)
 
 void rerun() {
-  struct Now { double half; const char* material; int scorers; double cut; };
-  const Now kNow[] = {{50, "G4_WATER", 1, 0.7}, {30, "G4_Pb", 2, 0.7}, {30, "G4_Pb", 2, 0.1}, {50, "G4_WATER", 1, 0.7}, {80, "G4_WATER", 2, 0.7}};
+  struct Now { double half; const char* material; int scorers; double cut; bool grid = false; };
+  const Now kNow[] = {{50, "G4_WATER", 1, 0.7}, {30, "G4_Pb", 2, 0.7}, {30, "G4_Pb", 2, 0.1}, {50, "G4_WATER", 1, 0.7}, {80, "G4_WATER", 2, 0.7},
+                      {50, "G4_WATER", 1, 0.7, true}, {50, "G4_WATER", 1, 0.7}, {30, "G4_WATER", 1, 0.7, true}};  // V1210: the engine freed the layers of the classes twice
   constexpr int kEvents = 20000;
   Now now{};
   std::vector<G4PSEnergyDeposit*> made;
   Scene x;
   x.near_half = [&] { return now.half; };
+  x.far_is_grid = [&] { return now.grid; };
   x.material = [&] { return G4NistManager::Instance()->FindOrBuildMaterial(now.material); };
   x.scorers = [&](G4LogicalVolume* near, G4LogicalVolume* far, const auto& attach) {
     made.clear();
@@ -471,6 +488,7 @@ void rerun() {
     fresh.push_back(run(rm));
     delete rm;
   }
+  check(fresh[5][2] != fresh[0][2] && fresh[5][2] > 0, "the grid is not in the scene");
   check(apart(fresh[0], fresh[3]) < 1e-12 && fresh[0] != fresh[1] && fresh[1] != fresh[2] && fresh[0][0] > 0 && fresh[1][4] > 0, "the runs to compare with are not what they should be");
   now = kNow[2];
   auto* twice = program(x, [&](G4RunManager* r) { r->SetCutValue(now.cut * mm); });
@@ -481,7 +499,7 @@ void rerun() {
   auto* rm = program(x);
   for (std::size_t i = 0; i < fresh.size(); ++i) {
     if (i > 0) {
-      const bool detector_too = now.half != kNow[i].half;
+      const bool detector_too = now.half != kNow[i].half || now.grid != kNow[i].grid;
       now = kNow[i];
       if (detector_too) { rm->ReinitializeGeometry(i == 3); }
       rm->SetCutValue(now.cut * mm);

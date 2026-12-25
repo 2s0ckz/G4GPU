@@ -48,10 +48,7 @@ class G4VUserDetectorConstruction {
  protected:
   /// Geant4's helper, with Geant4's signature.
   void SetSensitiveDetector(G4LogicalVolume* lv, G4VSensitiveDetector* sd) {
-    if (sd != nullptr && dynamic_cast<G4MultiFunctionalDetector*>(sd) == nullptr) {
-      g4gpu::g4::Refuse("a sensitive detector class of the user's own", "Its ProcessHits would never be called: the steps are on the card. "
-                        "Use a G4MultiFunctionalDetector with G4PSEnergyDeposit or G4PSDoseDeposit, or a G4VUserDeviceSteppingAction.");
-    }
+    G4SDManager::NotOfItsOwn(sd);
     if (lv == nullptr || sd == nullptr) { return; }
     auto* const manager = G4SDManager::GetSDMpointer();
     manager->AddNewDetector(sd);

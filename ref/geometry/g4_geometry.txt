@@ -1277,3 +1277,821 @@ ray 3.146 0.00000 world#0 18.42767 hall#0 1139.27702 world#0
 ray 3.147 0.00000 hall#0 571.40170 world#0 700.38426 frame#0 803.95973 world#0
 ray 3.148 0.00000 hall#0 112.54781 chamber#8 184.27806 hall#0 232.69909 chamber#7 290.76560 hall#0 347.43681 chamber#6 403.47301 hall#0 483.49688 chamber#5 493.94605 hall#0 1082.68775 world#0
 ray 3.149 0.00000 hall#0 376.54767 world#0 544.90093 frame#0 549.53213 world#0
+== 5
+trap 0
+the other way up
+trap 1 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t1 Discrepancy: 8.32537e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t1 Discrepancy: 8.72535e-06
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t1 Discrepancy: 8.3144e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t1 Discrepancy: 8.73697e-06
+trap 2 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t2 Discrepancy: 0.616314 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t2 Discrepancy: 0.589821
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t2 Discrepancy: 0.576857 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t2 Discrepancy: 0.636081
+trap 3 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t3 Discrepancy: 6.75249 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t3 Discrepancy: 9.39723
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t3 Discrepancy: 6.75935 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t3 Discrepancy: 9.42172
+trap 4
+the other way up
+trap 5 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t5 Discrepancy: 0.000134659 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t5 Discrepancy: 0.000142905
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t5 Discrepancy: 0.000142133 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t5 Discrepancy: 0.000135728
+trap 6 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t6 Discrepancy: 0.072009 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t6 Discrepancy: 0.085056
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t6 Discrepancy: 0.0849446 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t6 Discrepancy: 0.0721408
+trap 7 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t7 Discrepancy: 1.49892 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t7 Discrepancy: 1.74625
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t7 Discrepancy: 1.50005 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t7 Discrepancy: 1.74597
+trap 8
+the other way up
+trap 9 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t9 Discrepancy: 0.000113961 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t9 Discrepancy: 0.000122427
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t9 Discrepancy: 0.00012347 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t9 Discrepancy: 0.000112705
+trap 10 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t10 Discrepancy: 0.271224 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t10 Discrepancy: 0.250101
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t10 Discrepancy: 0.251711 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t10 Discrepancy: 0.269366
+trap 11 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t11 Discrepancy: 2.41849 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t11 Discrepancy: 1.78073
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t11 Discrepancy: 2.14873 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t11 Discrepancy: 2.03182
+trap 12
+the other way up
+trap 13 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t13 Discrepancy: 2.49174e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t13 Discrepancy: 2.28788e-05
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t13 Discrepancy: 2.30248e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t13 Discrepancy: 2.4909e-05
+trap 14 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t14 Discrepancy: 0.67513 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t14 Discrepancy: 0.730063
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t14 Discrepancy: 0.744304 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t14 Discrepancy: 0.663265
+trap 15 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t15 Discrepancy: 8.66301 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t15 Discrepancy: 6.0549
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t15 Discrepancy: 8.54365 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t15 Discrepancy: 6.1173
+trap 16
+the other way up
+trap 17 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t17 Discrepancy: 5.6553e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t17 Discrepancy: 5.70463e-06
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t17 Discrepancy: 5.65568e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t17 Discrepancy: 5.70529e-06
+trap 18 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t18 Discrepancy: 0.283322 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t18 Discrepancy: 0.271429
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t18 Discrepancy: 0.283975 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t18 Discrepancy: 0.271356
+trap 19 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t19 Discrepancy: 0.585635 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t19 Discrepancy: 1.17956
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t19 Discrepancy: 1.26284 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t19 Discrepancy: 0.714514
+trap 20
+the other way up
+trap 21
+the other way up
+trap 22 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t22 Discrepancy: 0.84693 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t22 Discrepancy: 0.769364
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t22 Discrepancy: 0.808501 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t22 Discrepancy: 0.804326
+trap 23 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t23 Discrepancy: 1.35072 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t23 Discrepancy: 1.28229
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t23 Discrepancy: 1.36125 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t23 Discrepancy: 1.27302
+trap 24
+the other way up
+trap 25
+the other way up
+trap 26 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t26 Discrepancy: 0.448188 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t26 Discrepancy: 0.427306
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t26 Discrepancy: 0.456368 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t26 Discrepancy: 0.420379
+trap 27 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t27 Discrepancy: 1.69558 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t27 Discrepancy: 1.46722
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t27 Discrepancy: 1.69361 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t27 Discrepancy: 1.46936
+trap 28
+the other way up
+trap 29 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t29 Discrepancy: 1.11721e-06
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t29 Discrepancy: 1.09814e-06
+trap 30 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t30 Discrepancy: 0.314851 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t30 Discrepancy: 0.327145
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t30 Discrepancy: 0.317298 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t30 Discrepancy: 0.325095
+trap 31 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t31 Discrepancy: 3.63692 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t31 Discrepancy: 3.69104
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t31 Discrepancy: 3.01204 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t31 Discrepancy: 4.10564
+trap 32
+the other way up
+trap 33
+the other way up
+trap 34 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t34 Discrepancy: 0.615821 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t34 Discrepancy: 0.621854
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t34 Discrepancy: 0.61346 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t34 Discrepancy: 0.624329
+trap 35 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t35 Discrepancy: 2.357 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t35 Discrepancy: 2.39683
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t35 Discrepancy: 2.3634 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t35 Discrepancy: 2.39059
+trap 36
+the other way up
+trap 37
+the other way up
+trap 38 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t38 Discrepancy: 0.0831836 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t38 Discrepancy: 0.0850891
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t38 Discrepancy: 0.0818414 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t38 Discrepancy: 0.0858058
+trap 39 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t39 Discrepancy: 7.50921 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t39 Discrepancy: 5.08252
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t39 Discrepancy: 6.29242 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t39 Discrepancy: 5.87697
+trap 40
+the other way up
+trap 41 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t41 Discrepancy: 5.51055e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t41 Discrepancy: 5.47616e-06
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t41 Discrepancy: 5.53328e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t41 Discrepancy: 5.4947e-06
+trap 42 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t42 Discrepancy: 0.257078 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t42 Discrepancy: 0.244426
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t42 Discrepancy: 0.228129 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t42 Discrepancy: 0.268645
+trap 43 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t43 Discrepancy: 3.42022 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t43 Discrepancy: 2.72895
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t43 Discrepancy: 2.8628 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t43 Discrepancy: 3.27503
+trap 44
+the other way up
+trap 45
+the other way up
+trap 46 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t46 Discrepancy: 0.154662 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t46 Discrepancy: 0.135603
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t46 Discrepancy: 0.135168 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t46 Discrepancy: 0.156414
+trap 47 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t47 Discrepancy: 0.51944 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t47 Discrepancy: 0.511575
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t47 Discrepancy: 0.518915 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t47 Discrepancy: 0.512654
+trap 48
+the other way up
+trap 49
+the other way up
+trap 50 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t50 Discrepancy: 0.17696 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t50 Discrepancy: 0.14431
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t50 Discrepancy: 0.138101 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t50 Discrepancy: 0.183166
+trap 51 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t51 Discrepancy: 3.35372 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t51 Discrepancy: 3.71814
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t51 Discrepancy: 3.34369 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t51 Discrepancy: 3.72885
+trap 52
+the other way up
+trap 53 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t53 Discrepancy: 9.60135e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t53 Discrepancy: 8.61898e-05
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t53 Discrepancy: 8.36152e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t53 Discrepancy: 9.99075e-05
+trap 54 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t54 Discrepancy: 0.778688 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t54 Discrepancy: 0.796043
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t54 Discrepancy: 0.78915 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t54 Discrepancy: 0.784434
+trap 55 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t55 Discrepancy: 1.68811 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t55 Discrepancy: 1.68278
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t55 Discrepancy: 1.68809 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t55 Discrepancy: 1.6828
+trap 56
+the other way up
+trap 57
+the other way up
+trap 58 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t58 Discrepancy: 0.00407594 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t58 Discrepancy: 0.00406441
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t58 Discrepancy: 0.00409424 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t58 Discrepancy: 0.00404625
+trap 59 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t59 Discrepancy: 1.09565 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t59 Discrepancy: 1.08828
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t59 Discrepancy: 1.09525 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t59 Discrepancy: 1.08882
+trap 60
+the other way up
+trap 61 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t61 Discrepancy: 1.44552e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t61 Discrepancy: 1.39664e-05
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t61 Discrepancy: 1.47035e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t61 Discrepancy: 1.41688e-05
+trap 62 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t62 Discrepancy: 0.728721 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t62 Discrepancy: 0.703259
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t62 Discrepancy: 0.71228 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t62 Discrepancy: 0.719202
+trap 63 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t63 Discrepancy: 3.28412 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t63 Discrepancy: 1.4074
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t63 Discrepancy: 1.45076 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t63 Discrepancy: 3.05091
+trap 64
+the other way up
+trap 65
+the other way up
+trap 66 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t66 Discrepancy: 0.94941 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t66 Discrepancy: 0.817085
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t66 Discrepancy: 0.852392 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t66 Discrepancy: 0.906966
+trap 67 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t67 Discrepancy: 1.77297 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t67 Discrepancy: 2.50789
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t67 Discrepancy: 1.79324 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t67 Discrepancy: 2.43802
+trap 68
+the other way up
+trap 69
+the other way up
+trap 70 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t70 Discrepancy: 1.56919 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t70 Discrepancy: 1.5711
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t70 Discrepancy: 1.57383 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t70 Discrepancy: 1.56647
+trap 71 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t71 Discrepancy: 3.99549 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t71 Discrepancy: 4.16293
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t71 Discrepancy: 3.98576 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t71 Discrepancy: 4.1879
+trap 72
+the other way up
+trap 73
+the other way up
+trap 74 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t74 Discrepancy: 0.213738 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t74 Discrepancy: 0.221086
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t74 Discrepancy: 0.214385 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t74 Discrepancy: 0.220412
+trap 75 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t75 Discrepancy: 1.10572 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t75 Discrepancy: 1.11595
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t75 Discrepancy: 1.09394 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t75 Discrepancy: 1.12851
+trap 76
+the other way up
+trap 77
+the other way up
+trap 78 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t78 Discrepancy: 0.211184 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t78 Discrepancy: 0.21849
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t78 Discrepancy: 0.225951 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t78 Discrepancy: 0.204583
+trap 79 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t79 Discrepancy: 1.72608 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t79 Discrepancy: 2.81429
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t79 Discrepancy: 3.08145 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t79 Discrepancy: 1.97856
+trap 80
+the other way up
+trap 81 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t81 Discrepancy: 4.94018e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t81 Discrepancy: 5.30714e-05
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t81 Discrepancy: 5.10991e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t81 Discrepancy: 5.21033e-05
+trap 82 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t82 Discrepancy: 0.105335 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t82 Discrepancy: 0.105028
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t82 Discrepancy: 0.102703 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t82 Discrepancy: 0.107847
+trap 83 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t83 Discrepancy: 4.28515 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t83 Discrepancy: 3.56319
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t83 Discrepancy: 4.26725 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t83 Discrepancy: 3.56521
+trap 84
+the other way up
+trap 85 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t85 Discrepancy: 4.9873e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t85 Discrepancy: 4.57123e-05
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t85 Discrepancy: 4.66444e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t85 Discrepancy: 4.8715e-05
+trap 86 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t86 Discrepancy: 1.22439 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t86 Discrepancy: 1.18639
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t86 Discrepancy: 1.21162 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t86 Discrepancy: 1.23383
+trap 87 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t87 Discrepancy: 1.48751 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t87 Discrepancy: 2.59677
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t87 Discrepancy: 2.64663 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t87 Discrepancy: 1.45973
+trap 88
+the other way up
+trap 89 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t89 Discrepancy: 3.1127e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t89 Discrepancy: 3.21573e-06
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t89 Discrepancy: 3.06264e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t89 Discrepancy: 3.26826e-06
+trap 90 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t90 Discrepancy: 0.146706 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t90 Discrepancy: 0.14214
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t90 Discrepancy: 0.137756 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t90 Discrepancy: 0.151761
+trap 91 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t91 Discrepancy: 1.44439 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t91 Discrepancy: 1.44975
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t91 Discrepancy: 1.28162 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t91 Discrepancy: 1.4992
+trap 92
+the other way up
+trap 93 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t93 Discrepancy: 1.27955e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t93 Discrepancy: 1.35927e-06
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t93 Discrepancy: 1.36691e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t93 Discrepancy: 1.27062e-06
+trap 94 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t94 Discrepancy: 0.378875 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t94 Discrepancy: 0.30324
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t94 Discrepancy: 0.322377 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t94 Discrepancy: 0.352599
+trap 95 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t95 Discrepancy: 3.27903 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t95 Discrepancy: 4.19589
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t95 Discrepancy: 3.31882 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t95 Discrepancy: 4.15035
+trap 96
+the other way up
+trap 97 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t97 Discrepancy: 4.66375e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t97 Discrepancy: 4.54711e-06
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t97 Discrepancy: 4.54417e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t97 Discrepancy: 4.65866e-06
+trap 98 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t98 Discrepancy: 0.687891 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t98 Discrepancy: 0.624576
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t98 Discrepancy: 0.636367 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t98 Discrepancy: 0.680243
+trap 99 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t99 Discrepancy: 1.4751 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t99 Discrepancy: 1.20876
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t99 Discrepancy: 1.47816 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t99 Discrepancy: 1.20675
+trap 100
+the other way up
+trap 101
+the other way up
+trap 102 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t102 Discrepancy: 1.07235 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t102 Discrepancy: 1.03482
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t102 Discrepancy: 1.03164 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t102 Discrepancy: 1.07094
+trap 103 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t103 Discrepancy: 0.82794 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t103 Discrepancy: 0.87958
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t103 Discrepancy: 0.828317 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t103 Discrepancy: 0.879163
+trap 104
+the other way up
+trap 105
+the other way up
+trap 106 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t106 Discrepancy: 0.566631 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t106 Discrepancy: 0.561738
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t106 Discrepancy: 0.566393 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t106 Discrepancy: 0.561085
+trap 107 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t107 Discrepancy: 2.29615 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t107 Discrepancy: 3.04273
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t107 Discrepancy: 3.06234 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t107 Discrepancy: 2.25112
+trap 108
+the other way up
+trap 109
+the other way up
+trap 110 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t110 Discrepancy: 1.85306 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t110 Discrepancy: 1.66488
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t110 Discrepancy: 1.64288 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t110 Discrepancy: 1.89448
+trap 111 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t111 Discrepancy: 1.06151 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t111 Discrepancy: 0.832292
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t111 Discrepancy: 0.708243 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t111 Discrepancy: 0.993282
+trap 112
+the other way up
+trap 113 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t113 Discrepancy: 1.93904e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t113 Discrepancy: 1.84102e-05
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t113 Discrepancy: 1.94021e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t113 Discrepancy: 1.84006e-05
+trap 114 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t114 Discrepancy: 0.921817 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t114 Discrepancy: 0.92384
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t114 Discrepancy: 0.924046 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t114 Discrepancy: 0.921613
+trap 115 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t115 Discrepancy: 1.15401 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t115 Discrepancy: 1.33045
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t115 Discrepancy: 1.29423 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t115 Discrepancy: 1.184
+trap 116
+the other way up
+trap 117
+the other way up
+trap 118 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t118 Discrepancy: 0.152212 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t118 Discrepancy: 0.146348
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t118 Discrepancy: 0.147888 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t118 Discrepancy: 0.150527
+trap 119 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t119 Discrepancy: 1.02289 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t119 Discrepancy: 1.06173
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t119 Discrepancy: 1.0536 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t119 Discrepancy: 1.03072
+trap 120
+the other way up
+trap 121
+the other way up
+trap 122 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t122 Discrepancy: 0.15875 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t122 Discrepancy: 0.203781
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t122 Discrepancy: 0.201786 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t122 Discrepancy: 0.149928
+trap 123 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t123 Discrepancy: 4.62331 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t123 Discrepancy: 3.7855
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t123 Discrepancy: 4.40856 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t123 Discrepancy: 3.89661
+trap 124
+the other way up
+trap 125 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t125 Discrepancy: 1.92113e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t125 Discrepancy: 1.87773e-06
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t125 Discrepancy: 1.89248e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t125 Discrepancy: 1.90605e-06
+trap 126 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t126 Discrepancy: 0.208386 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t126 Discrepancy: 0.180085
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t126 Discrepancy: 0.180147 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t126 Discrepancy: 0.208307
+trap 127 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t127 Discrepancy: 0.348978 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t127 Discrepancy: 0.436756
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t127 Discrepancy: 0.430487 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t127 Discrepancy: 0.355592
+trap 128
+the other way up
+trap 129
+the other way up
+trap 130 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t130 Discrepancy: 1.31732 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t130 Discrepancy: 0.838951
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t130 Discrepancy: 0.846562 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t130 Discrepancy: 1.2998
+trap 131 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t131 Discrepancy: 2.9656 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t131 Discrepancy: 1.54426
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t131 Discrepancy: 1.57393 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t131 Discrepancy: 2.84174
+trap 132
+the other way up
+trap 133 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t133 Discrepancy: 3.37907e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t133 Discrepancy: 2.94657e-06
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t133 Discrepancy: 2.96715e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t133 Discrepancy: 3.35783e-06
+trap 134 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t134 Discrepancy: 0.0549694 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t134 Discrepancy: 0.0516877
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t134 Discrepancy: 0.0492383 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t134 Discrepancy: 0.0546687
+trap 135 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t135 Discrepancy: 2.73333 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t135 Discrepancy: 2.27877
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t135 Discrepancy: 2.74066 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t135 Discrepancy: 2.2733
+trap 136
+the other way up
+trap 137 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t137 Discrepancy: 3.51562e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t137 Discrepancy: 2.57236e-05
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t137 Discrepancy: 2.46662e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t137 Discrepancy: 3.56344e-05
+trap 138 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t138 Discrepancy: 0.188343 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t138 Discrepancy: 0.196887
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t138 Discrepancy: 0.196818 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t138 Discrepancy: 0.188438
+trap 139 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t139 Discrepancy: 6.68842 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t139 Discrepancy: 5.8832
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t139 Discrepancy: 6.26046 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t139 Discrepancy: 6.10015
+trap 140
+the other way up
+trap 141
+the other way up
+trap 142 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t142 Discrepancy: 0.364893 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t142 Discrepancy: 0.316752
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t142 Discrepancy: 0.319393 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t142 Discrepancy: 0.361359
+trap 143 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t143 Discrepancy: 4.16485 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t143 Discrepancy: 4.36465
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t143 Discrepancy: 4.45663 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t143 Discrepancy: 4.07783
+trap 144
+the other way up
+trap 145 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t145 Discrepancy: 1.77226e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t145 Discrepancy: 1.76258e-06
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t145 Discrepancy: 1.75435e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t145 Discrepancy: 1.78065e-06
+trap 146 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t146 Discrepancy: 0.291015 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t146 Discrepancy: 0.331003
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t146 Discrepancy: 0.32044 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t146 Discrepancy: 0.292116
+trap 147 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t147 Discrepancy: 0.415061 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t147 Discrepancy: 0.49632
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t147 Discrepancy: 0.45506 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t147 Discrepancy: 0.448999
+trap 148
+the other way up
+trap 149
+the other way up
+trap 150 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t150 Discrepancy: 0.237041 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t150 Discrepancy: 0.254009
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t150 Discrepancy: 0.265569 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t150 Discrepancy: 0.232361
+trap 151 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t151 Discrepancy: 2.97242 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t151 Discrepancy: 2.69365
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t151 Discrepancy: 2.9597 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t151 Discrepancy: 2.70748
+trap 152
+the other way up
+trap 153 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t153 Discrepancy: 7.0328e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t153 Discrepancy: 7.3955e-05
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t153 Discrepancy: 7.0106e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t153 Discrepancy: 7.41897e-05
+trap 154 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t154 Discrepancy: 0.557804 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t154 Discrepancy: 0.596559
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t154 Discrepancy: 0.581482 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t154 Discrepancy: 0.567909
+trap 155 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t155 Discrepancy: 1.58196 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t155 Discrepancy: 1.52003
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t155 Discrepancy: 1.55368 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t155 Discrepancy: 1.54729
+trap 156
+the other way up
+trap 157
+the other way up
+trap 158 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t158 Discrepancy: 0.446474 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t158 Discrepancy: 0.470456
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t158 Discrepancy: 0.464962 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t158 Discrepancy: 0.452248
+trap 159 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t159 Discrepancy: 1.71967 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t159 Discrepancy: 1.70901
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t159 Discrepancy: 1.71642 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t159 Discrepancy: 1.71214
+trap 160
+the other way up
+trap 161
+the other way up
+trap 162 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t162 Discrepancy: 0.0581284 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t162 Discrepancy: 0.0654583
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t162 Discrepancy: 0.0650005 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t162 Discrepancy: 0.0586152
+trap 163 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t163 Discrepancy: 3.67314 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t163 Discrepancy: 2.89293
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t163 Discrepancy: 3.23597 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t163 Discrepancy: 3.22054
+trap 164
+the other way up
+trap 165 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t165 Discrepancy: 5.1753e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t165 Discrepancy: 4.6253e-06
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t165 Discrepancy: 4.75575e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t165 Discrepancy: 5.02578e-06
+trap 166 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t166 Discrepancy: 0.0392059 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t166 Discrepancy: 0.0633751
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t166 Discrepancy: 0.0632383 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t166 Discrepancy: 0.0383866
+trap 167 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t167 Discrepancy: 0.859001 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t167 Discrepancy: 1.02995
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t167 Discrepancy: 1.05104 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t167 Discrepancy: 0.844391
+trap 168
+the other way up
+trap 169
+the other way up
+trap 170 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t170 Discrepancy: 1.25575 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t170 Discrepancy: 1.04827
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t170 Discrepancy: 1.0648 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t170 Discrepancy: 1.21487
+trap 171 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t171 Discrepancy: 7.35549 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t171 Discrepancy: 9.21062
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t171 Discrepancy: 7.69766 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t171 Discrepancy: 8.99353
+trap 172
+the other way up
+trap 173
+the other way up
+trap 174 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t174 Discrepancy: 0.272081 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t174 Discrepancy: 0.276571
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t174 Discrepancy: 0.27738 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t174 Discrepancy: 0.27031
+trap 175 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t175 Discrepancy: 1.09739 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t175 Discrepancy: 0.928074
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t175 Discrepancy: 0.968648 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t175 Discrepancy: 1.01945
+trap 176
+the other way up
+trap 177
+the other way up
+trap 178 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t178 Discrepancy: 0.227061 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t178 Discrepancy: 0.24672
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t178 Discrepancy: 0.244806 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t178 Discrepancy: 0.228249
+trap 179 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t179 Discrepancy: 1.54139 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t179 Discrepancy: 1.17627
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t179 Discrepancy: 1.36795 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t179 Discrepancy: 1.31573
+trap 180
+the other way up
+trap 181
+the other way up
+trap 182 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t182 Discrepancy: 0.297586 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t182 Discrepancy: 0.276648
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t182 Discrepancy: 0.289941 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t182 Discrepancy: 0.283616
+trap 183 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t183 Discrepancy: 1.96761 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t183 Discrepancy: 2.58398
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t183 Discrepancy: 2.33272 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t183 Discrepancy: 2.16125
+trap 184
+the other way up
+trap 185
+the other way up
+trap 186 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t186 Discrepancy: 0.094951 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t186 Discrepancy: 0.076001
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t186 Discrepancy: 0.0729369 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t186 Discrepancy: 0.0988331
+trap 187 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t187 Discrepancy: 5.2766 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t187 Discrepancy: 6.59202
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t187 Discrepancy: 5.2204 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t187 Discrepancy: 6.22488
+trap 188
+the other way up
+trap 189
+the other way up
+trap 190 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t190 Discrepancy: 0.871778 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t190 Discrepancy: 0.747504
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t190 Discrepancy: 0.76218 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t190 Discrepancy: 0.843821
+trap 191 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t191 Discrepancy: 1.31814 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t191 Discrepancy: 1.38754
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t191 Discrepancy: 1.48125 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t191 Discrepancy: 1.23058
+trap 192
+the other way up
+trap 193
+the other way up
+trap 194 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t194 Discrepancy: 0.490159 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t194 Discrepancy: 0.342944
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t194 Discrepancy: 0.345012 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t194 Discrepancy: 0.485714
+trap 195 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t195 Discrepancy: 1.47102 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t195 Discrepancy: 1.46251
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t195 Discrepancy: 1.46289 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t195 Discrepancy: 1.47063
+trap 196
+the other way up
+trap 197
+the other way up
+trap 198 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t198 Discrepancy: 0.193599 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t198 Discrepancy: 0.282269
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t198 Discrepancy: 0.284402 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t198 Discrepancy: 0.192819
+trap 199 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t199 Discrepancy: 4.47488 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t199 Discrepancy: 4.71726
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t199 Discrepancy: 4.48046 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t199 Discrepancy: 4.71107
+trap 200
+the other way up
+trap 201
+the other way up
+trap 202 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t202 Discrepancy: 0.898663 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t202 Discrepancy: 0.903605
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t202 Discrepancy: 0.907418 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t202 Discrepancy: 0.90617
+trap 203 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t203 Discrepancy: 5.17984 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t203 Discrepancy: 4.22652
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t203 Discrepancy: 5.07452 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t203 Discrepancy: 4.30598
+trap 204
+the other way up
+trap 205
+the other way up
+trap 206 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t206 Discrepancy: 1.3735 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t206 Discrepancy: 1.37464
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t206 Discrepancy: 1.38747 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t206 Discrepancy: 1.35902
+trap 207 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t207 Discrepancy: 3.39027 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t207 Discrepancy: 3.06676
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t207 Discrepancy: 3.37984 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t207 Discrepancy: 3.08254
+trap 208
+the other way up
+trap 209 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t209 Discrepancy: 1.56318e-06
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t209 Discrepancy: 1.57423e-06
+trap 210 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t210 Discrepancy: 0.383432 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t210 Discrepancy: 0.384524
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t210 Discrepancy: 0.383306 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t210 Discrepancy: 0.384648
+trap 211 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t211 Discrepancy: 4.687 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t211 Discrepancy: 3.80252
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t211 Discrepancy: 3.94783 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t211 Discrepancy: 4.63793
+trap 212
+the other way up
+trap 213 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t213 Discrepancy: 1.04019e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t213 Discrepancy: 9.42446e-06
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t213 Discrepancy: 9.45701e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t213 Discrepancy: 1.03638e-05
+trap 214 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t214 Discrepancy: 0.451699 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t214 Discrepancy: 0.408131
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t214 Discrepancy: 0.408302 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t214 Discrepancy: 0.451957
+trap 215 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t215 Discrepancy: 5.53353 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t215 Discrepancy: 5.47011
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t215 Discrepancy: 5.49921 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t215 Discrepancy: 5.55414
+trap 216
+the other way up
+trap 217 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t217 Discrepancy: 5.40041e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t217 Discrepancy: 4.90418e-05
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t217 Discrepancy: 4.90854e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t217 Discrepancy: 5.39215e-05
+trap 218 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t218 Discrepancy: 1.44358 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t218 Discrepancy: 1.48785
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t218 Discrepancy: 1.40067 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t218 Discrepancy: 1.53067
+trap 219 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t219 Discrepancy: 0.569493 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t219 Discrepancy: 0.559721
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t219 Discrepancy: 0.551387 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t219 Discrepancy: 0.57872
+trap 220
+the other way up
+trap 221
+the other way up
+trap 222 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t222 Discrepancy: 0.233477 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t222 Discrepancy: 0.227362
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t222 Discrepancy: 0.226892 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t222 Discrepancy: 0.233986
+trap 223 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t223 Discrepancy: 1.39823 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t223 Discrepancy: 1.41472
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t223 Discrepancy: 1.42335 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t223 Discrepancy: 1.38933
+trap 224
+the other way up
+trap 225
+the other way up
+trap 226 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t226 Discrepancy: 2.02728 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t226 Discrepancy: 1.93187
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t226 Discrepancy: 2.01795 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t226 Discrepancy: 1.93937
+trap 227 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t227 Discrepancy: 2.73746 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t227 Discrepancy: 2.63392
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t227 Discrepancy: 2.82888 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t227 Discrepancy: 2.65471
+trap 228
+the other way up
+trap 229
+the other way up
+trap 230 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t230 Discrepancy: 0.363516 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t230 Discrepancy: 0.787863
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t230 Discrepancy: 0.772211 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t230 Discrepancy: 0.363858
+trap 231 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t231 Discrepancy: 4.04828 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t231 Discrepancy: 3.9505
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t231 Discrepancy: 4.3253 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t231 Discrepancy: 3.73061
+trap 232
+the other way up
+trap 233 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t233 Discrepancy: 9.50951e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t233 Discrepancy: 9.65702e-06
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t233 Discrepancy: 9.7405e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t233 Discrepancy: 9.42963e-06
+trap 234 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t234 Discrepancy: 1.30278 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t234 Discrepancy: 0.984157
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t234 Discrepancy: 0.967919 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t234 Discrepancy: 1.33199
+trap 235 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t235 Discrepancy: 1.99609 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t235 Discrepancy: 2.0813
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t235 Discrepancy: 1.9652 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t235 Discrepancy: 2.11939
+trap 236
+the other way up
+trap 237
+the other way up
+trap 238 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t238 Discrepancy: 1.66666 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t238 Discrepancy: 1.53155
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t238 Discrepancy: 1.55458 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t238 Discrepancy: 1.66061
+trap 239 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t239 Discrepancy: 3.93321 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t239 Discrepancy: 3.84008
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t239 Discrepancy: 3.94104 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t239 Discrepancy: 3.8315
+trap 240
+the other way up
+trap 241
+the other way up
+trap 242 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t242 Discrepancy: 0.571728 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t242 Discrepancy: 0.61612
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t242 Discrepancy: 0.57325 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t242 Discrepancy: 0.614438
+trap 243 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t243 Discrepancy: 1.49312 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t243 Discrepancy: 1.54159
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t243 Discrepancy: 1.46178 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t243 Discrepancy: 1.57529
+trap 244
+the other way up
+trap 245
+the other way up
+trap 246 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t246 Discrepancy: 0.36806 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t246 Discrepancy: 0.327855
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t246 Discrepancy: 0.319797 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t246 Discrepancy: 0.378598
+trap 247 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t247 Discrepancy: 0.0499046 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t247 Discrepancy: 0.0469091
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t247 Discrepancy: 0.0491284 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t247 Discrepancy: 0.0475009
+trap 248
+the other way up
+trap 249 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t249 Discrepancy: 2.55588e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t249 Discrepancy: 2.70988e-06
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t249 Discrepancy: 2.65189e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t249 Discrepancy: 2.60611e-06
+trap 250 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t250 Discrepancy: 0.372029 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t250 Discrepancy: 0.363507
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t250 Discrepancy: 0.364431 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t250 Discrepancy: 0.371501
+trap 251 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t251 Discrepancy: 1.61643 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t251 Discrepancy: 1.61748
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t251 Discrepancy: 1.74737 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t251 Discrepancy: 1.47516
+trap 252
+the other way up
+trap 253
+the other way up
+trap 254 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t254 Discrepancy: 1.11373 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t254 Discrepancy: 1.13125
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t254 Discrepancy: 1.10093 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t254 Discrepancy: 1.14799
+trap 255 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t255 Discrepancy: 2.59498 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t255 Discrepancy: 1.91624
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t255 Discrepancy: 2.02069 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t255 Discrepancy: 2.46267
+trap 256
+the other way up
+trap 257
+the other way up
+trap 258 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t258 Discrepancy: 1.09106 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t258 Discrepancy: 1.12814
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t258 Discrepancy: 1.13095 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t258 Discrepancy: 1.08724
+trap 259 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t259 Discrepancy: 1.70635 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t259 Discrepancy: 1.67656
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t259 Discrepancy: 1.69633 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t259 Discrepancy: 1.68632
+trap 260
+the other way up
+trap 261 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t261 Discrepancy: 4.7477e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t261 Discrepancy: 6.61086e-05
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t261 Discrepancy: 6.68574e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t261 Discrepancy: 4.67518e-05
+trap 262 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t262 Discrepancy: 0.606218 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t262 Discrepancy: 0.839305
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t262 Discrepancy: 0.900824 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t262 Discrepancy: 0.573515
+trap 263 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t263 Discrepancy: 2.53725 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t263 Discrepancy: 2.50398
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t263 Discrepancy: 2.33901 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t263 Discrepancy: 2.71786
+trap 264
+the other way up
+trap 265
+the other way up
+trap 266 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t266 Discrepancy: 0.155584 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t266 Discrepancy: 0.173211
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t266 Discrepancy: 0.1736 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t266 Discrepancy: 0.155754
+trap 267 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t267 Discrepancy: 0.106287 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t267 Discrepancy: 0.0800557
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t267 Discrepancy: 0.0801021 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t267 Discrepancy: 0.10606
+trap 268
+the other way up
+trap 269
+the other way up
+trap 270 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t270 Discrepancy: 0.254411 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t270 Discrepancy: 0.232257
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t270 Discrepancy: 0.251227 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t270 Discrepancy: 0.235349
+trap 271 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t271 Discrepancy: 1.70709 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t271 Discrepancy: 1.6963
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t271 Discrepancy: 1.70164 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t271 Discrepancy: 1.7017
+trap 272
+the other way up
+trap 273 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t273 Discrepancy: 1.20769e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t273 Discrepancy: 1.15092e-06
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t273 Discrepancy: 1.13265e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t273 Discrepancy: 1.22336e-06
+trap 274 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t274 Discrepancy: 1.36817 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t274 Discrepancy: 1.43157
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t274 Discrepancy: 1.48561 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t274 Discrepancy: 1.2664
+trap 275 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t275 Discrepancy: 5.87213 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t275 Discrepancy: 7.27012
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t275 Discrepancy: 4.46794 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t275 Discrepancy: 7.02473
+trap 276
+the other way up
+trap 277 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t277 Discrepancy: 1.69971e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t277 Discrepancy: 1.65315e-05
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t277 Discrepancy: 1.73706e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t277 Discrepancy: 1.56393e-05
+trap 278 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t278 Discrepancy: 1.35113 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t278 Discrepancy: 1.32889
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t278 Discrepancy: 1.32749 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t278 Discrepancy: 1.35251
+trap 279 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t279 Discrepancy: 0.270404 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t279 Discrepancy: 0.279496
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t279 Discrepancy: 0.277299 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t279 Discrepancy: 0.272809
+trap 280
+the other way up
+trap 281
+the other way up
+trap 282 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t282 Discrepancy: 0.12595 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t282 Discrepancy: 0.123332
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t282 Discrepancy: 0.122615 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t282 Discrepancy: 0.126774
+trap 283 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t283 Discrepancy: 1.15246 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t283 Discrepancy: 1.01012
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t283 Discrepancy: 0.955386 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t283 Discrepancy: 0.915759
+trap 284
+the other way up
+trap 285
+the other way up
+trap 286 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t286 Discrepancy: 0.103599 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t286 Discrepancy: 0.129847
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t286 Discrepancy: 0.122966 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t286 Discrepancy: 0.108219
+trap 287 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t287 Discrepancy: 2.06146 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t287 Discrepancy: 2.05833
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t287 Discrepancy: 1.93269 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t287 Discrepancy: 2.20635
+trap 288
+the other way up
+trap 289
+the other way up
+trap 290 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t290 Discrepancy: 0.780983 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t290 Discrepancy: 0.707643
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t290 Discrepancy: 0.706232 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t290 Discrepancy: 0.788004
+trap 291 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t291 Discrepancy: 2.00691 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t291 Discrepancy: 2.24185
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t291 Discrepancy: 2.22639 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t291 Discrepancy: 1.99139
+trap 292
+the other way up
+trap 293
+the other way up
+trap 294 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t294 Discrepancy: 0.0825961 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t294 Discrepancy: 0.109273
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t294 Discrepancy: 0.109168 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t294 Discrepancy: 0.0826124
+trap 295 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t295 Discrepancy: 0.327162 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t295 Discrepancy: 0.255457
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t295 Discrepancy: 0.313946 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t295 Discrepancy: 0.26442
+trap 296
+the other way up
+trap 297
+the other way up
+trap 298 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t298 Discrepancy: 0.859172 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t298 Discrepancy: 0.865641
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t298 Discrepancy: 0.857075 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t298 Discrepancy: 0.867713
+trap 299 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t299 Discrepancy: 0.596038 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t299 Discrepancy: 0.637198
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t299 Discrepancy: 0.622947 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t299 Discrepancy: 0.609205
+trap 300
+the other way up
+trap 301
+the other way up
+trap 302 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t302 Discrepancy: 0.133814 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t302 Discrepancy: 0.127043
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t302 Discrepancy: 0.118361 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t302 Discrepancy: 0.143801
+trap 303 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t303 Discrepancy: 6.88574 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t303 Discrepancy: 8.37167
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t303 Discrepancy: 6.90877 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t303 Discrepancy: 8.31756
+trap 304
+the other way up
+trap 305 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t305 Discrepancy: 0.000356644 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t305 Discrepancy: 0.000351264
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t305 Discrepancy: 0.000354315 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t305 Discrepancy: 0.000353708
+trap 306 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t306 Discrepancy: 1.36874 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t306 Discrepancy: 1.29913
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t306 Discrepancy: 1.34537 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t306 Discrepancy: 1.32207
+trap 307 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t307 Discrepancy: 1.88168 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t307 Discrepancy: 2.2195
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t307 Discrepancy: 2.50558 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t307 Discrepancy: 1.50855
+trap 308
+the other way up
+trap 309
+the other way up
+trap 310 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t310 Discrepancy: 0.479561 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t310 Discrepancy: 0.487999
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t310 Discrepancy: 0.489803 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t310 Discrepancy: 0.477751
+trap 311 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t311 Discrepancy: 6.6822 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t311 Discrepancy: 5.81186
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t311 Discrepancy: 6.22545 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t311 Discrepancy: 6.12223
+trap 312
+the other way up
+trap 313 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t313 Discrepancy: 2.08987e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t313 Discrepancy: 3.6119e-06
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t313 Discrepancy: 3.68383e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t313 Discrepancy: 2.07401e-06
+trap 314 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t314 Discrepancy: 0.847148 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t314 Discrepancy: 0.995554
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t314 Discrepancy: 1.04711 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t314 Discrepancy: 0.825615
+trap 315 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t315 Discrepancy: 1.29055 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t315 Discrepancy: 1.32811
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t315 Discrepancy: 1.31271 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t315 Discrepancy: 1.3094
+trap 316
+the other way up
+trap 317 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t317 Discrepancy: 6.61397e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t317 Discrepancy: 7.87962e-05
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t317 Discrepancy: 7.791e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t317 Discrepancy: 6.72545e-05
+trap 318 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t318 Discrepancy: 0.542376 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t318 Discrepancy: 0.590527
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t318 Discrepancy: 0.577419 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t318 Discrepancy: 0.552397
+trap 319 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t319 Discrepancy: 0.419636 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t319 Discrepancy: 0.436903
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t319 Discrepancy: 0.43672 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t319 Discrepancy: 0.421358
+trap 320
+the other way up
+trap 321 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t321 Discrepancy: 7.90795e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t321 Discrepancy: 7.47284e-06
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t321 Discrepancy: 7.8156e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t321 Discrepancy: 7.53532e-06
+trap 322 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t322 Discrepancy: 0.0230501 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t322 Discrepancy: 0.0253529
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t322 Discrepancy: 0.0242755 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t322 Discrepancy: 0.024032
+trap 323 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t323 Discrepancy: 0.101973 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t323 Discrepancy: 0.112722
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t323 Discrepancy: 0.102105 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t323 Discrepancy: 0.111943
+trap 324
+the other way up
+trap 325 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t325 Discrepancy: 6.88276e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t325 Discrepancy: 7.05621e-06
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t325 Discrepancy: 7.08199e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t325 Discrepancy: 6.84135e-06
+trap 326 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t326 Discrepancy: 0.433103 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t326 Discrepancy: 0.423453
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t326 Discrepancy: 0.410465 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t326 Discrepancy: 0.448044
+trap 327 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t327 Discrepancy: 0.601848 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t327 Discrepancy: 0.548244
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t327 Discrepancy: 0.557793 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t327 Discrepancy: 0.608417
+trap 328
+the other way up
+trap 329
+the other way up
+trap 330 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t330 Discrepancy: 0.0478791 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t330 Discrepancy: 0.0453152
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t330 Discrepancy: 0.0469683 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t330 Discrepancy: 0.0465128
+trap 331 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t331 Discrepancy: 1.93101 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t331 Discrepancy: 2.22396
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t331 Discrepancy: 2.04508 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t331 Discrepancy: 2.0861
+trap 332
+the other way up
+trap 333
+the other way up
+trap 334 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t334 Discrepancy: 0.066952 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t334 Discrepancy: 0.0760162
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t334 Discrepancy: 0.076769 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t334 Discrepancy: 0.0663426
+trap 335 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t335 Discrepancy: 0.609427 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t335 Discrepancy: 0.646643
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t335 Discrepancy: 0.676337 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t335 Discrepancy: 0.607869
+trap 336
+the other way up
+trap 337
+the other way up
+trap 338 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t338 Discrepancy: 0.391781 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t338 Discrepancy: 0.389045
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t338 Discrepancy: 0.390909 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t338 Discrepancy: 0.389894
+trap 339 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t339 Discrepancy: 1.6684 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t339 Discrepancy: 1.59695
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t339 Discrepancy: 1.45518 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t339 Discrepancy: 1.83355
+trap 340
+the other way up
+trap 341
+the other way up
+trap 342 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t342 Discrepancy: 0.899247 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t342 Discrepancy: 0.88719
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t342 Discrepancy: 0.899723 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t342 Discrepancy: 0.886799
+trap 343 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t343 Discrepancy: 4.0408 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t343 Discrepancy: 3.96681
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t343 Discrepancy: 4.01683 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t343 Discrepancy: 3.97273
+trap 344
+the other way up
+trap 345
+the other way up
+trap 346 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t346 Discrepancy: 0.439785 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t346 Discrepancy: 0.246312
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t346 Discrepancy: 0.250087 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t346 Discrepancy: 0.434449
+trap 347 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t347 Discrepancy: 0.569485 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t347 Discrepancy: 0.577879
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t347 Discrepancy: 0.568507 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t347 Discrepancy: 0.580858
+trap 348
+the other way up
+trap 349
+the other way up
+trap 350 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t350 Discrepancy: 1.11459 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t350 Discrepancy: 1.09295
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t350 Discrepancy: 1.11042 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t350 Discrepancy: 1.09696
+trap 351 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t351 Discrepancy: 1.83177 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t351 Discrepancy: 1.83504
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t351 Discrepancy: 1.79634 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t351 Discrepancy: 1.87175
+trap 352
+the other way up
+trap 353
+the other way up
+trap 354 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t354 Discrepancy: 0.697527 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t354 Discrepancy: 0.639966
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t354 Discrepancy: 0.635365 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t354 Discrepancy: 0.705453
+trap 355 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t355 Discrepancy: 0.656079 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t355 Discrepancy: 0.614629
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t355 Discrepancy: 0.634046 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t355 Discrepancy: 0.636625
+trap 356
+the other way up
+trap 357
+the other way up
+trap 358 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t358 Discrepancy: 0.380341 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t358 Discrepancy: 0.405514
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t358 Discrepancy: 0.393625 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t358 Discrepancy: 0.391519
+trap 359 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t359 Discrepancy: 3.30507 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t359 Discrepancy: 2.72251
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t359 Discrepancy: 2.89804 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t359 Discrepancy: 3.09533
+trap 360
+the other way up
+trap 361
+the other way up
+trap 362 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t362 Discrepancy: 0.712558 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t362 Discrepancy: 0.697742
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t362 Discrepancy: 0.718808 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t362 Discrepancy: 0.692826
+trap 363 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t363 Discrepancy: 4.42837 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t363 Discrepancy: 4.09344
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t363 Discrepancy: 3.92393 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t363 Discrepancy: 4.62635
+trap 364
+the other way up
+trap 365
+the other way up
+trap 366 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t366 Discrepancy: 0.0118748 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t366 Discrepancy: 0.0122472
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t366 Discrepancy: 0.0115974 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t366 Discrepancy: 0.0125572
+trap 367 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t367 Discrepancy: 2.01668 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t367 Discrepancy: 1.71669
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t367 Discrepancy: 1.71931 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t367 Discrepancy: 2.01424
+trap 368
+the other way up
+trap 369 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t369 Discrepancy: 0.000132841 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t369 Discrepancy: 0.000130268
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t369 Discrepancy: 0.000131303 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t369 Discrepancy: 0.000131685
+trap 370 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t370 Discrepancy: 1.57743 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t370 Discrepancy: 1.55732
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t370 Discrepancy: 1.59486 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t370 Discrepancy: 1.5411
+trap 371 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t371 Discrepancy: 4.07586 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t371 Discrepancy: 5.18952
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t371 Discrepancy: 4.29191 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t371 Discrepancy: 4.85844
+trap 372
+the other way up
+trap 373
+the other way up
+trap 374 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t374 Discrepancy: 0.873077 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t374 Discrepancy: 0.860849
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t374 Discrepancy: 0.878856 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t374 Discrepancy: 0.855615
+trap 375 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t375 Discrepancy: 4.20741 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t375 Discrepancy: 4.6142
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t375 Discrepancy: 4.29875 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t375 Discrepancy: 4.22505
+trap 376
+the other way up
+trap 377 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t377 Discrepancy: 1.953e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t377 Discrepancy: 1.79442e-06
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t377 Discrepancy: 1.85494e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t377 Discrepancy: 1.88872e-06
+trap 378 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t378 Discrepancy: 1.60424 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t378 Discrepancy: 1.66961
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t378 Discrepancy: 1.58185 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t378 Discrepancy: 1.68946
+trap 379 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t379 Discrepancy: 7.63649 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t379 Discrepancy: 10.5206
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t379 Discrepancy: 7.61623 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t379 Discrepancy: 10.5108
+trap 380
+the other way up
+trap 381
+the other way up
+trap 382 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t382 Discrepancy: 0.628198 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t382 Discrepancy: 0.616829
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t382 Discrepancy: 0.630298 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t382 Discrepancy: 0.619867
+trap 383 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t383 Discrepancy: 3.95973 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t383 Discrepancy: 3.68116
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t383 Discrepancy: 3.51475 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t383 Discrepancy: 4.13886
+trap 384
+the other way up
+trap 385 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t385 Discrepancy: 6.463e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t385 Discrepancy: 5.96928e-06
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t385 Discrepancy: 6.15134e-06 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t385 Discrepancy: 6.27821e-06
+trap 386 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t386 Discrepancy: 0.00953857 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t386 Discrepancy: 0.00941501
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t386 Discrepancy: 0.00937786 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t386 Discrepancy: 0.0095778
+trap 387 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t387 Discrepancy: 2.99812 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t387 Discrepancy: 4.24919
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t387 Discrepancy: 4.17876 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t387 Discrepancy: 3.02154
+trap 388
+the other way up
+trap 389 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t389 Discrepancy: 2.76426e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t389 Discrepancy: 2.63105e-05
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t389 Discrepancy: 2.77493e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t389 Discrepancy: 2.61976e-05
+trap 390 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t390 Discrepancy: 1.43818 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t390 Discrepancy: 1.44625
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t390 Discrepancy: 1.33201 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t390 Discrepancy: 1.56155
+trap 391 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t391 Discrepancy: 0.543277 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t391 Discrepancy: 0.546531
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t391 Discrepancy: 0.514959 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t391 Discrepancy: 0.586669
+trap 392
+the other way up
+trap 393
+the other way up
+trap 394 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t394 Discrepancy: 0.0041574 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t394 Discrepancy: 0.00413722
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t394 Discrepancy: 0.00419782 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t394 Discrepancy: 0.00409442
+trap 395 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t395 Discrepancy: 2.9774 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t395 Discrepancy: 1.91461
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t395 Discrepancy: 2.81663 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t395 Discrepancy: 2.00742
+trap 396
+the other way up
+trap 397 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t397 Discrepancy: 1.26033e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t397 Discrepancy: 1.18351e-05
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t397 Discrepancy: 1.22512e-05 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t397 Discrepancy: 1.21313e-05
+trap 398 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t398 Discrepancy: 0.225694 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t398 Discrepancy: 0.207648
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t398 Discrepancy: 0.210517 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t398 Discrepancy: 0.221124
+trap 399 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t399 Discrepancy: 4.81808 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t399 Discrepancy: 4.9532
+the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t399 Discrepancy: 4.95711 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t399 Discrepancy: 4.73655
+== 6
+at first none
+a copy visible 1 0 colour 0.45 0.25 0 1 forced 0 0 wide 1 line 0 edges 0 parts 0
+changed afterwards visible 1 1 colour 0.1 0.2 0.3 0.4 forced 1 1 wide 2 line 1 edges 0 parts 0
+solid no more visible 1 1 colour 1 0 0.5 1 forced 0 0 wide 2 line 1 edges 1 parts 24
+wires no more visible 1 1 colour 0 1 0 0.5 forced 0 0 wide 2 line 1 edges 1 parts 24
+invisible visible 0 0 colour 1 1 1 1 forced 0 0 wide 1 line 0 edges 0 parts 0
+brown visible 1 0 colour 0.45 0.25 0 1 forced 0 0 wide 1 line 0 edges 0 parts 0
+Magenta visible 1 0 colour 1 0 1 1 forced 0 0 wide 1 line 0 edges 0 parts 0
+GREY visible 1 0 colour 0.5 0.5 0.5 1 forced 0 0 wide 1 line 0 edges 0 parts 0
+unknown visible 1 0 colour 0.5 0.25 0.125 1 forced 0 0 wide 1 line 0 edges 0 parts 0
+by number 1.000000 5.000000 3.000000 nobody draws
+detector none
+detector a
+another b
+taken away none
+in the constructor a 0 1

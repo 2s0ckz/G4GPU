@@ -20,6 +20,8 @@ struct CellRec {
   double pre_z;
   double post_z;
   double edep;
+  double weight;
+  int event;
 };
 
 /// Records both ends of every step in the scoring volume.
@@ -38,6 +40,8 @@ class CellTap : public G4VUserDeviceSteppingAction<CellTap> {
     recs_[i].pre_z = step.GetPreStepPoint()->GetPosition().z;
     recs_[i].post_z = step.GetPostStepPoint()->GetPosition().z;
     recs_[i].edep = step.GetTotalEnergyDeposit();
+    recs_[i].weight = step.GetTrack().GetWeight();
+    recs_[i].event = step.GetEventID();
   }
 
  private:

@@ -30,16 +30,18 @@ class G4RunManagerFactory {
                                         G4int n_threads = 0) {
     (void)type;
     (void)fail_if_unsupported;
-    (void)n_threads;
-    return new G4RunManager;
+    auto* const m = new G4RunManager;
+    m->SetNumberOfThreads(n_threads);
+    return m;
   }
   /// Geant4 also accepts the type as a string, from G4FORCE_RUN_MANAGER_TYPE.
   static G4RunManager* CreateRunManager(const G4String& type, G4bool fail_if_unsupported = true,
                                         G4int n_threads = 0) {
     (void)type;
     (void)fail_if_unsupported;
-    (void)n_threads;
-    return new G4RunManager;
+    auto* const m = new G4RunManager;
+    m->SetNumberOfThreads(n_threads);
+    return m;
   }
 
   static G4RunManagerType GetRunManagerType() { return G4RunManagerType::Serial; }

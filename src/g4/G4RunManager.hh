@@ -266,7 +266,21 @@ class G4RunManager {
   /// The geometry as it stands is taken again. For a change that this class cannot see: a cell of a G4VoxelGrid. What it sees by itself, without this call, is a
   /// volume, scorer or detector more or less, and another range cut.
   void GeometryHasBeenModified(G4bool prop = true) { (void)prop; rebuild_ = true; }
+  /// @p world is the one from the next run on, as DefineWorldVolume(Construct()) means it; what it does not hold is left out. ConstructSDandField() is not
+  /// called, in Geant4 neither: ReinitializeGeometry does that.
+  void DefineWorldVolume(G4VPhysicalVolume* world, G4bool topology_changed = true) {
+    (void)topology_changed;
+    if (world == nullptr) { g4gpu::g4::Refuse("G4RunManager::DefineWorldVolume(nullptr)", "There is no geometry without a world."); }
+    if (world != world_) { KeepWhatIsIn(world, G4VPhysicalVolume::Registry().size(), G4LogicalVolume::Registry().size()); }
+    world_ = world;
+    rebuild_ = true;
+  }
   void PhysicsHasBeenModified() { rebuild_ = true; }
+  /// As Geant4's serial manager, and G4Threading says the same: one thread calls the program's classes, however many tracks the card has in flight. A program that
+  /// shares its events or its arrays among so many threads is right with 1; with the number it asked for it would wait for workers that are not there.
+  /// Each run says so once if more than one was asked for.
+  void SetNumberOfThreads(G4int n) { asked_threads_ = n; }
+  G4int GetNumberOfThreads() const { return 1; }
   /// What draws the scene hears that it is another one.
   void SetSceneListener(std::function<void()> f) { scene_listener_ = std::move(f); }
 
@@ -508,18 +522,6 @@ class G4RunManager {
     bool on_ = false, weighing_ = false;
   };
 
-  /// Where the weight of a primary would be lost: in the cells of a grid, which the card adds up over the events, and in a step hook of the program's own.
-  static void RefuseWeights() {
-    for (G4VPrimitiveScorer* const s : G4SDManager::GetSDMpointer()->Scorers()) {
-      if (dynamic_cast<G4PSEnergyDeposit3D*>(s) != nullptr) {
-        g4gpu::g4::Refuse("a primary with a weight and a G4PSEnergyDeposit3D", "The cells are added up on the card, which does not know the weight yet. A G4PSEnergyDeposit for a volume has it.");
-      }
-    }
-    if (!std::is_same<G4StepHook, g4gpu::StepTap<G4double>>::value) {
-      g4gpu::g4::Refuse("a primary with a weight and a step hook of the program's own (G4STEP_HOOK)", "Its GetWeight() would give 1.");
-    }
-  }
-
   /// Refuses a species this transport does not carry, by name, before the engine sees it.
   ///
   /// The engine has the same guard - it is the one that cannot be bypassed - but it only has
@@ -579,6 +581,9 @@ class G4RunManager {
   void UndoSlots();
   /// Construct() once more, and what is left of the detector of before goes.
   void ConstructAgain();
+  /// Geant4 tracks in the world, whatever else the stores hold. Here the store is the scene, so those of its first @p placed and @p logical that are not in
+  /// @p world go.
+  static void KeepWhatIsIn(const G4VPhysicalVolume* world, std::size_t old_placed, std::size_t old_logical);
   /// All that the scene on the card was made of, as far as it can be changed from outside; see Changed().
   std::vector<std::uint64_t> SetUp() const;
   G4bool Changed() const { return rebuild_ || construct_again_ || set_up_ != SetUp(); }
@@ -653,6 +658,7 @@ class G4RunManager {
   struct Attached { G4LogicalVolume* lv; G4VSensitiveDetector *users, *slots; };
   std::vector<Attached> attached_;  ///< where PlanSlots put a detector of its own in the place of the user's
   std::vector<std::uint64_t> set_up_;
+  G4int asked_threads_ = 1;
   G4VPhysicalVolume* world_ = nullptr;
   G4bool rebuild_ = false, construct_again_ = false;
   std::function<void()> scene_listener_;
@@ -734,11 +740,6 @@ inline void G4RunManager::Initialize() {
     std::exit(2);
   }
   if (initialised_ && !Changed()) { return; }
-  // The engine frees what it holds and takes the next scene. It keeps the addresses of the arrays for cells with a layer of their class, though, and would free
-  // them a second time.
-  if (initialised_ && (scene_.pool.any_class_layers || scene_.pool.any_class_absent)) {
-    g4gpu::g4::Refuse("another geometry after one with a G4VoxelGrid whose classes have layers", "Start the program anew for it.");
-  }
   G4StateManager::GetStateManager()->SetNewState(G4State_Init);
   const G4bool again = initialised_;
   if (!again) {
@@ -802,6 +803,29 @@ inline void G4RunManager::ReinitializeGeometry(G4bool destroy_first, G4bool prop
   construct_again_ = true;
 }
 
+inline void G4RunManager::KeepWhatIsIn(const G4VPhysicalVolume* world, std::size_t old_placed, std::size_t old_logical) {
+  auto& placed = G4VPhysicalVolume::Registry();
+  auto& logical = G4LogicalVolume::Registry();
+  std::vector<const G4LogicalVolume*> in_world = {world->GetLogicalVolume()};
+  const auto holds = [&in_world](const G4LogicalVolume* lv) { return std::find(in_world.begin(), in_world.end(), lv) != in_world.end(); };
+  for (G4bool more = true; more;) {
+    more = false;
+    for (const G4VPhysicalVolume* p : placed) {
+      if (p->GetMotherLogical() != nullptr && holds(p->GetMotherLogical()) && !holds(p->GetLogicalVolume())) { in_world.push_back(p->GetLogicalVolume()); more = true; }
+    }
+  }
+  std::vector<G4VPhysicalVolume*> stay;
+  for (std::size_t i = 0; i < placed.size(); ++i) {
+    if (i >= old_placed || placed[i] == world || (placed[i]->GetMotherLogical() != nullptr && holds(placed[i]->GetMotherLogical()))) { stay.push_back(placed[i]); }
+  }
+  placed = stay;
+  std::vector<G4LogicalVolume*> stay_logical;
+  for (std::size_t i = 0; i < logical.size(); ++i) {
+    if (i >= old_logical || holds(logical[i])) { stay_logical.push_back(logical[i]); }
+  }
+  logical = stay_logical;
+}
+
 inline void G4RunManager::ConstructAgain() {
   auto& placed = G4VPhysicalVolume::Registry();
   auto& logical = G4LogicalVolume::Registry();
@@ -809,27 +833,7 @@ inline void G4RunManager::ConstructAgain() {
   G4VPhysicalVolume* const before = world_;
   world_ = detector_->Construct();
 
-  // Geant4 tracks in the world that Construct() returned, whatever else the stores hold. Here the store is the scene, so what the program left in it goes.
-  if (world_ != nullptr && world_ != before && placed.size() >= old_placed && logical.size() >= old_logical) {
-    std::vector<const G4LogicalVolume*> in_world = {world_->GetLogicalVolume()};
-    const auto holds = [&in_world](const G4LogicalVolume* lv) { return std::find(in_world.begin(), in_world.end(), lv) != in_world.end(); };
-    for (G4bool more = true; more;) {
-      more = false;
-      for (const G4VPhysicalVolume* p : placed) {
-        if (p->GetMotherLogical() != nullptr && holds(p->GetMotherLogical()) && !holds(p->GetLogicalVolume())) { in_world.push_back(p->GetLogicalVolume()); more = true; }
-      }
-    }
-    std::vector<G4VPhysicalVolume*> stay;
-    for (std::size_t i = 0; i < placed.size(); ++i) {
-      if (i >= old_placed || placed[i] == world_ || (placed[i]->GetMotherLogical() != nullptr && holds(placed[i]->GetMotherLogical()))) { stay.push_back(placed[i]); }
-    }
-    placed = stay;
-    std::vector<G4LogicalVolume*> stay_logical;
-    for (std::size_t i = 0; i < logical.size(); ++i) {
-      if (i >= old_logical || holds(logical[i])) { stay_logical.push_back(logical[i]); }
-    }
-    logical = stay_logical;
-  }
+  if (world_ != nullptr && world_ != before && placed.size() >= old_placed && logical.size() >= old_logical) { KeepWhatIsIn(world_, old_placed, old_logical); }
   detector_->ConstructSDandField();
 
   // A detector of the same name takes the place of the one of before, as G4SDManager has it, unless a volume still has that one.
@@ -918,6 +922,10 @@ inline void G4RunManager::CheckProgram() {
     const std::string name = "material \"" + m->GetName() + "\"";
     if (!m->Fault().empty()) {
       WillNotRun(name + ": " + m->Fault(), "Geant4 ends the program there.");
+    } else if (!m->NotHere().empty()) {
+      WillNotRun(name + ": " + m->NotHere(), m->GetBaseMaterial() != nullptr ? "Geant4 scales the tables of the base material if that is in the geometry too. Make it from the other one instead: new G4Material(name, density, 1), and "
+                 "AddMaterial(the other, 1.), which has a density effect of its own." : "The electromagnetic part would be right, with the molar mass of the isotopes. An element with that mass, G4Element(name, "
+                 "symbol, Z, A), runs, and has natural nuclei, as in Geant4.");
     } else if (m->HasOwnComposition() && G4NistManager::Instance()->IsNistName(m->GetName())) {
       WillNotRun(name + " has a NIST name and is not from G4NistManager", "Geant4 would take the density effect and the stopping powers by that "
                  "name and the rest from its elements: give it a name of its own.");
@@ -1075,7 +1083,7 @@ class G4RunManager::GeneratorFeed final : public g4gpu::host::PrimaryFeed<G4doub
           }
           const G4double w = vtx.GetWeight() * pp.GetWeight();
           if (w != 1 && ends_.first_weight < 0) {
-            G4RunManager::RefuseWeights();
+            if (!g4gpu::kFullTrackState) { g4gpu::g4::Refuse("a primary with a weight", "This build carries no weight on a track (-DG4GPU_FULL_TRACK_STATE=0), and the cells of a voxel grid need it."); }
             ends_.first_weight = ends_.weight_from = made();
             std::printf("weighted primaries, from number %lld on: the scorers count each with its weight and square the event after that. "
                         "G4Step::GetTotalEnergyDeposit has no weight in it, as in Geant4; the engine's own messages count the tracks.\n", made());
@@ -1084,6 +1092,7 @@ class G4RunManager::GeneratorFeed final : public g4gpu::host::PrimaryFeed<G4doub
             if (!std::isfinite(w)) { g4gpu::g4::Refuse("a primary whose weight is no number", "Look at the source: a bin without content or a spectrum of 0 gives such a weight."); }
             ends_.weight.push_back(w);
           }
+          rec.weight = w;
           window_.push_back(rec);
         }
       }
@@ -1257,6 +1266,7 @@ inline void G4RunManager::BeamOn(G4int n_events, const char* macro, G4int n_sele
   run_.reset();
   if (n_events <= 0) { return; }  // Geant4's "fake run": it makes the tables, and no user action hears of it
   G4StateManager::GetStateManager()->SetNewState(G4State_GeomClosed);
+  if (asked_threads_ > 1) { std::printf("%d threads were asked for: the engine uses the card, and one thread calls the program's classes\n", asked_threads_); }
   if (run_action_ != nullptr) { run_.reset(run_action_->GenerateRun()); }
   if (run_ == nullptr) { run_.reset(new G4Run); }
   run_->SetRunID(run_id_);

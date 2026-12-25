@@ -7,7 +7,7 @@ V1134). Three kinds are allowed:
 - **refuses**: the program ends with code 2, the name of the call and what to use instead. What `Initialize()` finds ends it at the run (`G4RunManager::Refusal`);
 - **no effect**: taken, and no result depends on it.
 
-What is not in the headers does not compile, which nobody can miss. That is the case for `G4UserLimits` and the step limiter, `G4Region` and `G4ProductionCuts`, `G4FieldManager` and every field,
+What is not in the headers does not compile, which nobody can miss; the most common of these names have a header that gives the reason (V1214). That is the case for `G4UserLimits` and the step limiter, `G4Region` and `G4ProductionCuts`, `G4FieldManager` and every field,
 `G4SDParticleFilter` and `SetFilter`, `G4VUserTrackInformation` and its kin, `G4PSPassageCellCurrent` and every other scorer that is not named here,
 a `ConstructProcess` or `ConstructParticle` of the user's own (both are final), `G4PVDivision` and assemblies.
 Commands that are neither in the last table nor the program's own are refused by name, and a macro stops there.
@@ -28,7 +28,7 @@ Commands that are neither in the last table nor the program's own are refused by
 |---|---|---|
 | `G4RunManager::Initialize`, `BeamOn(n)`, `SetUserInitialization`, `SetUserAction` (generator, run, event, stepping) | work. No physics list means QBBC (Geant4 refuses) | test_surface, test_gun_run |
 | `SetUserInitialization` and `SetProcesses` after `Initialize` | refuse | test_surface |
-| a second `Initialize`, `ReinitializeGeometry`, `GeometryHasBeenModified`, `PhysicsHasBeenModified` | as in Geant4; a volume, scorer, detector or cut that differs is seen without them (V1138). Refuses after a `G4VoxelGrid` whose classes have layers | test_rerun, test_surface |
+| a second `Initialize`, `ReinitializeGeometry`, `DefineWorldVolume`, `GeometryHasBeenModified`, `PhysicsHasBeenModified` | as in Geant4; a volume, scorer, detector or cut that differs is seen without them (V1138). | test_rerun, test_surface |
 | `G4GeometryManager`, `G4SolidStore`, `G4LogicalVolumeStore::Clean`, `G4PhysicalVolumeStore::Clean` | work; the volumes are not deleted, and `OpenGeometry` has nothing to open | test_rerun |
 | `G4Exception`, `G4VExceptionHandler` | as in Geant4; `RunMustBeAborted` and `EventMustBeAborted` during a run end the program | test_rerun |
 | `G4UnitDefinition`, `G4BestUnit` | Geant4's table of units; one that does not exist ends the program | test_ui_commands |
@@ -38,7 +38,8 @@ Commands that are neither in the last table nor the program's own are refused by
 | `G4UserSteppingAction` | one aggregated step an event for each scored volume, not single steps (`G4Step.hh`); refuses without a scored volume. Single steps: `G4VUserDeviceSteppingAction` | test_surface, test_step_hook |
 | `G4UserEventAction`, `G4Event` | number of the event. An event of several primaries is one event. Its vertices are there in `GeneratePrimaries` only, and refuse later | test_gun_run, test_surface |
 | `G4VUserActionInitialization::BuildForMaster` | not called, as in a Geant4 program without threads | - |
-| `G4RunManagerFactory::CreateRunManager(type, ...)`, `/run/numberOfThreads` | no effect: there is one kind of run | - |
+| `G4RunManagerFactory::CreateRunManager(type, ...)`, `SetNumberOfThreads`, `/run/numberOfThreads` | no effect: there is one kind of run, and one thread calls the program's classes. A run says so once if more than one was asked for | test_run |
+| `GetNumberOfThreads` | 1, as Geant4's serial manager | test_run |
 | `SetVerboseLevel`, `SetPrintProgress`, `SetRandomNumberStore` | no effect: text and files only | - |
 | `G4Run`, `G4UserRunAction::GenerateRun`, `RecordEvent`, `Merge`, `isMaster`, `GetRunID`, `GetNonConstCurrentRun` | as in a sequential run of Geant4: one run object sees every event in order, after `EndOfEventAction`; `Merge` is never called (V1205) | test_run |
 | `BeamOn(0)` | makes the tables; no user action hears of it, as in Geant4 (V1205) | test_run |
@@ -69,7 +70,9 @@ Commands that are neither in the last table nor the program's own are refused by
 | `G4RandGauss`, `G4RandFlat`, `G4RandExponential`, `CLHEP::RandGauss` with the second number it keeps, `G4RandomDirection` | the same numbers from the same engine (V1201) | test_gps |
 | `G4GeneralParticleSource`, `G4SingleParticleSource`, the `G4SPS...Distribution`, every `/gps/` command | the same primaries from the same engine as 11.1.1, several sources too (V1201) | test_gps |
 | of these: the biases of `/gps/hist`, `/gps/ene/biasAlpha`, `applyEneWeight`, type `LW`, `/gps/source/flatsampling` | the same primaries and weights (V1202) | test_gps |
-| `G4PrimaryVertex::SetWeight`, `G4PrimaryParticle::SetWeight` | the scorers count with the weight, `G4Step::GetTotalEnergyDeposit` without, as in Geant4. Refused with a `G4PSEnergyDeposit3D` and with a step hook of one's own | test_weights |
+| `G4PrimaryVertex::SetWeight`, `G4PrimaryParticle::SetWeight` | the scorers count with the weight, `G4Step::GetTotalEnergyDeposit` without, as in Geant4; the cells of a voxel grid too (V1209) | test_weights, test_voxel_scoring |
+| `G4Track::GetWeight` in a step hook | the weight of the primary | test_voxel_scoring |
+| `G4Track::SetWeight` in a step hook | does not compile and says why (V1209) | - |
 | biasing within a run (`G4GenericBiasingPhysics`, `G4ImportanceBiasing`, `G4WeightWindowBiasing`, `G4GeometrySampler`, `G4IStore`, `G4VBiasingOperator`) | the compiler stops and says why (V1202) | - |
 | of these: a polarisation, a geantino in the run, an excited ion, type `Epn` (it ends 11.1.1 too) | refused | test_gps |
 
@@ -77,7 +80,14 @@ Commands that are neither in the last table nor the program's own are refused by
 
 | call | what it does | test |
 |---|---|---|
-| `G4NistManager::FindOrBuildMaterial`, `FindOrBuildElement` | work; an unknown name ends the program | the NIST tests |
+| `G4NistManager::FindOrBuildMaterial`, `FindOrBuildElement` by number or symbol, `FindOrBuildSimpleMaterial`, `ConstructNewMaterial` | work; an unknown name gives a null pointer and a line of text (V1212) | the NIST tests, test_own_materials |
+| `GetIonisation()->SetMeanExcitationEnergy` and the numbers of `G4IonisParamMat` | as in Geant4: C, x0 and x1 move with it (V1212) | test_own_materials |
+| `SetBirksConstant`, `SetMeanEnergyPerIonPair` | kept for the program; no process reads them, in Geant4 neither | test_own_materials |
+| `GetRadlen`, `GetNuclearInterLength`, `GetElementVector`, `GetFractionVector`, the tables of elements and materials and their text | the same numbers and text | test_own_materials |
+| `SetChemicalFormula` | the stopping powers go by it, and the mean excitation energy if it comes before the last component, as in Geant4 | test_bragg, test_own_materials |
+| `BuildMaterialWithNewDensity`, `ConstructNewGasMaterial`, a `G4Material` with a base material | made and answer as in Geant4; a run with one in the geometry is refused: add the other material with the fraction 1 | test_own_materials |
+| `ConstructNewIdealGasMaterial` | as in Geant4, **whose gas is 6.9% too thin**, in 11.5.0 too (G4_FINDINGS 23). For the right density give it to `ConstructNewMaterial` | test_own_materials |
+| a `G4Element` put together from `G4Isotope` | compiles; a run with it is refused, the reactions draw the natural isotopes | test_own_materials |
 | `G4Material(name, z, a, density)`, `AddElement` | work, with Geant4's density effect (V1134) | test_own_materials, test_surface |
 | `G4Element` with a molar mass of its own | works. Its nuclei stay the natural isotopes, as in Geant4 | test_own_materials |
 | `AddMaterial`, the same element twice | work | test_own_materials |
@@ -87,7 +97,7 @@ Commands that are neither in the last table nor the program's own are refused by
 | mass fractions that do not add up to 1 | scaled, with a note, as in Geant4 | test_surface |
 | an own material under a NIST name | refused: Geant4 would mix the two | test_surface |
 | the units and constants of `G4SystemOfUnits.hh`, `G4PhysicalConstants.hh` | the same numbers | test_own_materials |
-| `ncomponents` of a material | no effect: the list is as long as what was added | - |
+| `ncomponents` of a material | a run is refused if fewer or more were added | test_own_materials |
 | more than 32 materials in a scene | work, up to 32,767 (V1139). 256 take 6 s before the run, and 52 MB of the card | test_own_materials, test_cut_rows |
 | the solids of `G4Solids.hh`, the booleans, `G4TessellatedSolid` | work | the solids' tests, test_ray_exits |
 | `G4PVPlacement` in Geant4's four forms, with a matrix or a `G4Transform3D`, with the mother's logical volume or its placement | works; the matrix is the program's own and may be turned later | test_geometry_api |
@@ -95,11 +105,13 @@ Commands that are neither in the last table nor the program's own are refused by
 | `G4PVParameterised`, `G4VPVParameterisation` | solid, dimensions, material and place by the copy's number. Refused: a nested one, and more than 100,000 copies; a phantom is a `G4VoxelGrid` | test_geometry_api |
 | a scorer in a volume with copies | one sum over all copies; `GetCopyNumber` of a touchable is refused there | - |
 | `G4ThreeVector`, `G4RotationMatrix`, `G4Transform3D`, `G4Translate3D`, `G4RotateX3D` and their kin | CLHEP's numbers to the last digit | test_geometry_api |
-| a field manager, a detector or `G4UserLimits` as an argument of `G4LogicalVolume` | refused unless null | - |
-| a `G4Trap` whose side faces are no planes | **accepted here, refused by Geant4** (GeomSolids0002, more than 1e-6 mm off): a face is the plane through three of its corners | - |
+| a detector as an argument of `G4LogicalVolume`, `G4LogicalVolume::SetSensitiveDetector` | works, and takes the place of the one before, as in Geant4 | test_geometry_api |
+| a field manager or `G4UserLimits` as an argument of `G4LogicalVolume` | refused unless null | - |
+| a `G4Trap` whose side faces are no planes | refused as in Geant4 (GeomSolids0002, more than 1e-6 mm off); the builder leaves it out and says why (V1211) | test_geometry_api |
 | `G4PVPlacement(..., pMany, copy, pSurfChk)` | `pMany` is not used in Geant4 either; `pSurfChk` only looks for overlaps there, here the builder does it | - |
 | `G4LogicalVolume::GetMass(forced, propagate)` | works, with the daughters and their copies; of rings along rho Geant4 takes the given solid for each, and so does this | test_own_materials, test_geometry_api |
-| `SetVisAttributes`, `G4Colour`, the vis manager | no effect on a result | - |
+| `G4VVisManager::GetConcreteInstance` | null, as in Geant4 without a vis manager: what a program would draw itself is not drawn | test_geometry_api |
+| `SetVisAttributes`, `G4VisAttributes`, `G4Colour`, the vis manager | no effect on a result; the viewer shows visibility, colour, opacity and wire frames | test_geometry_api |
 | `CADMesh` `SetReverse` | no effect: inside is found by counting crossings | - |
 | `CADMesh` `GetSolid(name)` | refuses: a file is one solid here | test_surface |
 

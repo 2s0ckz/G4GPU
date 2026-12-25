@@ -10,6 +10,7 @@
 // stepping kernels add into that slot. The manager's job is to turn detector objects into
 // those indices and to hold the results afterwards.
 #pragma once
+#include <algorithm>
 #include <cstdio>
 #include <map>
 #include <memory>
@@ -146,6 +147,11 @@ class G4PSNofStep : public G4VPrimitiveScorer {
       : G4VPrimitiveScorer(name, G4ScoreQuantity::kNofStep) {}
 };
 
+class G4HCofThisEvent;
+class G4Step;
+class G4TouchableHistory;
+
+/// The virtuals are there so that a class of the program's own compiles as it is and is then refused by name (Give, below): the steps are on the card, and nobody would call it.
 class G4VSensitiveDetector {
  public:
   explicit G4VSensitiveDetector(const G4String& name) : name_(name) {}
@@ -153,6 +159,17 @@ class G4VSensitiveDetector {
   const G4String& GetName() const { return name_; }
 
   virtual std::vector<G4VPrimitiveScorer*> GetScorers() const { return {}; }
+
+  virtual void Initialize(G4HCofThisEvent*) {}
+  virtual void EndOfEvent(G4HCofThisEvent*) {}
+  virtual void clear() {}
+  virtual void DrawAll() {}
+  virtual void PrintAll() {}
+  void SetVerboseLevel(G4int v) { verboseLevel = v; }
+
+ protected:
+  virtual G4bool ProcessHits(G4Step*, G4TouchableHistory*) { return false; }
+  G4int verboseLevel = 0;
 
  private:
   G4String name_;
@@ -208,6 +225,16 @@ class G4SDManager {
   }
 
   void AddNewDetector(G4VSensitiveDetector* sd) { detectors_.push_back(sd); }
+  /// There is nothing it would print here.
+  void SetVerboseLevel(G4int v) { (void)v; }
+
+  /// Ends the program for a detector class of its own.
+  static void NotOfItsOwn(const G4VSensitiveDetector* sd) {
+    if (sd != nullptr && dynamic_cast<const G4MultiFunctionalDetector*>(sd) == nullptr) {
+      g4gpu::g4::Refuse(("a sensitive detector class of the user's own (\"" + sd->GetName() + "\")").c_str(), "Its ProcessHits would never be called: the steps are on the card. "
+                        "Use a G4MultiFunctionalDetector with G4PSEnergyDeposit or G4PSDoseDeposit, or a G4VUserDeviceSteppingAction.");
+    }
+  }
 
   G4VSensitiveDetector* FindSensitiveDetector(const G4String& name) const {
     for (G4VSensitiveDetector* sd : detectors_) {
@@ -224,8 +251,10 @@ class G4SDManager {
     lv->SetSensitive(true);
   }
 
-  G4VSensitiveDetector* DetectorFor(G4LogicalVolume* lv) const {
-    const auto it = attached_.find(lv);
+  void Detach(const G4LogicalVolume* lv) { attached_.erase(const_cast<G4LogicalVolume*>(lv)); }
+
+  G4VSensitiveDetector* DetectorFor(const G4LogicalVolume* lv) const {
+    const auto it = attached_.find(const_cast<G4LogicalVolume*>(lv));
     return (it == attached_.end()) ? nullptr : it->second;
   }
 
@@ -288,3 +317,15 @@ class G4SDManager {
   std::vector<G4VPrimitiveScorer*> scorers_;
   std::map<G4LogicalVolume*, G4VSensitiveDetector*> attached_;
 };
+
+inline void G4LogicalVolume::SetSensitiveDetector(G4VSensitiveDetector* sd) {
+  auto* const manager = G4SDManager::GetSDMpointer();
+  G4SDManager::NotOfItsOwn(sd);
+  sensitive_ = false;
+  manager->Detach(this);
+  if (sd == nullptr) { return; }
+  const auto& known = manager->Detectors();
+  if (std::find(known.begin(), known.end(), sd) == known.end()) { manager->AddNewDetector(sd); }
+  manager->Attach(this, sd);
+}
+inline G4VSensitiveDetector* G4LogicalVolume::GetSensitiveDetector() const { return G4SDManager::GetSDMpointer()->DetectorFor(this); }

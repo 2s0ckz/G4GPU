@@ -4,7 +4,8 @@
 // G4PrimaryTransformer gives the track the weight of the vertex times that of the particle, the secondaries take it over, G4PSEnergyDeposit and G4PSDoseDeposit
 // multiply each deposit by it, and an event is squared after its deposits are added up. G4Step::GetTotalEnergyDeposit has no weight in it.
 //
-// test_weights -refuse nan | grid runs into one refusal each.
+// The weight goes to the card with the primary, for the cells of a voxel grid and for a step hook (V1209); what the card does with it is tests/test_voxel_scoring.cu.
+// test_weights -refuse nan runs into a refusal.
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -27,6 +28,7 @@
 
 namespace {
 /// The energy that a primary leaves in a slot: numbers whose sums do not come out even.
+std::vector<double> g_handed_over;  // the weights of the primaries as the engine got them
 double left(int primary, int slot) { return 0.1 * (1 + primary % 7) + 0.03 * slot * (primary % 3); }
 }  // namespace
 
@@ -40,9 +42,12 @@ RunStats TransportEngine<R, H>::BeamOn(int, PrimaryFeed<R>& feed, unsigned long 
   sq.assign(slots, 0.);
   std::vector<double> e(slots);
   // As the engine does: windows, of which the last primaries may be asked for again, and an event given to the sink before the sums have it.
-  for (int first = 0, got = 0; feed.Take(first, 7, &got), got > 0; first += got) {
+  g_handed_over.clear();
+  for (int first = 0, got = 0; const Primary<R>* const p = feed.Take(first, 7, &got); first += got) {
+    if (got == 0) { break; }
     got = got > 5 ? 5 : got;
     for (int i = first; i < first + got; ++i) {
+      g_handed_over.push_back(static_cast<double>(p[i - first].weight));
       for (std::size_t s = 0; s < slots; ++s) { e[s] = left(i, static_cast<int>(s)); }
       if (sink != nullptr) { sink->Event(i, e.data(), static_cast<int>(slots)); }
       for (std::size_t s = 0; s < slots; ++s) {
@@ -80,7 +85,6 @@ class Above : public G4PSEnergyDeposit {
 G4PSEnergyDeposit* g_edep;
 G4PSDoseDeposit* g_dose;
 Above* g_above;
-bool g_grid = false;
 
 class Detector : public G4VUserDetectorConstruction {
  public:
@@ -103,7 +107,7 @@ class Detector : public G4VUserDetectorConstruction {
     };
     put("A", g_edep = new G4PSEnergyDeposit("edep"));
     put("B", g_dose = new G4PSDoseDeposit("dose"));
-    if (g_grid) { put("C", new G4PSEnergyDeposit3D("cells")); } else { put("C", g_above = new Above("above")); }
+    put("C", g_above = new Above("above"));
   }
 };
 
@@ -164,6 +168,9 @@ void run(G4RunManager& rm, const std::string& what, G4int events, G4int each, do
       sq[s] += v[s] * v[s];
     }
   }
+  int off = g_handed_over.size() != static_cast<std::size_t>(events * each);
+  for (std::size_t i = 0; i < g_handed_over.size(); ++i) { off += std::fabs(g_handed_over[i] - weight(static_cast<int>(i))) > 1e-15; }
+  check(off == 0, what + ": the weights that the engine is given");
   const auto& r = *rm.GetCurrentRun();
   same(r.score_sum[0], sum[0], what + ": energy");
   same(r.score_sum_sq[0], sq[0], what + ": the squares of its events");
@@ -179,7 +186,6 @@ void run(G4RunManager& rm, const std::string& what, G4int events, G4int each, do
 
 int main(int argc, char** argv) {
   const std::string refuse = argc > 2 && std::strcmp(argv[1], "-refuse") == 0 ? argv[2] : "";
-  g_grid = refuse == "grid";
   G4RunManager rm;
   rm.SetUserInitialization(new Detector);
   auto* const list = new QBBC(0, "QBBC");  // Geant4's two arguments, which our class did not take
@@ -188,7 +194,7 @@ int main(int argc, char** argv) {
   rm.SetUserInitialization(new Actions);
   rm.Initialize();
   if (!refuse.empty()) {
-    g_gen->weight = refuse == "nan" ? [](int i) { return i == 5 ? std::numeric_limits<double>::quiet_NaN() : 1.; } : some;
+    g_gen->weight = [](int i) { return i == 5 ? std::numeric_limits<double>::quiet_NaN() : 1.; };
     rm.BeamOn(10);
     std::printf("not refused\n");
     return 0;

@@ -63,7 +63,7 @@ struct EnergySpectrum {
 /// different species on alternate events - none of them could be written.
 ///
 /// Twenty-four bytes of position, twenty-four of direction, one energy, one species and its
-/// nuclide, and a time: 72 bytes at double precision. Two million events is 144 MB uploaded
+/// nuclide, a time and a weight: 80 bytes at double precision. Two million events is 160 MB uploaded
 /// over a run, in batch-sized pieces, against about a second of transport. That is the price of the generality and it is worth it.
 template <typename real_t>
 struct Primary {
@@ -82,12 +82,14 @@ struct Primary {
   ///
   /// It costs the record nothing: `particle` is a 4-byte int at offset 56 and `t0` an 8-byte
   /// real at 64, so in the double build these two bytes sit in padding that was already there
-  /// and `sizeof(Primary<double>)` stays 72 (tests/test_ion_primary.cu asserts it).
+  /// (tests/test_ion_gun.cu asserts the offsets).
   unsigned short ion_za = 0;
   /// G4PrimaryVertex::GetT0 - the time the vertex occurs at, ns. It becomes the track's global
   /// time, so a stepping action reading GetGlobalTime() sees the gun's clock rather than always
   /// zero. Defaulted, so a generator that does not set it still compiles and still behaves.
   real_t t0 = 0;
+  /// The weight of the vertex times that of the particle. Every track of the primary has it to its end (docs/RISK.md V1209).
+  real_t weight = 1;
 };
 
 template <typename real_t>

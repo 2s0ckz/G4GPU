@@ -95,6 +95,8 @@ inline void beam(G4RunManager& m, Gun* g, int n) {
 /// @p with_events: is there an event action; without one the engine is not asked for single events, unless the run wants them
 inline void program(G4RunManager& m, int which) {
   say("type %d, progress %d", int(m.GetRunManagerType()), m.GetPrintProgress());
+  m.SetNumberOfThreads(4);
+  say("threads %d", m.GetNumberOfThreads());
   m.AbortRun();
   say("%s", where());
   auto* const g = new Gun;

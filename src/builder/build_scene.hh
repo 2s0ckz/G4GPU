@@ -119,10 +119,20 @@ inline G4VSolid* ModelDetector::BuildSolid(int idx) {
     case Shape::kTrd:
       out = new G4Trd(name, p[0] * mm, p[1] * mm, p[2] * mm, p[3] * mm, p[4] * mm);
       break;
-    case Shape::kTrap:
+    case Shape::kTrap: {
+      // Geant4 ends the program for such a trap, which is right in a batch run and wrong in a window the user is still working in.
+      const double q[11] = {p[0] * mm, p[1] * deg, p[2] * deg, p[3] * mm, p[4] * mm, p[5] * mm, p[6] * deg, p[7] * mm, p[8] * mm, p[9] * mm, p[10] * deg};
+      int bent = 0;
+      for (int side = 0; side < 4; ++side) { bent += !(std::fabs(G4Trap::SideOffPlane(q, side)) <= G4Trap::kPlanar); }
+      if (bent > 0) {
+        std::printf("solid \"%s\": %d side face(s) of this trap are no planes, and Geant4 refuses it; skipped. In x, the slopes\n"
+                    "  (half x2 - half x1) / half y1 and (half x4 - half x3) / half y2 have to be equal, and alpha1 = alpha2.\n", s.name.c_str(), bent);
+        break;
+      }
       out = new G4Trap(name, p[0] * mm, p[1] * deg, p[2] * deg, p[3] * mm, p[4] * mm,
                        p[5] * mm, p[6] * deg, p[7] * mm, p[8] * mm, p[9] * mm, p[10] * deg);
       break;
+    }
     case Shape::kPara:
       out = new G4Para(name, p[0] * mm, p[1] * mm, p[2] * mm, p[3] * deg, p[4] * deg,
                        p[5] * deg);

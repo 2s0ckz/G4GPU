@@ -136,7 +136,7 @@ void WriteMaterials(std::ofstream& f, const Model& m) {
       }
     }
     if (mm.mean_excitation_eV > 0) {
-      f << "  " << var << "->SetMeanExcitationEnergy(" << detail::Num(mm.mean_excitation_eV)
+      f << "  " << var << "->GetIonisation()->SetMeanExcitationEnergy(" << detail::Num(mm.mean_excitation_eV)
         << " * eV);\n";
     }
   }

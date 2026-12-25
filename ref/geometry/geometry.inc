@@ -27,6 +27,35 @@ inline std::string str(const char* what, const G4Transform3D& r) {
   return str(what, {r.xx(), r.xy(), r.xz(), r.dx(), r.yx(), r.yy(), r.yz(), r.dy(), r.zx(), r.zy(), r.zz(), r.dz()});
 }
 
+/// Trapezoids whose side faces are planes or not: what the constructor says, up to the dump of the solid. It asks the handler, which lets the program go on.
+struct Hears : G4VExceptionHandler {
+  std::string all;
+  G4bool Notify(const char* origin, const char* code, G4ExceptionSeverity severity, const char* what) override {
+    const std::string s = what;
+    all += std::string(" | ") + origin + " " + code + " " + std::to_string(static_cast<int>(severity)) + " " + s.substr(0, s.find('\n')) + s.substr(s.find("\nDisc"), s.find(" mm") - s.find("\nDisc"));
+    // The four corners are equally far off the plane through their centre, two on either side: which of them is the furthest, and so the sign, is the last bit's.
+    for (std::size_t a; (a = all.find(": -")) != std::string::npos;) { all.erase(a + 2, 1); }
+    for (char& c : all) { c = c == '\n' ? ' ' : c; }
+    return false;
+  }
+};
+inline void traps(const Print& print) {
+  Draw u{99};
+  Hears hears;
+  for (int i = 0; i < 400; ++i) {
+    const double dz = u(1, 90), theta = u(0, 1), phi = u(0, 6.3), dy1 = u(1, 50), dx1 = u(10, 50), dy2 = u(1, 50), dx3 = u(10, 50), slope = u(-0.15, 0.15), alpha = u(-0.9, 0.9);
+    // By turns: planes; one length 1e-3 to 1e-9 mm off, on both sides of the tolerance; another angle; four free lengths.
+    const double off = i % 4 == 1 ? std::pow(10., u(-9, -3)) : 0, dx2 = i % 4 == 3 ? u(10, 50) : dx1 + slope * dy1, dx4 = dx3 + slope * dy2 + off;
+    const double alpha2 = i % 4 == 2 ? alpha + u(-0.1, 0.1) : alpha;
+    hears.all.clear();
+    G4Trap t("t" + std::to_string(i), dz, theta, phi, dy1, dx1, dx2, alpha, dy2, dx3, dx4, alpha2);
+    print("trap " + std::to_string(i) + hears.all);
+    hears.all.clear();
+    t.SetAllParameters(dz, theta, phi, dy2, dx3, dx4, alpha2, dy1, dx1, dx2, alpha);
+    print("the other way up" + hears.all);
+  }
+}
+
 inline void vectors(const Print& print, bool with_angles) {
   Draw u{12345};
   std::vector<G4ThreeVector> some = {{0, 0, 0}, {0, 0, 1}, {0, 0, -2}, {1, 0, 0}, {-3, 0, 0}, {0, 4, 0}, {1, 1, 0}, {1e-9, 1e9, 3}};
@@ -197,5 +226,48 @@ inline void masses(const std::vector<G4LogicalVolume*>& lv, const Print& print) 
                   l->GetSolid()->GetCubicVolume(), static_cast<int>(l->GetNoDaughters()), l->GetSolid()->GetEntityType().c_str());
     print(t);
   }
+}
+/// How a volume looks and which detector it has: what is set and what is asked. A null pointer means that there is none.
+inline void looks(const Print& print) {
+  const auto say = [&print](const char* what, const G4VisAttributes* v) {
+    if (v == nullptr) { print(std::string(what) + " none"); return; }
+    char t[200];
+    const G4Colour& c = v->GetColour();
+    std::snprintf(t, sizeof t, "%s visible %d %d colour %g %g %g %g forced %d %d wide %g line %d edges %d parts %d", what, v->IsVisible(), v->IsDaughtersInvisible(), c.GetRed(), c.GetGreen(),
+                  c.GetBlue(), c.GetAlpha(), v->IsForceDrawingStyle(), int(v->GetForcedDrawingStyle()), v->GetLineWidth(), int(v->GetLineStyle()), v->IsForcedAuxEdgeVisible(),
+                  v->GetForcedLineSegmentsPerCircle());
+    print(t);
+  };
+  auto* const lv = new G4LogicalVolume(new G4Box("seen", 1, 2, 3), matter(0), "seen");
+  say("at first", lv->GetVisAttributes());
+  G4VisAttributes given(G4Colour::Brown());
+  lv->SetVisAttributes(given);
+  given.SetVisibility(false); given.SetColour(G4Colour::Red());
+  say("a copy", lv->GetVisAttributes());
+  G4VisAttributes mine(G4Color(0.1, 0.2, 0.3, 0.4));
+  lv->SetVisAttributes(&mine);
+  mine.SetForceSolid(); mine.SetLineWidth(2); mine.SetLineStyle(G4VisAttributes::dashed); mine.SetDaughtersInvisible();
+  say("changed afterwards", lv->GetVisAttributes());
+  mine.SetForceSolid(false); mine.SetForceAuxEdgeVisible(); mine.SetForceLineSegmentsPerCircle(24); mine.SetColour(1, 0, 0.5);
+  say("solid no more", lv->GetVisAttributes());
+  mine.SetForceWireframe(); mine.SetForceSolid(false); mine.SetColor(0, 1, 0, 0.5);
+  say("wires no more", lv->GetVisAttributes());
+  lv->SetVisAttributes(G4VisAttributes::GetInvisible());
+  say("invisible", lv->GetVisAttributes());
+  for (const char* name : {"brown", "Magenta", "GREY", "ochre"}) {
+    G4Colour c(0.5, 0.25, 0.125);
+    const bool known = G4Colour::GetColour(name, c);
+    const G4VisAttributes v(c);
+    say(known ? name : "unknown", &v);
+  }
+  G4ThreeVector by(1, 2, 3); by(1) = 5;
+  print("by number " + std::to_string(by(0)) + " " + std::to_string(by[1]) + " " + std::to_string(const_cast<const G4ThreeVector&>(by)(2)) +
+        (G4VVisManager::GetConcreteInstance() == nullptr ? " nobody draws" : ""));
+  auto* const a = new G4MultiFunctionalDetector("a");
+  auto* const b = new G4MultiFunctionalDetector("b");
+  const auto has = [&](const char* what) { print(std::string(what) + (lv->GetSensitiveDetector() == nullptr ? " none" : " " + lv->GetSensitiveDetector()->GetName())); };
+  has("detector"); lv->SetSensitiveDetector(a); has("detector"); lv->SetSensitiveDetector(b); has("another"); lv->SetSensitiveDetector(nullptr); has("taken away");
+  auto* const with = new G4LogicalVolume(new G4Box("with", 1, 2, 3), matter(0), "with", nullptr, a, nullptr, false);
+  print("in the constructor " + with->GetSensitiveDetector()->GetName() + " " + std::to_string(with->IsToOptimise()) + " " + std::to_string(lv->IsToOptimise()));
 }
 }  // namespace geometry_case

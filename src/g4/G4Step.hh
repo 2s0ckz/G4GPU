@@ -75,6 +75,9 @@ class G4VTouchable {
   G4bool several_;
 };
 
+/// For the programs that name it; the touchable of a step point is one.
+class G4TouchableHistory : public G4VTouchable {};
+
 /// Geant4's G4TouchableHandle is a reference-counted handle; the arrow operator is what
 /// examples use it through, so a pointer serves the same code.
 using G4TouchableHandle = const G4VTouchable*;

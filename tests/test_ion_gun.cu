@@ -80,9 +80,10 @@ int main() {
   // ---------------------------------------------------------------- the record
   //
   // The nuclide rides in padding: `particle` is an int at 56 and `t0` a double at 64.
-  expect(sizeof(g4gpu::Primary<double>) == 72, "sizeof(Primary<double>) is not 72");
+  expect(sizeof(g4gpu::Primary<double>) == 80, "sizeof(Primary<double>) is not 80");
   expect(offsetof(g4gpu::Primary<double>, ion_za) == 60, "Primary::ion_za is not at offset 60");
   expect(offsetof(g4gpu::Primary<double>, t0) == 64, "Primary::t0 moved");
+  expect(offsetof(g4gpu::Primary<double>, weight) == 72, "Primary::weight is not at offset 72");
   std::printf("Primary<double>: %zu bytes, ion_za at %zu, t0 at %zu\n\n",
               sizeof(g4gpu::Primary<double>), offsetof(g4gpu::Primary<double>, ion_za),
               offsetof(g4gpu::Primary<double>, t0));
