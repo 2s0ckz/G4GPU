@@ -21,11 +21,13 @@ namespace {
 struct Call {
   unsigned long long key = 0;
   long long at = 0;
-  double x = 0;  // where the first primary starts, a number of the host's engine
-  bool operator==(const Call& o) const { return key == o.key && at == o.at && x == o.x; }
+  double x = 0;            // where the first primary starts, a number of the host's engine
+  std::vector<double> all;  // and every other one
+  bool operator==(const Call& o) const { return key == o.key && at == o.at && x == o.x && all == o.all; }
 };
 Call g_call;
-long g_seed_in_generator = 0;
+long g_seed_in_generator = 0, g_seed_of_event = 0;  // the second: this and the event's number, in every event
+int g_window = 1000;                                  // events that the engine asks for at once
 int g_fails = 0;
 void check(bool ok, const char* what) { std::printf("%s %s\n", ok ? "ok  " : "FAIL", what); g_fails += !ok; }
 }  // namespace
@@ -35,9 +37,13 @@ template <typename R, typename H>
 void TransportEngine<R, H>::Upload(const g4::FlatScene&, int batch, int) { batch_ = batch > 0 ? batch : 1000; }
 template <typename R, typename H>
 RunStats TransportEngine<R, H>::BeamOn(int n, PrimaryFeed<R>& feed, unsigned long long key, std::vector<double>&, std::vector<double>&, vis::TrajectoryBuffer, EventSink*, long long at) {
-  int got = 0;
-  const Primary<R>* const p = feed.Take(0, n, &got);  // every event of the run is made, as the engine does
-  g_call = {key, at, static_cast<double>(p[0].pos.x)};
+  g_call = {key, at, 0, {}};
+  for (int first = 0, got = 0; first < n; first += got) {  // a window at a time, as the engine does; the primaries of a later one are made while the run goes
+    const Primary<R>* const p = feed.Take(first, g_window, &got);
+    if (got == 0) { break; }
+    for (int i = 0; i < got; ++i) { g_call.all.push_back(static_cast<double>(p[i].pos.x)); }
+  }
+  g_call.x = g_call.all.at(0);
   return {};
 }
 template <typename R, typename H>
@@ -55,6 +61,7 @@ struct Box : G4VUserDetectorConstruction {
 struct Gun : G4VUserPrimaryGeneratorAction {
   void GeneratePrimaries(G4Event* e) override {
     if (g_seed_in_generator != 0) { G4Random::setTheSeed(g_seed_in_generator); }
+    if (g_seed_of_event != 0) { G4Random::setTheSeed(g_seed_of_event + e->GetEventID()); }
     G4ParticleGun gun(1);
     gun.SetParticleDefinition(G4ParticleTable::GetParticleTable()->FindParticle("gamma"));
     gun.SetParticleEnergy(1 * MeV);
@@ -156,6 +163,25 @@ int main() {
   g_seed_in_generator = 77;
   check(run(*rm).key == 77 && g_call.at == 0, "a seed given in GeneratePrimaries reaches the card");
   g_seed_in_generator = 0;
+
+  // A seed in every event. The card takes the first event's for the run, whatever comes in the later ones: there each event has its own streams by its number,
+  // and in Geant4 by its seed. Neither the windows of the engine nor the number of threads changes that.
+  g_seed_of_event = 100;
+  const Call every = run(*rm);
+  check(every.key == 100 && every.at == 0 && every.all.size() == 10, "a seed in every event: the card has the first event's");
+  g_window = 3;
+  check(run(*rm) == every, "the same with primaries made while the run goes, and a second run is the first one again, as in Geant4");
+  G4UImanager::GetUIpointer()->ApplyCommand("/run/beamOn 10");
+  check(g_call == every, "and after /run/beamOn");
+  check(run(*rm, 25).key == 100 && g_call.at == 0, "the number of events does not matter");
+  G4UImanager::GetUIpointer()->ApplyCommand("/run/numberOfThreads 4");
+  check(run(*rm) == every, "nor does the number of threads");
+  g_seed_of_event = 200;
+  check(run(*rm).key == 200 && g_call.x != every.x, "another job with other seeds is another run");
+  g_seed_of_event = 0;
+  check(run(*rm).key == 209 && g_call.at == 0, "then without: the last event's seed is the newest one that the program gave");
+  check(run(*rm).key == 209 && g_call.at == 10, "and the streams go on from there");
+  g_window = 1000;
   rm->SetRandomSeed(12);
   rm.reset();
   check(run(*manager()) == none, "SetRandomSeed belongs to its manager");

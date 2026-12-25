@@ -24861,6 +24861,10 @@ Over the 60 mm the two processes are worth a factor 1.204 +- 0.020, 2.87 +- 0.07
 independent: a shower begun early is in all behind it, so the chi-square needs their correlation, from the pieces. In a beam with its reactions on,
 these factors are smaller, since showers of the reactions add to both rows; that is not measured here.
 
+**README, when this build lands** (not before): the paragraph "What is still missing for very fast hadrons" and its table go; in their place, among the repairs: "Pions, kaons, protons and antiprotons
+emit bremsstrahlung and make pairs, as in Geant4 (V1072). Versions before lost 0.1% of the energy loss from 6 GeV (pions), 27 GeV (kaons) and 53 GeV (protons) in water, 10% from 250 GeV, 1.1 TeV and 2.1 TeV."
+The note of V1058 at the end of a run is gone, and so is the sentence in what `QBBC` prints.
+
 ### V1073: photons of 1 and 10 GeV in water and bone, the plan before the runs (P52)
 
 P58 took the stored sweep together: every row ran on one default seed on each side, so all B1 rows share the places of the gun and
@@ -26935,6 +26939,11 @@ does, as before. **A program that never seeds has the digits of before.**
 
 **Proof:** `tests/test_seed_calls.cu`, host only, with an engine that notes the key, the position and the first primary; 22 checks over all these orders. Taken out one at a time, each with a failing test:
 the seed before the manager, the seed taken before the run, newer and not other, the way to the second manager, a program's own engine, the second number, the start of the streams, the manager's own seed.
+
+**A seed set in GeneratePrimaries of every event: the card takes the first event's for the run; events stay independent of each other.** The primaries are made while the run goes (V1015), so the
+first event's is the only one that is there when the streams start; until then all were made before, and it was the last one's. A second run with the same seeds is the first one again, as in Geant4. The
+engine's windows, the number of events and `/run/numberOfThreads` change nothing. In a later run without such seeds the card takes the newest seed that the program gave. `test_seed_calls` has eight checks
+of this; with all primaries made first five fail, with the seed taken before the first event six and the older one for a single seed. (P52)
 
 ### V1206: a detector with replicas, parameterised volumes or a G4Transform3D did not compile (P64)
 
