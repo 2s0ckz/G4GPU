@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(g4_flush)
+find_package(Geant4 REQUIRED)
+include(${Geant4_USE_FILE})
+add_executable(g4_flush g4_flush.cc)
+target_link_libraries(g4_flush ${Geant4_LIBRARIES})

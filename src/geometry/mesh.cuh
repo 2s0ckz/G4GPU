@@ -226,7 +226,7 @@ __host__ __device__ inline int mesh_crossings(const SolidStore<real_t>& st,
       const real_t* v = st.tri + static_cast<long long>(first + k) * 9;
       real_t t = 0, ed = 0;
       if (!ray_triangle(v, o, d, t, ed)) { continue; }
-      if (t <= kSurfTolerance<real_t>()) { continue; }  // behind or on the start point
+      if (t <= kCrossingBand<real_t>()) { continue; }  // behind or on the start point
       if (ed < kMeshEdgeTol<real_t>()) { reliable = false; }
       ++count_hits;
     }
@@ -294,7 +294,7 @@ __host__ __device__ inline real_t mesh_dist(const SolidStore<real_t>& st,
                                             const Solid<real_t>& s, const Vec3<real_t>& q,
                                             const Vec3<real_t>& d, bool want_inside) {
   const real_t probe = kProbe<real_t>();
-  real_t t_min = kSurfTolerance<real_t>();
+  real_t t_min = kCrossingBand<real_t>();
   // Bounded so that a pathological mesh - a stack of coincident faces - terminates rather
   // than spinning. Eight grazes in a row along one ray is not a mesh anyone can transport.
   for (int attempt = 0; attempt < 8; ++attempt) {

@@ -24628,6 +24628,30 @@ passes within three standard deviations; the mean of the three is quoted, and if
 The three together -0.13 +- 0.78%, the new events alone -0.64 +- 0.81%. All pass, inside the 4% too. P52 counted captures apart from this: 400,000 neutrons of 1 MeV in 1.4 m of water on the
 host, 34,062 captures against 33,903 +- 184 from 1/v and the time flown; the class as released gives 74 of 60,000 where 5,601 are expected.
 
+**The slab** (`ref/neutron_slab`, front of 10 cm, six layers of tissue behind; the three slow energies with the tables from 1e-10 eV, the others from 1e-5 eV): the 18 rows are inside, each sum of the six within 2.3 sigma, chi2 of the seven volumes
+above 0.029. Step by step in volumes and decades: elastic chi2 454 of 416, inelastic 96 of 119, captures 214 of 203; the lowest p of a row 0.0097.
+
+**100 MeV lies on one side.** Six layers behind water +1.93 +- 0.85%, lead +1.29 +- 0.68%, bone +1.95 +- 0.85%: together +1.65 +- 0.45%, 3.7 sigma, though each passes. A cause is at hand: above 20 MeV the class has ten nodes a decade, and
+between 60 and 115 MeV a straight line between them gives water, bone and air 0.9 to 1.2% too much inelastic and 0.4 to 0.9% too much elastic. What decides, written before the runs: (a) 3 million more events a row in
+Geant4 (lead 0.9), 1.2 million of the port (lead 0.6), and the same of a port whose upper tables have 100 nodes a decade, built for this question alone; (b) the fine one against Geant4 within three sigma in
+each row and in the three together; (c) the coarse minus the fine is then the class's table. If the fine one stays off by more than three, something else is wrong in the step at 100 MeV.
+
+**It is the table.** Energy in the six layers, port against Geant4's separate processes, first events in the sum:
+
+| front of 10 cm | Geant4 | as released, ten nodes a decade | 100 nodes a decade |
+|---|--:|--:|--:|
+| water | 3.3 M | +1.53 +- 0.31% | -0.42 +- 0.34% |
+| bone | 3.3 M | +2.15 +- 0.32% | +0.01 +- 0.35% |
+| lead | 1.2 M | +1.21 +- 0.37% | -0.16 +- 0.43% |
+| together | | **+1.67 +- 0.19%, 8.7 sigma** | **-0.20 +- 0.21%, 0.9 sigma** |
+
+The front itself: together +1.08 +- 0.14% as released, -0.01 +- 0.15% with the fine table. And Geant4 against itself, plain 11.1.1, 1 M neutrons of 100 MeV each in one block of 20 cm of water, where no order at a boundary plays a part: general process 17.136(29) MeV, with its
+tables from 1e-5 eV 17.137(29), separate processes 16.862(29): +1.6 +- 0.24%, 6.8 sigma. At 100 MeV the table gives water and bone 1.4% too large a total cross section (inelastic +1.8%), air 0.9%, lead -0.5% (inelastic +0.4%).
+The port keeps the released table; the fine one was a private build and is in no branch.
+
+**The switch with the unit of the longer tables.** `G4GPU_NEUTRONS=11.1.1` against a program of the library before (lib83): n 100 MeV 45.7474 nGy +- 445.904 pGy and 1,763,660 steps, n thermal 0 and 416,006 steps, p 1 GeV 194.174 nGy +- 933.399 pGy, the same
+to every digit. B1 thermal with the tables from 1e-10 eV, 20 M events a side: 0.07172(67) against 0.07217(67) fGy, -0.6 +- 1.3%.
+
 **The gate has one row that runs the default** (`examples/B1/neutron_default.mac`, `tools/check_neutrons.ps1`): 100 MeV neutrons in B1 without either variable, 200,000 events, against 2634.8 +- 7.5 pGy per 10,000 from 2 M events of the
 separate processes, limit 4 sigma, and the line `neutrons: repaired`. First run 2659.4 +- 23.8. The dose of the release, 4574.7, fails it by 43 sigma; so does a missing line.
 
@@ -25481,8 +25505,9 @@ hours, with nothing on the screen. The check of each architecture is there for t
 
 **The tests that hold a whole reaction** (test_blir_flat, test_bic_flat, test_tail_flat) kept the old way until gate ba89, where test_blir_flat's 20 MB of PTX had 3,300 CPU seconds of `ptxas`
 and 15.9 GB behind them and were not at their end, against 613 s for the whole compile in November; the engine's unit of the same code was made in 306 s that day. tools/build_tests.ps1
-gives them the units' form now, from a fixed list, and `unit_check.ps1` reads the finished program, whose empty second piece of code it had taken for a fault. **Not compiled yet when this was
-written**: the time, and that the 120,000 final states are those of the plain form (`G4GPU_FLAT_TEST_HASHES`), are to be shown.
+gives them the units' form now, from a fixed list, and `unit_check.ps1` reads the finished program, whose empty second piece of code it had taken for a fault. **Tried** by the lead beside the
+gate: the same 20 MB of PTX in some 200 s and 1.0 GB, the whole compile 492 s on a fully loaded machine, and the check finds no function with constants of its own. That its rows are V310's
+is for the gate to say; the comparison of the 120,000 final states with the plain form's (`G4GPU_FLAT_TEST_HASHES`) is open, since the plain form has no finished program of this source.
 
 ### V943: after a fault on the card the program never ended: it stood in the driver's clean-up, with the reason still in its buffer (P61)
 
@@ -25848,6 +25873,82 @@ them. So the object of `EndOfRunAction` has the sums that Geant4's has there in 
 **Proof** (`ref/run`, `tests/test_run.cu`): six programs, one source compiled against 11.1.1 and here, 243 lines agree: who is called when, the numbers of run and event, the state, what both managers give as the current
 event at every moment, when each object is deleted. Rules taken away once, each with a failing test: the run's number, the empty run, the count of a plain run, `GenerateRun`, the event manager's event during `RecordEvent`
 and the run manager's after it, the order of deletion, events only for who wants them (both ways), the events to be processed, `SetMaster`, `Merge`'s count, the preset of `GetPrintProgress`.
+
+### V1195: the end of a random stream was written into a kernel at every draw, and ptxas no longer finished a muon (P61, 2026-12-24, repaired)
+
+V1123 replaced `rng_stream_ended`, a function marked noinline, by `stop_run` (core/stop.cuh), which was not marked. Every draw then had its own store, fence and trap: 274 traps in the PTX of
+positive muons, 195 in that of neutrals, 30 in photons', where there had been 7, 0 and 2. ptxas had not finished the muons of the tree library after 1,821 CPU seconds; the kernels of the neutron and
+of the pi0 held 9,328 bytes of stack a thread each, instead of 8,544 and 3,056. The PTX is 1% longer, so nothing but the compile showed it. V1123 was accepted
+on the rate of 6 MeV photons alone.
+
+With `__noinline__` on `stop_run` there is one trap a unit; the muons take 438 CPU seconds (frame 6,080 bytes, spills 120/168; before V1123 6,032 and 124/172), the neutrals' frames are 8,592 and
+3,040 bytes. No draw changes: the branch is taken only where the run ends. Looked for and not to blame: the deposits' table (hybrid/scoring/event_table.cuh), whose search is inlined in several
+places too. Open: whether the kernels compiled with the copies also stepped slower.
+
+**The build looks now** (P64): `build_engine_unit.bat` counts the traps in each finished object (`tools/unit_check.ps1 -Traps 16`, the instruction's own code word in the machine code) and refuses the
+unit above 16. Counted: the muons 1 and the neutrals 2 with the word, the neutrals 390 without it, and in ba89's library 296 (muons), 284 (neutrals), 201 (ions, alphas), 1,029 (captures at rest).
+
+### V1207: a daughter flush with its mother was not entered, and tracks were lost behind phi faces (P64, 2026-12-24, repaired)
+
+In every version up to gate ba89. Found by comparing the volumes along rays with 11.1.1's navigator, for replicas; no test had followed a ray from the world's face to the world's face through every solid.
+`tests/test_ray_exits.cu` does now, step by step as a track goes and in the transport's double, and asks at seven points of each piece who owns it (`locate`, which knows nothing of the steps).
+
+**What was wrong**, 200,000 rays each, uniform, with ba89's geometry:
+
+| set-up | pieces | lost for ever | pieces in the wrong volume |
+|---|---|---|---|
+| G4Tubs, wedge of 400 mm radius | 274,823 | 8,159 | 90 |
+| the same of 50 mm radius | 287,883 | 850 | 1 |
+| G4Cons, G4Sphere, G4Polycone, G4Polyhedra cut in phi, 400 mm | about 290,000 | 6,471 to 6,791 | 41 to 139 |
+| any other curved or slanted solid | 280,000 to 470,000 | 2 to 8 | 0 to 1 |
+| a rod in a pipe of the same length | 486,949 | 13 | 12,433 |
+| four slices that fill a tube | 549,841 | 9 | 86,432 |
+| a mesh that fills its box | 454,525 | 0 | 77,016 |
+| a mesh with one face on its box's | 600,582 | 0 | 6,517 |
+| boxes, voxel phantoms (also flush with their box), a mesh inside a larger box, example B1's volumes | | 0 | 0 |
+
+1. *Several volumes that begin at one place.* The first in the list was entered, the mother. A box finds its daughter in the next step, of no length; as the way into any other solid is not found from
+   inside it, the track crossed the whole mother in the mother's material. `step_to_boundary` leaves it to `locate` now, whenever another volume begins within the push of 1e-7 mm.
+2. *The band behind the end face of a phi wedge was an angle*, 1e-9 rad. From 100 mm of radius on it is wider than the push: the track was still "inside" after it had left, no face lay ahead, and it went
+   on in the solid's material without an end. It is a length now, and lies behind both faces.
+3. *Rays nearly parallel to a face.* Whether a ray crosses a face was asked 1e-6 mm before and behind it, with a band of 1e-9 mm: at less than 0.06 degrees both sides were "inside" and the way out was not
+   seen; and at less than 0.6 degrees a track that had left was within the band behind the face, as in 2. Crossings are judged without a band now (`kCrossingBand`), and `generic_dist` gives a point that
+   stands outside in the band the way out of the band. Geant4 needs neither: its navigator knows the volume just left and blocks it, and pushes by 1e-7 mm after ten steps of no length. Here a track
+   carries only its volume. No way of the 40 million tried has more than 30 steps.
+4. *A quadric nearly parallel to its axis* had one root, the straight line's, below a leading term of 1e-9: 0.1 um off, too far to be seen as a crossing. A beam of 0.001 degrees around the axis of a
+   G4Paraboloid flew through it.
+5. *G4Torus* was searched in 96 pieces for a change of sign, so a ray that dipped into it and out within one piece, up to 6 mm at 300 mm, met nothing: 42 of 20,000 rays at a torus of 3 mm by 300 mm.
+   Between the zeros of its derivatives the quartic is monotone; the roots are bracketed by them.
+6. *A mesh asked for a point 1e-10 mm behind its face* counted that face as passed.
+
+**After it:** 0 lost and 0 wrong in 98 set-ups of 200,000 rays, a quarter of them parallel to an axis and a quarter within 1e-9 to 0.1 of it: every solid alone; every solid three deep in itself and turned by
+90 degrees, so that each face of a daughter lies on one of its mother; a ring, disc or wedge on each kind of face of a tube; sisters that share a face; phantoms and meshes. Each also with the last bit of every
+coordinate moved at random after every step, for the rounding of a card (the hybrid's test `ray_exits`, P63, which has the same set-ups and more for its own navigator).
+Each repair taken out makes the test fail: 1 with 94 failures, 2 with one, 3 with 4 and 86, 4 with 4, 5 with 4, 6 with 2. **2 is hidden by 3**: a track that is still
+"inside" by the band of 2 gets the way out of the band from 3, so 2 alone no longer loses one. What fails is a point put on the face where phi begins, which was outside.
+
+**What does not change:** the ways through example B1's volumes, 27 boxes face to face, a phantom in the world and a mesh in a box are those of ba89 to the last bit, and a box, trapezoid, orb, hyperboloid
+and two booleans alone as well. For daughters flush with a box, a phantom that fills its box among them, a step of no length is gone: the same way, but another number of steps, so runs differ by their
+random numbers. The renderer (float) keeps its bands; `test_float_render` and `test_render_layers` print what they printed.
+
+**The doses** (`tests/test_flush_dose.cu`, `ref/flush`): ten slices of water and acrylic glass that fill a tube of air, and a wedge of 30 degrees and 400 mm radius with a box of water behind it, under 6 MeV
+photons and 150 MeV protons, 1,000,000 and 200,000 events, one seed, MeV an event. Before, with ba89 on the Titan V:
+
+| | photons, before | Geant4 | protons, before | Geant4 |
+|---|---|---|---|---|
+| first slice | 0.00126 | 0.1183 | 0.0186 | 11.76 |
+| second | 0.1491 | 0.2420 | 13.90 | 14.82 |
+| the eighth | 0.1988 | 0.1921 | 31.59 | 23.57 |
+| the ninth | 0.1673 | 0.1601 | 17.21 | 0.031 |
+| wedge | 1.657 | 1.252 | 144.6 | 99.8 |
+| box behind | 0.710 | 0.753 | 0.157 | 43.45 |
+
+Both were made to hit the fault with the whole beam; they say how large it can be. All 24 numbers but one are more than 4 sigma off.
+
+**Our own results are not touched.** B1 and the sweep, the depth-dose phantom, the neutron slab, voxel phantoms and the scenes of the tests are boxes, or curved solids that lie free: 0 lost and 0 wrong in ba89 too,
+with 200,000 rays each (the depth-dose phantom with 40 plates of 5 mm). The project that the builder writes in its selftest loses one of 200,000 rays at a sphere. What a user has built was not looked at.
+
+**Open:** the doses after it, and the price in time. A G4Trap whose side faces are no planes is refused by 11.1.1 (GeomSolids0002) and accepted here.
 
 ### V1208: G4Random::setTheSeed did not reach the card, and before the run manager it was lost: every job of such a program was the same run (P64)
 

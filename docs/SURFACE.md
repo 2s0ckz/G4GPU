@@ -88,7 +88,8 @@ Commands that are neither in the last table nor the program's own are refused by
 | an own material under a NIST name | refused: Geant4 would mix the two | test_surface |
 | the units and constants of `G4SystemOfUnits.hh`, `G4PhysicalConstants.hh` | the same numbers | test_own_materials |
 | `ncomponents` of a material | no effect: the list is as long as what was added | - |
-| the solids of `G4Solids.hh`, the booleans, `G4TessellatedSolid` | work | the solids' tests |
+| the solids of `G4Solids.hh`, the booleans, `G4TessellatedSolid` | work | the solids' tests, test_ray_exits |
+| a `G4Trap` whose side faces are no planes | **accepted here, refused by Geant4** (GeomSolids0002, more than 1e-6 mm off): a face is the plane through three of its corners | - |
 | `G4PVPlacement(..., pMany, copy, pSurfChk)` | `pMany` is not used in Geant4 either; `pSurfChk` only looks for overlaps there, here the builder does it | - |
 | `G4LogicalVolume::GetMass(forced, propagate)` | works, with the daughters | test_own_materials |
 | `SetVisAttributes`, `G4Colour`, the vis manager | no effect on a result | - |

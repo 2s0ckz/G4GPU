@@ -2,6 +2,7 @@
 #
 #   tools\unit_check.ps1 -Object <x.obj> -Arch "<G4GPU_ARCH>" [-Constants]     one line for each piece of code; exits 1 if one is not safe
 #   tools\unit_check.ps1 -Object <x.obj>[,<y.obj>...] -Tables                  the jump tables of any object or program, however it was made
+#   tools\unit_check.ps1 -Object <x.obj>[,<y.obj>...] -Traps <n>                exits 1 if a piece of code has more than n traps
 #
 # THREE QUESTIONS. Is there finished code for every sm_NN that was asked for? Without it the program would hand the unit's PTX to the driver, which
 # compiles for hours at the first start. Does a function have constants of its own? And, with -Constants, for a unit that may have them:
@@ -21,8 +22,11 @@
 # asks for the same set of places as the list. The size of the section proves nothing: the wrong units end at 54 to 57 KB, because they have been
 # pushed together already. WHAT IT CANNOT READ IT REFUSES, another architecture as well. tools\jump_tables.pl does the same from nvdisasm's text.
 #
+# THE TRAPS (-Traps) are the places where a kernel stops the run (src/core/stop.cuh). There are few, and the function that has them is not inlined. For one day it was, at
+# every draw of a random number: 296 traps in the finished code of muon_plus, 284 in neutral, and no test that showed it (V1195).
+
 # Plain nvcc lays constants together as well and does it right in every unit read so far.
-param([Parameter(Mandatory)][string[]]$Object, [string]$Arch, [switch]$Constants, [switch]$Tables)
+param([Parameter(Mandatory)][string[]]$Object, [string]$Arch, [switch]$Constants, [switch]$Tables, [int]$Traps = -1)
 $ErrorActionPreference = "Stop"
 function Refuse([string]$why) { Write-Output "unit_check: $why"; exit 1 }
 
@@ -33,6 +37,19 @@ public static class G4gpuUnit {
   // Instructions whose bits 16..23 are no register that is written: compares, stores, atomics without a result, control flow.
   static readonly HashSet<uint> NoResult = new HashSet<uint> { 0x20b, 0x20c, 0x22a, 0x42a, 0x62a, 0x80b, 0x80c, 0x82a, 0xa0b, 0xa0c, 0xa2a, 0x343, 0x348, 0x356,
     0x385, 0x386, 0x387, 0x388, 0x389, 0x589, 0x38a, 0x3a8, 0x3aa, 0x98e, 0x804, 0x81c, 0x95c, 0x941, 0x942, 0x943, 0x944, 0x945, 0x946, 0x947, 0x949, 0x94d, 0x950 };
+  /// The number of BPT.TRAP in all functions of an ELF file, or -1 if it is none. The instruction is the same on sm_70 to sm_90: 16 bytes, 0x95c in the lowest twelve bits.
+  public static int Traps(byte[] b) {
+    if (b.Length < 64 || BitConverter.ToUInt32(b, 0) != 0x464C457F) return -1;
+    long so = BitConverter.ToInt64(b, 40); int es = BitConverter.ToUInt16(b, 58), n = BitConverter.ToUInt16(b, 60), sx = BitConverter.ToUInt16(b, 62), found = 0;
+    long names = BitConverter.ToInt64(b, (int)(so + sx * es) + 24);
+    for (int i = 0; i < n; ++i) {
+      int h = (int)(so + i * es); int p = (int)(names + BitConverter.ToUInt32(b, h));
+      if (Encoding.ASCII.GetString(b, p, Math.Min(6, b.Length - p)) != ".text.") continue;
+      long o = BitConverter.ToInt64(b, h + 24), end = o + BitConverter.ToInt64(b, h + 32);
+      for (; o + 16 <= end; o += 16) if ((BitConverter.ToUInt32(b, (int)o) & 0xfff) == 0x95c) ++found;
+    }
+    return found;
+  }
   public static string Read(byte[] b, bool tables) {  // "" and a summary after a bar, or what is wrong
     if (b.Length < 64 || BitConverter.ToUInt32(b, 0) != 0x464C457F) return "no ELF file";
     long so = BitConverter.ToInt64(b, 40); int es = BitConverter.ToUInt16(b, 58), n = BitConverter.ToUInt16(b, 60), sx = BitConverter.ToUInt16(b, 62);
@@ -107,7 +124,7 @@ public static class G4gpuUnit {
 }
 '@
 
-if (-not $Tables) {
+if (-not $Tables -and $Traps -lt 0) {
   if ($Object.Count -ne 1) { Refuse "one object at a time, or -Tables" }
   $want = @([regex]::Matches($Arch, 'sm_\w+') | ForEach-Object { $_.Value } | Sort-Object -Unique)
   if ($want.Count -eq 0) { Refuse "no sm_NN in '$Arch'" }
@@ -120,6 +137,16 @@ foreach ($one in $Object) {
     Push-Location $dir
     try { & cuobjdump -xelf all $full | Out-Null } finally { Pop-Location }
     $files = @(Get-ChildItem -LiteralPath $dir -Filter *.cubin | Sort-Object Name)
+    if ($Traps -ge 0) {
+      if ($files.Count -eq 0) { Refuse "no finished code in $one" }
+      foreach ($f in $files) {
+        $n = [G4gpuUnit]::Traps([IO.File]::ReadAllBytes($f.FullName))
+        if ($n -lt 0) { Refuse "$($f.Name): no ELF file" }
+        if ($n -gt $Traps) { Refuse "$($f.Name): $n traps, at most $Traps are expected: is a function that stops the run (src/core/stop.cuh) inlined at every draw again? (docs/RISK.md V1195)" }
+        Write-Output "unit_check: $($f.Name): $n traps"
+      }
+      continue
+    }
     if (-not $Tables) { foreach ($a in $want) { if (-not ($files | Where-Object { $_.Name -match "\.$a\.cubin$" })) { Refuse "no finished code for $a in $one" } } }
     if ($files.Count -eq 0) { Write-Output "unit_check: $one`: no finished code" }
     # The linker leaves an empty piece in a program beside the real one. At least one piece for each card must have code.

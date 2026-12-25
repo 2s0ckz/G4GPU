@@ -64,14 +64,17 @@ __host__ __device__ inline bool phi_is_full(real_t dphi) {
   return dphi >= units::twopi<real_t>() - kSurfTolerance<real_t>();
 }
 
-/// True if (x, y) lies within the wedge [sphi, sphi + dphi].
+/// True if (x, y) lies within the wedge [sphi, sphi + dphi] or within @p band of one of its faces.
+///
+/// The band is a length, as at every other face, and lies behind both faces. Until V1207 it was an angle, 1e-9 rad, behind the end face only. From a radius of 100 mm on that
+/// is wider than the push of 1e-7 mm that takes a track across: the track was still inside, no way out lay ahead of it, and it never left the solid.
 template <typename real_t>
-__host__ __device__ inline bool phi_ok(real_t x, real_t y, real_t sphi, real_t dphi) {
+__host__ __device__ inline bool phi_ok(real_t x, real_t y, real_t sphi, real_t dphi, real_t band = kSurfTolerance<real_t>()) {
   if (phi_is_full(dphi)) { return true; }
   const real_t twopi = units::twopi<real_t>();
   real_t rel = atan2(y, x) - sphi;
   rel = rel - twopi * floor(rel / twopi);  // wrap into [0, 2pi)
-  return rel <= dphi + kSurfTolerance<real_t>();
+  return rel <= dphi || fmin(rel - dphi, twopi - rel) * sqrt(x * x + y * y) <= band;
 }
 
 /// Axis-aligned quadric: A x^2 + B y^2 + C z^2 + D z + E.
@@ -97,18 +100,17 @@ __host__ __device__ inline int quadric_roots(const Quadric<real_t>& s, const Vec
   const real_t c = quadric_eval(s, p);
   const real_t tiny = kTolerance<real_t>();
 
-  if (fabs(a) <= tiny) {
-    if (fabs(b) <= tiny) { return 0; }
-    t[0] = -c / b;
-    return 1;
-  }
+  if (fabs(a) <= tiny && fabs(b) <= tiny) { return 0; }
   const real_t disc = b * b - real_t(4) * a * c;
   if (disc < real_t(0)) { return 0; }
   const real_t sq = sqrt(disc);
   const real_t qq = real_t(-0.5) * (b + ((b >= real_t(0)) ? sq : -sq));
-  t[0] = qq / a;
-  t[1] = (fabs(qq) > tiny) ? (c / qq) : t[0];
-  return 2;
+  // A small `a` is no straight line yet: until V1207 the one root -c / b was taken from 1e-9 down, 0.1 um off for a ray nearly along the axis of a paraboloid, too far
+  // for is_crossing_to to see a crossing there. The other root may lie anywhere; beyond 1e9 mm there is nothing.
+  int n = 0;
+  if (fabs(qq) > tiny) { t[n++] = c / qq; }
+  if (fabs(qq) < real_t(1e9) * fabs(a)) { t[n++] = qq / a; }
+  return n;
 }
 
 /// Ray parameter where the ray crosses the plane z = zp.
@@ -142,10 +144,10 @@ __host__ __device__ inline int phi_plane_roots(real_t sphi, real_t dphi, const V
 /// Planes live in the aux pool as (nx, ny, nz, d) quadruples; the solid is the intersection of
 /// the half-spaces n . x <= d.
 template <typename real_t>
-__host__ __device__ inline bool planes_inside(const real_t* pl, int n, const Vec3<real_t>& q) {
+__host__ __device__ inline bool planes_inside(const real_t* pl, int n, const Vec3<real_t>& q, real_t band = kSurfTolerance<real_t>()) {
   for (int i = 0; i < n; ++i) {
     const real_t* e = pl + 4 * i;
-    if (e[0] * q.x + e[1] * q.y + e[2] * q.z - e[3] > kSurfTolerance<real_t>()) { return false; }
+    if (e[0] * q.x + e[1] * q.y + e[2] * q.z - e[3] > band) { return false; }
   }
   return true;
 }
@@ -466,9 +468,8 @@ __host__ __device__ inline QuadricShape<real_t> quadric_of(const Solid<real_t>& 
 /// version that tested the cone forms and the sign of z instead got the obtuse case backwards
 /// and put the band on the wrong side of the equator.
 template <typename real_t>
-__host__ __device__ inline bool theta_ok(const QuadricShape<real_t>& q, const Vec3<real_t>& v) {
+__host__ __device__ inline bool theta_ok(const QuadricShape<real_t>& q, const Vec3<real_t>& v, real_t tol = kSurfTolerance<real_t>()) {
   if (!q.has_theta) { return true; }
-  const real_t tol = kSurfTolerance<real_t>();
   const real_t r = sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
   if (r <= tol) { return true; }  // the origin is in every theta band
   return (v.z <= r * q.cos_lo + tol) && (v.z >= r * q.cos_hi - tol);
@@ -506,13 +507,12 @@ __host__ __device__ inline real_t quadric_residual(const Quadric<real_t>& s,
 
 template <typename real_t>
 __host__ __device__ inline bool quadric_inside(const QuadricShape<real_t>& q,
-                                               const Vec3<real_t>& v) {
-  const real_t tol = kSurfTolerance<real_t>();
+                                               const Vec3<real_t>& v, real_t tol = kSurfTolerance<real_t>()) {
   if (v.z < q.zmin - tol || v.z > q.zmax + tol) { return false; }
   if (quadric_residual(q.outer, v) > tol) { return false; }
   if (q.has_inner && quadric_residual(q.inner, v) < -tol) { return false; }
-  if (!phi_ok(v.x, v.y, q.sphi, q.dphi)) { return false; }
-  return theta_ok(q, v);
+  if (!phi_ok(v.x, v.y, q.sphi, q.dphi, tol)) { return false; }
+  return theta_ok(q, v, tol);
 }
 
 template <typename real_t>
@@ -541,58 +541,70 @@ __host__ __device__ inline real_t torus_form(real_t rtor, real_t r, const Vec3<r
   return rp * rp + v.z * v.z - r * r;
 }
 
-/// Real roots of a quartic by Newton polish from a coarse scan. A closed-form quartic solve is
-/// possible but notoriously ill-conditioned for near-tangent rays, which is the common case
-/// here; a bracketed scan over the interval where the ray is within the torus bounding box is
-/// slower but does not lose roots.
+/// The one root of the cubic or quartic s^4 q4 + ... between @p lo and @p hi, where it changes sign and is monotone. Newton, kept in the bracket by bisection.
+template <typename real_t>
+__host__ __device__ inline real_t monotone_root(const real_t* c, int degree, real_t lo, real_t hi, bool rising) {
+  real_t x = real_t(0.5) * (lo + hi);
+  for (int i = 0; i < 100; ++i) {
+    real_t f = c[degree], slope = real_t(0);
+    for (int k = degree - 1; k >= 0; --k) { slope = slope * x + f; f = f * x + c[k]; }
+    if (f == real_t(0)) { return x; }
+    if ((f > real_t(0)) == rising) { hi = x; } else { lo = x; }
+    real_t next = (slope != real_t(0)) ? x - f / slope : lo;
+    // Newton may creep up to the root from one side for ever: every fourth step halves the bracket.
+    if (!(next > lo && next < hi) || (i & 3) == 3) { next = real_t(0.5) * (lo + hi); }
+    if (next == x || next <= lo || next >= hi) { return next; }
+    x = next;
+  }
+  return x;
+}
+
+/// The up to four ray parameters where the ray meets the surface of the torus.
+///
+/// From the ray's closest point to the centre the quartic is s^4 + P s^2 + Q s + E, and between the zeros of a polynomial's derivative the polynomial is monotone: from the
+/// second derivative's zeros to the first's to the roots nothing can be lost. Until V1207 the way was walked in 96 pieces that looked for a change of sign, and a ray that dipped
+/// into the torus and out again within one of them, up to 6 mm at a radius of 300 mm, met nothing.
 template <typename real_t>
 __host__ __device__ inline int torus_roots(real_t rtor, real_t r, const Vec3<real_t>& p,
                                            const Vec3<real_t>& d, real_t* t) {
-  // Bound the search: the torus lies within |z| <= r and rho in [rtor - r, rtor + r].
+  const real_t back = dot(p, d);
+  const Vec3<real_t> m = p - back * d;
   const real_t reach = rtor + r;
-  // Solve for the segment of the ray inside the bounding sphere of radius sqrt(reach^2 + r^2).
-  const real_t rb = sqrt(reach * reach + r * r);
-  const real_t b = real_t(2) * dot(p, d);
-  const real_t c = dot(p, p) - rb * rb;
-  const real_t disc = b * b - real_t(4) * c;
-  if (disc < real_t(0)) { return 0; }
-  const real_t sq = sqrt(disc);
-  real_t t0 = real_t(-0.5) * (b + sq);
-  real_t t1 = real_t(-0.5) * (b - sq);
-  if (t1 <= real_t(0)) { return 0; }
-  if (t0 < real_t(0)) { t0 = real_t(0); }
+  const real_t mm = dot(m, m);
+  if (mm >= reach * reach) { return 0; }
+  const real_t K = mm + rtor * rtor - r * r, four = real_t(4) * rtor * rtor;
+  const real_t c[5] = {K * K - four * (m.x * m.x + m.y * m.y), real_t(-2) * four * (m.x * d.x + m.y * d.y), real_t(2) * K - four * (d.x * d.x + d.y * d.y), real_t(0), real_t(1)};
+  const real_t c1[4] = {c[1], real_t(2) * c[2], real_t(0), real_t(4)};
+  const auto at = [](const real_t* a, int degree, real_t x) { real_t f = a[degree]; for (int k = degree - 1; k >= 0; --k) { f = f * x + a[k]; } return f; };
 
-  const int kSteps = 96;
-  const real_t h = (t1 - t0) / real_t(kSteps);
-  int n = 0;
-  real_t prev_t = t0;
-  real_t prev_f = torus_form(rtor, r, p + t0 * d);
-  for (int i = 1; i <= kSteps && n < 4; ++i) {
-    const real_t tt = t0 + h * real_t(i);
-    const real_t f = torus_form(rtor, r, p + tt * d);
-    if ((prev_f <= real_t(0)) != (f <= real_t(0))) {
-      // Bisect the bracket; 40 halvings takes h/2^40 well below any tolerance.
-      real_t lo = prev_t, hi = tt, flo = prev_f;
-      for (int k = 0; k < 40; ++k) {
-        const real_t mid = real_t(0.5) * (lo + hi);
-        const real_t fm = torus_form(rtor, r, p + mid * d);
-        if ((flo <= real_t(0)) != (fm <= real_t(0))) { hi = mid; }
-        else { lo = mid; flo = fm; }
-      }
-      t[n++] = real_t(0.5) * (lo + hi);
+  const real_t end = real_t(1.001) * reach;  // every root lies within the sphere around the torus
+  real_t knot[5];
+  int n_knots = 0;
+  knot[n_knots++] = -end;
+  {
+    const real_t turn = (c[2] < real_t(0)) ? sqrt(c[2] / real_t(-6)) : real_t(0);
+    const real_t part[4] = {-end, -turn, turn, end};
+    for (int i = 0; i < 3; ++i) {
+      if (!(part[i] < part[i + 1])) { continue; }
+      const bool up = at(c1, 3, part[i + 1]) > real_t(0);
+      if ((at(c1, 3, part[i]) > real_t(0)) != up) { knot[n_knots++] = monotone_root(c1, 3, part[i], part[i + 1], up); }
     }
-    prev_t = tt;
-    prev_f = f;
+  }
+  knot[n_knots++] = end;
+  int n = 0;
+  for (int i = 0; i + 1 < n_knots; ++i) {
+    if (!(knot[i] < knot[i + 1])) { continue; }
+    const bool up = at(c, 4, knot[i + 1]) > real_t(0);
+    if ((at(c, 4, knot[i]) > real_t(0)) != up) { t[n++] = monotone_root(c, 4, knot[i], knot[i + 1], up) - back; }
   }
   return n;
 }
 
 template <typename real_t>
-__host__ __device__ inline bool torus_inside(const real_t* p, const Vec3<real_t>& v) {
-  const real_t tol = kSurfTolerance<real_t>();
+__host__ __device__ inline bool torus_inside(const real_t* p, const Vec3<real_t>& v, real_t tol = kSurfTolerance<real_t>()) {
   if (torus_form(p[2], p[1], v) > tol) { return false; }
   if (p[0] > real_t(0) && torus_form(p[2], p[0], v) < -tol) { return false; }
-  return phi_ok(v.x, v.y, p[3], p[4]);
+  return phi_ok(v.x, v.y, p[3], p[4], tol);
 }
 
 // ---------------------------------------------------------------- polycone / polyhedra
@@ -665,12 +677,11 @@ __host__ __device__ inline int polyhedra_planes(real_t z0, real_t z1, real_t r0,
 /// Containment in one polyhedra section: inside the outer frustum, outside the inner one.
 template <typename real_t>
 __host__ __device__ inline bool polyhedra_section_inside(const real_t* a, int sides, real_t sphi,
-                                                         const Vec3<real_t>& q) {
-  const real_t tol = kSurfTolerance<real_t>();
+                                                         const Vec3<real_t>& q, real_t tol = kSurfTolerance<real_t>()) {
   if (q.z < a[0] - tol || q.z > a[3] + tol) { return false; }
   real_t pl[4 * kMaxPolyhedraSides];
   const int n = polyhedra_planes(a[0], a[3], a[2], a[5], sides, sphi, pl);
-  if (n == 0 || !planes_inside(pl, n, q)) { return false; }
+  if (n == 0 || !planes_inside(pl, n, q, tol)) { return false; }
   if (a[1] > real_t(0) || a[4] > real_t(0)) {
     const int ni = polyhedra_planes(a[0], a[3], a[1], a[4], sides, sphi, pl);
     // Strictly inside the inner frustum means the point is in the hole.
