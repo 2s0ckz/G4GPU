@@ -27284,7 +27284,7 @@ disk, had the head as `41 41 3 8` where the card expects 41, padding, 41, paddin
 **The repair.** The base has one member of 8 bytes. The card's layout is what it was, so the kernels' PTX is too. A `static_assert` on a head of one int stops MSVC at the old form.
 
 **The test**: `tools/card_layout.ps1`, called by build_all, a minute and no card. MSVC reports the layout of every class that it meets in the engine's headers (`/d1reportAllClassLayout`); each size and each member's place becomes a
-`static_assert`, and nvcc compiles them for the card. 490 classes, 3,206 members. With the old base it names the three tables, in 12 places, and nothing else. It prints what it does not compare: `deex::StepLease`, which is
+`static_assert`, and nvcc compiles them for the card. 499 classes, 3,307 members. (The hybrid's tree build, by P61: 620 and 4,107, none apart.) With the old base it names the three tables, in 12 places, and nothing else. It prints what it does not compare: `deex::StepLease`, which is
 different on purpose, and 17 members that it cannot ask for, all of objects of the host; a new one fails until it is named.
 
 **What a unit costs now.** The peak of its ptxas and the time of the whole unit, one at a time beside a gate, so the times are upper bounds. In brackets V1090's.
@@ -27310,4 +27310,4 @@ different on purpose, and 17 members that it cannot ask for, all of objects of t
 
 The interaction units are out of line now (V1020) and take 1 GB where they took 13 to 30. The largest is strange_charged with 8.1 GB. The peak is that of all processes of the unit together.
 
-**On the card:** the 10,240 photon steps of the replay that faulted run through (10:49 of the day).
+**On the card:** the 10,240 photon steps of the replay that faulted run through, and test_beam_pools passes. The PTX of all 31 units is what it was before the repair.
