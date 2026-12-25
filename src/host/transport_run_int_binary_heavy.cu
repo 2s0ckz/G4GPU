@@ -17,10 +17,11 @@ namespace g4gpu::host {
 
 namespace {
 
-/// Below this kinetic energy, MeV, a reaction goes on to the thread path, which is faster there while a round is narrow (docs/RISK.md V1025 has
-/// the times). A RULE OF SPEED, AND BY THE REACTION ALONE: the two paths draw the same numbers, but on the card they round differently, so a
-/// choice by the width of the round would let the schedule into the dose. G4GPU_CASCADE_FLAT_HEAVY_FROM=<MeV> moves it.
-__device__ double heavy_from_mev = 120.0;
+/// Below this kinetic energy, MeV, a reaction goes on to the thread path: a nucleon there makes no cascade, and in the mixed rounds of a beam
+/// the border cost least here (docs/RISK.md V1025). A RULE OF SPEED, AND BY THE REACTION ALONE: the two paths draw the same numbers, but on the
+/// card they round differently, so a choice by the width of the round would let the schedule into the dose.
+/// G4GPU_CASCADE_FLAT_HEAVY_FROM=<MeV> moves it.
+__device__ double heavy_from_mev = 45.0;
 
 /// 240 nucleons hold every natural nuclide. A cascade on Pb-208 had up to 299 tracks and 388 collisions at 1 GeV, 352 and 585 at 3 GeV
 /// (measured on the host, V1018); a longer one is handed to the thread path.

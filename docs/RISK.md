@@ -27818,11 +27818,27 @@ energy). Thread path over heavy record, above 1 the heavy record is faster:
 | p 1000 on copper-65 | 1.42 | 1.29 | 2.07 | 3.06 |
 | p 1000 on uranium | 1.26 | 1.52 | 1.37 | 2.27 |
 
-**The choice is by the reaction alone:** a nucleus above 64 nucleons and at least 120 MeV (`G4GPU_CASCADE_FLAT_HEAVY_FROM`). The width of the
-round would choose better, but 4 of these 53,256 reactions ended differently on the two paths, from the same draws and another rounding, so
-the width would let the schedule into an event's dose. Summed over the rows the rule costs 2.7% against the faster path of each; its worst row
-is n 150 on lead at 350 reactions, 213 ms against 93. The border was measured at 100 and at 150 MeV, not between. Rounds of mixed energy, as a
-beam makes them, are not measured here.
+**The choice is by the reaction alone:** a nucleus above 64 nucleons and at least 45 MeV (`G4GPU_CASCADE_FLAT_HEAVY_FROM`). The width of the
+round may not count: 4 of these 53,256 reactions ended differently on the two paths, from the same draws and another rounding, so it would
+let the schedule into an event's dose. In rounds of one energy a border at 120 MeV would do best, but a beam makes mixed ones. Milliseconds
+for a round of one beam proton of 1 GeV in 20, the rest what 2,500 such reactions on lead send on (neutrons above 3 MeV, protons and pions above 100; 71% of all are under 45 MeV), heavy record plus thread path:
+
+| border, MeV | 0 | 20 | 45 | 80 | 120 | 200 | none on it |
+|---|---|---|---|---|---|---|---|
+| 1,000 reactions | 305 | 313 | 319 | 404 | 532 | 531 | 824 |
+| 2,000 | 371 | 377 | 384 | 606 | 614 | 744 | 1,476 |
+| 4,000 | 547 | 553 | 564 | 884 | 960 | 952 | 2,768 |
+| 10,000 | 1,011 | 985 | 951 | 1,274 | 1,478 | 1,665 | 5,982 |
+| 20,000 | 2,120 | 1,927 | 1,790 | 2,241 | 2,584 | 3,000 | 11,654 |
+
+One run of each. What the border at 45 costs is a narrow round of one slow beam: over the rows above it needs about 11% more than the
+faster path of each, and at the worst (pi- 100 MeV, 350 reactions) 539 ms against 130.
+
+**The answer of the heavy record does not depend on its round.** 2,500 reactions each of p 1 GeV, n 150 MeV, pi- 300 MeV and of the mixture, on the
+card in one round, again, in rounds of 100 and of 850, in the other order, and each beside a stranger: the same to the last bit, all twenty
+times. With other keys all 10,000 differ, so the comparison sees. Against the thread path 109 of the 10,000 differ in some last digit and none
+ended differently. This is the measuring program's record; the engine's unit is to pass the same test.
+
 
 **Why host and card part in 1 to 3% of the long cascades: Geant4's own rounding.** `G4Scatterer::GetTimeToInteraction` boosts the two positions
 with the time coordinate 100, so a distance of 1e-12 mm is the difference of numbers near 100, whose last digit is 1e-14, and the squared
