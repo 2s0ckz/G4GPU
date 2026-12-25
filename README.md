@@ -62,13 +62,35 @@ tables](#physics) below say exactly what is there and what is not.
 
 | | Geant4 11.1.1 | G4GPU | |
 |---|---|---|---|
-| **Example B1**, 2M gammas of 6 MeV, dose in the scoring volume | 427.385 ± 0.87 pGy | 425.860 ± 0.87 pGy | **1.24 σ** |
-| **Bragg peak**, 100 MeV protons in water, QBBC with inelastic scattering on both sides, R80 | 77.720 mm | 77.657 mm | **−0.063 mm** |
-| plateau dose, 0–59.8 mm | — | +0.096% | per proton |
-| distal 80–20 width | 1.169 mm | 1.205 mm | +0.036 mm |
-| energy contained (the neutrons leave on both sides) | 97.6119% | 97.4244% | −0.19% |
+| **Example B1**, 2M gammas of 6 MeV, dose in the scoring volume | 427.385 ± 0.87 pGy | 426.194 ± 0.87 pGy | **0.97 σ** |
+| **Bragg peak**, 100 MeV protons in water, QBBC with inelastic scattering on both sides, R80 | 77.720 mm | 77.686 mm | **−0.034 mm** |
+| plateau dose, 0–59.8 mm | — | +0.024% | per proton |
+| distal 80–20 width | 1.169 mm | 1.198 mm | +0.029 mm |
+| energy contained (the neutrons leave on both sides) | 97.6119% | 97.4902% | −0.12% |
 | **Electron shower**, 100k e− of 1 GeV in 4 m of water, R80 | 1,079.26 mm | 1,081.70 mm | **+2.44 mm** |
 | energy contained in the phantom | 97.6448% | 97.8498% | +0.21% |
+
+**Known fault: wrong doses in some geometries, in this version and all before it.** Found on 2026-12-24, after the tests of this version; the
+repair is being tested and comes with the next one. Until then do not trust a result if your geometry has one of these:
+
+- *a G4Tubs, G4Cons, G4Sphere, G4Torus, G4Polycone or G4Polyhedra with a phi cut-out* (a segment, not the full circle). Of rays through such solids of
+  400 mm radius, 3 to 4% were never let out again and went on in the solid's material; at 50 mm radius 0.4%.
+- *a daughter, other than a box or a voxel phantom, with a face on a face of its mother*, such as a rod in a pipe of the same length, slices that fill a
+  tube, or an imported mesh that touches the box around it. A track that comes in through that face crosses the mother's material. Wrong pieces of
+  the path: 16% in a sliced tube, 2.6% for a rod in a pipe, 17% for a mesh that fills its box, 1.1% for a mesh with one face on the box's.
+
+In any other curved or slanted solid about 2 rays in 100,000 were lost. Not concerned: boxes, voxel phantoms (also when they fill their mother), an
+imported mesh that does not touch its mother's faces, and example B1. The numbers above are from
+200,000 rays each, followed on the CPU against Geant4's navigator or the known shape.
+
+**How wrong a dose can be**, in two set-ups made to send the whole beam through such a face (this version against Geant4 11.1.1, difference in the dose; the slices are water and acrylic glass in turn, wedge and box are water):
+
+| beam | ten slices of 20 mm that fill a tube of air | wedge of 30 degrees, 400 mm radius, and a box behind its phi face |
+|---|---|---|
+| photons 6 MeV | first slice −99%, second −38%, the others +3 to +5% | wedge +32%, box −6% |
+| protons 150 MeV | first slice −99.8%, the next six −6 to −26%, Bragg peak one slice too deep | wedge +45%, box −99.6% |
+
+A volume whose front face lies on its mother's can get no dose at all, and what leaves a phi cut-out at a large radius can stay in the solid until its energy is spent.
 
 **The Bragg-peak rows changed with P15 and are like for like again.** They used to compare two
 transports with no inelastic process at all; with P15 and P9e both sides run QBBC's inelastic
@@ -77,25 +99,134 @@ makes neutrons that leave the phantom, so containment is compared side against s
 each against 100% (`tools/compare_depth.ps1`). Before P15: R80 77.730 against 77.742, plateau
 +0.158%, width +0.014 mm. docs/PORTED.md 2.1.15 has every column between.
 
-The B1 figure is **one sample**, and reading it as a constant is the mistake it invites. Four
-other seeds give 426.191, 426.908, 427.485 and 427.287 pGy — 0.97, 0.39, 0.08 and 0.08 σ, a
-spread of about 1 σ that straddles zero, which is what agreement between two Monte Carlos looks
-like and is the only thing a single number here can mean. The gate is 3 σ.
+The B1 figure is **one sample**. Ten runs with different seeds (`/random/setSeeds 1 0` to `10 0`,
+2,000,000 photons each) give 427.52 ± 0.28 pGy per 10,000 events; Geant4 11.1.1 gives 427.39 ± 0.87,
+a difference of 0.14 σ. The ten doses scatter by 0.88 pGy, and each run prints an error of 0.87, so
+the printed error is the real one (RISK V1122). The gate is 3 σ.
 
-**Correction (2026-12-23, RISK V363): those four seeds are not independent of the default one.** The
-port makes an event's random key as `seed ^ event number`, so two seeds that differ only in their low
-bits run the same showers in another order (0xF00D and 4 share 98% of them at 2,000,000 events), and
-only the gun's start points differ. The spread above can therefore understate the real one, and so can
-the mean of five seeds below. A single run's dose and error bar, and every comparison with Geant4,
-are not affected: inside one run every event has its own key. Until this is fixed, take seeds that
-are multiples of 16777216, with at most that many events a run, or give one run more events.
+**Runs with different seeds are independent since this version**: seeds 1 to 101 share none of
+183,046 showers told apart. Both numbers of `/random/setSeeds` count, and each must fit 32 bits. Up to
+commit f7a4888 this was not so: seeds that differ only in their low bits ran the same showers in
+another order, and the second number was ignored. A single run and its error bar were not affected;
+an average over such seeds was, because its error bar came out too small (RISK V363, V1122).
 
-Every figure in that table was re-taken by P14d on the engine this README describes — WentzelVI
+**Known fault: seeds given in the program's code**, in this version and before; repaired in the next. `G4Random::setTheSeed(n)` before the run manager is
+made is lost: every job gives the same run, whatever its seed. After it, the seed reaches only the beam's random numbers and not the showers, so the jobs
+are not independent. Give the seed with `/random/setSeeds` in the macro, or with `G4RunManager::SetRandomSeed`: both are right.
+
+**Narrow beams were too narrow in every version before this one** (protons, antiprotons, pions,
+kaons and muons, RISK V1066): the sideways shift of a multiple-scattering step was left out. The
+spread was up to 37% too small at shallow depth and 3 to 4% near the end of the range, and the dose
+on the axis (within 1 mm) of a narrow 150 MeV proton beam was 2 to 3% too high from 4 to 16 cm. Dose
+averaged over broad fields and depth-dose curves did not change (0.001 to 0.007% in four rows). The
+sideways spread in water, nuclear interactions off on both sides, as a difference from Geant4 11.1.1:
+
+| beam | depth | Geant4, rms | before | now |
+|---|--:|--:|--:|--:|
+| p 70 MeV | 16.4 mm | 0.153 mm | −16.8 ± 1.1% | +0.2 ± 0.7% |
+| | 24.6 mm | 0.329 mm | −8.7 ± 0.5% | +0.1 ± 0.4% |
+| | 32.8 mm | 0.561 mm | −5.2 ± 0.4% | +0.3 ± 0.3% |
+| | 39.8 mm | 0.803 mm | −3.7 ± 0.2% | +0.1 ± 0.1% |
+| p 150 MeV | 31.8 mm | 0.154 mm | −36.6 ± 2.0% | +1.9 ± 2.5% |
+| | 63.6 mm | 0.582 mm | −11.4 ± 0.9% | +0.4 ± 1.0% |
+| | 95.3 mm | 1.232 mm | −6.4 ± 0.6% | +0.2 ± 0.7% |
+| | 127.1 mm | 2.092 mm | −4.1 ± 0.4% | +0.3 ± 0.5% |
+| | 154.1 mm | 3.015 mm | −2.7 ± 0.3% | +0.5 ± 0.3% |
+
+**Three faults of Geant4 11.1.1 are repaired here by default, and only these.** Each can be switched
+back, every run they concern prints which form it used, and the gate compares with 11.1.1 through the switches.
+
+- *The range table of μ⁻, π⁻, K⁻ and the antiproton* (Geant4's problem 2531, repaired in 11.1.2).
+  `G4GPU_LOSS_TABLES=11.1.1` brings the released table back (RISK V1057).
+- *Neutrons below 1 keV* were captured at the rate they have at 1 keV, 200 times too rarely at thermal energy.
+- *Neutrons behind a boundary*: the step up to it was charged with the next material's mean free path, so too many
+  reacted there: 224.9 instead of 133.5 nGy in example B1 at 100 MeV. A block alone, with no other material in front
+  of it, does not show it.
+
+`G4GPU_NEUTRONS=11.1.1` brings both neutron faults back (RISK V219, V977). They sit in `G4NeutronGeneralProcess`, which
+QBBC of 11.1.1 uses. The repaired neutron was tested against 11.1.1 with its three separate neutron processes, which have
+neither fault: in B1, thermal, 1 eV and 1 keV neutrons together agree to −0.1 ± 0.8%, 14 MeV to −0.2 ± 0.5%, 100 MeV to
++0.4 ± 0.7% and 1 GeV to −1.5 ± 1.5%. Twenty rows with better statistics (100 MeV to 10 GeV in B1's trapezoid of bone, air,
+aluminium, polyethylene and lead, 1 and 3 MeV at its face) all agree within 2 σ, in the mean by +0.11 ± 0.06%. The repair changes
+Geant4's own dose in such a trapezoid by −33 to −57% for fast neutrons, in polyethylene by +1 to +7%.
+
+**What stays wrong for slow neutrons, as in Geant4 itself.** Their reactions with B10, Li6, He3 and N14 are too
+rare at thermal energy, by a factor of 6 in 11.1.1 and 200 in 11.5.0, and 11.1.1 gives photons instead of the alpha, proton or
+triton of B10, N14 and He3. **Do not use G4GPU, or QBBC, for boron neutron capture therapy, for He3, Li6 or BF3 counters, or for
+borated shields.** In soft tissue about a tenth of a thermal beam's dose is missing.
+
+The neutron data of 11.1.1 (G4PARTICLEXS4.0) also give slow neutrons a reaction of 0.1 to 3 barn that does not exist, with 6 to 8 MeV
+of photons, in 27 elements: Se Br Rb Nb Ru Rh Sb Te Xe La Ce Pr Nd Sm Eu Tb Dy Ho Er Tm Lu Hf Re Os Ir Hg Th. In 20 cm of liquid xenon a
+100 keV neutron leaves 2.03 MeV instead of 0.65 MeV (Geant4 11.5.0). Xenon detectors and LaBr3, CeBr3, LYSO and CdTe
+crystals are concerned; tissue, water, air, concrete, steel, lead and tungsten are not. Between 10 eV and 1 keV the class's table is too
+coarse for the resonances of heavy elements: reaction rates are 14 to 17% too high in the mean in iodine, 5 to 6% in uranium, 2 to 4% in tungsten.
+
+**Fast neutrons.** Above 20 MeV the general neutron process of 11.1.1 reads its cross sections from ten points a decade. At 100 MeV that
+is 1.4% too much in water and bone, and the dose behind 10 cm of them comes out 1.7 ± 0.2% higher than with Geant4's separate processes. G4GPU
+copies this; with a finer table it agrees with them to −0.2 ± 0.2%.
+
+**Known fault: `G4_GRAPHITE` at low energy**, in this version and before: protons below 2 MeV and alphas and ions below 2 MeV per nucleon have a stopping
+power up to 8% too low there (−8.1% at 0.1 MeV, −1.5% at 1 MeV), because the measured values for graphite are not used. It concerns the last 40 µm of a proton's range.
+The other 308 NIST materials are not concerned.
+
+**Programs that gave a wrong number in commit f7a4888 and before.** The B1 example, and runs with one gun particle, one energy
+scorer a volume and materials from `G4NistManager`, are not concerned. Concerned is a program with one of these (RISK V1130 to V1135):
+
+- *Gun:* an energy spectrum from a file (every primary had 0 MeV and the dose was zero); several particles an event by
+  `G4ParticleGun(n)` or `/gun/number` (one was shot); a vertex with its own time; several primaries in one event (right mean,
+  wrong uncertainty). `/gun/energy` and `/gun/position` without a unit now mean GeV and cm, as in Geant4; they meant MeV and mm.
+- *Scorers:* `G4PSTrackLength`, `G4PSCellFlux` and `G4PSNofStep`, in the builder "len", "flux" and "count", showed the energy
+  deposit in MeV; they are refused now. With several scorers on one volume, all but the last read zero. `G4PSDoseDeposit`
+  returned MeV and returns Gy now. A project that an older builder wrote divides by the mass once more: save it again; the run says so.
+- *Materials made by hand:* `G4Material(name, z, a, density)` and compounds with more than 90% of one element had no
+  Sternheimer numbers (lead: 2.7% too much collision loss at 10 MeV); an element's own molar mass was ignored (heavy water got
+  twice its deuterium); `AddMaterial` of a compound given by numbers of atoms took these for masses (water in lead got nine times
+  its hydrogen); a gas's temperature and pressure were dropped. `atmosphere`, `bar` and `pascal` were 6.24e9 times too small,
+  `year` had 365.25 days instead of 365, and `GetMass` left the daughters out.
+- *Seeds:* in a program that calls `setTheEngine` (B1 and the builder's projects do not, unless the line in B1 was uncommented) the seed
+  did not reach that engine, so all jobs shot the same primaries, with different histories; the uncertainty of their sum is too small.
+- *Antinuclei:* after a reaction of an antideuteron, antitriton, anti-He3 or antialpha, every later ion above 3 GeV per nucleon handled by the same
+  slot started from antinucleons. It needs both in one run; protons, pions and antiprotons are not affected (RISK V968).
+
+Nothing announced these. Now each call works as in Geant4 or ends the program with code 2 and a sentence that names it and what to
+use instead, so a program that ran before may stop now. [`docs/SURFACE.md`](docs/SURFACE.md) lists every call.
+
+**Nuclear reactions, compared call by call.** The Binary cascade, Bertini, FTFP, the de-excitation, captures at rest and the photo- and
+leptonuclear models were run beside a running Geant4 11.1.1 on the same random numbers, thousands of whole reactions each, and give the same
+products; what is left are ties that the last digit of a number decides (RISK V957 to V970). On the way these were found and repaired. In commit
+f7a4888 and before:
+
+- *heavy ions on heavy targets, 1 to 6 GeV per nucleon:* a reaction with more than 168 products was refused and its products were lost; the run
+  counted them at its end. That is 18% of the reactions of Fe56 on iron, iodine, tungsten and lead, 2% of O16's and 0.7% of C12's. Up to 512 fit now (V962);
+- *light ions above about 4 GeV per nucleon:* one reaction in nine made another nucleon resonance of nearly the same mass than Geant4 (V960);
+- *rare:* a kaon made inside a nucleus stood still, in 2 of 8,000 reactions of the Binary cascade (V957), and a fast rho, omega or K* never scattered on a nucleon (V961).
+
+**Set the gun yourself.** A `G4ParticleGun` without a direction or an energy starts with 1 MeV along +z here and with 1 GeV along +x in Geant4.
+A program that sets both, as B1 does, is not concerned. This changes to Geant4's values in the next version.
+
+**What is still missing for very fast hadrons**: the port has no bremsstrahlung or pair production of
+hadrons. The table gives the energy in GeV from which they are 0.1%, 1% and 10% of the particle's
+energy loss (Geant4's own numbers, docs/RISK.md V1072). Ions and hyperons have neither process in
+QBBC; muons have both here. A run with such a track says so at its end (RISK V1058).
+
+| material | pions | kaons | protons, antiprotons |
+|---|--:|--:|--:|
+| water | 6.0, 33, 250 | 27, 140, 1060 | 53, 280, 2080 |
+| polyethylene | 7.4, 42, 320 | 33, 180, 1350 | 65, 350, 2650 |
+| air | 6.1, 35, 270 | 28, 150, 1140 | 55, 300, 2240 |
+| compact bone | 4.9, 27, 200 | 23, 120, 840 | 45, 230, 1660 |
+| aluminium | 3.7, 20, 140 | 18, 87, 610 | 35, 170, 1200 |
+| iron | 2.3, 12, 79 | 11, 52, 340 | 22, 100, 670 |
+| copper | 2.1, 11, 72 | 10, 48, 310 | 21, 94, 620 |
+| tungsten | 1.2, 5.5, 34 | 6.1, 25, 150 | 12, 48, 290 |
+| lead | 1.1, 5.2, 32 | 5.9, 23, 140 | 12, 46, 270 |
+
+The B1 and Bragg-peak rows of the table at the top are from the full test run of this version (2026-12-24, one run each); the
+electron shower was taken by P14d — WentzelVI
 dispatched for e± above 100 MeV and the continuous loss in `G4VEnergyLossProcess::AlongStepDoIt`'s
 shape (RISK V95, V96). The B1 row is the one that moved: −0.071 ± 0.0045 pGy on the mean of
 five seeds, 0.0166% of the dose, which the loss restructuring accounts for to the sign and the
-order. The proton rows did not move at all and are quoted from that run rather than from the
-older one they used to carry; the electron shower row is new, and is the curve
+order. The proton rows did not move at all; the electron shower row is the curve
 [`RISK V96`](docs/RISK.md) records in full.
 
 A twelve-beam sweep of the same geometry - photons at 1, 6 and 100 MeV, electrons at 20, 100 and
@@ -136,9 +267,14 @@ polyethylene and lead. By tier: 206 of 210 (100 MeV-10 GeV in water and bone), 1
 PE), 52 of 61 (lead), 44 of 46 (the rarer species at 1 GeV), 191 of 194 (the low end). Two rows have no
 dose: a 10 GeV photon or electron in lead stops on the track pool's FATAL at the default settings; both run,
 and agree, with 10,000 events in flight (V362). Of the 18 rows outside, eight are hadrons in lead, whose dose is
-high in 27 of 30 rows (up to +6.3%, kaon- at 1 GeV; cause not known), two the triton at 100 MeV/n
+high on average by 0.79 +- 0.14% at 300 MeV and 1.90 +- 0.22% at 1 GeV (at 10 GeV +1.00 +- 0.45%, not
+certain; up to +6.3%, kaon- at 1 GeV). The cause of the excess in lead is found and repaired in this version: the
+excitation energy of long-lived nuclei was left as dose, and kaons and hyperons broke up the nucleus with the wrong model (V1081, V1082, V1087). All 20 hadron rows in
+lead at 300 MeV and 1 GeV, run again with new seeds and those repairs, are inside 3 sigma; the kaon- at 1 GeV stands at +0.13 +- 0.21%. On average G4GPU
+is still 0.16 +- 0.07% above Geant4 there, which may be chance or a small common cause; that is being looked at. Two more are the triton at 100 MeV/n
 (-1.4 and -1.5%), one the 10 MeV neutron in bone (+1.1%), and seven lie between 3.0 and 3.8 sigma; V359 and
-V360 name each. This replaces P27's count (549 of 630, V340) and the separate counts of the four
+V360 name each. All rows of a side share one random seed, so they are not 700 independent tests: a
+row's error is right, the error of a mean over rows is larger than it looks (V1091). This replaces P27's count (549 of 630, V340) and the separate counts of the four
 packages that answered it (P43-P46, V342-V357).
 
 | class | beam (trapezoid) | port, saturated | per core | box | x core | x box |
@@ -166,6 +302,10 @@ pool's FATAL at the default live-track count (V336). The muon's rate is 0.62x wh
 P46's pair-production integral on every step above 850 MeV (V348 names the remedy). Geant4's box is 7.9x one core on Fe56 and only
 1.6x one core on a 1 MeV photon, where its event dispatch costs as much as the event. "Gun at the
 face" is tier 4's `/B1/gun/z 39.999 mm`, 1 um upstream of the trapezoid.
+
+**These rates are those of commit f7a4888 and have not been measured again for this version.** Known changes: beams of kaons of a few MeV are about two
+to three times slower and antiprotons up to 2.4 times, because their reactions now repeat cascades as often as Geant4 does (RISK V1182); 6 MeV photons pay
+about 1% for a check of the random streams, and the same check may cost other beams more; that is being measured. The physics is not concerned.
 
 **The history, kept as measured.** Events per second in real time, excluding initialisation - geometry, physics tables, data
 loading - and excluding the final dose report. This is host wall clock over generating every
@@ -305,7 +445,7 @@ between the two runs is the transport.
 ### The pipeline
 
 `build_all.bat` is what decides whether the PHYSICS is correct. It builds the transport engine,
-the dose drivers and example B1; builds and runs 93 tests - every cross section, model, final
+the dose drivers and example B1; builds and runs 137 tests - every cross section, model, final
 state, table, material, geometry and transport test; runs example B1 against a 2M-event Geant4
 reference with a σ gate; runs the proton depth-dose comparison; checks batch-vs-macro
 equivalence and mesh import, that every physics switch changes the answer and that the pool
@@ -517,7 +657,7 @@ closed - the same question has the mechanism.
 | γ, e⁻, e⁺ | **transported**; the photon's nuclear process inside the general process and the leptons' as discrete processes act (P19), and inside that process the photon Rayleigh-scatters only below 2 m_e and goes to a nucleus at Geant4's own table-9 rate, as QBBC's does (P21) |
 | μ±, π±, K±, p̄, deuteron, triton | **transported**: dE/dx, range, delta rays, radiative losses and fluctuations act; decay acts in flight and at rest; `hadElastic` acts on π±, K±, d and t (and on the proton and alpha) and `CoulombScat` on μ±, π±, K± and p̄ — and since P23c on p̄ too: its `hadElastic` runs on `G4ComponentAntiNuclNuclearXS` with `G4HadronElastic` below 100.1 MeV and `G4AntiNuclElastic` above, both exact against Geant4 (RISK V251-V252). **`<species>Inelastic` acts since P15** for π± and K± (the Binary cascade below 1.5 GeV, Bertini above 1, FTFP above 3, chosen as `G4EnergyRangeManager` chooses) and for d and t (the light-ion reaction: its fusion arm below 50 MeV per nucleon and, since P9e, `Interact` above it). The antiproton's `anti_protonInelastic` is FTFP at every energy on the same component since P23c, and a stopped antiproton annihilates through `G4HadronicAbsorptionFritiof`'s arm (RISK V253). A stopped μ⁻, π⁻ or K⁻ is **captured** rather than decayed, which is what `G4HadronStoppingProcess` does — its at-rest interaction length is zero and pre-empts `G4Decay`; `muonNuclear` acts on μ± (P19) |
 | neutron, π⁰ | **transported** by the neutral kernel, and the neutron now INTERACTS: one discrete interaction length off `G4NeutronGeneralProcess`'s combined table per material, the sub-process from the cumulative partials on the same grid, then `G4ChipsElasticModel` on `G4NeutronElasticXS` or `G4NeutronRadCapture` on `G4NeutronCaptureXS` through PhotonEvaporation5.7's level scheme. Its B1 dose agrees with Geant4 to **+0.02%, 0.01 σ** at 500,000 events (`ref/b1hadron/stage1_README.md`). **The inelastic sub-process ACTS since P15** - the same three models a proton's does, reached through the interaction queue instead of refused by name, which closes what was this port's largest named hole (18% of the interactions in water at 10 MeV, 39% in air, 25% in bone, 51% in lead). The 10 µs tracking cut still comes first and still discards rather than deposits — 4453 neutrons of 500,000 and 3.7e-5 MeV in that run. π⁰ decays at once **Since P22 the neutron carries `G4NeutronGeneralProcess`'s interaction count across its steps in 11.1.1's order** (RISK V230-V232): the cross section is refreshed for the material the neutron is now in and the step just taken is charged at that mean free path, which is what makes QBBC's neutrons interact on the faces of denser volumes. Against QBBC as it ships the 100 MeV and 1 GeV beams read +0.64% (1.0 σ) and -0.90% (0.7 σ) where they read -41% and -37%; `G4GPU_NEUTRON_GP_ORDER=reordered` keeps the memoryless redraw for a run against a general-process-off reference, and reproduces the old numbers to every digit |
-| **every real nuclide** (C12, O16, Ca40, …) | **transported** as `GenericIon` carrying its own (Z, A): the elastic recoil nucleus a charged hadron makes is a track, its dE/dx and range are GenericIon's tables scaled by `m(GenericIon)/m(ion)` and the effective charge squared, and it stops where a Geant4 ion stops — a few hundred keV of oxygen goes about a micrometre. Its own `ionElastic` (`G4NuclNuclDiffuseElastic` on `G4ComponentGGNuclNuclXsc`) acts (P25, RISK V267-V271: Geant4's own `PostStepDoIt` replayed exactly; it fires once per 6-30 cm of a real ion's track in B1's phantom, and in 650,000 primaries never made a recoil above the 70 keV cut); its delta-ray channel above ~17 GeV/u is refused by name and counted. A GenericIon *primary* is fired with `/gun/particle ion` + `/gun/ion Z A` as Geant4's messenger defines them (P30, RISK V274-V277; the seeded nucleus is a fragmentation's to the bit): C12 at 12 and 48 GeV and Fe56 at 56 GeV against QBBC as it ships at -2.1, +0.5 and -1.6 sigma |
+| **every real nuclide** (C12, O16, Ca40, …) | **transported** as `GenericIon` carrying its own (Z, A): the elastic recoil nucleus a charged hadron makes is a track, its dE/dx and range are GenericIon's tables scaled by `proton_mass_c2/m(ion)` as `G4ionIonisation` scales them (RISK V1066) and the effective charge squared, and it stops where a Geant4 ion stops — a few hundred keV of oxygen goes about a micrometre. Its own `ionElastic` (`G4NuclNuclDiffuseElastic` on `G4ComponentGGNuclNuclXsc`) acts (P25, RISK V267-V271: Geant4's own `PostStepDoIt` replayed exactly; it fires once per 6-30 cm of a real ion's track in B1's phantom, and in 650,000 primaries never made a recoil above the 70 keV cut); its delta-ray channel above ~17 GeV/u is refused by name and counted. A GenericIon *primary* is fired with `/gun/particle ion` + `/gun/ion Z A` as Geant4's messenger defines them (P30, RISK V274-V277; the seeded nucleus is a fragmentation's to the bit): C12 at 12 and 48 GeV and Fe56 at 56 GeV against QBBC as it ships at -2.1, +0.5 and -1.6 sigma |
 | proton, alpha | **transported**. Multiple scattering is WentzelVI for the proton and `G4UrbanMscModel` for the alpha, which is what QBBC gives each of them — the substitution named in open question 2 ended with P8e. **`protonInelastic` acts since P15**, through the Binary cascade below 1.5 GeV, Bertini 1-6 GeV and FTFP above 3, with the model chosen as `G4EnergyRangeManager` chooses it; the hydrogen target it refused until P18 (`G4BinaryCascade::Propagate1H1`, 31 of 256 interactions at 1 GeV in water) answers since, and the destroyed nucleus (`FillVoidNucleusProducts`) since P20. **`alphaInelastic` acts since P9e**: `G4BinaryLightIonReaction` fuses below 50 MeV per nucleon and runs `Interact` at or above it, and FTFP takes over from 3 GeV per nucleon. Until P9e reached this branch `Interact` was refused by name - 195 of 215 alpha interactions in water, and every alpha beam of the B1 sweep sits in that window - so the five ion inelastic processes were held off on BOTH sides of every like-for-like column; they are on on both now (docs/RISK.md V192, V198). With the destroyed-nucleus branch answered (P20) the 4 GeV alpha row reads -3.82% (2.6 sigma) at a tenth of the counts where it read +12.10%, and what parts the alpha rows at the full counts is the neutron's (V219) |
 | He3 | **transported**, like the alpha: `G4ionIonisation`'s Bragg/Bethe-Bloch split through GenericIon's tables at a scaled energy, `G4IonFluctuations` with the dynamic effective charge, `hadElastic`, and `G4UrbanMscModel` multiple scattering, the model Geant4 gives it (open question 2) |
 | `G4GenericIon` itself | not a particle — a placeholder definition whose tables every real nuclide reads |
@@ -621,16 +761,9 @@ send every one of them somewhere else.
    two atoms in three of water - P18 answered: the ledger name `kBinaryHydrogenTarget` is retired,
    and the 1 GeV proton beam reads -0.6% of Geant4 where it read +14% (RISK V206).
 
-   **AND IT ACTS ONLY IN THE FINAL STAGE, WHICH NOTHING IN THIS REPOSITORY SELECTED.** The
-   engine's default is `HadronicStage::kStage1`, where a neutron carries `hadElastic` and
-   `nCapture` as two separate processes with no inelastic sibling at all, and a grep for
-   `SetHadronicStage` found the setter, two comments and no caller: every B1 run, every sweep row
-   and the proton depth-dose gate had been taken in it. The same flag gates the at-rest capture,
-   so both halves of P15 were behind it. `G4GPU_HADRONIC_STAGE=final` selects the stage now and
-   `tools/b1_sweep.ps1`, `ref/proton/proton_depth.cc` and `ref/b1hadron/p15_neutron_port.mac`
-   set it; the DEFAULT is deliberately still `kStage1`, because every gate in this project was
-   measured in it and which stage ships is question 6 below rather than P15's to decide.
-   docs/RISK.md V194.
+   **It acts in the final stage only, and since V1126 that is the default.** Until then every
+   program that did not ask for it ran in stage 1, where a neutron does not react inelastically and
+   a stopped pi-, K- or mu- decays instead of being captured. docs/RISK.md V194, V1126.
  5. **Electrons and positrons above 100 MeV: the clamp is gone, the msc model is Geant4's, and
    the row is still 2.8 sigma low.** The B1
    sweep of 2026-09-11 (docs/B1_SWEEP.md) put a 1 GeV electron beam through B1 for the first
@@ -670,7 +803,7 @@ send every one of them somewhere else.
    and pinned: a positron that LEAVES the world is annihilated on the way out, emitting
    1.022 MeV of photons outside it that nothing scores.
 
- 6. **Which hadronic stage ships.** `HadronicStage::kStage1` is scaffolding from P8: a neutron
+ 6. **CLOSED by V1126: the final stage ships.** `HadronicStage::kStage1` is scaffolding from P8: a neutron
    carries `hadElastic` and `nCapture` as two separate processes, and a stopped negative hadron
    decays. It exists because Geant4 can be made to match it - `ref/b1neutron/b1neutron.cc` is
    example B1 with `SetEnableNeutronGeneralProcess(false)` added, and the three at-rest captures
@@ -679,14 +812,9 @@ send every one of them somewhere else.
    matches the physics list this is a port OF is `kFinal`: QBBC's own constructor sets
    `SetEnableBCParticles(true); SetEnableNeutronGeneralProcess(true);`.
 
-   **The default is still `kStage1` and this package deliberately did not change it.** Every
-   gate, every sweep row and both depth-dose references were measured in it, so flipping it is a
-   decision about all of them at once and not about the package that made the alternative
-   reachable. What P15 leaves is the switch (`G4GPU_HADRONIC_STAGE`,
-   `TransportEngine::SetHadronicStage`), the like-for-like macro pair
-   (`ref/b1hadron/p15_neutron.mac` and `p15_neutron_port.mac`) and the measurement below;
-   what is open is whether the next campaign re-takes the gates in `kFinal` and makes it the
-   default. docs/RISK.md V194.
+   Every program starts in `kFinal` now. Stage 1 stays as a partner for comparisons
+   (`G4GPU_HADRONIC_STAGE=stage1`, `TransportEngine::SetHadronicStage`); a run in it says so in its
+   first lines, and a value that means nothing is named. docs/RISK.md V194, V1126.
 
 
  7. **CLOSED by P22. Geant4 charges a neutron's boundary step at the next material's mean free
@@ -714,6 +842,7 @@ send every one of them somewhere else.
    counts; the 840 MeV alpha stays at -0.85% (3.2 σ), which is the ion-inelastic chain, not this.
    The track state grew from 248 to 264 bytes, the pool holds 6.3% fewer tracks, and the gamma
    gate's event loop did not slow.
+   Since V977 the repaired order is the default again, by the decision to repair this fault; `G4GPU_NEUTRONS=11.1.1` keeps 11.1.1's.
 
  8. **CLOSED by P29. FTFP's ion arm left a quarter to a third fewer secondaries than QBBC's
     because its two residuals were handed on undecayed** (RISK V236 found it at P24's grid; P28's
@@ -796,7 +925,7 @@ parameters.
 
 ```
 setupenv.bat        # MSVC + CUDA on PATH
-build_all.bat       # the physics gate: engine, dose drivers, example B1, 93 tests, the dose checks
+build_all.bat       # the physics gate: engine, dose drivers, example B1, 137 tests, the dose checks
 build_extras.bat    # the rest: viewer, GUI, hook projects, 10 tests, both selftests, the generated project
 ```
 
@@ -822,13 +951,22 @@ B1 has a CMake file); Visual Studio 2019 or 2022 with "Desktop development with 
 with; CUDA 12.9 accepts MSVC 14.29 through 14.4x); a CUDA 12.x toolkit with `nvcc` on the PATH
 (12.9 is what every number here was made with; 11.x cannot compile the stepping kernels,
 docs/RISK.md V203, and 13.x dropped Volta); an NVIDIA driver that supports CUDA 12 (R525 or
-later); an NVIDIA GPU of compute capability 7.0 or above; and 32 GB of RAM, because the seven
-interaction units' ptxas peaks between 6 and 20 GB each (they are compiled one at a time).
+later); an NVIDIA GPU of compute capability 7.0 or above; and 32 GB of RAM, because the build compiles
+six units side by side and the largest take 4 to 6 GB each. With less memory set `G4GPU_COMPILES=2`
+(or 1) first. The nine units with the nuclear reactions are compiled with ptxas options that keep them
+at minutes and below 2 GB; without those options one of them did not finish in two hours. On such a unit
+ptxas 12.9 can also write wrong jump tables, so the build reads the tables of every unit it compiles
+this way and refuses a wrong one (docs/RISK.md V942).
 `setupenv.bat` asks `nvidia-smi` which cards are present and compiles for exactly those - an
 H100 gets sm_90 and nothing else - plus the compute_70 PTX, so the same binary also runs on any
-other card from Volta up (docs/RISK.md V239 measured what that first-launch JIT costs). A card
+other card from Volta up (docs/RISK.md V239 measured what that first-launch JIT costs; it was measured
+before the reaction units grew, and the driver does not know their options, so the first start on another
+kind of card may now take hours: build for the card you run on). A card
 this tree has never been compiled for is a ptxas run nobody has gated: `build_engine_unit.bat`'s
--O ladder catches a ptxas that dies and says so.
+-O ladder catches a ptxas that dies and says so. **The engine is proven on the Titan V (sm_70) with
+CUDA 12.9.86 only.** NVIDIA lists a fault in its compilers from 12.8 on that can give wrong results in
+deeply nested branches and names no architecture for it; on the Titan V whole nuclear reactions and
+single steps of every kernel agree with the same code on the CPU (docs/RISK.md V1128, V1129, V1180).
 
 What a run needs: five Geant4 11.1.1 datasets, which are not in this repository - G4EMLOW8.2,
 PhotonEvaporation5.7, G4PARTICLEXS4.0, G4ENSDFSTATE2.3 and RadioactiveDecay5.6, from Geant4's
@@ -841,7 +979,7 @@ Then:
 
 ```
 setupenv.bat
-build_engine.bat                 # the 24 engine units; about 80 minutes of ptxas per card
+build_engine.bat                 # the 30 engine units; about an hour per kind of card
 examples\B1\build.bat
 examples\B1\exampleB1.exe -n 100000
 ```
@@ -859,6 +997,49 @@ examples\B1\exampleB1.exe run1.mac          # macro
 g4view.exe                                  # OpenGL viewer, tracks and dose
 g4builder.exe                               # geometry builder; writes a compilable project
 ```
+
+Every run has all of QBBC's nuclear physics. In releases up to commit f7a4888 that had to be asked for
+with `G4GPU_HADRONIC_STAGE=final`; without it neutrons did not react inelastically, and stopped
+negative pions, kaons and muons decayed instead of being captured.
+
+The flat cascade pools take 1.4 GB of the card. They are built only for a beam that gains by them:
+not for photons, electrons, positrons and muons, nor for protons, neutrons and charged pions up to
+30 MeV. The output names the choice. It changes the speed and not the physics (RISK V1126).
+
+**A card with little free memory** gets a smaller batch, also when you named one, and the run says so
+at its start. On a Titan V with 11, 8, 6, 5, 4 and 3 GB free, protons of 200 MeV, neutrons of 14 MeV
+and photons of 30 and 6 MeV all ran, with batches from 2.3 million down to 56 thousand events. The
+doses of the neutrons and photons are the same digits at every size. With 6 GB or less there is no room
+for the pools that speed up nuclear reactions: such a beam is slower, with the same physics. If there is
+no room for a nuclear reaction at all, a line at the start says that such a run will be refused; a beam
+without reactions still runs. A card that really is smaller has not been tested (docs/RISK.md V1127).
+
+**Large runs on the whole card.** Sixteen beams that stopped for lack of memory at the default settings (for example 3.2 million kaons of 1 MeV, or
+4 million electrons of 10 GeV in water) finish now: the engine loads its code first and divides what is left.
+
+### When a run stops
+
+A run that cannot give a right answer prints no dose, says why, and ends with an exit code that is
+not 0:
+
+| exit code | meaning |
+|--:|---|
+| 1 | the card or CUDA reported an error; "the card stopped without a reason (719)" is one of these |
+| 2 | the input was refused: a geometry, a setting or a data file the engine cannot take |
+| 3 | tracks were lost or could not be followed: the track pool overflowed, a particle has no kernel, or a physics table is missing |
+| 4 | a number was not finite (NaN or infinite); the event is named, so it can be run again |
+| 5 | a random stream was used up, which means a loop that does not end; event and track are named |
+
+The check behind code 5 costs about 1% of the photon rate (RISK V1121, V1123).
+
+### Very long runs
+
+There is no practical limit on the length of a run: every event has random streams of its own, also
+past 4.3 billion events. Within one event, two tracks can still draw the same numbers: for 5,000
+tracks that happens in 3 events of 1,000, and in an event of 4 million tracks about 1 track in 1,000
+has such a twin. The mean dose is not affected. In runs made up to commit f7a4888 tracks of different
+events could share numbers too, and in very long runs the printed error was too small: by calculation
+up to 1.41 times for a billion 6 MeV photons in one run (RISK V1122, V1123).
 
 ## Step-level scoring
 
@@ -1047,7 +1228,7 @@ src/
   g4/         the Geant4-shaped API: G4Box, G4LogicalVolume, G4RunManager, ...
   host/       the transport engine, the dose driver, the viewer and builder hosts
   render/     OpenGL viewer and trajectory store
-tests/        103 tests - 93 in build_all.bat, 10 in build_extras.bat; test_custom_hook is a whole project, built as a user would build one
+tests/        147 tests - 137 in build_all.bat, 10 in build_extras.bat; test_custom_hook is a whole project, built as a user would build one
 tools/        extractors, generators, comparison scripts, quick.ps1
 ref/          the Geant4-linked oracle dumper and reference programs
 examples/B1/  Geant4's example B1, unmodified in shape
