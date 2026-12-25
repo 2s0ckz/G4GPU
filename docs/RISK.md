@@ -27573,7 +27573,7 @@ layer placed before it, however far away it stood. A plain box too.
 | | steps | not Geant4's |
 |---|--:|--:|
 | all solids in one world, as a user has them | 19,590 | 17,864 |
-| the same steps, each solid alone in the world (`STEPS_ALONE=1`) | 19,590 | 11,800 |
+| the same steps, each solid alone in the world (a switch of the first form of the test; V1243 has the final one) | 19,590 | 11,800 |
 | alone: in and beside box, cone, trd, orb, mesh | 3,811 | 0 |
 | the plain box, with the others in the world | 769 | 724 |
 
@@ -27603,3 +27603,37 @@ layer placed before it, however far away it stood. A plain box too.
 **A phantom whose cells are scored one by one** (`G4PSEnergyDeposit3D`) was nearly right, because its steps end at each cell: 2 mm cells 17.318 against 17.309 +- 0.006, 5 mm cells 17.395 against 17.382 +- 0.006, and
 no slice of 10 mm more than 0.5% off. Photons of 6 MeV: no difference in any of five solids (0.3%), but the plate with 4 holes read 0.8699 instead of 0.8612 +- 0.0025 (+1.0%, 3.4 sigma). Sideways, a pencil beam through 100 mm of a cylinder, 70 mm off its axis: mu- 100 MeV 1.955 mm instead of 2.092,
 p 150 MeV 2.583 instead of 2.631.
+
+### V1243: the steps in solids of every kind, for all charged particles, with neighbours and a phantom (P52, 2026-12-25)
+
+One world for V1263's fault and its repair: P61's 26 solids of bone, each in its box of water, and two places more (`ref/settings/step_solids.hh`, `solid_world.hh`; the port builds the same
+with its own G4 classes, `tests/solid_scene.cuh`). `test_lepton_steps` replays e- and e+ of 1 to 100 MeV in it, `test_hadron_steps` mu-, mu+, pi+, p, d, t, alpha, C12 and the nuclei they make.
+
+- **A volume far away**: every plain box, cone, trapezoid and orb stands in the same world as booleans and polycones. That alone made the safety 0 in all of them.
+- **A sister close by**: a ball with a turned box beside it, both daughters of the same water. In the ball Geant4 asks the ball only; `DistanceToIn(p)` of the box, seen from the ball, can be less
+  than the distance to the ball's own face.
+- **A phantom**: 6 x 6 x 6 cells of 20 mm, bone and water, for Geant4 a `G4PhantomParameterisation`, for the port a `G4VoxelGrid`. The wall of the own cell is the safety, also to a cell of the same material.
+
+In a solid the safety itself is compared as well: Geant4's to 1e-9 mm.
+
+| `geometry/safety.cuh` | e-, e+: steps, not Geant4's | the others: steps, not Geant4's | safeties in a solid that differ |
+|---|--:|--:|--:|
+| before the repair | 21,428, **20,677** | 11,672, **3,593** | 3,813 of 3,817 and 3,055 of 3,059 |
+| the repair, but sisters are asked too | 21,428, 3 | 11,672, 0 | 3, all in the ball |
+| the repair | 21,428, 0 | 11,672, 0 | 0 of 11,856 and 0 of 3,059 |
+
+By place, before the repair: in the plain box 490 of 490 and 126 of 260, in the ball with its neighbour 395 of 396 and 106 of 260, in the phantom 1,188 of 1,208 and 187 of 461.
+Fewer steps of the heavier particles depend on the safety.
+
+Left out, and named in the tests one by one (`kLeftOut`; another step is a failure): 22 steps of e- in which Geant4 enters a volume for a step of no length because scattering at a face turned the track
+back, where the port asks for the volume after the turn; one step of no length of the others, within Geant4's tolerance of a face; and of step 21548 the energies kept, because at an edge of the tetrahedron the
+port needs one more step of no length than Geant4. Along a slanting face the two geometries' tolerances (1e-9 mm) grow to
+1e-7 mm of path, so a step that ends at a face may differ by 3e-7 mm here, with the deposit and the angle that go with it.
+
+**The phantom is recorded with `SetSkipEqualMaterials(false)`.** By default Geant4 passes the walls between cells of equal material within one step
+(`G4RegularNavigation::ComputeStepSkippingEqualMaterials`); if a process then ends the step behind such a wall, the step still counts as ended by geometry, the process acts in a next step of no length,
+and Urban starts anew there as at a face. 134 of 1,090 lepton steps and 14 of 280 others in the phantom differ for that alone. A `G4VoxelGrid` scored by cell has every wall and one that is not scored has none
+between equal materials, as two of Geant4's own ways to describe the same thing. **What the default does to a dose is not measured here.**
+
+**In dose**, `test_solid_dose` (extras): e- of 20 MeV on the rod, the cylinder, the box with a polycone elsewhere and the two grids of V1263's table, in the solid and behind it, ten numbers against 11.1.1 within
+3.5 sigma. A gate sees the fault there without a word about safeties: the rod has 22% too much with the kernels before the repair.

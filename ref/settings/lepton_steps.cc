@@ -52,33 +52,8 @@
 #include "G4VUserDetectorConstruction.hh"
 #include "G4VUserPrimaryGeneratorAction.hh"
 #include "Randomize.hh"
-#include "G4Cons.hh"
-#include "G4Ellipsoid.hh"
-#include "G4EllipticalTube.hh"
-#include "G4IntersectionSolid.hh"
-#include "G4Orb.hh"
-#include "G4Para.hh"
-#include "G4PhysicalConstants.hh"
-#include "G4Polycone.hh"
-#include "G4Polyhedra.hh"
-#include "G4RotationMatrix.hh"
-#include "G4Sphere.hh"
-#include "G4SubtractionSolid.hh"
-#include "G4SystemOfUnits.hh"
-#include "G4ThreeVector.hh"
-#include "G4Torus.hh"
-#include "G4Trd.hh"
-#include "G4TessellatedSolid.hh"
-#include "G4TriangularFacet.hh"
-#include "G4Tubs.hh"
-#include "G4Trap.hh"
-#include "G4Tet.hh"
-#include "G4Hype.hh"
-#include "G4Paraboloid.hh"
-#include "G4EllipticalCone.hh"
-#include "G4UnionSolid.hh"
 #include "repair2531.hh"
-#include "step_solids.hh"
+#include "solid_world.hh"
 #define private public
 #define protected public
 #include "G4VMscModel.hh"
@@ -232,6 +207,7 @@ const char* const* g_names = kNames;
 /// Air, with 100 mm of water from z = 0 and 30 mm of bone behind it, and a tank an electron of 100 MeV stops in.
 class Block : public G4VUserDetectorConstruction {
   G4VPhysicalVolume* Construct() override {
+    if (g_solids) { return build_solid_world(); }
     auto* nist = G4NistManager::Instance();
     auto* w = new G4LogicalVolume(new G4Box("w", 3000, 1000, 1000), nist->FindOrBuildMaterial("G4_AIR"), "w");
     auto* top = new G4PVPlacement(nullptr, G4ThreeVector(), w, "w", nullptr, false, 0);
@@ -241,22 +217,6 @@ class Block : public G4VUserDetectorConstruction {
     new G4PVPlacement(nullptr, G4ThreeVector(0, 0, 115), b, "b", w, false, 0);
     auto* c = new G4LogicalVolume(new G4Box("c", 700, 700, 700), nist->FindOrBuildMaterial(g_names[2]), "c");
     new G4PVPlacement(nullptr, G4ThreeVector(2000, 0, 0), c, "c", w, false, 0);
-    return top;
-  }
-};
-
-/// "solids": bone in water, the boxes of water in air.
-class Solids : public G4VUserDetectorConstruction {
-  G4VPhysicalVolume* Construct() override {
-    auto* nist = G4NistManager::Instance();
-    auto* w = new G4LogicalVolume(new G4Box("w", 12000, 1000, 1000), nist->FindOrBuildMaterial("G4_AIR"), "w");
-    auto* top = new G4PVPlacement(nullptr, G4ThreeVector(), w, "w", nullptr, false, 0);
-    const auto all = step_solids::make();
-    for (std::size_t i = 0; i < all.size(); ++i) {
-      auto* a = new G4LogicalVolume(new G4Box("a", step_solids::kHalf, step_solids::kHalf, step_solids::kHalf), nist->FindOrBuildMaterial(g_names[0]), "a");
-      new G4PVPlacement(nullptr, G4ThreeVector(step_solids::kApart * static_cast<double>(i), 0, 0), a, "a", w, false, 0);
-      new G4PVPlacement(nullptr, G4ThreeVector(), new G4LogicalVolume(all[i], nist->FindOrBuildMaterial(g_names[1]), "s"), "s", a, false, 0);
-    }
     return top;
   }
 };
@@ -369,7 +329,7 @@ int main(int argc, char** argv) {
   const bool metals = mode == "metals" || mode == "keep_metals";
   if (metals) { g_names = kMetals; }
   g_solids = mode == "solids";
-  if (g_solids) { run.SetUserInitialization(new Solids); } else { run.SetUserInitialization(new Block); }
+  run.SetUserInitialization(new Block);
   run.SetUserInitialization(make_qbbc(argc > 2 && std::string(argv[2]) == "repair"));
   g_keep = mode == "keep" || mode == "keep_metals" || mode == "cold" || g_solids;
   run.SetUserAction(new Gun);
@@ -430,7 +390,7 @@ int main(int argc, char** argv) {
   if (mode == "cold") { beams.assign(std::begin(kColdBeams), std::end(kColdBeams)); }
   if (g_solids) {
     beams.clear();
-    for (std::size_t i = 0; i < step_solids::make().size(); ++i) { for (Beam b : kSolidBeams) { b.x += step_solids::kApart * static_cast<double>(i); beams.push_back(b); } }
+    for (std::size_t i = 0; i < step_solids::make().size() + 2; ++i) { for (Beam b : kSolidBeams) { b.x += step_solids::kApart * static_cast<double>(i); beams.push_back(b); } }
   }
   for (const Beam& b : beams) {
     g_beam = &b;

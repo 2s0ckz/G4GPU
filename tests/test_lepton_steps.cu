@@ -11,7 +11,7 @@
 //
 // Usage: test_lepton_steps [oracle csv [metals]], without arguments both recordings: water and bone, and with "metals" lead,
 // aluminium and polyethylene (lepton_steps.exe <file> metals). A name with "solids" in it (lepton_steps.exe <file> solids,
-// docs/RISK.md V1263) has solids of every kind in water, ref/settings/step_solids.hh; STEPS_ALONE=1 takes each of them alone in its world. Host only.
+// docs/RISK.md V1263, V1243) has solids of every kind in water, a pair of neighbours and a phantom of cells, solid_scene.cuh. Host only.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -27,31 +27,6 @@
 
 #include "core/rng.cuh"
 #include "data/materials.cuh"
-#include "g4/G4Box.hh"
-#include "g4/G4Cons.hh"
-#include "g4/G4Ellipsoid.hh"
-#include "g4/G4EllipticalTube.hh"
-#include "g4/G4IntersectionSolid.hh"
-#include "g4/G4Orb.hh"
-#include "g4/G4Para.hh"
-#include "g4/G4PhysicalConstants.hh"
-#include "g4/G4Polycone.hh"
-#include "g4/G4Polyhedra.hh"
-#include "g4/G4RotationMatrix.hh"
-#include "g4/G4Sphere.hh"
-#include "g4/G4SubtractionSolid.hh"
-#include "g4/G4SystemOfUnits.hh"
-#include "g4/G4ThreeVector.hh"
-#include "g4/G4Torus.hh"
-#include "g4/G4Trd.hh"
-#include "g4/G4Solids.hh"
-#include "g4/G4Tubs.hh"
-#include "g4/G4Trap.hh"
-#include "g4/G4Tet.hh"
-#include "g4/G4Hype.hh"
-#include "g4/G4Paraboloid.hh"
-#include "g4/G4EllipticalCone.hh"
-#include "g4/G4UnionSolid.hh"
 #include "host/element_selectors_upload.cuh"
 #include "host/pe_upload.cuh"
 #include "physics/em/hadron_range.cuh"
@@ -60,7 +35,7 @@
 #include "physics/stepper.cuh"
 #include "step_blocks.cuh"
 #include "step_ends.cuh"
-#include "../ref/settings/step_solids.hh"
+#include "solid_scene.cuh"
 
 using namespace g4gpu;
 using real_t = double;
@@ -200,42 +175,12 @@ const char* name_of(ProcessId p) {
 
 struct Tally { int n = 0, bad = 0; double worst = 0; int shown = 0; };
 
-/// The geometry of the third recording, "solids": air, then for each solid its box of water and the solid of bone in it.
-struct SolidScene {
-  g4::SolidPool pool;
-  std::vector<geom::Volume<real_t>> vol;
-  std::vector<std::string> name;
-  geom::SolidStore<real_t> store{};
-
-  void build() {
-    const auto all = step_solids::make();
-    vol.push_back({{geom::SolidType::kBox, {12000, 1000, 1000}}, geom::make_translation<real_t>({0, 0, 0}), 0, data::kAir, 0});
-    name.push_back("air");
-    for (std::size_t i = 0; i < all.size(); ++i) {
-      const auto at = geom::make_translation<real_t>({step_solids::kApart * static_cast<double>(i), 0, 0});
-      vol.push_back({{geom::SolidType::kBox, {step_solids::kHalf, step_solids::kHalf, step_solids::kHalf}}, at, 1, data::kWater, 0});
-      name.push_back("beside " + all[i]->GetName());
-      geom::Volume<real_t> v{};
-      v.solid = pool.solids[all[i]->Build(pool)];
-      v.xform = at;
-      v.layer = 2;
-      v.material = data::kBoneCompact;
-      v.score_index = 0;
-      vol.push_back(v);
-      name.push_back("in " + all[i]->GetName());
-    }
-    store.solids = pool.solids.data();
-    store.xforms = pool.xforms.data();
-    store.aux = pool.aux.data();
-    store.tri = pool.tri.data();
-    store.bvh = pool.bvh.data();
-  }
-  int volume_of(const std::string& material, double x) const {
-    return 1 + 2 * static_cast<int>(std::floor(x / step_solids::kApart + 0.5)) + (material == "G4_WATER" ? 0 : 1);
-  }
-};
-
 /// One recording: the first file, or with @p metals the second.
+/// The steps of lepton_steps_solids.csv that are left out, one by one: another one is a failure. Steps of no length in a volume that Geant4 enters after a turn
+/// at a face and the port does not; and 21548, an edge of the tetrahedron, of which only the energies kept are not compared.
+const std::vector<std::string> kLeftOut = {"2866", "3015", "3186", "5062", "5543", "5704", "11362", "11468", "16773", "18820", "18822", "19321", "21417", "21548",
+                                           "21596", "21702", "21810", "21891", "21902", "22123", "22173", "22696", "26428"};
+
 int replay(const std::string& path, bool metals) {
   const bool solids = path.find("solids") != std::string::npos;  // docs/RISK.md V1263
   SolidScene other;
@@ -245,8 +190,8 @@ int replay(const std::string& path, bool metals) {
   const int show = std::getenv("STEPS_SHOW") != nullptr ? std::atoi(std::getenv("STEPS_SHOW")) : 2;
   auto blocks = std::make_unique<step_blocks::Blocks>();
   if (!blocks->build(metals)) { std::printf("FAIL: the materials\n"); return 1; }
-  const data::Material<real_t>* mats = blocks->table.m;
-  const int n_mats = blocks->table.count;
+  const data::Material<real_t>* mats = solids ? other.flat.materials.m : blocks->table.m;
+  const int n_mats = solids ? other.flat.materials.count : blocks->table.count;
   auto sb_ = std::make_unique<data::SBTableSet<real_t>>();
   data::HostTable<data::BremsTable<real_t>> bt_(n_mats);
   data::HostTable<em::RangeTable<real_t>> rt_(n_mats);
@@ -272,11 +217,7 @@ int replay(const std::string& path, bool metals) {
   em::build_wentzel_lepton_table<real_t>(mats, n_mats, *wv);
 
   Scene<real_t> scene{};
-  scene.geometry = geom::Geometry<real_t>{blocks->vol, 4, 0};
-  if (solids) { scene.geometry = geom::Geometry<real_t>{other.vol.data(), static_cast<int>(other.vol.size()), 0, other.store}; }
-  geom::Volume<real_t> few[3]{};
-  const bool alone = solids && std::getenv("STEPS_ALONE") != nullptr;
-  if (alone) { scene.geometry.volumes = few; scene.geometry.n_volumes = 3; }
+  scene.geometry = solids ? other.geometry() : geom::Geometry<real_t>{blocks->vol, 4, 0};
   scene.materials = mats;
   scene.elements = &elements;
   scene.range_table = &rt;
@@ -294,8 +235,9 @@ int replay(const std::string& path, bool metals) {
   }
   const auto rests = step_ends::read_rests();
   std::map<std::string, Tally> tally;
-  int steps = 0, wrong = 0, beyond = 0, turned = 0, kept_wrong = 0, carried = 0;
-  struct { unsigned long long step = 0; std::string who; real_t kept[4] = {}; } last;
+  int steps = 0, wrong = 0, beyond = 0, turned = 0, kept_wrong = 0, carried = 0, elsewhere = 0;
+  std::vector<std::string> left_out;  // steps of the solids that are not compared, or not in full
+  struct { unsigned long long step = 0; std::string who; real_t kept[4] = {}; int volume = 0; } last;
   while (std::getline(in, line)) {
     std::vector<std::string> f;
     std::stringstream ss(line);
@@ -310,17 +252,13 @@ int replay(const std::string& path, bool metals) {
     p.pos = Vec3<real_t>{v(5), v(6), v(7)};
     if (face) { p.pos = p.pos + geom::kPushDistance<real_t>() * p.dir; }
     p.ekin = e;
-    p.volume = solids ? other.volume_of(f[2], v(5)) : blocks->volume_of(f[2], v(5));
-    const int began_in = p.volume;
-    if (alone) {  // STEPS_ALONE=1: what is wrong with this solid itself, and not with another one far away
-      const int pair = 1 + 2 * ((began_in - 1) / 2);
-      const geom::Volume<real_t> three[3] = {other.vol[0], other.vol[pair], other.vol[pair + 1]};
-      std::copy(three, three + 3, few);
-      p.volume = 1 + (began_in - pair);
+    p.volume = solids ? other.volume_of(f[2], p.pos, p.dir, v(29)) : blocks->volume_of(f[2], v(5));
+    if (p.volume < 0) {
+      if (p.volume == -1) { ++turned; if (solids) { left_out.push_back(f[0]); } continue; }
+      std::printf("FAIL: step %s begins in another material than %s\n", f[0].c_str(), f[2].c_str());
+      return 1;
     }
-    // Scattering at a round face can turn a track back: Geant4 then takes one step of no length in the volume beyond, while the port asks for the volume after
-    // the turn and is never there (P52). A step that the port cannot begin is left out, and counted.
-    if (solids && face && geom::locate(scene.geometry, p.pos) != p.volume) { ++turned; continue; }
+    const std::string place = solids ? other.place(p.volume, v(5)) : "";
     p.begin(p.pos, p.dir, p.ekin, 0, 0u, ProcessId::fNotDefined, p.volume, 1);
     p.msc_tlimit = face ? 0 : v(19);
     p.msc_tlimitmin = v(20);
@@ -332,7 +270,12 @@ int replay(const std::string& path, bool metals) {
       p.mfp_lepton_coulomb() = kept[3];
       // What the port kept at the end of the line before, if that was the step before of the same track;
       // into another material nothing may come along.
-      if (std::strtoull(f[0].c_str(), nullptr, 10) == last.step + 1 && f[1] == last.who) {
+      const bool next = std::strtoull(f[0].c_str(), nullptr, 10) == last.step + 1 && f[1] == last.who;
+      // At an edge, within the tolerance of both, the two can be in different volumes for a step of no length: then the port has more to do before it is here.
+      const bool here = !solids || last.volume == p.volume;
+      if (next && !here) { ++elsewhere; left_out.push_back(f[0]); }
+      if (next && here) {
+
         for (int i = 0; i < 4; ++i) {
           Tally& y = tally[i == 0 ? "energy kept, eIoni" : i == 1 ? "energy kept, eBrem" : i == 2 ? "energy kept, annihil" : "energy kept, CoulombScat"];
           const double d = relative(std::max(last.kept[i], 0.0), kept[i]);
@@ -357,7 +300,7 @@ int replay(const std::string& path, bool metals) {
     TrackState<real_t> far = p;
     const bool alive = step_lepton(scene, p, positron, t, em_, deposit, r);
     const bool stopped = alive && !(p.ekin > 0);
-    last = {t.step, f[1], {p.mfp_lepton_ioni(), p.mfp_brem(), p.mfp_annihil(), p.mfp_lepton_coulomb()}};
+    last = {t.step, f[1], {p.mfp_lepton_ioni(), p.mfp_brem(), p.mfp_annihil(), p.mfp_lepton_coulomb()}, p.volume};
     double handed_far = -1;
     if (t.handed >= 0) {  // the same step with every interaction far away
       Tape u;
@@ -398,9 +341,12 @@ int replay(const std::string& path, bool metals) {
     if (relative(v(21), r.safety) > 1e-6 && t.n[kScatter] != std::atoi(f[39].c_str())) {
       ++beyond;
       // Here every solid has its water around it and nothing else in reach, so that is no excuse.
-      if (solids) { check(("solid: " + other.name[began_in]).c_str(), 1, 0); ++wrong; }
+      if (solids) { check(place.c_str(), 1, 0); ++wrong; }
       continue;
     }
+    // The safety of a solid without daughters is its own function, to the last bits. Urban asks for it if the step is above its smallest limit
+    // (tlimitminfix) and did not begin on a face; beside a solid the voxels of the box of water cut it off in Geant4.
+    if (solids && place[0] == 'i' && !face && e <= 100 && v(25) > 1e-5) { check("safety in a solid", std::fabs(v(21) - r.safety), 1e-9); }
     check("process", mine == f[27] ? 0 : 1, 0);
     check(v(28) == 0 ? "status, left the world" : "status", step_ends::same_status(r.status, p.volume, std::atoi(f[28].c_str())) ? 0 : 1, 0);
     // The recording has no track status: of stops.csv, a positron without energy is fStopButAlive and an electron is fStopAndKill.
@@ -422,15 +368,18 @@ int replay(const std::string& path, bool metals) {
     }
     if (t.handed >= 0) { check("limit does not know the distance", relative(t.handed, handed_far), 0); }
     check("draws, step limit", t.n[kLimit] == std::atoi(f[38].c_str()) ? 0 : 1, 0);
-    check("true length", relative(r.true_length, v(29)), 1e-7);
-    check("energy lost", std::fabs(deposit - dep) / std::max(dep, 1e-3), 1e-6);
+    // Along a slanting face the tolerances of the two geometries, some 1e-9 mm, become a hundred times that on the way to it.
+    const bool grazes = solids && r.process == ProcessId::fTransportation && std::fabs(r.true_length - v(29)) < 3e-7;
+    check("true length", grazes ? 0 : relative(r.true_length, v(29)), 1e-7);
+    // The deposit and the angle go with that length.
+    check("energy lost", std::fabs(deposit - dep) / std::max(dep, 1e-3), 1e-6 + (grazes && v(29) > 0 ? 3e-7 / v(29) : 0));
     check("energy after", relative(p.ekin, e_post), 1e-7);
     // Urban's path along z is lambda*(1 - exp(-tau)); in a gas tau is 1e-6 to 1e-5, and one last bit of the exponential moves
     // the displacement, 0.73*sqrt(t^2 - z^2), by more than the push at a face does.
     const double t_z = v(25) - v(26);
     const double bit = t_z > 0 ? 0.73 * v(25) * (v(25) * v(25) / (2 * t_z)) * 1.2e-16 / std::sqrt(t_z * (v(25) + v(26))) : 0;
     check("position (mm)", distance(p.pos, Vec3<real_t>{v(32), v(33), v(34)}), 3e-7 + std::min(bit, 1e-6));
-    if (e_post > 0) { check("direction", distance(p.dir, Vec3<real_t>{v(35), v(36), v(37)}), 1e-7); }
+    if (e_post > 0) { check("direction", distance(p.dir, Vec3<real_t>{v(35), v(36), v(37)}), grazes ? 3e-7 : 1e-7); }
     check("secondaries", em_.child_count == static_cast<unsigned int>(n_sec) ? 0 : 1, 0);
     for (int i = 0; i < std::min(n_sec, 2); ++i) {
       check("secondary energy", relative(em_.sec[i].e, v(43 + 4 * i)), 1e-7);
@@ -440,7 +389,7 @@ int replay(const std::string& path, bool metals) {
       check("Urban's range for the next", relative(p.msc_tlimit, v(22)), 1e-7);
       check("Urban's smallest limit", relative(p.msc_tlimitmin, v(23)), 1e-7);
     }
-    if (solids) { check(("solid: " + other.name[began_in]).c_str(), what.empty() ? 0 : 1, 0); }
+    if (solids) { check(place.c_str(), what.empty() ? 0 : 1, 0); }
     if (what.empty()) { continue; }
     ++wrong;
     Tally& y = tally[what];
@@ -459,8 +408,9 @@ int replay(const std::string& path, bool metals) {
   }
   if (carried > 0) { std::printf("%d energies of a majorant carried into a step\n", carried); }
   if (cold) { std::printf("begun below 1 keV: %d, and %d of them crossed a face\n", low, low_crossed); }
-  const bool ok = (!cold || (low > 1000 && low_crossed > 50)) && steps > (cold || solids ? 5000 : 10000) && wrong == 0 && kept_wrong == 0 && beyond < 20 && turned < 60;
+  const bool ok = (!cold || (low > 1000 && low_crossed > 50)) && steps > (cold || solids ? 5000 : 10000) && wrong == 0 && kept_wrong == 0 && beyond < 20 && turned < 60 && same_exceptions(solids, left_out, kLeftOut);
   if (beyond > 0) { std::printf("left out: %d steps with a displacement that the reach of Geant4's safety decides\n", beyond); }
+  if (elsewhere > 0) { std::printf("left out: %d times the energies kept, the port being in another volume at an edge\n", elsewhere); }
   if (turned > 0) { std::printf("left out: %d steps of no length in a volume that the port's track does not enter\n", turned); }
   std::printf("%s: %d steps, %d not Geant4's\n", ok ? "PASS" : "FAIL", steps, wrong);
   return ok ? 0 : 1;
