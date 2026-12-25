@@ -613,10 +613,11 @@ int main(int argc, char** argv) {
     G4GPU_CUDA_CHECK(cudaGetLastError());
     put(snap, k);
     put(snap, changed());
+    std::fflush(nullptr);  // a launch that faults leaves the step it faulted in for the host's side
     launch(kKernels[k].species_index, *a);
     G4GPU_CUDA_CHECK(cudaGetLastError());
     const cudaError_t e = cudaDeviceSynchronize();
-    if (e != cudaSuccess) { std::printf("FAIL: %s ended with %s\n", kKernels[k].name, cudaGetErrorString(e)); return 1; }
+    if (e != cudaSuccess) { std::printf("FAIL: %s ended with %s\n", kKernels[k].name, cudaGetErrorString(e)); std::fflush(nullptr); std::_Exit(1); }
     const std::vector<Block> after = changed();
     put(res, k);
     put(res, after);
