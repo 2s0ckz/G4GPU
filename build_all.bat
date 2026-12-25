@@ -70,6 +70,9 @@ rem does not exist before sm_60, and %NV% has no -arch so it defaults below that
 rem how that was found - the test would not compile until it was built like the engine.
 set TESTS_GPU=test_step_hook test_neutron test_step_hadron test_capture_device test_ion_transport test_neutron_general test_lepton_transport test_inelastic_transport test_emextra_transport test_strange_tracks test_ion_primary test_bic_flat test_blir_flat test_npool_nucleus test_tail_flat test_stop
 
+rem A test that no list names is never compiled again, and nothing says so.
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\check_test_lists.ps1" || exit /b 1
+
 echo --- drivers ---
 rem /IMPLIB keeps the import library and its .exp out of the project root. They are a
 rem link-time artefact of an exe that exports symbols, not something anyone runs.
