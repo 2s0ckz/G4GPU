@@ -27567,7 +27567,10 @@ volume's own wall, but her crude number may say so. In a scene with an explicit 
   Geant4 itself, the lattice with voxels against without: 0.94688 and 0.94690 MeV in the bone, 0.09% (1 sigma) apart at most.
 - **A G4PVParameterised that is not a regular structure** (`G4ParameterisedNavigation`), in the mother beside the copies. Geant4 asks the copies of the point's own voxel, and takes the way
   to that voxel's edge if it is less: a smaller number, so shorter steps and less displacement. Eight discs of growing radius in water, as in example B2b, 184,648 points in the mother:
-  smaller in 89% of them, 2.24 mm in the mean against 11.74. The port takes the least of all copies. The effect on a dose is being measured. **To be repaired:** it needs the slices or voxels of such a mother. Of
+  smaller in 89% of them, 2.24 mm in the mean against 11.74. The port takes the least of all copies. **In the dose:** 2.4 million electrons of 3 MeV through the row, MeV in the discs: Geant4
+  with the volume parameterised 1.0124 +- 0.0007, with the same discs placed one by one, which is the safety the port gives, 1.0258 +- 0.0007 and through smart voxels 1.0239 +- 0.0010. With no
+  step above 0.1 mm both ways give 1.0204 and 1.0198 +- 0.0010: so the two differ by 1.3%, about half to each side of what small steps give. This row is made for it, electrons across thin discs
+  of bone; other scenes were not run. The hybrid's own navigator follows Geant4 here. **To be repaired:** it needs the slices or voxels of such a mother. Of
   Geant4's 199 example programs some 20 have such a volume: B2b, B5, ExN02 and ExN04 and their descendants, DICOM's nested form. A calorimeter or a tracker with parameterised layers meets it,
   a phantom of `G4PhantomParameterisation` does not.
 - On the face that ended the last step the navigator says zero and the models put 5e-10 mm. The port has stepped 1e-7 mm past the face and gives that. No recorded step differs by it.
