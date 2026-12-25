@@ -25786,7 +25786,17 @@ vertices without one); the wrong sign, the kept weight, the limits of `LW`, the 
 
 `QBBC(0)`, with the verbose level and the type that Geant4's constructor takes, did not compile; found by the reference program of this entry.
 
-**Open:** dose and error with a biased source against Geant4 (`test_weighted_dose`, `ref/weights`): written and linked, not run on the card yet.
+**The dose on the card** (`test_weighted_dose`, `ref/weights`; Titan V, ba89's kernels, the 11.1.1 loss table): four samples of 4,000,000 events against two of 3,000,000 of Geant4.
+
+| | here | Geant4 | |
+|---|---|---|---|
+| drawn from the spectrum, dose (1e-15 Gy an event) | 1.13441 +- 0.00065 | 1.13484 +- 0.00095 | -0.4 sigma |
+| with weights, dose | 1.13467 +- 0.00051 | 1.13447 +- 0.00070 | +0.2 sigma |
+| drawn, energy without weights (MeV) | 0.056643 +- 0.000032 | 0.056665 +- 0.000047 | -0.4 sigma |
+| with weights, energy without weights | 0.64230 +- 0.00035 | 0.64324 +- 0.00057 | -1.4 sigma |
+
+The spread of single events is 0.995 to 1.003 of Geant4's in all 16 comparisons. In the first sample the two doses agreed to eight digits. That is chance and not built in: with the same seed and 1,000,000, 3,000,000 and
+3,990,000 events they differ by 5e-3, 5e-4 and 8e-5, and in the three other samples by 1e-3. The same samples showed V1208.
 
 ### V1203: a particle, a vertex and the small classes answer as in 11.1.1; the geantino has a name again (P64)
 
