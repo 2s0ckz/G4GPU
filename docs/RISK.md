@@ -25964,7 +25964,7 @@ maxLength) and misses a nearer volume, so Geant4 leaves the displacement out and
 (`G4VoxelNavigation::ComputeVoxelSafety`), and Geant4 makes the displacement where the port leaves it out. The end of the step then differs by 0.3 to 27 mm (median 4.4 mm), on steps of 4 to 95 mm.
 
 What that does to a dose, where it is most frequent: e- of 0.3 MeV through 300 mm of air onto five tiles of water beside each other (200 x 200 x 20 mm each, a world of air of 6 m), 4,000,000
-electrons in Geant4 and as many in `step_lepton` on the host, photons not followed in either, the bound of 2.5 sigma set before the run. Geant4's safety was too short in 850,987 of its 164.0
+electrons in Geant4 (`ref/settings/air_tiles.cc`) and as many in `step_lepton` on the host (`tools/air_tiles.cu`), photons not followed in either, the bound of 2.5 sigma set before the run. Geant4's safety was too short in 850,987 of its 164.0
 million steps in air (0.52%) and too long in 155. The largest of 14 differences is 1.6 sigma:
 
 | | Geant4 | G4GPU | difference |
