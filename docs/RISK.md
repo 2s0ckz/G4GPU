@@ -27633,7 +27633,11 @@ port needs one more step of no length than Geant4. Along a slanting face the two
 **The phantom is recorded with `SetSkipEqualMaterials(false)`.** By default Geant4 passes the walls between cells of equal material within one step
 (`G4RegularNavigation::ComputeStepSkippingEqualMaterials`); if a process then ends the step behind such a wall, the step still counts as ended by geometry, the process acts in a next step of no length,
 and Urban starts anew there as at a face. 134 of 1,090 lepton steps and 14 of 280 others in the phantom differ for that alone. A `G4VoxelGrid` scored by cell has every wall and one that is not scored has none
-between equal materials, as two of Geant4's own ways to describe the same thing. **What the default does to a dose is not measured here.**
+between equal materials, as two of Geant4's own ways to describe the same thing.
+
+**OPEN: what Geant4's default does to a dose.** Its electrons take other steps in a phantom than the port's do. The grids of V1263's table do not answer it: they too were run with `SetSkipEqualMaterials(false)`, and their
+agreement with the port cell by cell (17.318 against 17.309 +- 0.006 MeV, 0.05%) is one for equal rules. With the default P61's program gave NaN for the energy in the grid (5,000 events of e- of 20 MeV, seed 43) and 0.65
+instead of 0.90 MeV behind it; whether that is a mistake in the program or in Geant4 is not known.
 
 **In dose**, `test_solid_dose` (extras): e- of 20 MeV on the rod, the cylinder, the box with a polycone elsewhere and the two grids of V1263's table, in the solid and behind it, ten numbers against 11.1.1 within
 3.5 sigma. A gate sees the fault there without a word about safeties: the rod has 22% too much with the kernels before the repair.
