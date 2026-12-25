@@ -40,7 +40,7 @@ int main() {
   std::printf("loaded %d Seltzer-Berger element tables\n", sb.n_elements);
 
   data::HostTable<data::BremsTable<real_t>> bt_rows(data::kNumMaterials);
-  data::BremsTable<real_t>& bt = *bt_rows;
+  data::BremsTable<real_t>& bt = bt_rows;
   data::build_brems_tables<real_t>(mats, sb, bt);
   std::printf("built brems tables (%d bins)\n\n", data::kBremsBins);
 
