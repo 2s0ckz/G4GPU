@@ -25,6 +25,10 @@
 #include "Randomize.hh"
 #include "cases.inc"
 #include "both.inc"
+#ifdef _WIN32
+#define NOMINMAX
+#include <windows.h>
+#endif
 class Engine : public CLHEP::HepRandomEngine {
  public:
   double flat() override { return n.next(); }
@@ -37,8 +41,23 @@ class Engine : public CLHEP::HepRandomEngine {
   std::string name() const override { return "Engine"; }
   primaries::Numbers n;
 };
+/// Without the destructors of the static objects, some in Geant4's libraries: a source that had a bias ends the program there as well.
+[[noreturn]] void leave(int code) {
+  std::fflush(nullptr);
+#ifdef _WIN32
+  TerminateProcess(GetCurrentProcess(), static_cast<UINT>(code));
+#endif
+  std::_Exit(code);
+}
 int main(int argc, char** argv) {
   if (argc < 2) { return 2; }
+  if (argc == 2) {
+    std::remove(argv[1]);
+    for (int group = 0;; ++group) {
+      const int rc = std::system((std::string("\"\"") + argv[0] + "\" \"" + argv[1] + "\" " + std::to_string(group) + "\"").c_str());
+      if (rc != 0) { return rc == 100 ? 0 : rc; }
+    }
+  }
   G4BosonConstructor().ConstructParticle();
   G4LeptonConstructor().ConstructParticle();
   G4MesonConstructor().ConstructParticle();
@@ -63,12 +82,14 @@ int main(int argc, char** argv) {
           const auto* x = e.GetPrimaryVertex(v);
           for (const auto* p = x->GetPrimary(0); p != nullptr; p = p->GetNext()) {
             const auto& d = p->GetMomentumDirection();
-            out.push_back({i, {x->GetX0(), x->GetY0(), x->GetZ0(), d.x(), d.y(), d.z(), p->GetKineticEnergy(), x->GetT0()}, p->GetParticleDefinition()->GetParticleName()});
+            out.push_back({i, {x->GetX0(), x->GetY0(), x->GetZ0(), d.x(), d.y(), d.z(), p->GetKineticEnergy(), x->GetT0(), x->GetWeight() * p->GetWeight()}, p->GetParticleDefinition()->GetParticleName()});
           }
         }
       },
-      [&](std::uint64_t s) { engine->n.s = s; }, primaries::draw);
-  std::FILE* f = std::fopen(argv[1], "wb");
+      [&](std::uint64_t s) { engine->n.s = s; }, primaries::draw, std::atoi(argv[2]));
+  if (lines.empty()) { leave(100); }
+  std::FILE* f = std::fopen(argv[1], "ab");
   for (const auto& l : lines) { std::fprintf(f, "%s\n", l.c_str()); }
   std::fclose(f);
+  leave(0);
 }

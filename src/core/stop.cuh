@@ -117,7 +117,9 @@ inline void exit_if_stopped(cudaError_t e) {
 #endif
 
 /// Ends the run. On the card the kernel traps and `G4GPU_CUDA_CHECK` calls `exit_if_stopped`.
-__host__ __device__ inline void stop_run(StopReason reason, uint32_t event = 0u, uint32_t purpose = 0u, uint32_t track = 0u) {
+/// Not inlined: the generator asks for it at every draw, and a stepping kernel had 274 copies of the store, the fence and the trap
+/// (docs/RISK.md V1195).
+__host__ __device__ __noinline__ inline void stop_run(StopReason reason, uint32_t event = 0u, uint32_t purpose = 0u, uint32_t track = 0u) {
 #ifdef __CUDA_ARCH__
   *static_cast<volatile unsigned long long*>(stop_word) =
       (static_cast<unsigned long long>(reason) << 60) | (static_cast<unsigned long long>(event) << 28) |

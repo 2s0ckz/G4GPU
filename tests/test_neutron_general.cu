@@ -182,7 +182,7 @@ struct RecordingEmitter {
                                        int event_id) {
     return push(particle_type_of_nucleus(z, a), dir, ekin, event_id, ion_za_of(z, a));
   }
-  real_t parent_time = 0;  // a decay at rest puts its delay here (V1075)
+  real_t parent_time = 0;  // a decay at rest puts its delay here (V1076)
 };
 
 /// One step of one neutron, host and device from one source. The purpose value is
@@ -599,6 +599,7 @@ int main() {
     dscene[i] = Scene<real_t>{};
     dscene[i].geometry = geom::Geometry<real_t>{d_vols + i, 1, 0};
     dscene[i].materials = d_mats;
+    dscene[i].range_cut = real_t(0.7);
     dscene[i].scoring_volume = 0;
     hscene[i] = dscene[i];
     hscene[i].geometry = geom::Geometry<real_t>{vols + i, 1, 0};

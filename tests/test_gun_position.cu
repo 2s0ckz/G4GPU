@@ -41,14 +41,14 @@ G4ThreeVector VertexOf(G4ParticleGun& gun) {
   G4Event event(0);
   gun.GeneratePrimaryVertex(&event);
   if (event.GetNumberOfPrimaryVertex() != 1) { return G4ThreeVector(1e30, 1e30, 1e30); }
-  return event.GetPrimaryVertex(0).GetPosition();
+  return event.GetPrimaryVertex(0)->GetPosition();
 }
 
 G4ThreeVector DirectionOf(G4ParticleGun& gun) {
   G4Event event(0);
   gun.GeneratePrimaryVertex(&event);
   if (event.GetNumberOfPrimaryVertex() != 1) { return G4ThreeVector(0, 0, 0); }
-  return event.GetPrimaryVertex(0).GetPrimary(0).GetMomentumDirection();
+  return event.GetPrimaryVertex(0)->GetPrimary(0)->GetMomentumDirection();
 }
 
 }  // namespace
@@ -145,7 +145,7 @@ int main() {
         for (int i = 0; i < n; ++i) {
           G4Event event(0);
           g.GeneratePrimaryVertex(&event);
-          const G4double e = event.GetPrimaryVertex(0).GetPrimary(0).GetKineticEnergy() / MeV;
+          const G4double e = event.GetPrimaryVertex(0)->GetPrimary(0)->GetKineticEnergy() / MeV;
           ++in[e < 1 || e > 10 ? 3 : e < 2 ? 0 : e < 4 ? 1 : 2];
         }
       };
@@ -176,7 +176,7 @@ int main() {
       three.SetParticleEnergy(6 * MeV);
       G4Event event(0);
       three.GeneratePrimaryVertex(&event);
-      expect(event.GetNumberOfPrimaryVertex() == 1 && event.GetPrimaryVertex(0).GetNumberOfParticle() == 3, "G4ParticleGun(3) makes three particles");
+      expect(event.GetNumberOfPrimaryVertex() == 1 && event.GetPrimaryVertex(0)->GetNumberOfParticle() == 3, "G4ParticleGun(3) makes three particles");
     }
   }
 
@@ -201,11 +201,11 @@ int main() {
     gun.SetParticleMomentum(G4ThreeVector(0, 3 * GeV, 4 * GeV));
     G4Event event(0);
     gun.GeneratePrimaryVertex(&event);
-    const auto& v = event.GetPrimaryVertex(0);
+    const auto& v = *event.GetPrimaryVertex(0);
     const G4double m = 938.272013;  // G4Proton
     const G4double e = std::sqrt(25e6 + m * m) - m;
     expect(v.GetT0() == 20000., "the vertex has the gun's time");
-    expect(std::fabs(v.GetPrimary(1).GetKineticEnergy() / e - 1) < 1e-14 && std::fabs(v.GetPrimary(1).GetMomentumDirection().y() - 0.6) < 1e-15,
+    expect(std::fabs(v.GetPrimary(1)->GetKineticEnergy() / e - 1) < 1e-14 && std::fabs(v.GetPrimary(1)->GetMomentumDirection().y() - 0.6) < 1e-15,
            "a momentum of 5 GeV gives its energy and direction");
     gun.SetParticleDefinition(table->FindParticle("gamma"));
     expect(gun.GetParticleEnergy() == 5 * GeV && gun.GetParticleMomentum() == 5 * GeV, "another particle keeps the momentum, as in Geant4");

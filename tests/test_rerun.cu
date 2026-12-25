@@ -46,7 +46,7 @@ void TransportEngine<R, H>::Upload(const g4::FlatScene& s, int batch, int) {
   }
 }
 template <typename R, typename H>
-RunStats TransportEngine<R, H>::BeamOn(int n, const Primary<R>*, unsigned long long, std::vector<double>& sum, std::vector<double>& sq, vis::TrajectoryBuffer, EventSink* sink, long long) {
+RunStats TransportEngine<R, H>::BeamOn(int n, PrimaryFeed<R>&, unsigned long long, std::vector<double>& sum, std::vector<double>& sq, vis::TrajectoryBuffer, EventSink* sink, long long) {
   ++g_runs;
   sum = g_scores;
   sq = g_scores;

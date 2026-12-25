@@ -68,10 +68,57 @@ class G4SPSEneDistribution {
   void SetEzero(G4double v) { set_.ezero = now_.ezero = v; }
   void SetGradient(G4double v) { set_.grad = now_.grad = v; }
   void SetInterCept(G4double v) { set_.cept = now_.cept = v; }
-  void SetBiasAlpha(G4double) { g4gpu::g4::Refuse("G4SPSEneDistribution::SetBiasAlpha", g4gpu::g4::kNoWeights); }
-  void ApplyEnergyWeight(G4bool b) { if (b) { g4gpu::g4::Refuse("G4SPSEneDistribution::ApplyEnergyWeight", g4gpu::g4::kNoWeights); } }
-  G4bool IfApplyEnergyWeight() const { return false; }
-  G4double GetWeight() const { return 1; }
+  /// The energies come from this power law, whatever the type, and the weight makes up for it.
+  void SetBiasAlpha(G4double v) {
+    bias_alpha_ = v;
+    biased_ = true;
+  }
+  /// Energies between the first and the last point of the spectrum of /gps/hist/type arb, with the spectrum as their weight.
+  void ApplyEnergyWeight(G4bool b) { weigh_ = b; }
+  G4bool IfApplyEnergyWeight() const { return weigh_; }
+  G4double GetWeight() const { return weight_; }
+  G4double GetArbEneWeight(G4double e) const {
+    if (arb_sum_.GetVectorLength() == 0) { g4gpu::g4::Refuse("an energy weight without a spectrum", "Give the points with /gps/hist/type arb and /gps/hist/point, and /gps/hist/inter after them."); }
+    const std::size_t i = arb_sum_.FindBin(e) + 1;
+    if (inter_ == "Lin") { return e * a_[i] + b_[i]; }
+    if (inter_ == "Log") { return b_[i] * std::pow(e, a_[i]); }
+    if (inter_ == "Exp") { return b_[i] * std::exp(-e / a_[i]); }
+    return i < inverse_.size() ? inverse_[i](e) : 0.;  // of the spline that turns a number into an energy: so in 11.1.1
+  }
+  /// The spectrum itself. For the types that have no formula here 11.1.1 prints an error for each primary and takes 1.
+  G4double GetProbability(G4double e) {
+    G4double p = 1.;
+    if (type_ == "Lin") {
+      if (norm_ == 1.) { norm_ = 0.5 * now_.grad * now_.emax * now_.emax + now_.cept * now_.emax - 0.5 * now_.grad * now_.emin * now_.emin - now_.cept * now_.emin; }
+      p = now_.cept + now_.grad * e;
+      p /= norm_;
+    } else if (type_ == "Pow") {
+      if (norm_ == 1.) {
+        if (set_.alpha != -1.) {
+          const G4double lo = std::pow(now_.emin, now_.alpha + 1), hi = std::pow(now_.emax, now_.alpha + 1);
+          norm_ = 1. / (1. + set_.alpha) * (hi - lo);
+        } else {
+          norm_ = std::log(now_.emax) - std::log(now_.emin);
+        }
+      }
+      p = std::pow(e, now_.alpha) / norm_;
+    } else if (type_ == "Exp") {
+      // The second exponent has the wrong sign in 11.1.1, so that these weights are too small by one factor (docs/RISK.md V1202).
+      if (norm_ == 1.) { norm_ = -now_.ezero * (std::exp(-now_.emax / now_.ezero) - std::exp(now_.emin / now_.ezero)); }
+      p = std::exp(-e / now_.ezero);
+      p /= norm_;
+    } else if (type_ == "Arb") {
+      p = arb_.Value(e);
+      if (p <= 0.) {
+        G4cout << " Warning:G4SPSEneDistribution::GetProbability: prob<= 0. " << p << " " << e << G4endl;
+        p = 1e-30;
+      }
+    } else if (!no_formula_said_) {
+      G4cout << "/gps/ene/biasAlpha: no formula for the type " << type_ << ", so the weights are those of an even spectrum, as in 11.1.1" << G4endl;
+      no_formula_said_ = true;
+    }
+    return p;
+  }
   G4double GetEmin() const { return now_.emin; }
   G4double GetEmax() const { return now_.emax; }
   G4double GetArbEmin() const { return arb_min_; }
@@ -223,7 +270,12 @@ class G4SPSEneDistribution {
   G4double GenerateOne(G4ParticleDefinition* particle) {
     particle_ = particle;
     now_ = set_;
+    if (weigh_) {
+      now_.emax = arb_max_;
+      now_.emin = arb_min_;
+    }
     energy_ = -1;
+    weight_ = 1.;
     if (type_ == "Mono" && (mono_ > set_.emax || mono_ < set_.emin)) {
       if (!said_) {  // Geant4 says it for every primary
         G4ExceptionDescription why;
@@ -237,7 +289,8 @@ class G4SPSEneDistribution {
     g4gpu::g4::Draws draw("the energies of /gps/ene, min and max");
     const G4bool arb = type_ == "Arb";
     while (arb ? (energy_ < arb_min_ || energy_ > arb_max_) : (energy_ < now_.emin || energy_ > now_.emax)) {
-      if (type_ == "Mono") { energy_ = mono_; }
+      if (biased_) { BiasedPower(rndm_->GenRandEnergy()); }
+      else if (type_ == "Mono") { energy_ = mono_; }
       else if (type_ == "Lin") { Linear(rndm_->GenRandEnergy()); }
       else if (type_ == "Pow") { Power(rndm_->GenRandEnergy()); }
       else if (type_ == "Exp") { Exponential(rndm_->GenRandEnergy()); }
@@ -291,6 +344,19 @@ class G4SPSEneDistribution {
     } else {
       energy_ = std::exp(std::log(now_.emin) + r * (std::log(now_.emax) - std::log(now_.emin)));
     }
+  }
+  void BiasedPower(G4double r) {
+    G4double normal;
+    if (bias_alpha_ != -1.) {
+      const G4double lo = std::pow(now_.emin, bias_alpha_ + 1), hi = std::pow(now_.emax, bias_alpha_ + 1);
+      const G4double e = (r * (hi - lo)) + lo;
+      energy_ = std::pow(e, (1. / (bias_alpha_ + 1.)));
+      normal = 1. / (1 + bias_alpha_) * (hi - lo);
+    } else {
+      energy_ = std::exp(std::log(now_.emin) + r * (std::log(now_.emax) - std::log(now_.emin)));
+      normal = std::log(now_.emax) - std::log(now_.emin);
+    }
+    weight_ = GetProbability(energy_) / (std::pow(energy_, bias_alpha_) / normal);
   }
   void Exponential(G4double r) {
     const G4double lo = std::exp(-now_.emin / now_.ezero), hi = std::exp(-now_.emax / now_.ezero);
@@ -456,7 +522,9 @@ class G4SPSEneDistribution {
   G4String type_ = "Mono", inter_ = "NULL";
   Shape set_, now_;
   G4double mono_ = 1 * MeV, sigma_ = 0, temp_ = 0, energy_ = 0, arb_min_ = 0, arb_max_ = 1.e30;
-  G4bool of_energy_ = true, differential_ = true, black_done_ = false, cut_power_done_ = false, said_ = false;
+  G4bool of_energy_ = true, differential_ = true, black_done_ = false, cut_power_done_ = false, said_ = false,
+         biased_ = false, weigh_ = false, no_formula_said_ = false;
+  G4double bias_alpha_ = 0., norm_ = 1., weight_ = 1.;  // norm_ is made once, also if the limits change afterwards: so in 11.1.1
   G4PhysicsFreeVector user_, user_sum_, arb_, arb_sum_;
   std::vector<G4double> a_, b_;  ///< of each piece of an Arb spectrum: gradient and intercept, exponent and constant, or E0 and constant
   std::vector<g4gpu::g4::Spline> inverse_;

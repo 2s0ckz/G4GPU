@@ -6,6 +6,7 @@
 // so at the point where the difference bites, rather than leaving it to be discovered.
 #pragma once
 #include <vector>
+#include "g4/G4Event.hh"
 #include "g4/G4LogicalVolume.hh"
 #include "Randomize.hh"
 #include "g4/G4PVPlacement.hh"
@@ -92,153 +93,6 @@ class G4VUserDetectorConstruction {
   }
 };
 
-/// A stand-in for G4Event. It carries the event id so that a generator can be written the
-/// familiar way; it has no primary-vertex list, because primaries are made on the device.
-/// One primary particle of a vertex: what it is, where it is going, and how fast.
-///
-/// Geant4's carries momentum components; this carries a direction and a kinetic energy,
-/// because that is what the transport needs and converting between them needs a mass the
-/// caller may not have to hand. SetMomentumDirection/SetKineticEnergy are the accessors a
-/// generator uses; the momentum form is offered too and normalises for you.
-class G4PrimaryParticle {
- public:
-  G4PrimaryParticle() = default;
-  G4PrimaryParticle(const G4ParticleDefinition* def, const G4ThreeVector& direction,
-                    G4double kinetic_energy)
-      : definition_(def), direction_(direction), kinetic_energy_(kinetic_energy) {}
-
-  const G4ParticleDefinition* GetParticleDefinition() const { return definition_; }
-  void SetParticleDefinition(const G4ParticleDefinition* d) { definition_ = d; }
-
-  const G4ThreeVector& GetMomentumDirection() const { return direction_; }
-  void SetMomentumDirection(const G4ThreeVector& d) { direction_ = d.unit(); }
-
-  G4double GetKineticEnergy() const { return kinetic_energy_; }
-  void SetKineticEnergy(G4double e) { kinetic_energy_ = e; }
-
- private:
-  const G4ParticleDefinition* definition_ = nullptr;
-  G4ThreeVector direction_{0, 0, 1};
-  G4double kinetic_energy_ = 0;
-};
-
-/// A primary vertex: a place, a time, and the particles that start there.
-class G4PrimaryVertex {
- public:
-  G4PrimaryVertex() = default;
-  G4PrimaryVertex(const G4ThreeVector& position, G4double t0) : position_(position), t0_(t0) {}
-
-  const G4ThreeVector& GetPosition() const { return position_; }
-  void SetPosition(const G4ThreeVector& p) { position_ = p; }
-  G4double GetT0() const { return t0_; }
-  void SetT0(G4double t) { t0_ = t; }
-
-  void SetPrimary(const G4PrimaryParticle& p) { particles_.push_back(p); }
-
-  /// Re-points this vertex at a new position without giving up its particle storage.
-  ///
-  /// `particles_.clear()` keeps the allocation; destroying the vertex would not. That is the
-  /// whole difference between a run that allocates once and one that allocates twice per
-  /// event - see G4Event::NewPrimaryVertex.
-  void ResetForReuse(const G4ThreeVector& position, G4double t0) {
-    position_ = position;
-    t0_ = t0;
-    particles_.clear();
-  }
-  G4int GetNumberOfParticle() const { return static_cast<G4int>(particles_.size()); }
-  const G4PrimaryParticle& GetPrimary(G4int i) const {
-    return particles_[static_cast<std::size_t>(i)];
-  }
-
- private:
-  G4ThreeVector position_;
-  G4double t0_ = 0;
-  std::vector<G4PrimaryParticle> particles_;
-};
-
-/// One event.
-///
-/// It carries its primary vertices, because primary generation happens per event here exactly
-/// as it does in Geant4: G4VUserPrimaryGeneratorAction::GeneratePrimaries is called once for
-/// each event and builds the vertices for it. The run manager collects them and hands them to
-/// the device.
-///
-/// Reused across the events of a run rather than constructed per event - Reset() is what a
-/// run manager calls between them - because two million allocations of a vector of one vertex
-/// is a measurable fraction of the time a run takes, and none of it is physics.
-class G4Event {
- public:
-  explicit G4Event(G4int id) : id_(id) {}
-  G4int GetEventID() const { return id_; }
-
-  void AddPrimaryVertex(G4PrimaryVertex* v) {
-    if (v == nullptr) { return; }
-    AddPrimaryVertex(*v);
-    delete v;  // Geant4 takes ownership of the vertex; generators new one per event.
-  }
-
-  /// Copies a vertex in. Assigns into a reused slot rather than pushing a new one, so the
-  /// destination's particle vector keeps its capacity and the copy costs no allocation once
-  /// the run is warm.
-  void AddPrimaryVertex(const G4PrimaryVertex& v) {
-    if (n_vertices_ == vertices_.size()) { vertices_.emplace_back(); }
-    vertices_[n_vertices_++] = v;
-  }
-
-  /// Adds an empty vertex at @p position and hands back a reference to fill in.
-  ///
-  /// WHY THIS EXISTS, since AddPrimaryVertex already works. A G4PrimaryVertex owns a
-  /// std::vector of particles. A generator that builds one on the stack and adds it does one
-  /// allocation constructing it, one more copying it in, and two frees when the next event
-  /// resets - four heap operations per event for a single primary. Measured on example B1 at
-  /// two million events that was 198 ns/event, flat from 250k to 2M, and about a third of the
-  /// run's wall clock: 1.6e6 events/s against 2.37e6 for the kernels alone.
-  ///
-  /// This returns a slot whose particle vector has been cleared but not freed, so the steady
-  /// state allocates nothing at all. G4ParticleGun uses it.
-  ///
-  /// It is an addition, not a replacement. `AddPrimaryVertex` is what Geant4 has and what a
-  /// generator building its own vertex will call, and it still works; this is the same thing
-  /// with the allocation taken out for the case that is hot.
-  G4PrimaryVertex& NewPrimaryVertex(const G4ThreeVector& position, G4double t0) {
-    if (n_vertices_ == vertices_.size()) { vertices_.emplace_back(); }
-    G4PrimaryVertex& v = vertices_[n_vertices_++];
-    v.ResetForReuse(position, t0);
-    return v;
-  }
-
-  G4int GetNumberOfPrimaryVertex() const {
-    if (id_only_) { NoVertices("G4Event::GetNumberOfPrimaryVertex"); }
-    return static_cast<G4int>(n_vertices_);
-  }
-  const G4PrimaryVertex& GetPrimaryVertex(G4int i) const {
-    if (i < 0 || static_cast<std::size_t>(i) >= n_vertices_) { NoVertices("G4Event::GetPrimaryVertex"); }
-    return vertices_[static_cast<std::size_t>(i)];
-  }
-
-  /// Drops this event's vertices and sets a new id, so one object can serve a whole run.
-  ///
-  /// The vertices are *not* destroyed - the count is reset and the objects are left in place
-  /// with their particle storage intact, to be overwritten by the next event. Destroying them
-  /// would free exactly the allocations NewPrimaryVertex exists to keep.
-  void Reset(G4int id) {
-    id_ = id;
-    n_vertices_ = 0;
-  }
-  /// The event that the user's event action is given: its primaries went to the card and were not kept.
-  static G4Event IdOnly(G4int id) { G4Event e(id); e.id_only_ = true; return e; }
-
- private:
-  [[noreturn]] static void NoVertices(const char* call) {
-    g4gpu::g4::Refuse(call, "There is no such vertex. An event has its vertices while GeneratePrimaries makes them; the event of "
-                      "BeginOfEventAction and EndOfEventAction has its number only.");
-  }
-  G4int id_;
-  G4bool id_only_ = false;
-  std::vector<G4PrimaryVertex> vertices_;
-  std::size_t n_vertices_ = 0;
-};
-
 class G4VUserPrimaryGeneratorAction {
  public:
   virtual ~G4VUserPrimaryGeneratorAction() = default;
@@ -261,27 +115,71 @@ class G4VUserPrimaryGeneratorAction {
   virtual void GeneratePrimaries(G4Event* event) = 0;
 };
 
-/// A stand-in for G4Run, carrying what a RunAction normally reads off it.
+class G4HCtable;
+class G4DCtable;
+
+/// A run as Geant4 has it. A program derives its own, gives it in G4UserRunAction::GenerateRun, and adds up in RecordEvent.
+///
+/// RecordEvent is called once an event in the order of the events, after EndOfEventAction. The events come back from the card in one stream, so this is Geant4's sequential
+/// run: one G4Run object, which sees every event, and nobody calls Merge. (Its multithreaded one has a run a thread and one of the master, and merges them.)
 class G4Run {
  public:
-  G4int GetNumberOfEvent() const { return n_events; }
+  G4Run() = default;
+  virtual ~G4Run() { for (const G4Event* e : events_) { delete e; } }
+  G4Run(const G4Run&) = delete;
+  G4Run& operator=(const G4Run&) = delete;
 
-  G4int n_events = 0;
-  /// Energy deposited in each scorer, MeV, summed over the run; for a G4PSDoseDeposit too, whose own total is the dose.
+  /// An override has to count numberOfEvent itself, or call this one, as in Geant4.
+  virtual void RecordEvent(const G4Event*) { ++numberOfEvent; }
+  virtual void Merge(const G4Run* right) {
+    numberOfEvent += right->numberOfEvent;
+    events_.insert(events_.end(), right->events_.begin(), right->events_.end());
+  }
+  /// The run deletes the event at its end.
+  void StoreEvent(G4Event* evt) { events_.push_back(evt); }
+
+  G4int GetRunID() const { return runID; }
+  /// The events recorded so far: 0 in BeginOfRunAction, all of them in EndOfRunAction.
+  G4int GetNumberOfEvent() const { return numberOfEvent; }
+  G4int GetNumberOfEventToBeProcessed() const { return numberOfEventToBeProcessed; }
+  const std::vector<const G4Event*>* GetEventVector() const { return &events_; }
+  void SetRunID(G4int id) { runID = id; }
+  void SetNumberOfEventToBeProcessed(G4int n) { numberOfEventToBeProcessed = n; }
+  const G4HCtable* GetHCtable() const { g4gpu::g4::Refuse("G4Run::GetHCtable", "There are no hits collections; read a scorer's total in EndOfRunAction."); }
+  const G4DCtable* GetDCtable() const { g4gpu::g4::Refuse("G4Run::GetDCtable", "There are no digits here."); }
+  const G4String& GetRandomNumberStatus() const {
+    g4gpu::g4::Refuse("G4Run::GetRandomNumberStatus", "A run is repeated by its seeds and its place in the program: G4RunManager::GetRandomSeed, GetRandomStreamPosition.");
+  }
+
+  /// Of the port. Energy deposited in each scorer, MeV, summed over the run; for a G4PSDoseDeposit too, whose own total is the dose. There from EndOfRunAction on.
   std::vector<G4double> score_sum;
   /// Sum of squares over events, for the uncertainty.
   std::vector<G4double> score_sum_sq;
+
+ protected:
+  G4int runID = 0;
+  G4int numberOfEvent = 0;
+  G4int numberOfEventToBeProcessed = 0;
+
+ private:
+  std::vector<const G4Event*> events_;
 };
 
 class G4UserRunAction {
  public:
   virtual ~G4UserRunAction() = default;
+  /// The run that this program wants for its next BeamOn, or null for a plain G4Run. The run manager deletes it when the next one starts.
+  virtual G4Run* GenerateRun() { return nullptr; }
   virtual void BeginOfRunAction(const G4Run*) {}
   virtual void EndOfRunAction(const G4Run*) {}
 
-  /// True here always: there is one process, so it is both the master and the only worker.
+  virtual void SetMaster(G4bool val = true) { isMaster = val; }
+  /// True unless the program says otherwise: there is one process, as in Geant4's sequential run.
   /// An example that prints a different banner for each gets the master one.
-  G4bool IsMaster() const { return true; }
+  G4bool IsMaster() const { return isMaster; }
+
+ protected:
+  G4bool isMaster = true;
 };
 
 class G4UserEventAction {
@@ -336,62 +234,3 @@ class G4VUserActionInitialization {
   void SetUserAction(G4UserTrackingAction* a) const;
   void SetUserAction(G4UserStackingAction* a) const;
 };
-/// Samples the gun's configuration and adds the vertex. See the declaration.
-///
-/// The RNG is Geant4's - G4UniformRand, so a run is reproducible through /random/setSeeds and
-/// a user's own G4RandGauss draws interleave with these in one stream, which is what "the same
-/// stream" means to somebody debugging a generator.
-///
-/// `sample_primary` is the same __host__ __device__ function the seeding kernel used to call,
-/// so the distribution for a given configuration is unchanged; only where it is evaluated has
-/// moved.
-inline void G4ParticleGun::GeneratePrimaryVertex(G4Event* event) {
-  if (event == nullptr) { return; }
-
-  // An adapter with the interface sample_primary expects. It draws from Geant4's engine, so
-  // the numbers come from wherever /random/setSeeds put them.
-  //
-  // `uniform()` is marked __host__ __device__ so that instantiating the __host__ __device__
-  // sample_primary with it does not warn (nvcc 20014, "calling a __host__ function from a
-  // __host__ __device__ function"). The device branch is unreachable and says so: nothing
-  // instantiates this on the device, because primaries are generated on the host - that is the
-  // whole point of the architecture. Suppressing the warning at the call site instead would
-  // silence it for every other call too, including one that really was on the device.
-  struct HostRng {
-    __host__ __device__ G4double uniform() {
-#ifdef __CUDA_ARCH__
-      // Unreachable: see above. Returning a constant rather than calling the host engine keeps
-      // the device path compilable without pretending to be a generator.
-      return G4double(0.5);
-#else
-      return G4UniformRand();
-#endif
-    }
-  } rng;
-
-  g4gpu::Vec3<G4double> pos, dir;
-  G4double ekin = 0;
-  if (spectrum_ != nullptr) { src_.spectrum = {spectrum_->energy.data(), spectrum_->cdf.data(), static_cast<int>(spectrum_->energy.size())}; }
-  g4gpu::sample_primary(src_, rng, pos, dir, ekin);
-
-  // Built in place in the event rather than on the stack and copied: see
-  // G4Event::NewPrimaryVertex for what that is worth and why it is measured in the README.
-  G4PrimaryVertex& vertex = event->NewPrimaryVertex(G4ThreeVector(pos.x, pos.y, pos.z), time_);
-  if (n_particle_ < 1) { return; }  // Geant4's loop makes none either
-  vertex.SetPrimary(G4PrimaryParticle(definition_, G4ThreeVector(dir.x, dir.y, dir.z), ekin));
-
-  // G4ParticleGun(n), SetNumberOfParticles(n), /gun/number n: Geant4's loop puts n particles on the one vertex. Its gun has one direction and
-  // one energy; where this gun has a distribution, each particle draws its own, as those of G4SingleParticleSource do (/gps/number).
-  for (G4int i = 1; i < n_particle_; ++i) {
-    g4gpu::Vec3<G4double> at;
-    g4gpu::sample_primary(src_, rng, at, dir, ekin);
-    if (src_.angular == g4gpu::AngularShape::kInward) {
-      // The draw belongs to the inward normal of another point of the shell. The mirror that takes that point to the vertex takes the
-      // direction with it: the angle to the normal stays, and the azimuth is uniform before and after.
-      const g4gpu::Vec3<G4double> w = pos - at;
-      const G4double ww = dot(w, w);
-      if (ww > 0) { dir = dir - (2 * dot(w, dir) / ww) * w; }
-    }
-    vertex.SetPrimary(G4PrimaryParticle(definition_, G4ThreeVector(dir.x, dir.y, dir.z), ekin));
-  }
-}

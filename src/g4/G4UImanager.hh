@@ -471,6 +471,10 @@ inline G4int G4UImanager::ApplyGunCommand(G4ParticleGun* gun, const G4String& cm
         gun->SetShootIon(true);
         return 0;
       }
+      if (!G4ParticleTable::GetParticleTable()->contains(tok[1])) {
+        Echo("/gun/particle: no particle \"" + tok[1] + "\" here");
+        return fParameterOutOfCandidates;
+      }
       gun->SetShootIon(false);
       gun->SetParticleDefinition(G4ParticleTable::GetParticleTable()->FindParticle(tok[1]));
       return 0;

@@ -17,8 +17,10 @@
 class QBBC : public G4VModularPhysicsList {
  public:
   G4bool IsWhole() const override { return true; }
-  QBBC() {
-    RegisterPhysics(new G4EmStandardPhysics(1));
+  /// The type is ignored in Geant4 too. The text below is printed at level 0 as well: it says what is not here.
+  explicit QBBC(G4int verbose = 1, const G4String& = "QBBC") {
+    SetVerboseLevel(verbose);
+    RegisterPhysics(new G4EmStandardPhysics(verbose));
     std::printf(
         "QBBC of Geant4 11.1.1: standard electromagnetic physics, decay, elastic and inelastic hadronic\n"
         "      reactions, capture at rest, photonuclear and lepton-nuclear reactions, and the neutron's\n"
