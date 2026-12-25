@@ -127,10 +127,15 @@ const had::InteractionPool<double>* flat_pool_range(const had::InteractionPool<d
 /// the list that `flat_binary_drain` handed back. What it leaves is in its own pool's `strag`.
 std::size_t flat_heavy_lane_bytes();
 FlatPool flat_heavy_pool_build(int lanes, int k_steps, int strag_capacity);
-/// How many cascades it keeps, about 0.3 MB each; a program that has the memory sets it before `Upload` (the hybrid: 3,250). G4GPU_CASCADE_FLAT_HEAVY_LANES goes
-/// before it. The answers do not depend on it.
+/// How many cascades it keeps at once, 0.2 MB each. A drain of a beam has some 2,000 in the median: with 1,024 lanes they went through in waves, and
+/// neutrons of 150 MeV on lead were 11% slower than on the thread path, with 3,250 they are 1.24 times as fast (docs/RISK.md V1025).
+inline constexpr int kFlatHeavyDefaultLanes = 3250, kFlatHeavyFewestLanes = 2048;
+/// The pool's tail entries, 111 MB whatever the lanes.
+inline constexpr std::size_t kFlatHeavyTailBytes = std::size_t(112) << 20;
+/// A program sets another number before `Upload`, and gets that or none; so does G4GPU_CASCADE_FLAT_HEAVY_LANES, which goes before it. The answers do not
+/// depend on it.
 inline int& flat_heavy_lanes() {
-  static int n = 1024;
+  static int n = kFlatHeavyDefaultLanes;
   return n;
 }
 std::size_t flat_heavy_stack_bytes(const char** kernel);

@@ -824,8 +824,8 @@ class TransportEngine {
   /// not written down here; see the function for why that is the right number and the only one
   /// that cannot go stale when a model's frame grows.
   void RaiseStackForInteractions();
-  void flat_pools_in_(const char* beam);
-  void flat_pools_out_(const char* beam);
+  void flat_pools_in_(const char* beam, bool heavy);
+  void flat_pools_out_(const char* beam, const char* why);
   void free_track_arena_();
   void make_track_arena_();
   void rebuild_interaction_slots_(int n);

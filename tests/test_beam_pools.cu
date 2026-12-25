@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <string>
 #include <vector>
 
 #include "g4/G4Element.hh"
@@ -27,6 +28,7 @@ using namespace g4gpu;
 namespace {
 
 int g_fails = 0;
+const char* g_block = "G4_WATER";
 void Check(bool ok, const char* what) {
   std::printf("  %-5s %s\n", ok ? "ok:" : "FAIL:", what);
   if (!ok) { ++g_fails; }
@@ -38,7 +40,7 @@ class Block : public G4VUserDetectorConstruction {
     auto* nist = G4NistManager::Instance();
     auto* world_l = new G4LogicalVolume(new G4Box("World", 200, 200, 200), nist->FindOrBuildMaterial("G4_AIR"), "World");
     auto* world = new G4PVPlacement(nullptr, G4ThreeVector(), world_l, "World", nullptr, false, 0);
-    block_ = new G4LogicalVolume(new G4Box("Block", 100, 100, 100), nist->FindOrBuildMaterial("G4_WATER"), "Block");
+    block_ = new G4LogicalVolume(new G4Box("Block", 100, 100, 100), nist->FindOrBuildMaterial(g_block), "Block");
     new G4PVPlacement(nullptr, G4ThreeVector(), block_, "Block", world_l, false, 0);
     return world;
   }
@@ -97,6 +99,7 @@ struct Engine {
   }
   int batch() { return rm->GetEngine().batch(); }
   bool shrunk() { return batch() < batch0; }
+  double share() { return double(batch()) / batch0; }  ///< of the tracks' memory that the pools have left
   double run(int n, std::function<Shot(int)> shot) {
     gun->shot = shot;
     rm->SetRandomSeed(7u);  // and the stream back to its start, so equal beams have equal showers
@@ -201,6 +204,60 @@ int main() {
                 kept[1], again);
     Check(kept[0] > 0 && std::fabs(back[0] / kept[0] - 1) < 1e-10 && std::fabs(back[1] / kept[1] - 1) < 1e-10, "the same dose as in an engine that never had pools");
     Check(again == pr[0], "protons after it as before it");
+  }
+  if (room) {
+    // The unit for heavy targets has a pool of its own beside the others (docs/RISK.md V1025). A nucleon under 45 MeV makes no cascade, so for a beam of them
+    // it is left out; whatever else can come, and a beam that nobody knows yet, has it.
+    g_block = "G4_Pb";
+    const auto slow = [](int) { return Shot{"neutron", 44.9}; };
+    const auto one_faster = [](int i) { return Shot{"neutron", i < 1999 ? 44.9 : 45.1}; };
+    double without, with, stays, dose[2], none, unknown;
+    // What the pools leave where the unit is not asked for, and where it always is: without these two a rule that gives it to every beam, or to none, would look
+    // like a card that has no room for it.
+    {
+      g_block = "G4_WATER";
+      Engine a;
+      a.run(2000, one_faster);
+      Check(a.shrunk(), "neutrons on water: pools");
+      none = a.share();
+      g_block = "G4_Pb";
+    }
+    {
+      Engine a;
+      a.rm->GetEngine().PreparePools(nullptr, 0);
+      unknown = a.share();
+    }
+    {
+      Engine a;
+      a.run(2000, slow);
+      without = a.share();
+      dose[0] = a.run(2000, one_faster);
+      with = a.share();
+      a.run(2000, slow);
+      stays = a.share();
+    }
+    std::printf("  neutrons on lead: the tracks keep %.3f of their memory at 44.9 MeV, %.3f when the last has 45.1; %.3f on water, %.3f for a beam that nobody knows\n", without, with, none, unknown);
+    if (unknown > 0.95 * none) {
+      std::printf("  NOT CHECKED: no pool for the heavy targets; %.1f GB of %.1f were free, and %.1f are enough. Which beam gets it cannot be seen\n", free_bytes / 1e9, total_bytes / 1e9, kEnough);
+      Check(free_bytes / 1e9 < kEnough, "the heavy targets not checked for want of room");
+    } else {
+      const double half = 0.5 * (none + unknown);
+      const auto has = [&](double share) { return share < half; };
+      Check(without < 1 && !has(without), "neutrons of 44.9 MeV on lead: pools, but not the heavy targets'");
+      Check(has(with), "one of 45.1 MeV after them: the heavy targets' pool as well");
+      Check(has(stays), "44.9 MeV after 45.1: they stay");
+      {
+        Engine a;
+        dose[1] = a.run(2000, one_faster);
+        Check(has(a.share()), "one neutron in 2,000 of 45.1 MeV: the heavy targets' pool from the start");
+      }
+      Check(dose[0] > 0 && std::fabs(dose[1] / dose[0] - 1) < 1e-12, "the same dose whether it was made at once or on the way");
+      for (const char* p : {"pi+", "alpha", "kaon-"}) {
+        Engine a;
+        a.run(2000, [p](int) { return Shot{p, 40.0}; });
+        Check(has(a.share()), (std::string(p) + " of 40 MeV: the heavy targets' pool").c_str());
+      }
+    }
   }
   if (!room) {
     const double free_gb = free_bytes / 1e9;

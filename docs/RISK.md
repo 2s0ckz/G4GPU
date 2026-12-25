@@ -27763,12 +27763,12 @@ ray meets the opposite one after 18.95 mm (asked of the class itself). The elect
 **Proof that the test sees it:** with the old functions 19 of the 22 kinds and all three geometries fail. Without the mothers the first geometry fails (5 of 250 points). With only daughters
 asked in a scene of layers another volume lies within the safety at 15,378 of 20,000 points.
 
-### V1025: a unit of its own for the Binary cascade on nuclei above 64 nucleons; open: the unit passes its bit test on the card, doses and speed in the engine are not measured (P49, 2026-12-25)
+### V1025: the Binary cascade on nuclei above 64 nucleons has a unit of its own: hadron beams on lead and silver run 1.0 to 1.6 times as fast, and an event does not depend on how its reactions are bundled (P49, 2026-12-25)
 
 `transport_run_int_binary_heavy.cu` holds the flat cascade on a record for 240 nucleons, where the flat path stops at 64 and the thread
 path takes the rest. Two stages are shared out over the 32 lanes of a warp: the search for a new track's collisions over the nucleus
-(`collision_search.cuh`) and the widths of the evaporation channels (`deex::WidthCrew`). What it gains was measured in a program of its own
-(V1018); in the engine its doses and its speed are not measured yet.
+(`collision_search.cuh`) and the widths of the evaporation channels (`deex::WidthCrew`). It was first measured in a program of
+its own (V1018).
 
 **Proven on the host** (`test_bic_heavy`, 2,160 calls of protons, neutrons and pions of 30 MeV to 1.4 GeV on Cu-65, Ag-107, Pb-208 and
 U-238): every final state is `bic::apply_yourself`'s from the same key to the last bit, none handed back. 22,153 searches found 305
@@ -27788,8 +27788,6 @@ three lanes and three rows. The whole list must be that of the thread path's loo
 
 Built with the 11.5.0 physics and the tree geometry (`G4GPU_G4_PHYSICS=1150`, `G4GPU_TREE_GEOMETRY`) the test gives the same counts and passes: no
 file of the cascade reads that switch, so this shows that the unit builds there, not that a difference between the versions is right.
-
-**Not proven:** the hand-over in the engine.
 
 **The compile** (sm_70, form `whole`): 17 minutes and 6.6 GB of ptxas, with one to three others beside it for its second half, and 14.5 minutes and 6.7 GB on the layout; 14 kernels, none
 with more than 5.6 kB of stack. The program it was measured in took 6 minutes and has 12.
@@ -27818,21 +27816,86 @@ energy). Thread path over heavy record, above 1 the heavy record is faster:
 | p 1000 on copper-65 | 1.42 | 1.29 | 2.07 | 3.06 |
 | p 1000 on uranium | 1.26 | 1.52 | 1.37 | 2.27 |
 
-**The choice is by the reaction alone:** a nucleus above 64 nucleons and at least 45 MeV (`G4GPU_CASCADE_FLAT_HEAVY_FROM`). The width of the
+**The choice is by the nucleus alone:** above 64 nucleons (`G4GPU_CASCADE_FLAT_HEAVY_FROM` puts an energy under it, 0 by default). The width of the
 round may not count: 4 of these 53,256 reactions ended differently on the two paths, from the same draws and another rounding, so it would
-let the schedule into an event's dose. In rounds of one energy a border at 120 MeV would do best, but a beam makes mixed ones. Milliseconds
-for a round of one beam proton of 1 GeV in 20, the rest what 2,500 such reactions on lead send on (neutrons above 3 MeV, protons and pions above 100; 71% of all are under 45 MeV), heavy record plus thread path:
+let the schedule into an event's dose. Nucleons under 45 MeV never come to the unit, because the flat path finishes them without a cascade.
 
-| border, MeV | 0 | 20 | 45 | 80 | 120 | 200 | none on it |
-|---|---|---|---|---|---|---|---|
-| 1,000 reactions | 305 | 313 | 319 | 404 | 532 | 531 | 824 |
-| 2,000 | 371 | 377 | 384 | 606 | 614 | 744 | 1,476 |
-| 4,000 | 547 | 553 | 564 | 884 | 960 | 952 | 2,768 |
-| 10,000 | 1,011 | 985 | 951 | 1,274 | 1,478 | 1,665 | 5,982 |
-| 20,000 | 2,120 | 1,927 | 1,790 | 2,241 | 2,584 | 3,000 | 11,654 |
+**A border at 45 or 120 MeV was wrong.** It had been read from the table above and from one of mixed rounds, which had no pion under 100 MeV and was made with
+3,250 lanes where the engine had 1,024. In the engine 159 slow pions (of 28,408 heavy reactions) cost 7.4 s of a run of 24 s on the thread path: one lane each for
+as long as the longest of them takes, and the whole drain waits.
 
-One run of each. What the border at 45 costs is a narrow round of one slow beam: over the rows above it needs about 11% more than the
-faster path of each, and at the worst (pi- 100 MeV, 350 reactions) 539 ms against 130.
+**Whole runs of the engine** (30 cm of the material, old loop, 3,250 lanes, loop time in s, one run a cell, order turned round between the seeds 3462 and 3463):
+
+| beam | events | unit off | border 0 | border 120 | gain at 0 |
+|---|---|---|---|---|---|
+| p 1 GeV on lead | 20,000 | 34.8 / 34.4 | 22.6 / 21.6 | 25.2 / 23.9 | 1.54 / 1.59 |
+| n 150 MeV on silver | 60,000 | 19.4 / 19.4 | 13.8 / 13.6 | 16.7 / 16.6 | 1.41 / 1.43 |
+| p 200 MeV on lead | 60,000 | 5.5 / 5.7 | 4.4 / 4.4 | 5.4 / 5.2 | 1.24 / 1.31 |
+| n 150 MeV on lead | 60,000 | 19.5 / 19.5 | 15.8 / 15.8 | 17.5 / 17.7 | 1.24 / 1.23 |
+| n 60 MeV on lead | 100,000 | 16.6 / 16.4 | 14.8 / 14.9 | | 1.12 / 1.10 |
+| pi- 100 MeV on lead | 40,000 | 21.7 / 22.4 | 20.6 / 22.1 | | 1.05 / 1.02 |
+| e- 1 GeV on lead | 200,000 | 20.6 / 21.1 | 20.6 / 21.0 | | 1.00, no pool is built |
+| C12 290 MeV a nucleon on lead | 4,000 | 8.2 / 9.3 | 9.1 / 9.4 | | 0.91 / 0.99 |
+
+"Unit off" builds no pool and has its memory for tracks (2.82 GB against 2.05). Carbon's Binary reactions take the same 1.7 s in both runs; what differs is its light-ion
+reactions, which run on the thread path on lead either way. Again with 12,000 events, the seeds 3464 and 3465 and each run twice: off 22.8, 22.8, 22.9, 22.2 s, on 23.2, 22.3, 22.8, 22.1. So carbon gains nothing and
+loses nothing (V1027 has what it waits for).
+
+
+**Fewer lanes** (seed 3462, loop time in s) cost little, so a card with less room gets as many as fit, not fewer than 2,048, and below that none:
+
+| beam | off | 1,536 lanes | 2,048 | 3,250 |
+|---|---|---|---|---|
+| p 1 GeV on lead | 34.8 | 26.9 | 24.8 | 22.6 |
+| n 150 MeV on lead | 19.5 | 18.3 | 16.7 | 15.8 |
+| p 200 MeV on lead | 5.5 | 4.9 | 4.7 | 4.4 |
+
+With 1,024 lanes n 150 MeV on lead was 11 to 13% slower than without the unit.
+
+**The width of a drain** (p 1 GeV on lead, 20,000 events, seed 3362). A drain starts at 8,192 filed reactions (`G4GPU_CASCADE_FLAT_WIDE`), not when the ring of
+16,384 is full (`G4GPU_PENDING_RING`). At 65,536 the run is a tenth faster, with the unit (19.4 against 21.5 s) and without (30.5 against 34.6), but the loop then has nothing to
+step during 9.9 s of 17.3. The width stays. A drain had 1,470 heavy reactions in the median and 8,451 at the most; with the seats 2,187 and 3,734, so the bound of
+251 reactions a round (V1015, V1017) is gone, by this count. The seats took 24.6 s, 15% more than the old loop.
+
+**Which beams get the pool.** A nucleon under 45 MeV cannot reach the unit, so a run whose primaries are all such nucleons is given none; every other hadron, every ion, and a beam
+that is not known before the run (`PreparePools(nullptr, 0)`) is. Every primary of the run is asked, not only the first. When a faster beam follows, the pools are given back and made
+again with it. `test_beam_pools` runs 2,000 neutrons of 44.9 MeV on lead, no pool for the unit, then the same with the last at 45.1: the pool is made, with the same dose as when it is there from the
+start; pi+, alpha and K- of 40 MeV and the unknown beam have it, water never. With the rule taken out (every beam gets it) it fails in 1 line, and without the making again in 2. The first
+version of that check passed both, because it took "all alike" for a card without room.
+
+
+**Memory:** 3,250 lanes of 206,956 bytes and 111 MB for the tails, 758.5 MB, and 16 MB of code. A card with less memory gets fewer lanes, or none. The engine was run on the Titan V with its questions for the free memory and for the
+card's size answered as another card would (two functions put in at the link; p 1 GeV on lead, 4,000 events, one run each):
+
+| answered as | threads | the flat pools | the unit | loop, s | with the unit off |
+|---|---|---|---|---|---|
+| 12 GB | 163,840 | yes | 3,250 lanes | 8.4 | |
+| 8 GB, an RTX 3070 | 70,656 | **none** | 2,732, given back | **19.7** | 9.3 |
+| 7.2 GB, the same with a desktop on it | 70,656 | yes | none | 9.9 | |
+| 6 GB | 30,720 | yes | none | 9.3 | 9.3 |
+| 5.4 GB | 30,720 | none | none | 22.9 | |
+
+These cards were not used themselves: the table shows what the engine plans on them, and its times are the Titan V's. An RTX 3070 has 46 units of 1,536
+threads (V190). The stack of the interaction kernels, 27,648 bytes for each thread, is 1.8 GB there and 4.2 GB on the Titan V.
+
+**The row of 8 GB is a fault of this rule.** It set 112 MB aside for what the unit takes beside its lanes. By the pools of five widths that is 112.0 MB and
+1,616 bytes a lane, 116.2 MB here. The tracks were then 4 MB short of their quarter, and `flat_pools_in_` gave all the pools back. The run took twice as long
+as without the unit.
+
+**An event's draws depend on whether the flat pools are there**, in a light material: they take their nuclei from the factory and the thread path does not (V321). For
+100,000 p of 200 MeV in water 20,934 events differ between a card with the pools and one without, and the mean by 0.052 +- 0.040%. Whatever
+the card's size, runs with the pools agree event by event, and so do runs without them.
+
+
+**An event does not depend on the lanes, the width of a drain or the loop**: all runs with the unit agree event by event to 1e-14. Against the thread path 0 to 14 events of a run part
+(1 in 1,600 for p 1 GeV on lead, 1 in 20,000 or fewer for n 150 MeV). One such event was followed (event 16003 of p 1 GeV, seed 3362, alone and with the same dose): a neutron of 251 MeV on Pb-207 leaves 7 products by the unit, the host and a laboratory build of
+the thread path, and 12 by the engine's thread path. They part at one pair, whose squared impact parameter is 1.2618e-24 mm2 where the cross section allows 1.2645e-24. Geant4's expression (below)
+gives 1.2657e-24 in plain arithmetic, no collision, and in fused arithmetic 1.254 to 1.266e-24, so a collision in 1,111 of 2,000 runs whose energy was changed by up to 1e-13; the
+host with fused arithmetic then has the engine's very outcome. So it is the rounding of the expression, and how a compiler fuses it in one kernel or another decides. It has no preferred side: over
+280,000 pairs the error is 1e-5 in the mean and 1e-3 rms, with either arithmetic.
+Known, harmless in the mean, and open: that function in unfused arithmetic should bring the paths together; it is not tried, and it has to be shown that it does and that it costs no time.
+
+
 
 **The answer of the heavy record does not depend on its round.** 2,500 reactions each of p 1 GeV, n 150 MeV, pi- 300 MeV and of the mixture, on the
 card in one round, again, in rounds of 100 and of 850, in the other order, and each beside a stranger: the same to the last bit, all twenty
@@ -27850,7 +27913,7 @@ impact parameter carries an error of 1e-3 to 1e-2. The port has the expression a
 multiply-add and `/fp:fast`, part in 98 of 3,000 cascades of p 1 GeV, 26 of 3,000 of n 150 MeV and 32 of 2,000 of pi- 300 MeV; card and
 host in 3.0%, 1.2% and 1.2%. In six reactions followed step by step in the two host builds the first difference was each time one pair within
 1% of the edge of its cross section or of the 500 mb gate. On the card two reactions were followed: everything agrees to about 1e-14 up to the
-first pair that only one side takes; the expression itself was not read there.
+first pair that only one side takes; at one such pair the expression was read (event 16003 above).
 
 **Products against Geant4** (`ref/reaction`, the thread path on the host): p 1 GeV on lead, first 60,000 a side, showed 4% fewer residues below
 A = 145 (-2.6 sigma, counting fission pairs once). Judged alone, 120,000 new ones a side give 29,607 against Geant4's 29,308, +0.9 sigma, so
@@ -27878,3 +27941,45 @@ the copies would run at 2.5 GB/s; what the bus gives on this machine was not mea
    This changes the order in which memory is planned, so it needs the memory tests again.
 Expected of the first: 1.1 s down to under 0.1 s, if the reading above is right. If the Fermi table is what costs, it is kept from one build to
 the next instead.
+
+### V1027: open: light-ion reactions on nuclei above 64 nucleons run one a thread and take three quarters of a carbon beam's time in lead; bone, titanium and steel are not concerned (P49, 2026-12-25)
+
+**What is measured.** C12 of 290 MeV a nucleon in 30 cm of lead, 4,000 events: 5.8 to 6.8 s of 8.2 to 9.3 s are 1,316 to 1,372 light-ion reactions, in 4 launches of
+some 330. The flat path (V310) hands back 94% of them for capacity, since its record holds 64 nucleons, and the rest because they are under 50 MeV a nucleon (the
+fusion arm, one pre-compound call).
+
+**Who is concerned.** The heavier nucleus of the reaction decides. O16, P31, Ca40, titanium (46 to 50), chromium, iron, cobalt, nickel (58 to 64) and Cu63 fit
+already, so soft tissue, bone, titanium and the most of a steel run flat today. Molybdenum (92 to 100) in cobalt-chromium, tantalum, tungsten, gold, silver, mercury
+and lead do not: markers, fillings, collimators, shields.
+
+**What such a reaction is** (the thread path's functions on the host, 500 reactions a row; tracks and collisions are the most held at once):
+
+| beam, a nucleon | on | time steps: mean, 99%, most | tracks moving | tracks: half, 99%, most | collisions: 99%, most |
+|---|---|---|---|---|---|
+| p 1 GeV, for comparison | Pb208 | 52, 154, 173 | 11 | 231, 270, 274 | 287, 345 |
+| alpha 200 MeV | Pb208 | 77, 173, 194 | 15 | 236, 266, 270 | 353, 391 |
+| C12 100 | Pb208 | 135, 301, 328 | 28 | 252, 294, 298 | 639, 696 |
+| C12 290 | Pb208 | 132, 334, 378 | 37 | 266, 356, 386 | 622, 744 |
+| C12 430 | Pb208 | 136, 352, 368 | 40 | 271, 380, 394 | 694, 729 |
+| C12 290 | Au197 | 120, 339, 382 | 35 | 251, 349, 357 | 644, 770 |
+| C12 290 | Mo98 | 60, 163, 173 | 25 | 134, 202, 212 | 307, 349 |
+| C12 290 | Ca40 | 28, 75, 78 | 16 | 64, 100, 106 | 123, 148 |
+| Fe56 1000 | Pb208 | 198, 466, 486 | 97 | 349, 698, 753 | 1,570, 1,794 |
+
+So one of carbon on lead is 2.6 times as many steps with 3.4 times as many tracks as one of a 1 GeV proton.
+
+**What a flat path would need.** The heavy unit's record (V1025: 240 nucleons, 384 tracks, 2,304 collisions) holds nearly every reaction of helium and carbon; the
+projectile's nucleons and tracks add 14 kB, about 221 kB a lane, 450 MB for 2,048 lanes with the tails' 247 MB beside them. Under 1% of carbon's would go on to the
+larger record that the light ions have (V331), for iron about half, so iron wants 768 tracks and some 283 kB. Its compile is a guess from its two relatives (6
+minutes for the light ions, 14.5 minutes and 6.7 GB for the heavy unit): 15 to 20 minutes, 7 to 8 GB.
+
+**What it would gain: a guess, and a modest one.** A drain goes on for as many rounds as its longest reaction has steps, about 370 here, and 330 such reactions move
+some 4,400 tracks a round. The heavy unit needs 3.2 ms for that (between its rows of 854 and 2,500 protons in V1025), so 1.0 to 1.4 s a drain, set-up and tails with
+it, against 1.45 to 1.7 s on the thread path: 1.1 to 1.5 times as fast, and 1.1 to 1.3 for the whole carbon run in solid lead. The drains are the limit and not the
+run's length: one starts at 8,192 filed reactions, of which 4% are these. With 1,000 to 2,000 a drain I expect 1.6 to 2, but for that they would have to be collected
+apart from the others and wait longer. In a patient with a gold marker or a filling the share is far smaller, so nothing would be seen there.
+
+**So: not next.** Before any code, two cheap measurements would decide it: a drain that waits for 1,500 of these on the thread path (what the waiting costs), and the
+laboratory program of V1018 with two nuclei (what the unit gives at 330 and at 1,500).
+
+
