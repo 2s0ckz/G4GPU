@@ -134,8 +134,15 @@ rem that already holds the lock (an older gate wrapper, a test harness) sets G4G
 rem and the phase runs directly.
 if "%G4GPU_CARD_HELD%"=="1" (
   call :gpu_phase
-  exit /b %ERRORLEVEL%
+  exit /b !ERRORLEVEL!
 )
+:await_card
+call "%~dp0tools\card.bat" take "build_all %MODE%"
+call :gpu_phase
+set "GPU_RC=%ERRORLEVEL%"
+call "%~dp0tools\card.bat" give
+exit /b %GPU_RC%
+
 :loses
 rem %1 the kind of launch, %2 the macro: the run with one reaction taken out must end with V1184's message.
 set G4GPU_TEST_LOSE_REACTION=%1
@@ -145,17 +152,6 @@ popd
 set G4GPU_TEST_LOSE_REACTION=
 findstr /C:"docs/RISK.md V1184" "%TEMP%\g4gpu_%RUNID%_lose.txt"
 exit /b
-
-:await_card
-if exist "%~dp0out\gpu.lock" (
-  ping -n 31 127.0.0.1 >nul
-  goto :await_card
-)
-echo build_all %MODE% %DATE% %TIME% > "%~dp0out\gpu.lock"
-call :gpu_phase
-set "GPU_RC=%ERRORLEVEL%"
-del /q "%~dp0out\gpu.lock" 2>nul
-exit /b %GPU_RC%
 
 :jump_tables
 set JT=
