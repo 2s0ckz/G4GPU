@@ -8,6 +8,7 @@
 #include <cstdlib>
 
 #include "g4/G4Exception.hh"
+#include "g4/geomdefs.hh"
 #include "g4/G4Material.hh"   // G4VoxelGrid translates its cells through G4Material::device_index
 #include "g4/G4VSolid.hh"
 
@@ -21,6 +22,8 @@ class G4Box : public G4VSolid {
     return pool.add_solid(make(g4gpu::geom::SolidType::kBox, {dx_, dy_, dz_}));
   }
   G4double Extent() const override { return std::sqrt(dx_ * dx_ + dy_ * dy_ + dz_ * dz_); }
+
+  void Limits(P3& lo, P3& hi) const override { lo = {-dx_, -dy_, -dz_}; hi = {dx_, dy_, dz_}; }
 
   G4String GetEntityType() const override { return "G4Box"; }
   G4double GetXHalfLength() const { return dx_; }
@@ -45,6 +48,18 @@ class G4Trd : public G4VSolid {
   G4double Extent() const override {
     const G4double r = std::max(std::max(dx1_, dx2_), std::max(dy1_, dy2_));
     return std::sqrt(2 * r * r + dz_ * dz_);
+  }
+
+  void Limits(P3& lo, P3& hi) const override {
+    const G4double x = std::max(dx1_, dx2_), y = std::max(dy1_, dy2_);
+    lo = {-x, -y, -dz_};
+    hi = {x, y, dz_};
+  }
+  G4bool CalculateExtent(int axis, const Bounds& l, const Move& f, G4double& low, G4double& high) const override {
+    P3 lo, hi;
+    Limits(lo, hi);
+    return g4gpu::g4::extent::prism(axis, l, f, low, high, lo, hi, {{-dx1_, -dy1_, -dz_}, {dx1_, -dy1_, -dz_}, {dx1_, dy1_, -dz_}, {-dx1_, dy1_, -dz_}},
+                                    {{-dx2_, -dy2_, dz_}, {dx2_, -dy2_, dz_}, {dx2_, dy2_, dz_}, {-dx2_, dy2_, dz_}});
   }
 
   G4String GetEntityType() const override { return "G4Trd"; }
@@ -77,6 +92,21 @@ class G4Para : public G4VSolid {
   }
   G4double Extent() const override {
     return (dx_ + dy_ + dz_) * (1.0 + std::fabs(std::tan(theta_)) + std::fabs(std::tan(alpha_)));
+  }
+
+  void Limits(P3& lo, P3& hi) const override {
+    const G4double x0 = dz_ * (std::tan(theta_) * std::cos(phi_)), x1 = dy_ * std::tan(alpha_), y0 = dz_ * (std::tan(theta_) * std::sin(phi_));
+    lo = {std::min(std::min(std::min(-x0 - x1 - dx_, -x0 + x1 - dx_), x0 - x1 - dx_), x0 + x1 - dx_), std::min(-y0 - dy_, y0 - dy_), -dz_};
+    hi = {std::max(std::max(std::max(-x0 - x1 + dx_, -x0 + x1 + dx_), x0 - x1 + dx_), x0 + x1 + dx_), std::max(-y0 + dy_, y0 + dy_), dz_};
+  }
+  G4bool CalculateExtent(int axis, const Bounds& l, const Move& f, G4double& low, G4double& high) const override {
+    const G4double x0 = dz_ * (std::tan(theta_) * std::cos(phi_)), x1 = dy_ * std::tan(alpha_), y0 = dz_ * (std::tan(theta_) * std::sin(phi_));
+    P3 lo, hi;
+    Limits(lo, hi);
+    return g4gpu::g4::extent::prism(
+        axis, l, f, low, high, lo, hi,
+        {{-x0 - x1 - dx_, -y0 - dy_, -dz_}, {-x0 - x1 + dx_, -y0 - dy_, -dz_}, {-x0 + x1 + dx_, -y0 + dy_, -dz_}, {-x0 + x1 - dx_, -y0 + dy_, -dz_}},
+        {{+x0 - x1 - dx_, y0 - dy_, dz_}, {+x0 - x1 + dx_, y0 - dy_, dz_}, {+x0 + x1 + dx_, y0 + dy_, dz_}, {+x0 + x1 - dx_, y0 + dy_, dz_}});
   }
 
   G4String GetEntityType() const override { return "G4Para"; }
@@ -192,6 +222,25 @@ class G4Trap : public G4VSolid {
     }
   }
 
+  void Limits(P3& lo, P3& hi) const override {
+    P3 c[8];
+    Corners(c);
+    lo = {kInfinity, kInfinity, -dz_};
+    hi = {-kInfinity, -kInfinity, dz_};
+    for (const P3& p : c) {
+      lo.x = std::min(lo.x, p.x);
+      hi.x = std::max(hi.x, p.x);
+      lo.y = std::min(lo.y, p.y);
+      hi.y = std::max(hi.y, p.y);
+    }
+  }
+  G4bool CalculateExtent(int axis, const Bounds& l, const Move& f, G4double& low, G4double& high) const override {
+    P3 lo, hi, c[8];
+    Limits(lo, hi);
+    Corners(c);
+    return g4gpu::g4::extent::prism(axis, l, f, low, high, lo, hi, {c[0], c[1], c[3], c[2]}, {c[4], c[5], c[7], c[6]});
+  }
+
   G4String GetEntityType() const override { return "G4Trap"; }
   G4double GetZHalfLength() const { return dz_; }
   G4double GetYHalfLength1() const { return dy1_; }
@@ -209,6 +258,39 @@ class G4Trap : public G4VSolid {
   }
 
  private:
+  /// G4Trap::GetVertices: where the planes of the sides cross, which is not to the last bit where the constructor put the corners.
+  void Corners(P3 (&out)[8]) const {
+    const G4double tx = dz_ * (std::tan(theta_) * std::cos(phi_)), ty = dz_ * (std::tan(theta_) * std::sin(phi_));
+    const G4double s1 = dy1_ * std::tan(alp1_), s2 = dy2_ * std::tan(alp2_);
+    const G4ThreeVector pt[8] = {{-tx - s1 - dx1_, -ty - dy1_, -dz_}, {-tx - s1 + dx1_, -ty - dy1_, -dz_}, {-tx + s1 - dx2_, -ty + dy1_, -dz_},
+                                 {-tx + s1 + dx2_, -ty + dy1_, -dz_}, {tx - s2 - dx3_, ty - dy2_, dz_},    {tx - s2 + dx3_, ty - dy2_, dz_},
+                                 {tx + s2 - dx4_, ty + dy2_, dz_},    {tx + s2 + dx4_, ty + dy2_, dz_}};
+    constexpr int kFace[4][4] = {{0, 4, 5, 1}, {2, 3, 7, 6}, {0, 2, 6, 4}, {1, 5, 7, 3}};
+    G4double q[4][4];
+    for (int i = 0; i < 4; ++i) {  // MakePlane
+      const G4ThreeVector &p1 = pt[kFace[i][0]], &p2 = pt[kFace[i][1]], &p3 = pt[kFace[i][2]], &p4 = pt[kFace[i][3]];
+      const G4ThreeVector n = (p4 - p2).cross(p3 - p1).unit();
+      const auto small = [](G4double a) { return std::fabs(a) < DBL_EPSILON ? 0 : a; };
+      const G4ThreeVector m = G4ThreeVector(small(n.x()), small(n.y()), small(n.z())).unit();
+      q[i][0] = m.x();
+      q[i][1] = m.y();
+      q[i][2] = m.z();
+      q[i][3] = -m.dot((p1 + p2 + p3 + p4) * 0.25);
+    }
+    const auto zero = [](G4double a) { return std::fabs(a) < DBL_EPSILON; };
+    if (q[0][1] == -1 && q[1][1] == 1 && zero(q[0][0]) && zero(q[0][2]) && zero(q[1][0]) && zero(q[1][2])) {  // SetCachedValues
+      if (zero(q[2][0] + q[3][0]) && zero(q[2][2] - q[3][2]) && q[2][1] == 0 && q[3][1] == 0) { q[2][0] = -q[3][0]; q[2][2] = q[3][2]; }
+      if (zero(q[2][0] + q[3][0]) && zero(q[2][1] - q[3][1]) && q[2][2] == 0 && q[3][2] == 0) { q[2][0] = -q[3][0]; q[2][1] = q[3][1]; }
+    }
+    for (int i = 0; i < 8; ++i) {
+      const G4double* const y = q[(i & 2) ? 1 : 0];
+      const G4double* const x = q[(i & 1) ? 3 : 2];
+      out[i].z = i < 4 ? -dz_ : dz_;
+      out[i].y = -(y[2] * out[i].z + y[3]) / y[1];
+      out[i].x = -(x[1] * out[i].y + x[2] * out[i].z + x[3]) / x[0];
+    }
+  }
+
   /// The transport has six planes, each through three corners: with a side that is none the volume would be another one than the program describes (V1211).
   void CheckSides() const {
     static const char* const kSide[4] = {"~-Y", "~+Y", "~-X", "~+X"};
@@ -253,6 +335,15 @@ class G4Tet : public G4VSolid {
     return std::max(std::max(p0_.mag(), p1_.mag()), std::max(p2_.mag(), p3_.mag()));
   }
 
+  void Limits(P3& lo, P3& hi) const override {
+    const auto of = [&](int k, bool most) {
+      const G4double a = p0_[k], b = p1_[k], c = p2_[k], d = p3_[k];
+      return most ? std::max(std::max(std::max(a, b), c), d) : std::min(std::min(std::min(a, b), c), d);
+    };
+    lo = {of(0, false), of(1, false), of(2, false)};
+    hi = {of(0, true), of(1, true), of(2, true)};
+  }
+
   G4String GetEntityType() const override { return "G4Tet"; }
 
  private:
@@ -271,6 +362,11 @@ class G4Tubs : public G4VSolid {
         make(g4gpu::geom::SolidType::kTubs, {rmin_, rmax_, dz_, sphi_, dphi_}));
   }
   G4double Extent() const override { return std::sqrt(rmax_ * rmax_ + dz_ * dz_); }
+
+  void Limits(P3& lo, P3& hi) const override { g4gpu::g4::extent::cone_box(rmin_, rmax_, rmin_, rmax_, dz_, PhiOf(sphi_, dphi_), lo, hi); }
+  G4bool CalculateExtent(int axis, const Bounds& l, const Move& f, G4double& low, G4double& high) const override {
+    return g4gpu::g4::extent::cone(axis, l, f, low, high, rmin_, rmax_, rmin_, rmax_, dz_, PhiOf(sphi_, dphi_));
+  }
 
   G4String GetEntityType() const override { return "G4Tubs"; }
   G4double GetInnerRadius() const { return rmin_; }
@@ -311,6 +407,11 @@ class G4Cons : public G4VSolid {
     return std::sqrt(r * r + dz_ * dz_);
   }
 
+  void Limits(P3& lo, P3& hi) const override { g4gpu::g4::extent::cone_box(Open(rmin1_, rmin2_), rmax1_, Open(rmin2_, rmin1_), rmax2_, dz_, PhiOf(sphi_, dphi_), lo, hi); }
+  G4bool CalculateExtent(int axis, const Bounds& l, const Move& f, G4double& low, G4double& high) const override {
+    return g4gpu::g4::extent::cone(axis, l, f, low, high, Open(rmin1_, rmin2_), rmax1_, Open(rmin2_, rmin1_), rmax2_, dz_, PhiOf(sphi_, dphi_));
+  }
+
   G4String GetEntityType() const override { return "G4Cons"; }
   G4double GetInnerRadiusMinusZ() const { return rmin1_; }
   void SetInnerRadiusMinusZ(G4double v) { rmin1_ = v; Changed(); }
@@ -328,6 +429,8 @@ class G4Cons : public G4VSolid {
   void SetDeltaPhiAngle(G4double v) { sphi_ = GetStartPhiAngle(); dphi_ = v; Changed(); }
 
  private:
+  /// A hole that closes at one end is left open there by this much (G4Cons::G4Cons).
+  static G4double Open(G4double r, G4double other) { return r == 0 && other > 0 ? 1e3 * g4gpu::g4::extent::kCarTol : r; }
   G4double rmin1_, rmax1_, rmin2_, rmax2_, dz_, sphi_, dphi_;
 };
 
@@ -338,6 +441,9 @@ class G4Orb : public G4VSolid {
     return pool.add_solid(make(g4gpu::geom::SolidType::kOrb, {r_}));
   }
   G4double Extent() const override { return r_; }
+
+  void Limits(P3& lo, P3& hi) const override { lo = {-r_, -r_, -r_}; hi = {r_, r_, r_}; }
+  G4bool CalculateExtent(int axis, const Bounds& l, const Move& f, G4double& low, G4double& high) const override { return g4gpu::g4::extent::orb(axis, l, f, low, high, r_); }
 
   G4String GetEntityType() const override { return "G4Orb"; }
   G4double GetRadius() const { return r_; }
@@ -358,6 +464,23 @@ class G4Sphere : public G4VSolid {
                                {rmin_, rmax_, sphi_, dphi_, stheta_, dtheta_}));
   }
   G4double Extent() const override { return rmax_; }
+
+  void Limits(P3& lo, P3& hi) const override {
+    constexpr G4double kHalfTurn = kTurn / 2;
+    const G4double dtheta = stheta_ + dtheta_ >= kHalfTurn ? kHalfTurn - stheta_ : dtheta_;
+    const auto phi = PhiOf(sphi_, dphi_);
+    lo = {-rmax_, -rmax_, -rmax_};
+    hi = {rmax_, rmax_, rmax_};
+    if (dtheta >= kHalfTurn && phi.delta >= kTurn) { return; }
+    const G4double etheta = stheta_ + dtheta, s0 = std::sin(stheta_), c0 = std::cos(stheta_), s1 = std::sin(etheta), c1 = std::cos(etheta);
+    G4double rho = rmax_;
+    if (stheta_ > kHalfTurn / 2) { rho = rmax_ * s0; }
+    if (etheta < kHalfTurn / 2) { rho = rmax_ * s1; }
+    g4gpu::g4::extent::P2 a, b;
+    g4gpu::g4::extent::disk_extent(rmin_ * std::min(s0, s1), rho, phi.sin_start, phi.cos_start, phi.sin_end, phi.cos_end, a, b);
+    lo = {a.x, a.y, std::min(rmin_ * c1, rmax_ * c1)};
+    hi = {b.x, b.y, std::max(rmin_ * c0, rmax_ * c0)};
+  }
 
   G4String GetEntityType() const override { return "G4Sphere"; }
   G4double GetInnerRadius() const { return rmin_; }
@@ -388,6 +511,13 @@ class G4Torus : public G4VSolid {
   }
   G4double Extent() const override { return rtor_ + rmax_; }
 
+  void Limits(P3& lo, P3& hi) const override { g4gpu::g4::extent::torus_box(rmax_, rtor_, Turn(), lo, hi); }
+  G4bool CalculateExtent(int axis, const Bounds& l, const Move& f, G4double& low, G4double& high) const override {
+    return g4gpu::g4::extent::torus(axis, l, f, low, high, rmin_ >= 1e-7 ? rmin_ : 0, rmax_, rtor_, Turn());
+  }
+
+  G4bool NeverInside() const override { return dphi_ < kTurn && StartPhi(sphi_, dphi_) < 0; }
+
   G4String GetEntityType() const override { return "G4Torus"; }
   G4double GetRmin() const { return rmin_; }
   G4double GetRmax() const { return rmax_; }
@@ -397,6 +527,13 @@ class G4Torus : public G4VSolid {
   void SetAllParameters(G4double rmin, G4double rmax, G4double rtor, G4double sphi, G4double dphi) { rmin_ = rmin; rmax_ = rmax; rtor_ = rtor; sphi_ = sphi; dphi_ = dphi; Changed(); }
 
  private:
+  /// Here the start stays what the program gave also for a full turn (G4Torus::SetAllParameters).
+  g4gpu::g4::extent::Phi Turn() const {
+    const G4double delta = std::min(dphi_, kTurn);
+    G4double from = sphi_ < 0 ? kTurn - std::fmod(std::fabs(sphi_), kTurn) : std::fmod(sphi_, kTurn);
+    if (from + delta > kTurn) { from -= kTurn; }
+    return Directions(from, from + delta, delta);
+  }
   G4double rmin_, rmax_, rtor_, sphi_, dphi_;
 };
 
@@ -410,6 +547,11 @@ class G4EllipticalTube : public G4VSolid {
   G4double Extent() const override {
     const G4double r = std::max(dx_, dy_);
     return std::sqrt(r * r + dz_ * dz_);
+  }
+
+  void Limits(P3& lo, P3& hi) const override { lo = {-dx_, -dy_, -dz_}; hi = {dx_, dy_, dz_}; }
+  G4bool CalculateExtent(int axis, const Bounds& l, const Move& f, G4double& low, G4double& high) const override {
+    return g4gpu::g4::extent::ellipses(axis, l, f, low, high, {-dx_, -dy_, -dz_}, {dx_, dy_, dz_}, 24, dx_, dy_, dx_, dy_);
   }
 
   G4String GetEntityType() const override { return "G4EllipticalTube"; }
@@ -435,6 +577,19 @@ class G4Ellipsoid : public G4VSolid {
     return pool.add_solid(make(g4gpu::geom::SolidType::kEllipsoid, {ax_, by_, cz_, z1_, z2_}));
   }
   G4double Extent() const override { return std::max(ax_, std::max(by_, cz_)); }
+
+  void Limits(P3& lo, P3& hi) const override {
+    lo = {-ax_, -by_, std::max(z1_, -cz_)};
+    hi = {ax_, by_, std::min(z2_, cz_)};
+    for (const G4double cut : {lo.z > 0. ? lo.z : 0., hi.z < 0. ? hi.z : 0.}) {
+      if (cut == 0.) { continue; }
+      const G4double ratio = cut / cz_, scale = std::sqrt((1. - ratio) * (1 + ratio));
+      hi.x *= scale;
+      hi.y *= scale;
+    }
+    lo.x = -hi.x;
+    lo.y = -hi.y;
+  }
 
   G4String GetEntityType() const override { return "G4Ellipsoid"; }
   G4double GetDx() const { return ax_; }
@@ -462,6 +617,17 @@ class G4EllipticalCone : public G4VSolid {
     return std::sqrt(r * r + zcut_ * zcut_);
   }
 
+  void Limits(P3& lo, P3& hi) const override {
+    const G4double cut = std::min(zcut_, zmax_);
+    hi = {ax_ * (zmax_ + cut), ay_ * (zmax_ + cut), cut};
+    lo = {-hi.x, -hi.y, -cut};
+  }
+  G4bool CalculateExtent(int axis, const Bounds& l, const Move& f, G4double& low, G4double& high) const override {
+    P3 lo, hi;
+    Limits(lo, hi);
+    return g4gpu::g4::extent::ellipses(axis, l, f, low, high, lo, hi, 48, hi.x, hi.y, ax_ * (zmax_ - hi.z), ay_ * (zmax_ - hi.z));
+  }
+
   G4String GetEntityType() const override { return "G4EllipticalCone"; }
 
  private:
@@ -479,6 +645,8 @@ class G4Paraboloid : public G4VSolid {
     const G4double r = std::max(rlo_, rhi_);
     return std::sqrt(r * r + dz_ * dz_);
   }
+
+  void Limits(P3& lo, P3& hi) const override { lo = {-rhi_, -rhi_, -dz_}; hi = {rhi_, rhi_, dz_}; }
 
   G4String GetEntityType() const override { return "G4Paraboloid"; }
   G4double GetZHalfLength() const { return dz_; }
@@ -503,6 +671,12 @@ class G4Hype : public G4VSolid {
     return std::sqrt(r * r + dz_ * dz_);
   }
 
+  void Limits(P3& lo, P3& hi) const override {
+    const G4double t = std::tan(stout_), r = std::sqrt(t * t * dz_ * dz_ + rmax_ * rmax_);
+    lo = {-r, -r, -dz_};
+    hi = {r, r, dz_};
+  }
+
   G4String GetEntityType() const override { return "G4Hype"; }
   G4double GetInnerRadius() const { return rmin_; }
   void SetInnerRadius(G4double v) { rmin_ = v; Changed(); }
@@ -520,6 +694,17 @@ class G4Hype : public G4VSolid {
 };
 
 // ---------------------------------------------------------------- swept
+/// How a G4Polycone and a G4Polyhedra read their angles (their Create).
+struct G4SweptTurn {
+  static constexpr G4double kFull = 2 * 3.14159265358979323846;
+  G4double start, end, delta;
+  G4bool open;
+  G4SweptTurn(G4double sphi, G4double dphi) : start(sphi), open(!(dphi <= 0 || dphi > kFull * (1 - DBL_EPSILON))) {
+    while (start < 0) { start += kFull; }
+    end = start + (open ? dphi : kFull);
+    delta = open ? end - start : kFull;
+  }
+};
 
 /// z-sections given as (z, rInner, rOuter) triples, exactly as G4Polycone takes them.
 class G4Polycone : public G4VSolid {
@@ -547,9 +732,19 @@ class G4Polycone : public G4VSolid {
     return e;
   }
 
+  void Limits(P3& lo, P3& hi) const override { g4gpu::g4::extent::polycone_box(g4gpu::g4::extent::rz_corners(sec_, 1), Turn(), lo, hi); }
+  G4bool CalculateExtent(int axis, const Bounds& l, const Move& f, G4double& low, G4double& high) const override {
+    return g4gpu::g4::extent::polycone(axis, l, f, low, high, g4gpu::g4::extent::rz_corners(sec_, 1), Turn());
+  }
+
   G4String GetEntityType() const override { return "G4Polycone"; }
 
  private:
+  g4gpu::g4::extent::Phi Turn() const {
+    const G4SweptTurn t(sphi_, dphi_);
+    if (!t.open) { return {0., 1., 0., 1., kTurn, true}; }
+    return Directions(t.start, t.end, t.delta);
+  }
   G4double sphi_, dphi_;
   std::vector<G4double> sec_;
 };
@@ -593,10 +788,23 @@ class G4Polyhedra : public G4VSolid {
     return why;
   }
 
+  void Limits(P3& lo, P3& hi) const override {
+    const G4SweptTurn t(sphi_, dphi_);
+    g4gpu::g4::extent::polyhedra_box(Corners(), std::sin(t.start), std::cos(t.start), t.delta, t.open, sides_, lo, hi);
+  }
+  G4bool CalculateExtent(int axis, const Bounds& l, const Move& f, G4double& low, G4double& high) const override {
+    const G4SweptTurn t(sphi_, dphi_);
+    return g4gpu::g4::extent::polyhedra(axis, l, f, low, high, Corners(), std::sin(t.start), std::cos(t.start), t.delta, t.open, sides_);
+  }
+
   G4String GetEntityType() const override { return "G4Polyhedra"; }
   G4int GetNumSide() const { return sides_; }
 
  private:
+  g4gpu::g4::extent::Contour Corners() const {
+    const G4double turn = dphi_ <= 0 || dphi_ >= kTurn * (1 - DBL_EPSILON) ? kTurn : dphi_;
+    return g4gpu::g4::extent::rz_corners(sec_, 1 / std::cos(0.5 * turn / sides_));
+  }
   G4double sphi_, dphi_;
   G4int sides_;
   std::vector<G4double> sec_;
@@ -648,6 +856,22 @@ class G4BooleanSolid : public G4VSolid {
   }
 
  protected:
+  const G4VSolid* A() const { return a_; }
+  const G4VSolid* B() const { return b_; }
+  /// The second operand is a G4DisplacedSolid in Geant4; these are its two questions.
+  G4bool ExtentOfB(int axis, const Bounds& l, const Move& f, G4double& low, G4double& high) const { return b_->CalculateExtent(axis, l, product(Moved(), f), low, high); }
+  void LimitsOfB(P3& lo, P3& hi) const {
+    const Move m = Moved();
+    if (!m.rotated()) {
+      b_->Limits(lo, hi);
+      lo = lo + P3{m.t[0], m.t[1], m.t[2]};
+      hi = hi + P3{m.t[0], m.t[1], m.t[2]};
+      return;
+    }
+    b_->CalculateExtent(0, {}, m, lo.x, hi.x);
+    b_->CalculateExtent(1, {}, m, lo.y, hi.y);
+    b_->CalculateExtent(2, {}, m, lo.z, hi.z);
+  }
   G4int BuildWith(g4gpu::geom::SolidType op, g4gpu::g4::SolidPool& pool) const {
     EndIfRefused();
     const G4int ia = a_->Build(pool);
@@ -685,6 +909,13 @@ class G4BooleanSolid : public G4VSolid {
   }
 
  private:
+  Move Moved() const {
+    Move m;
+    for (int i = 0; i < 9; ++i) { m.r[i] = rot_[i]; }
+    for (int k = 0; k < 3; ++k) { m.t[k] = trans_[k]; }
+    return m;
+  }
+
   G4VSolid* a_;
   G4VSolid* b_;
   G4ThreeVector trans_;
@@ -700,6 +931,22 @@ class G4UnionSolid : public G4BooleanSolid {
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
     return BuildWith(g4gpu::geom::SolidType::kUnion, pool);
   }
+  void Limits(P3& lo, P3& hi) const override {
+    P3 a, b;
+    A()->Limits(lo, hi);
+    LimitsOfB(a, b);
+    lo = {std::min(lo.x, a.x), std::min(lo.y, a.y), std::min(lo.z, a.z)};
+    hi = {std::max(hi.x, b.x), std::max(hi.y, b.y), std::max(hi.z, b.z)};
+  }
+  G4bool CalculateExtent(int axis, const Bounds& l, const Move& f, G4double& low, G4double& high) const override {
+    G4double la = kInfinity, lb = kInfinity, ha = -kInfinity, hb = -kInfinity;
+    const G4bool a = A()->CalculateExtent(axis, l, f, la, ha), b = ExtentOfB(axis, l, f, lb, hb);
+    if (!a && !b) { return false; }
+    low = std::min(la, lb);
+    high = std::max(ha, hb);
+    return true;
+  }
+
   G4String GetEntityType() const override { return "G4UnionSolid"; }
 
 };
@@ -713,6 +960,11 @@ class G4SubtractionSolid : public G4BooleanSolid {
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
     return BuildWith(g4gpu::geom::SolidType::kSubtraction, pool);
   }
+  void Limits(P3& lo, P3& hi) const override { A()->Limits(lo, hi); }
+  G4bool CalculateExtent(int axis, const Bounds& l, const Move& f, G4double& low, G4double& high) const override { return A()->CalculateExtent(axis, l, f, low, high); }
+
+  G4bool NeverInside() const override { return A()->NeverInside(); }
+
   G4String GetEntityType() const override { return "G4SubtractionSolid"; }
 
 };
@@ -726,6 +978,24 @@ class G4IntersectionSolid : public G4BooleanSolid {
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
     return BuildWith(g4gpu::geom::SolidType::kIntersection, pool);
   }
+  void Limits(P3& lo, P3& hi) const override {
+    P3 a, b;
+    A()->Limits(lo, hi);
+    LimitsOfB(a, b);
+    lo = {std::max(lo.x, a.x), std::max(lo.y, a.y), std::max(lo.z, a.z)};
+    hi = {std::min(hi.x, b.x), std::min(hi.y, b.y), std::min(hi.z, b.z)};
+  }
+  G4bool CalculateExtent(int axis, const Bounds& l, const Move& f, G4double& low, G4double& high) const override {
+    G4double la = kInfinity, lb = kInfinity, ha = -kInfinity, hb = -kInfinity;
+    const G4bool a = A()->CalculateExtent(axis, l, f, la, ha), b = ExtentOfB(axis, l, f, lb, hb);
+    if (!a || !b) { return false; }
+    low = std::max(la, lb);
+    high = std::min(ha, hb);
+    return high > low;
+  }
+
+  G4bool NeverInside() const override { return A()->NeverInside() || B()->NeverInside(); }
+
   G4String GetEntityType() const override { return "G4IntersectionSolid"; }
 
 };
@@ -890,6 +1160,8 @@ class G4VoxelGrid : public G4VSolid {
   G4int GetNx() const { return nx_; }
   G4int GetNy() const { return ny_; }
   G4int GetNz() const { return nz_; }
+
+  void Limits(P3& lo, P3& hi) const override { lo = {-hx_, -hy_, -hz_}; hi = {hx_, hy_, hz_}; }
 
   G4String GetEntityType() const override { return "G4VoxelGrid"; }
 
@@ -1107,6 +1379,8 @@ class G4TessellatedSolid : public G4VSolid {
     }
     return reach * std::sqrt(3.0);
   }
+
+  void Limits(P3& lo, P3& hi) const override { lo = {lo_[0], lo_[1], lo_[2]}; hi = {hi_[0], hi_[1], hi_[2]}; }
 
   G4String GetEntityType() const override { return "G4TessellatedSolid"; }
 

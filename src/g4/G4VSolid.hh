@@ -18,6 +18,7 @@
 #include <memory>
 #include <vector>
 #include "g4/G4SystemOfUnits.hh"
+#include "g4/G4SolidExtents.hh"
 #include "g4/G4ThreeVector.hh"
 #include "g4/G4Types.hh"
 #include "geometry/bvh_build.hh"
@@ -210,6 +211,26 @@ class G4VSolid {
   /// does not give one. Not a physics quantity; an overestimate is harmless.
   virtual G4double Extent() const = 0;
 
+  using P3 = g4gpu::g4::extent::P3;
+  using Bounds = g4gpu::g4::extent::Limits;
+  using Move = g4gpu::g4::extent::Affine;
+  /// The box round the solid, as Geant4's BoundingLimits gives it.
+  void BoundingLimits(G4ThreeVector& lo, G4ThreeVector& hi) const {
+    P3 a, b;
+    Limits(a, b);
+    lo = {a.x, a.y, a.z};
+    hi = {b.x, b.y, b.z};
+  }
+  virtual void Limits(P3& lo, P3& hi) const = 0;
+  /// Whether Inside(p) says kSurface wherever others say kInside: a G4Torus across phi = 0 does in 11.1.1 (its Inside, the branch `fSPhi < 0`).
+  virtual G4bool NeverInside() const { return false; }
+  /// Geant4's CalculateExtent: from where to where the solid, moved by @p f, reaches along @p axis within the limits. False if nothing of it is there.
+  virtual G4bool CalculateExtent(int axis, const Bounds& l, const Move& f, G4double& low, G4double& high) const {
+    P3 lo, hi;
+    Limits(lo, hi);
+    return g4gpu::g4::extent::box(axis, l, f, low, high, lo, hi);
+  }
+
  protected:
   void Changed() { ++version_; }
   void EndIfRefused() const {
@@ -226,6 +247,11 @@ class G4VSolid {
     return s + dphi > kTurn ? s - kTurn : s;
   }
   static constexpr G4double kTurn = 2 * 3.14159265358979323846;
+  static g4gpu::g4::extent::Phi Directions(G4double from, G4double to, G4double delta) { return {std::sin(from), std::cos(from), std::sin(to), std::cos(to), delta, false}; }
+  static g4gpu::g4::extent::Phi PhiOf(G4double sphi, G4double dphi) {
+    const G4double from = StartPhi(sphi, dphi), delta = DeltaPhi(dphi);
+    return Directions(from, from + delta, delta);
+  }
 
   static g4gpu::g4::Sol make(g4gpu::geom::SolidType t, std::initializer_list<G4double> ps) {
     g4gpu::g4::Sol s{};

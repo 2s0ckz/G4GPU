@@ -614,6 +614,11 @@ class TransportEngine {
   unsigned char* d_class_absent_ = nullptr;
   real_t* d_tri_ = nullptr;
   real_t* d_bvh_ = nullptr;
+  int* d_daughter_ = nullptr;  ///< geom::Geometry::daughter, and Geant4's slices after it
+  geom::SliceHeader<real_t>* d_slice_header_ = nullptr;
+  geom::SliceNode* d_slice_node_ = nullptr;
+  int* d_slice_ = nullptr;
+  int* d_slice_content_ = nullptr;
   double* d_score_ = nullptr;
   /// Device counter behind RunStats::unsupported_track_status.
   int* d_status_warn_ = nullptr;

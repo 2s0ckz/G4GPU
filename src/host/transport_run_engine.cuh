@@ -977,6 +977,20 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     g.store.aux = d_pool_aux_;
     g.store.tri = d_tri_;
     g.store.bvh = d_bvh_;
+
+    // What Geant4 asks for a safety: a volume's own daughters, and the slices it cuts the volume into (geometry/slices.cuh).
+    const auto put = [](auto*& to, const auto& from) {
+      if (from.empty()) { return; }
+      G4GPU_CUDA_CHECK(cudaMalloc(&to, sizeof(from[0]) * from.size()));
+      G4GPU_CUDA_CHECK(cudaMemcpy(to, from.data(), sizeof(from[0]) * from.size(), cudaMemcpyHostToDevice));
+    };
+    put(d_daughter_, scene.daughter);
+    put(d_slice_header_, scene.slices.header);
+    put(d_slice_, scene.slices.slice);
+    put(d_slice_node_, scene.slices.node);
+    put(d_slice_content_, scene.slices.content);
+    g.daughter = d_daughter_;
+    g.slices = {d_slice_header_, d_slice_, d_slice_node_, d_slice_content_};
     g.voxels.material = d_voxels_;
     g.voxels.count = static_cast<int>(scene.pool.voxel_cells.size());
 
@@ -4531,6 +4545,11 @@ void TransportEngine<real_t, StepHook>::Free() {
     cudaFree(d_class_absent_);
     cudaFree(d_tri_);
     cudaFree(d_bvh_);
+    cudaFree(d_daughter_);
+    cudaFree(d_slice_header_);
+    cudaFree(d_slice_);
+    cudaFree(d_slice_node_);
+    cudaFree(d_slice_content_);
     d_pool_solids_ = nullptr;
     d_pool_xforms_ = nullptr;
     d_pool_aux_ = nullptr;
@@ -4541,6 +4560,11 @@ void TransportEngine<real_t, StepHook>::Free() {
     d_class_absent_ = nullptr;
     d_tri_ = nullptr;
     d_bvh_ = nullptr;
+    d_daughter_ = nullptr;
+    d_slice_header_ = nullptr;
+    d_slice_ = nullptr;
+    d_slice_node_ = nullptr;
+    d_slice_content_ = nullptr;
     geom_ = geom::Geometry<real_t>{};
   }
 

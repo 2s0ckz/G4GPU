@@ -302,6 +302,14 @@ __host__ __device__ __noinline__ void wentzel_hadron_mean(
   st.lambda_eff = s.wv_lepton->hadron_lambda_at(type, mat, st.eff_kin_energy);
 }
 
+/// The safety for the user's step: a length without a wall in it. One that was asked with a length may be longer than that where Geant4 cuts the volume
+/// into slices.
+template <typename real_t>
+__host__ __device__ inline real_t sound_safety(const Scene<real_t>& s, const TrackState<real_t>& p, real_t safety, real_t most) {
+  const geom::Volume<real_t>& v = s.geometry.volumes[p.volume];
+  return v.slices >= 0 && !v.copies ? fmin(safety, most) : safety;
+}
+
 /// The displacement of multiple scattering, only as far as the post-step safety allows, exactly as
 /// G4VMultipleScattering::AlongStepDoIt has it: shift fully if it fits, scale it down to the safety if it does
 /// not, and drop it if there is no room at all.
@@ -310,7 +318,7 @@ __host__ __device__ inline void msc_displace(const Scene<real_t>& s, TrackState<
   const real_t r2 = d.x * d.x + d.y * d.y + d.z * d.z;
   if (!(r2 > em::kGeomMin<real_t>() * em::kGeomMin<real_t>())) { return; }
   const real_t disp_r = sqrt(r2);
-  const real_t post_safety = real_t(0.99) * geom::compute_safety(s.geometry, p.volume, p.pos);
+  const real_t post_safety = real_t(0.99) * geom::compute_safety(s.geometry, p.volume, p.pos, disp_r);
   if (disp_r <= post_safety) {
     p.pos = p.pos + d;
   } else if (post_safety > em::kGeomMin<real_t>()) {
@@ -896,8 +904,6 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     // Urban's coefficients are read either way, because `uc.doverra` is also the lateral
     // displacement test below.
     const em::UrbanCoeffs<real_t>& uc = s.msc->row(mat).coeffs;
-    const real_t safety = geom::compute_safety(s.geometry, p.volume, p.pos);
-    rep.safety = safety;
     // `em::kWentzelLeptonMscWired` is TRUE since P14d, and its own comment says what held it
     // false for a package: the model, its table and this dispatch were all transcribed and
     // tested by P14c, and `transport_run.cu` - one unit with twenty kernels - did not survive
@@ -906,6 +912,13 @@ __host__ __device__ inline bool step_lepton(const Scene<real_t>& s, TrackState<r
     // a runtime `false` leaves every arm in the translation unit and the unit was the thing
     // that died - which is the arrangement the next branch added here will need too.
     const bool wv_msc = em::kWentzelLeptonMscWired && (p.ekin > em::kMscEnergyLimit<real_t>());
+
+    // Urban asks for the safety as far as its step could go and no further (G4UrbanMscModel::ComputeTruePathLengthLimit), and Geant4's answer depends on
+    // that length (geometry/slices.cuh); WentzelVI takes what G4Transportation has left, which was asked without a length. The length has the drawn
+    // interactions in it there. Not here, for the reason that is given for Urban's step limit below.
+    const real_t safety_most = wv_msc ? geom::kInfinity<real_t>() : fmin(max_step, range);
+    const real_t safety = geom::compute_safety(s.geometry, p.volume, p.pos, safety_most);
+    rep.safety = sound_safety(s, p, safety, safety_most);
 
     // `currentMinimalStep` as Geant4 hands it to the msc model: the interaction lengths and the ionisation's step
     // limit. Msc is before ionisation in the DoIt order, and `G4ProcessManager::CreateGPILvectors` makes the GPIL
@@ -2028,8 +2041,9 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     if (radiates) { t_other = fmin(t_other, fmin(d_mubrem, d_mupair)); }
     const bool msc_on = s.processes.multiple_scattering && em::msc_is_active(p.ekin, pd.mass, t_other);
 
-    const real_t safety = geom::compute_safety(s.geometry, p.volume, p.pos);
-    rep.safety = safety;
+    const real_t safety_most = urban_msc ? fmin(max_step, range) : geom::kInfinity<real_t>();  // as in step_lepton
+    const real_t safety = geom::compute_safety(s.geometry, p.volume, p.pos, safety_most);
+    rep.safety = sound_safety(s, p, safety, safety_most);
 
     // WentzelVI's state, live only on the !urban_msc side.
     constexpr real_t kCosThetaLim = real_t(-1);  // G4EmParameters::MscThetaLimit() = pi

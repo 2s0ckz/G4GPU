@@ -700,6 +700,31 @@ __host__ __device__ inline real_t safety_in(const SolidStore<real_t>& st,
   return is_boolean(s) ? boolean_safety(st, s, q, false) : plain_safety(st, s, q, false);
 }
 
+/// The way to the daughters of @p v, or to the walls of a slice: G4VoxelSafety, G4ParameterisedNavigation and G4NormalNavigation. A function of its own,
+/// for a program asks for the safety in several places.
+/// @param here  the point in the frame of @p v
+/// @param out   the way out of @p v
+template <typename real_t>
+__host__ __device__ __noinline__ inline real_t daughters_safety(const Geometry<real_t>& g, const Volume<real_t>& v, const Vec3<real_t>& p, const Vec3<real_t>& here,
+                                                                real_t out, real_t most) {
+  const int* const own = g.daughter + v.daughters;
+  const auto ask = [&](int i) {
+    const Volume<real_t>& u = g.volumes[own[i]];
+    return safety_in(g.store, u.solid, to_local(u.xform, p));
+  };
+  const real_t x[3] = {here.x, here.y, here.z};
+  if (v.slices >= 0 && v.copies) { return copies_safety(g.slices, v.slices, x, ask); }
+  if (v.slices == kAlwaysOnWall) { return real_t(0); }
+  if (v.slices >= 0) {
+    if (out <= real_t(0.5) * kSurfTolerance<real_t>()) { return real_t(0); }  // on its own wall G4VoxelSafety asks nobody
+    SeenDaughters seen;
+    return placed_safety<0>(g.slices, v.slices, x, real_t(0), out, most, seen, ask);
+  }
+  real_t s = out;
+  for (int i = v.n_daughters - 1; i >= 0; --i) { s = fmin(s, ask(i)); }
+  return s;
+}
+
 /// Safety within volume @p vol: G4Navigator::ComputeSafety, the way out of the volume or into a daughter,
 /// whichever is less.
 ///
@@ -708,12 +733,18 @@ __host__ __device__ inline real_t safety_in(const SolidStore<real_t>& st,
 /// others are not only superfluous. A sister never comes nearer than the volume's own wall, but its
 /// DistanceToIn(p) may say so: a triangle mesh answers 0 for every point in its bounding box, a box that
 /// touches a sphere from within says less than the sphere does.
+///
+/// @param most  the length beyond which the caller has no use for the answer (pMaxLength). Where Geant4 looks through its slices it stops there, and the
+///              answer may be longer than the way to a daughter.
 template <typename real_t>
 __host__ __device__ inline real_t compute_safety(const Geometry<real_t>& g, int vol,
-                                                 const Vec3<real_t>& p) {
+                                                 const Vec3<real_t>& p,
+                                                 real_t most = real_t(1e30)) {
   if (vol < 0) { return real_t(0); }
   const Volume<real_t>& v = g.volumes[vol];
-  real_t s = safety_out(g.store, v.solid, to_local(v.xform, p));
+  const Vec3<real_t> here = to_local(v.xform, p);
+  real_t s = safety_out(g.store, v.solid, here);
+  if (v.n_daughters >= 0 && g.daughter != nullptr) { return fmax(real_t(0), fmin(s, daughters_safety(g, v, p, here, s, most))); }
   // By the highest layer that the other volume has anywhere, as step_to_boundary: of a grid whose classes
   // have layers of their own, some cells may come first where the volume's own layer does not.
   const long long own = v.mother == kNoMother ? volume_rank_at(g, vol, p) : 0;

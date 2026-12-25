@@ -24,6 +24,7 @@
 #include "g4/G4PVPlacement.hh"
 #include "g4/G4Solids.hh"   // G4VoxelGrid, for a grid's own cell materials
 #include "g4/G4SDManager.hh"
+#include "g4/G4SmartVoxels.hh"
 #include "geometry/navigator.cuh"
 #include "geometry/volume_of.cuh"
 
@@ -32,6 +33,8 @@ namespace g4gpu::g4 {
 /// Everything a run needs, in device-ready form (still on the host).
 struct FlatScene {
   std::vector<geom::Volume<G4double>> volumes;
+  std::vector<int> daughter;  ///< geom::Volume::daughters
+  SliceTables slices;
   SolidPool pool;
   data::MaterialTable<G4double> materials;
   int world = 0;
@@ -108,6 +111,33 @@ inline geom::Transform<G4double> placement_transform(const G4VPhysicalVolume* p)
   x.trans = t;
   x.identity = false;
   return x;
+}
+
+/// The slices that Geant4 11.1.1 makes for @p lv when a run closes the geometry (G4GeometryManager::BuildOptimisations), or -1: it has too few
+/// daughters, or the program has said SetOptimisation(false), or the daughters are the copies of a G4PVReplica, which fill the mother
+/// from wall to wall and are found by a division.
+inline int slices_of(const G4LogicalVolume* lv, SliceTables& out) {
+  const std::size_t n = lv->GetNoDaughters();
+  if (n == 0) { return -1; }
+  if (G4VPhysicalVolume* const only = lv->GetDaughter(0); n == 1 && only->IsReplicated()) {
+    G4VPVParameterisation* const par = only->GetParameterisation();
+    if (par == nullptr) { return -1; }
+    EAxis axis = kUndefined;
+    G4int copies = 0;
+    G4double width = 0, offset = 0;
+    G4bool consuming = false;
+    only->GetReplicationData(axis, copies, width, offset, consuming);
+    SmartVoxels cut(out, *lv->GetSolid(), copies, [=](int i) {
+      G4VSolid* const s = copy_of(only, i);
+      return SmartVoxels::Daughter{s, place_of(only)};
+    });
+    return axis == kUndefined ? cut.build() : cut.build_along(axis);
+  }
+  if (n < 2 || !lv->IsToOptimise()) { return -1; }  // kMinVoxelVolumesLevel1
+  return SmartVoxels(out, *lv->GetSolid(), static_cast<int>(n), [=](int i) {
+    const G4VPhysicalVolume* const d = lv->GetDaughter(static_cast<std::size_t>(i));
+    return SmartVoxels::Daughter{d->GetLogicalVolume()->GetSolid(), place_of(d)};
+  }).build();
 }
 
 /// Flattens every registered placement. @p range_cut_mm is the production cut used to derive
@@ -196,6 +226,23 @@ inline FlatScene flatten(G4double range_cut_mm = 0.7 /*mm*/) {
   // put a volume across any other, so with one of them in the scene no mother is told.
   const bool tree = std::none_of(placements.begin(), placements.end(), [](const G4VPhysicalVolume* p) { return p->ExplicitLayer() >= 0; });
 
+  // Once for each logical volume, however often it is placed.
+  std::map<const G4LogicalVolume*, int> slices;
+  // What Geant4 needs in a mother: its daughters in their order, and its slices. Not in the copies of a G4PVReplica, where its navigator uses none.
+  const auto tell_daughters = [&](int index, const G4VPhysicalVolume* p, const std::vector<int>& own) {
+    geom::Volume<G4double>& v = out.volumes[static_cast<std::size_t>(index)];
+    v.daughters = static_cast<int>(out.daughter.size());
+    v.n_daughters = static_cast<int>(own.size());
+    out.daughter.insert(out.daughter.end(), own.begin(), own.end());
+    if (own.empty() || (p->IsReplicated() && !p->IsParameterised())) { return; }
+    const G4LogicalVolume* const lv = p->GetLogicalVolume();
+    auto known = slices.find(lv);
+    if (known == slices.end()) { known = slices.emplace(lv, slices_of(lv, out.slices)).first; }
+    v.slices = known->second;
+    v.copies = lv->GetDaughter(0)->IsParameterised();
+    if (v.slices >= 0 && !v.copies && lv->GetSolid()->NeverInside()) { v.slices = geom::kAlwaysOnWall; }
+  };
+
   // Emit one volume - one copy of @p p, with the solid and the material of that copy - returning its index.
   auto emit = [&](G4VPhysicalVolume* p, G4VSolid* solid, const G4Material* material, const geom::Transform<G4double>& x, int layer, int mother) {
     geom::Volume<G4double> v{};
@@ -282,13 +329,15 @@ inline FlatScene flatten(G4double range_cut_mm = 0.7 /*mm*/) {
   // Depth-first over the mother relation. Recursion depth is the depth of the detector
   // description, which is small; a cycle would be a construction error and is caught by the
   // depth guard rather than by hanging.
-  std::function<void(G4LogicalVolume*, const geom::Transform<G4double>&, int, int, int)> descend =
-      [&](G4LogicalVolume* mother, const geom::Transform<G4double>& parent_x, int layer,
+  std::function<void(const G4VPhysicalVolume*, const geom::Transform<G4double>&, int, int, int)> descend =
+      [&](const G4VPhysicalVolume* in, const geom::Transform<G4double>& parent_x, int layer,
           int depth, int index) {
         if (depth > 32) {
           std::printf("\nFATAL: volume hierarchy deeper than 32, or a cycle in it.\n");
           std::exit(2);
         }
+        G4LogicalVolume* const mother = in->GetLogicalVolume();
+        std::vector<int> mine;
         for (G4VPhysicalVolume* p : placements) {
           if (p->GetMotherLogical() != mother) { continue; }
           for_each_copy(p, [&](G4VSolid* solid, const G4Material* material) {
@@ -298,17 +347,19 @@ inline FlatScene flatten(G4double range_cut_mm = 0.7 /*mm*/) {
             }
             const geom::Transform<G4double> world_x = compose(parent_x, x);
             const int own = emit(p, solid, material, world_x, layer, index);
+            mine.push_back(own);
             above.push_back(p->GetCopyNo());
-            descend(p->GetLogicalVolume(), world_x, layer + 1, depth + 1, own);
+            descend(p, world_x, layer + 1, depth + 1, own);
             above.pop_back();
           });
         }
+        if (tree) { tell_daughters(index, in, mine); }
       };
 
   const geom::Transform<G4double> world_x = placement_transform(world);
   out.world = emit(world, world->GetLogicalVolume()->GetSolid(), world->GetLogicalVolume()->GetMaterial(), world_x, kWorldLayer, geom::kNoMother);
   above = {world->GetCopyNo()};
-  descend(world->GetLogicalVolume(), world_x, kWorldLayer + 1, 0, out.world);
+  descend(world, world_x, kWorldLayer + 1, 0, out.world);
 
   // Placements with an explicit layer sit directly in the world frame.
   for (G4VPhysicalVolume* p : placements) {
@@ -316,7 +367,7 @@ inline FlatScene flatten(G4double range_cut_mm = 0.7 /*mm*/) {
     const geom::Transform<G4double> x = placement_transform(p);
     const int own = emit(p, p->GetLogicalVolume()->GetSolid(), p->GetLogicalVolume()->GetMaterial(), x, p->ExplicitLayer(), geom::kNoMother);
     above.push_back(p->GetCopyNo());
-    descend(p->GetLogicalVolume(), x, p->ExplicitLayer() + 1, 0, own);
+    descend(p, x, p->ExplicitLayer() + 1, 0, own);
     above.pop_back();
   }
 

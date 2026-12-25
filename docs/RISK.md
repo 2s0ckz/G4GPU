@@ -27558,23 +27558,39 @@ safety zero in the world, in its mother and in every sister placed before it (a 
 **`compute_safety` asks the daughters only**, as `G4Navigator::ComputeSafety` does: `G4Flatten` writes into each volume which one is its mother. A sister is never nearer than the
 volume's own wall, but her crude number may say so. In a scene with an explicit layer no mother is written, and all volumes that could take over somewhere are asked, as before.
 
+**Slices.** A mother that 11.1.1 cuts into smart voxels (`G4SmartVoxelHeader`; from 2 daughters placed one by one up, or one volume with copies) is cut the same way here:
+`src/g4/G4SmartVoxels.hh` builds the headers and nodes in Geant4's order of operations, `src/g4/G4SolidExtents.hh` has each solid's `CalculateExtent`, and `src/geometry/slices.cuh`
+walks them. Two answers of Geant4's differ from the way to the nearest wall, and the port gives them now:
+
+- **Daughters placed one by one** (`G4VoxelSafety`): one farther than the length the caller names is left out, so the number may be larger. `compute_safety` takes that length: Urban's step
+  limit names min(currentMinimalStep, range), the displacement names its own length, WentzelVI takes the number of `G4Transportation`, which was asked without one.
+- **Copies of a G4PVParameterised that is not a regular structure** (`G4ParameterisedNavigation`): only the copies of the point's own voxel are asked, and the way to that voxel's edge is
+  taken if it is less: a smaller number, shorter steps, less displacement. A row of eight discs, 2.4 million electrons of 3 MeV through it, MeV in the discs, all in Geant4: parameterised
+  1.0124 +- 0.0007, the same discs placed one by one, which was the port's safety before, 1.0258 +- 0.0007. **The port's own dose of this row has not been run with the slices yet.** Of
+  Geant4's 199 example programs some 20 have such a volume: B2b, B5, ExN02 and ExN04 and their descendants, DICOM's nested form.
+
+Two rules of 11.1.1 that only the slices show. The constructor of a `G4Cons` opens a hole that closes at one end by 1e3 kRadTolerance, which moves an extent in the last digits. And
+`G4Torus::Inside` never says kInside for a segment across phi = 0, only kSurface; as a mother with voxels its whole inside has the safety 0 (`NeverInside`, `kAlwaysOnWall`). 11.5.0 has neither.
+
+**Checked** (`tests/test_slices.cu`, `ref/safety/g4_slices.cc`): 197 random mothers with up to 61 daughters of all kinds, 121 of them cut along more than one axis: every header, node and list as in
+11.1.1, to the last bit. 1,844 safeties: 0 off beyond 1e-9 mm, the worst 5.7e-14; Geant4's number is longer than the way to the nearest wall in 43 of them, shorter in 487. Taken out one by
+one, each fails it: the length (43 off), the slices (549), the torus (12), the cone (1 mother cut otherwise).
+
+**In the steps.** Recorded for this: 11,621 steps of e- and e+ and 7,354 of muons, hadrons and ions in two boxes of water with 32 daughters of bone each. Without slices 469 steps of electrons were
+not Geant4's (4%), with them 88 (0.8%); all of muons, hadrons and ions agree, before and after. The 88 have two causes, both seen by a run and both left:
+
+- 81: the length that Urban names has the drawn interactions in it. With it in the port's too, they agree. It stays out for V1125's reason: the port draws new lengths at every step, and a
+  step limit that depends on the draw then gives too many interactions.
+- 7: the step before moved the electron nowhere sideways, and `G4SafetyHelper` gives the number again that `G4Transportation` had asked for at that very point, without a length. The seven
+  recorded numbers are the port's own without a length. To follow it a track would have to carry whether that was so.
+
+No dose of the 469 was found in Geant4 itself: 2.8 million electrons of 3 MeV, the lattice with voxels against without: 0.94688 and 0.94690 MeV in the bone, 0.09% (1 sigma) apart at most.
+
 **What 11.1.1's navigators do otherwise, not followed:**
 
-- **A mother with many daughters** (smart voxels, `G4VoxelSafety`). A daughter farther than the length the caller names is left out (V1071), so the number may be larger than the least
-  of all. Recorded for this: 11,621 steps of e- and e+ and 7,354 of muons, hadrons and ions in two boxes of water with 32 daughters of bone each. For electrons in the mother Geant4's
-  number is larger in 43% of the steps that ask, never less than the port's but for two; in a daughter all agree. It changes 469 of the 11,621 steps (4%): Geant4 takes the track for far
-  from every wall, sets no limit and does not displace it. All other steps agree, those of muons, hadrons and ions all. **No dose of it was found:** 2.8 million electrons of 3 MeV in
-  Geant4 itself, the lattice with voxels against without: 0.94688 and 0.94690 MeV in the bone, 0.09% (1 sigma) apart at most.
-- **A G4PVParameterised that is not a regular structure** (`G4ParameterisedNavigation`), in the mother beside the copies. Geant4 asks the copies of the point's own voxel, and takes the way
-  to that voxel's edge if it is less: a smaller number, so shorter steps and less displacement. Eight discs of growing radius in water, as in example B2b, 184,648 points in the mother:
-  smaller in 89% of them, 2.24 mm in the mean against 11.74. The port takes the least of all copies. **In the dose:** 2.4 million electrons of 3 MeV through the row, MeV in the discs: Geant4
-  with the volume parameterised 1.0124 +- 0.0007, with the same discs placed one by one, which is the safety the port gives, 1.0258 +- 0.0007 and through smart voxels 1.0239 +- 0.0010. With no
-  step above 0.1 mm both ways give 1.0204 and 1.0198 +- 0.0010: so the two differ by 1.3%, about half to each side of what small steps give. This row is made for it, electrons across thin discs
-  of bone; other scenes were not run. The hybrid's own navigator follows Geant4 here. **To be repaired:** it needs the slices or voxels of such a mother. Of
-  Geant4's 199 example programs some 20 have such a volume: B2b, B5, ExN02 and ExN04 and their descendants, DICOM's nested form. A calorimeter or a tracker with parameterised layers meets it,
-  a phantom of `G4PhantomParameterisation` does not.
+- With an explicit layer in the scene nothing is cut; all volumes that could take over are asked, as before.
 - On the face that ended the last step the navigator says zero and the models put 5e-10 mm. The port has stepped 1e-7 mm past the face and gives that. No recorded step differs by it.
-- `G4SafetyHelper` gives the last number again only for exactly the same point. The sphere of the last safety that `ComputeStep` uses does not reach multiple scattering (read, not run).
+- The sphere of the last safety that `ComputeStep` uses does not reach multiple scattering (read, not run).
 
 **Checked** (`tests/test_safety.cu`, `ref/safety`: one source of random solids for the program that asks Geant4's classes and for the port's):
 

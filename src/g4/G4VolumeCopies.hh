@@ -60,6 +60,22 @@ inline void check_replica(const G4VPhysicalVolume* pv, EAxis axis, G4int n, G4do
   }
 }
 
+/// Sets @p pv to its parameterisation's copy @p i, all but the number, and gives that copy's solid.
+inline G4VSolid* copy_of(G4VPhysicalVolume* pv, G4int i) {
+  G4VPVParameterisation* const par = pv->GetParameterisation();
+  G4VSolid* const s = par->ComputeSolid(i, pv);
+  ask_dimensions<G4Box, G4Tubs, G4Trd, G4Trap, G4Cons, G4Sphere, G4Orb, G4Ellipsoid, G4Torus, G4Para, G4Polycone, G4Polyhedra, G4Hype>(par, s, i, pv);
+  par->ComputeTransformation(i, pv);
+  return s;
+}
+/// G4AffineTransform(GetRotation(), GetTranslation()): from the volume's frame to its mother's.
+inline extent::Affine place_of(const G4VPhysicalVolume* pv) {
+  extent::Affine a;
+  if (pv->GetRotation() != nullptr) { for (int k = 0; k < 9; ++k) { a.r[k] = pv->GetRotation()->data()[k]; } }
+  for (int k = 0; k < 3; ++k) { a.t[k] = pv->GetTranslation()[k]; }
+  return a;
+}
+
 /// Calls fn(solid, material) for each copy, with the volume's place, matrix and number set to that copy's. Once, and with nothing changed, for a simple placement.
 template <typename Fn>
 void for_each_copy(G4VPhysicalVolume* pv, Fn&& fn) {
@@ -72,9 +88,7 @@ void for_each_copy(G4VPhysicalVolume* pv, Fn&& fn) {
   if (G4VPVParameterisation* const par = pv->GetParameterisation()) {
     if (par->IsNested()) { Refuse("a nested parameterisation", "The material of a copy may hang on its own number alone. A phantom is a G4VoxelGrid (g4/G4VoxelGrid.hh)."); }
     for (G4int i = 0; i < n; ++i) {
-      G4VSolid* const s = par->ComputeSolid(i, pv);
-      ask_dimensions<G4Box, G4Tubs, G4Trd, G4Trap, G4Cons, G4Sphere, G4Orb, G4Ellipsoid, G4Torus, G4Para, G4Polycone, G4Polyhedra, G4Hype>(par, s, i, pv);
-      par->ComputeTransformation(i, pv);
+      G4VSolid* const s = copy_of(pv, i);
       pv->SetCopyNo(i);
       fn(s, par->ComputeMaterial(i, pv));
     }

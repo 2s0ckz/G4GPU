@@ -46,6 +46,7 @@ geom::Geometry<double> geometry_of(const g4::FlatScene& s) {
   geom::Geometry<double> g{};
   g.volumes = s.volumes.data(); g.n_volumes = static_cast<int>(s.volumes.size()); g.world = s.world; g.store = s.pool.store();
   g.voxels.material = s.pool.voxel_cells.data();
+  g.daughter = s.daughter.data(); g.slices = s.slices.view();
   return g;
 }
 

@@ -16,6 +16,7 @@
 // Everything outside the world volume is cut off at the world boundary - a track that leaves
 // the world is killed, and a solid that pokes out of it is simply not there beyond the edge.
 #pragma once
+#include "geometry/slices.cuh"
 #include "geometry/solids.cuh"
 #include "geometry/transform.cuh"
 #include "geometry/voxels.cuh"
@@ -71,6 +72,13 @@ struct Volume {
   /// Geant4 (the world names itself); kNoMother in a scene of layers. A track in a volume can then only come
   /// into its daughters, and the isotropic safety asks no other (geometry/safety.cuh, compute_safety).
   int mother = kNoMother;
+  /// Geometry::daughter[daughters] and on: the volumes placed in this one, in Geant4's order; -1 of them in a scene of layers.
+  int daughters = 0;
+  int n_daughters = -1;
+  /// The slices that Geant4 cuts this volume into (Geometry::slices), kNoSlices: none, its navigator asks one daughter after the other.
+  int slices = kNoSlices;
+  /// The daughters are the copies of one G4PVParameterised, which Geant4's G4ParameterisedNavigation has.
+  bool copies = false;
 };
 
 template <typename real_t>
@@ -82,6 +90,8 @@ struct Geometry {
   SolidStore<real_t> store{};
   /// Per-cell materials for every voxel volume in the scene.
   VoxelStore<real_t> voxels{};
+  const int* daughter = nullptr;
+  Slices<real_t> slices{};
 };
 
 /// True if @p p is inside volume @p i, in that volume's own frame.
