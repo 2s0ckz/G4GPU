@@ -27530,3 +27530,25 @@ Found while looking for V1260's relatives, by 20,000 rays at each of 32 solids a
 
 3 to 12 sides over the full circle agree in every ray, as do a sphere and a torus with every cut, polycones and polyhedra with steps, and a polycone of 200 sections alone and taken out of a box.
 **Refused by name now**, also as an operand. The repair is small (the faces over the part, 18 candidates) and belongs into the next kernels: it changes the stack of all of them.
+
+### V1263: electrons lost their sideways displacement in and beside every solid that is not a box, a trapezoid, a plain cone, an orb or a mesh (P61, 2026-12-25)
+
+In every version before the next one. `geometry/safety.cuh` had the distance to the nearest face for box, trapezoid, full cone and mesh. A solid of another kind got the largest sphere about its
+own origin that fits into it, from outside the smallest around it, or 0: booleans, polycone, polyhedra, trap, tet, voxel grid, anything with a hole or a cut. The file said that a smaller number costs only time.
+**It is physics:** `G4VMultipleScattering::AlongStepDoIt` shifts a track by the displacement of multiple scattering only as far as the safety after the step allows, and the port does the same
+(`msc_displace`). At 0 there is no displacement. The safety before the step also decides on Urban's step limit and whether there is a displacement at all.
+
+`compute_safety` takes the smallest number over all volumes that outrank the one the track is in. So **one solid without a bound spoiled other volumes too**: its mother, and each volume of the same
+layer placed before it, however far away it stood. A plain box too.
+
+**Shown step by step** (`ref/settings/lepton_steps.cc solids`, `test_lepton_steps`): 19,608 steps of e- and e+ of 1 to 100 MeV of the running 11.1.1, 26 solids of bone, each in a box of water, replayed in
+`step_lepton` with the same random numbers. All other recordings had boxes only, which is why nothing had shown it. Before the repair:
+
+| | steps | not Geant4's |
+|---|--:|--:|
+| all solids in one world, as a user has them | 19,590 | 17,864 |
+| the same steps, each solid alone in the world (`STEPS_ALONE=1`) | 19,590 | 11,800 |
+| alone: in and beside box, cone, trd, orb, mesh | 3,811 | 0 |
+| the plain box, with the others in the world | 769 | 724 |
+
+18 steps are left out: Geant4 enters a volume for a step of no length where scattering at a round face turns the track back, and the port does not.
