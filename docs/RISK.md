@@ -27379,3 +27379,14 @@ cost photons 0.13 s of 8.4; it looks at every 61st now, and the time is gone (24
 **Written before the run:** 5.8 to 6.3 s and 4.4 to 4.9 s for n and p with 120,000 in flight, measured 5.95 and 4.56; 30 to 40 ns a step, measured 31 and 38. Wrong was the row of 100,000 events, 98 ns: a run so short is mostly its last tracks.
 
 `test_seats` holds the rule: all in flight can step and not many more could, photons keep their batch. Without the limit two of its checks fail, with 48 places for every beam two others.
+
+### V1024: a reaction of the flat Binary cascade costs the engine more than the hybrid, with the same kernels; open (P49, 2026-12-25)
+
+In rounds of about 8,000 a reaction costs the two-copy loop 11.7 us (n 100 MeV) and 12.3 us (p 150 MeV); the hybrid's rounds fit 30 ms + 5.7 or 6.7 us a reaction (P61, four rows of 1,000 to 16,000), 9.5 and 10.5 us at that width. Drains of 14,000 instead of 8,000
+saved 0.2 s of the 0.6 that the formula promises. The number of tracks in flight does not change it (V1023). Two suspects:
+
+1. The stop at the end of a random stream, inlined at every draw since V1123 and not since V1195. The hybrid's library has the repair, the engine measured here and the released 920158cb do not. **Decides it:** the same two beams on the first
+build that has V1195; if the price falls to the formula, one unit with and without the word.
+2. Something else in which the two libraries differ. ptxas gives the flat kernels the same registers, frames and no spills in both builds whose logs are kept, but the hybrid's log may be older than V1195.
+
+What the stop costs in the kernel is not known: V1195 found it by the time of the compile and says so.
