@@ -63,7 +63,9 @@ Commands that are neither in the last table nor the program's own are refused by
 | `G4ParticleTable::FindParticle` by name or PDG number, `G4IonTable::GetIon(Z, A)`, `G4Electron::Electron()` and 49 more | work; null for a name that is none. tau and the hadrons with charm or bottom are missing (V1203) | test_particles |
 | `G4ParticleDefinition`: mass, charge, PDG number, type, spin, life time, baryon and lepton number, Z and A | those of 11.1.1; life time, spin and moment of an ion are refused | test_particles |
 | the gun's own beams (rectangular, elliptical, isotropic, angular spread, spectrum file) | this program's, not Geant4's | test_gun_position, test_gun_run |
-| `G4Random::setTheEngine`, `setTheSeed`, `setTheSeeds` | work; every engine is one Mersenne twister, whatever its name | test_surface |
+| `G4Random::setTheEngine`, `setTheSeed`, `setTheSeeds` | work; every engine is one Mersenne twister, whatever its name. The seed is that of the primaries and of the card, given before or after the run manager is made, between two runs, or in `GeneratePrimaries`. The first two numbers of `setTheSeeds` count (V1208) | test_seed_calls, test_surface |
+| a program that never seeds | gives the same run every time, as in Geant4 | test_seed_calls |
+| `G4Random::saveEngineStatus`, `restoreEngineStatus` | not there: does not compile. A run is repeated by its seeds | - |
 | `G4RandGauss`, `G4RandFlat`, `G4RandExponential`, `CLHEP::RandGauss` with the second number it keeps, `G4RandomDirection` | the same numbers from the same engine (V1201) | test_gps |
 | `G4GeneralParticleSource`, `G4SingleParticleSource`, the `G4SPS...Distribution`, every `/gps/` command | the same primaries from the same engine as 11.1.1, several sources too (V1201) | test_gps |
 | of these: the biases of `/gps/hist`, `/gps/ene/biasAlpha`, `applyEneWeight`, type `LW`, `/gps/source/flatsampling` | the same primaries and weights (V1202) | test_gps |
@@ -87,13 +89,14 @@ Commands that are neither in the last table nor the program's own are refused by
 | the units and constants of `G4SystemOfUnits.hh`, `G4PhysicalConstants.hh` | the same numbers | test_own_materials |
 | `ncomponents` of a material | no effect: the list is as long as what was added | - |
 | more than 32 materials in a scene | work, up to 32,767 (V1139). 256 take 6 s before the run, and 52 MB of the card | test_own_materials, test_cut_rows |
-| the solids of `G4Solids.hh`, the booleans, `G4TessellatedSolid` | work | the solids' tests |
+| the solids of `G4Solids.hh`, the booleans, `G4TessellatedSolid` | work | the solids' tests, test_ray_exits |
 | `G4PVPlacement` in Geant4's four forms, with a matrix or a `G4Transform3D`, with the mother's logical volume or its placement | works; the matrix is the program's own and may be turned later | test_geometry_api |
 | `G4PVReplica` | works for a `G4Box` in a `G4Box` along x, y or z and a `G4Tubs` in a `G4Tubs` along z, phi or rho, where the solid is the cell that Geant4 cuts out of the mother. Refused: every other pair, a solid of another size, rings with volumes in them | test_geometry_api |
 | `G4PVParameterised`, `G4VPVParameterisation` | solid, dimensions, material and place by the copy's number. Refused: a nested one, and more than 100,000 copies; a phantom is a `G4VoxelGrid` | test_geometry_api |
 | a scorer in a volume with copies | one sum over all copies; `GetCopyNumber` of a touchable is refused there | - |
 | `G4ThreeVector`, `G4RotationMatrix`, `G4Transform3D`, `G4Translate3D`, `G4RotateX3D` and their kin | CLHEP's numbers to the last digit | test_geometry_api |
 | a field manager, a detector or `G4UserLimits` as an argument of `G4LogicalVolume` | refused unless null | - |
+| a `G4Trap` whose side faces are no planes | **accepted here, refused by Geant4** (GeomSolids0002, more than 1e-6 mm off): a face is the plane through three of its corners | - |
 | `G4PVPlacement(..., pMany, copy, pSurfChk)` | `pMany` is not used in Geant4 either; `pSurfChk` only looks for overlaps there, here the builder does it | - |
 | `G4LogicalVolume::GetMass(forced, propagate)` | works, with the daughters and their copies; of rings along rho Geant4 takes the given solid for each, and so does this | test_own_materials, test_geometry_api |
 | `SetVisAttributes`, `G4Colour`, the vis manager | no effect on a result | - |
@@ -145,7 +148,7 @@ Commands that are neither in the last table nor the program's own are refused by
 | a program's own: `G4UImessenger`, `G4UIcommand`, `G4UIparameter`, every `G4UIcmdWith...`, `G4GenericMessenger` | as in Geant4: 364 lines compared with 11.1.1 (V1137, test_ui_commands). A command that Geant4 has stays Geant4's |
 | `/gps/...` | as in Geant4, codes included, but for what is refused under "The primaries" (V1201, test_gps) |
 | `/run/setCut`, `/run/reinitializeGeometry`, `/run/geometryModified`, `/run/physicsModified`, `/control/suppressAbortion` | as in Geant4 (V1138, test_rerun) |
-| `/random/resetEngineFrom` | refused |
+| `/random/resetEngineFrom` | refused: no file of the engine is written; a run is repeated by `/random/setSeeds` |
 | `/random/setSavingFlag`, `saveThisRun`, `saveThisEvent`, `setDirectoryName` | no effect; they say that no file is written |
 | every `verbose`, `/run/printProgress`, `/run/numberOfThreads` | no effect |
 | `/vis/...` | to the viewer; one that fails does not stop a macro |

@@ -88,6 +88,7 @@ if errorlevel 1 (
       nvcc -std=c++17 -O2 %G4GPU_ARCH% -Xptxas -O%%L -I "%~dp0src" -I "%~dp0src\g4" -Xptxas -v -c -MD -MF "%OUTDIR%\%UNIT%.d" ^
         -o "%OUTDIR%\%UNIT%.obj" "%~1" > "%OUTDIR%\%UNIT%.log" 2>&1
       if not errorlevel 1 (
+        call :traps || exit /b 1
         > "%OUTDIR%\%UNIT%.o1" echo ptxas -O%%L
         powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\freshness.ps1" -Recipe "%OUTDIR%\%UNIT%.recipe" -RecipeNow "%G4GPU_RECIPE%" -Stamp
         > "%OUTDIR%\%UNIT%.rc" echo 0
@@ -110,6 +111,7 @@ if not "%G4GPU_FORM%"=="whole" (
     exit /b 1
   )
 )
+call :traps || exit /b 1
 if exist "%OUTDIR%\%UNIT%.O3.log" del /q "%OUTDIR%\%UNIT%.O3.log"
 rem The redirection comes FIRST on both lines. `echo 0 > file` writes "0 " - echo takes
 rem everything up to the redirect, trailing space included - and build_engine.bat compares the
@@ -119,6 +121,16 @@ if exist "%OUTDIR%\%UNIT%.o1" del /q "%OUTDIR%\%UNIT%.o1"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\freshness.ps1" -Recipe "%OUTDIR%\%UNIT%.recipe" -RecipeNow "%G4GPU_RECIPE%" -Stamp
 > "%OUTDIR%\%UNIT%.rc" echo 0
 exit /b 0
+
+rem A unit has very few places that stop the run. Inlined at every draw of a random number they were 296 in one kernel: no test showed it, and ptxas needed four
+rem times as long (docs/RISK.md V1195).
+:traps
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\unit_check.ps1" -Object "%OUTDIR%\%UNIT%.obj" -Traps 16 >> "%OUTDIR%\%UNIT%.log" 2>&1
+if not errorlevel 1 exit /b 0
+echo   %UNIT%: a function that stops the run is inlined at every draw again, see the end of its log ^(docs/RISK.md V1195^)
+del /q "%OUTDIR%\%UNIT%.obj"
+> "%OUTDIR%\%UNIT%.rc" echo 1
+exit /b 1
 
 rem nvcc prints its steps (--dryrun) with its temporary files in a directory of this unit's own, so that no other nvcc's can have the same name;
 rem tools\unit_in_parts.ps1 changes the ptxas step; -M writes the dependency file -MD would have written. The old object goes first.

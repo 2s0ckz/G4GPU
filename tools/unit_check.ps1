@@ -23,7 +23,7 @@
 # pushed together already. WHAT IT CANNOT READ IT REFUSES, another architecture as well. tools\jump_tables.pl does the same from nvdisasm's text.
 #
 # THE TRAPS (-Traps) are the places where a kernel stops the run (src/core/stop.cuh). There are few, and the function that has them is not inlined. For one day it was, at
-# every draw of a random number: 296 traps in the finished code of muon_plus, 284 in neutral, and no test that showed it (V1123).
+# every draw of a random number: 296 traps in the finished code of muon_plus, 284 in neutral, and no test that showed it (V1195).
 
 # Plain nvcc lays constants together as well and does it right in every unit read so far.
 param([Parameter(Mandatory)][string[]]$Object, [string]$Arch, [switch]$Constants, [switch]$Tables, [int]$Traps = -1)
@@ -142,7 +142,7 @@ foreach ($one in $Object) {
       foreach ($f in $files) {
         $n = [G4gpuUnit]::Traps([IO.File]::ReadAllBytes($f.FullName))
         if ($n -lt 0) { Refuse "$($f.Name): no ELF file" }
-        if ($n -gt $Traps) { Refuse "$($f.Name): $n traps, at most $Traps are expected: is a function that stops the run (src/core/stop.cuh) inlined at every draw again? (docs/RISK.md V1123)" }
+        if ($n -gt $Traps) { Refuse "$($f.Name): $n traps, at most $Traps are expected: is a function that stops the run (src/core/stop.cuh) inlined at every draw again? (docs/RISK.md V1195)" }
         Write-Output "unit_check: $($f.Name): $n traps"
       }
       continue
