@@ -152,7 +152,7 @@ const std::vector<Refused>& refused() {
       {"G4VTouchable::GetVolume of a mother", [] { G4VTouchable(placed()).GetVolume(1); }},
       {"G4VTouchable::GetCopyNumber", [] { G4VTouchable(placed(), true).GetCopyNumber(); }},
       {"G4VTouchable::GetTranslation", [] { G4VTouchable(placed(), true).GetTranslation(); }},
-      {"G4Event::GetPrimaryVertex", [] { G4Event(3).GetPrimaryVertex(0); }},
+      {"G4Event::GetPrimaryVertex", [] { G4Event::IdOnly(3).GetPrimaryVertex(0); }},
       {"G4Event::GetNumberOfPrimaryVertex", [] { G4Event::IdOnly(3).GetNumberOfPrimaryVertex(); }},
       {"CADMesh::GetSolid(\"part\")", [] {
          FILE* f = std::fopen("test_surface.stl", "w");
@@ -546,6 +546,12 @@ int main(int argc, char** argv) {
   }
   std::remove("test_surface.stl");
   if (!card_only) {
+    // An event that is being made answers as Geant4's does: null where there is no vertex, and the vertex it was given (V1203).
+    G4Event made(3);
+    check(made.GetPrimaryVertex(0) == nullptr, "G4Event::GetPrimaryVertex of an event without vertices is not null");
+    auto* vertex = new G4PrimaryVertex;
+    made.AddPrimaryVertex(vertex);
+    check(made.GetPrimaryVertex(0) == vertex && made.GetPrimaryVertex(1) == nullptr, "G4Event::GetPrimaryVertex does not give the vertex that was added");
     commands();
     seeds();
   }
