@@ -26322,7 +26322,7 @@ a box, a tube in a tube along z and phi, and along rho, where each ring gets its
 **Refused by name:** nested parameterisations, rings with volumes in them, a field manager, a detector or `G4UserLimits` as an argument of `G4LogicalVolume`; with 11.1.1's own words a volume in itself,
 a second daughter beside a replica, and a replica without a mother or without copies.
 
-Of the 328 sources in Geant4's examples that name a detector construction or a placement, 77 compile unchanged; before it was 13. What stops most of the others: hits of the program's own (`G4VHit`, 22), `G4UserLimits`
+Of the 328 sources in Geant4's examples that name a detector construction or a placement, 77 compile unchanged with this, 97 with V1212; before it was 13. What stops most of the others: hits of the program's own (`G4VHit`, 22), `G4UserLimits`
 (20), magnetic fields (28), parallel worlds (12), `G4ProductionCuts` (10).
 
 **Proof** (`ref/geometry`, `tests/test_geometry_api.cu`): one source compiled against 11.1.1 and here. 661 lines of vectors, matrices and transformations agree in every digit. In four geometries - the four
@@ -26386,5 +26386,7 @@ their list, and our NIST materials had no formula. So G4_GRAPHITE got the fit fo
 | 1 MeV | 229.5 | 226.1 | -1.5% |
 | 1.9 MeV | 146.2 | 144.7 | -1.0% |
 
-These are the last 40 um of a proton's way in graphite; above 2 MeV the 1% of the step between the two models dies out with 1/E. The heavier ions go through the same two functions at the same energies per nucleon. The other 308 materials have the right row (compared by PSTAR and
-ASTAR at two energies each). G4_C and carbon of one's own are right as they are. **The versions up to V363 and the one after it have the fault**; with ICRU 90 switched on graphite is right in them too.
+These are the last 40 um of a proton's way in graphite; above 2 MeV the 1% of the step between the two models dies out with 1/E. The heavier ions go through the same two functions at the same energies per
+nucleon. The other 308 materials had the right row. G4_C and carbon of one's own are right as they are. The versions up to that of gate ba89 (2026-12-24) have the fault; with ICRU 90 switched on graphite was right in them too.
+
+**Proof:** `test_own_materials` compares PSTAR and ASTAR at two energies each for all 309 NIST materials with 11.1.1 (here among the lines of V1212). Without the formula it fails for G4_GRAPHITE alone.
