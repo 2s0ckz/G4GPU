@@ -73,7 +73,7 @@ tables](#physics) below say exactly what is there and what is not.
 **Doses were wrong in some geometries in every version before that of 2026-12-25** (RISK V1207). Run a result of an earlier version again if its
 geometry has one of these:
 
-- *a G4Tubs, G4Cons, G4Sphere, G4Torus, G4Polycone or G4Polyhedra with a phi cut-out* (a segment, not the full circle). Of rays through such solids of
+- *a G4Tubs, G4Cons, G4Sphere, G4Torus or G4Polycone with a phi cut-out* (a segment, not the full circle). Of rays through such solids of
   400 mm radius, 3 to 4% were never let out again and went on in the solid's material; at 50 mm radius 0.4%.
 - *a daughter, other than a box or a voxel phantom, with a face on a face of its mother*, such as a rod in a pipe of the same length, slices that fill a
   tube, or an imported mesh that touches the box around it. A track that came in through that face crossed the mother's material. Wrong pieces of
@@ -121,14 +121,45 @@ right, but it was divided by a wrong mass:
 It concerned `G4PSDoseDeposit`, the builder and its generated projects, and the viewer: compile your project again. Energies in MeV, the `.dose` files (MeV per cell) and phantoms whose cells
 all have the volume's own material were right, and example B1 has not changed in any digit.
 
-**Boolean solids nested more than 4 deep were wrong in every version before this one, without any message**; now such a solid is refused by name before the run (RISK V1260). `G4SubtractionSolid`,
-`G4UnionSolid` and `G4IntersectionSolid` may be built from each other four times in a chain. From the fifth on, some surfaces were missing for the particles: they flew past the solid or entered it too late,
-so the dose was wrong. The common case is a plate or collimator with 5 or more holes subtracted one after the other. Run such a result again, and either
+**Electrons were wrong in and beside most solids in every version before this one** (repaired here, RISK V1263). Run a result again if its beam is electrons or positrons, or a narrow beam of other charged particles, and its
+geometry has a solid other than `G4Box`, `G4Trd`, `G4Orb` and a full `G4Cons` without a hole. The engine took the nearest surface to be closer than it is, often at distance 0, and then left out part or all of the sideways
+displacement of multiple scattering. A `G4Polycone`, `G4Polyhedra`, `G4Trap`, `G4Tet`, boolean or voxel phantom also spoiled the volume it stood in and volumes of the same mother placed before it, boxes too and however far away.
+Now every solid has Geant4's own distance, and 19,608 recorded steps of electrons and positrons in and beside 26 kinds of solids are compared one by one in every full test, with other charged particles in four of them; until
+2026-12-25 all such recordings were made in boxes, which is why this was not seen. What was wrong before:
 
-- place the holes as daughter volumes of the plate, or
-- unite the holes in pairs, the pairs in pairs, and subtract that one union, so that no chain is longer than 4.
+The size in dose, 20 MeV electrons on the axis of a water solid, against Geant4 11.1.1 (energy left in the solid, and in 50 mm of water behind it; errors 0.1 to 0.5% inside, up to 1% behind):
 
-Solids with at most 4 booleans in a chain, all other solids, meshes, voxel phantoms and example B1 were right. The limit itself will go in a later version.
+| solid | inside | behind |
+|---|--:|--:|
+| box | 0.0% | +0.3% |
+| `G4Orb`, radius 50 mm | 0.0% | +0.4% |
+| cylinder, radius 100 mm, length 20 mm | 0.0% | 0.0% |
+| cylinder, radius 50 mm, length 100 mm | +0.2% | -3.4% |
+| cylinder, radius 20 mm, length 100 mm | **+7.1%** | -3.1% |
+| thin rod, radius 5 mm, length 100 mm | **+22%** | **-11%** |
+| tube, radius 10 to 50 mm | +2.6% | -15% |
+| hollow sphere, radius 20 to 50 mm | +1.9% | -6.9% |
+| the 50 mm cylinder as `G4Polycone` | +1.4% | -28% |
+| the box as a voxel grid, one total for the whole grid, cells of 2 and 5 mm | +2.0%, +1.6% | -27%, -23% |
+| the same grid scored cell by cell (`G4PSEnergyDeposit3D`), 2 and 5 mm | **+0.1%, +0.1%** | not measured |
+| a box with a small `G4Polycone` standing 200 mm beside it | **+2.3%** | **-29%** |
+| plate with 1 hole, with 4 holes, booleans | +2.8%, +3.0% | not measured |
+
+Torus, `G4Para`, ellipsoid and three quarters of a cylinder: +0.2 to +1.5% inside. **A voxel phantom scored cell by cell is nearly right**, because every step ends at the border of a cell: none of ten slices of 10 mm was more than 0.5% off,
+in water, with 6 and 20 MeV electrons. Phantoms of several materials have not been measured.
+
+Photons of 6 MeV: no difference seen inside a tube, a polycone, a sphere and the voxel grid (each within 0.3%, which is the error); the plate with 4 holes reads 1.0 +- 0.3% high. A narrow beam spreads too
+little in a cylinder: muons of 100 MeV 6.5%, protons of 150 MeV about 2% after 100 mm of water. Neutrons, and protons' total energy, showed no difference.
+
+**Chains of boolean solids, and some G4Polyhedra, were wrong in every version before this one.** What is beyond the limits is refused by name before the run now (RISK V1260 to V1262). Run a result
+again if its geometry has one of these:
+- *Boolean solids nested deep:* `G4SubtractionSolid`, `G4UnionSolid` and `G4IntersectionSolid` built from each other, for example a plate with holes subtracted one after the other. From 2 in a chain on with neutrons, from 3 on with photons and electrons, the run ended with
+  "an illegal memory access"; the memory for it is reserved now, and 4 in a chain run. From 5 on the solid was not there for the particles, which showed as a wrong dose only if `G4GPU_STACK_BYTES` had been raised: a
+  plate with 5 holes got no dose at all from 6 MeV photons. Place the holes as daughter volumes of the plate, or unite them in pairs, the pairs in pairs, and subtract that one union: 8 holes need 4 levels.
+- *`G4Polyhedra`:* with 13 to 16 sides 1 to 4% of the paths were wrong, with 17 or more the solid was not there at all, and over a part of the circle it had another shape than in Geant4. 3 to 12 sides over the full circle
+  were right and are what this version takes.
+
+These two faults concern no other solid. Both limits will go in a later version.
 
 **Seeds given in the program's code did not work before the version of 2026-12-25** (RISK V1208). `G4Random::setTheSeed(n)` before the run manager was
 made was lost: every job gave the same run, whatever its seed. After it, the seed reached only the beam's random numbers and not the showers, so the jobs were not
