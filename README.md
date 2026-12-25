@@ -117,18 +117,23 @@ the density of the volume's own material: **several hundred times too large if t
 daughters near its corners it is too small, 6% in our test. It concerns `G4PSDoseDeposit`, the builder and its generated projects, and the viewer. Energies in MeV and the
 `.dose` files (MeV per cell) are right: divide them by the mass yourself. A phantom whose cells all have the volume's own material is right too.
 
-**Known faults: boolean solids, and some G4Polyhedra**, in this version; found on 2026-12-25. **Do not use boolean solids in this version**: write the shape with plain daughter volumes, which agree with Geant4.
+**Known faults: electrons in every solid but a few, boolean solids, and some G4Polyhedra**, in this version; found on 2026-12-25. The next version repairs the first and refuses or repairs the others.
 
-- *Every boolean solid, also a single one:* the energy that electrons leave in or beside it was too high, without a message. 20 MeV electrons in water left 3.0% too much in a plate with 4 holes drilled one after the other
-  (16.58 against 16.09 +- 0.03 MeV a primary in Geant4 11.1.1), and 1.7% too much in a plate with 6 slots of which each pair is one `G4UnionSolid`. The same shapes made of plain boxes agree with Geant4 within 0.03 MeV. Photons
-  of 6 MeV point the same way by 1 to 4%, because they make electrons; other particles are being tested. The cause is being looked for.
+- *Electrons and positrons, and photons through the electrons they make:* only `G4Box`, `G4Trd`, `G4Orb` and the full `G4Cons` without a hole were found right in a comparison with 13,261 single steps of Geant4 11.1.1. In the other solids tested (`G4Tubs` full,
+  hollow or cut, hollow spheres, `G4Polycone`, `G4Polyhedra`, `G4Torus`, `G4Para`, ellipsoids, elliptical tubes, all booleans) most steps differ: the engine takes the nearest surface to be closer than it is, often at distance 0, and
+  then leaves out part or all of the sideways displacement of multiple scattering. By the code this holds for voxel phantoms as well, and for the sideways spread of other charged particles. There is no message.
+  One `G4Polycone`, `G4Polyhedra`, boolean or voxel phantom also spoils the volume it stands in and, by the code, volumes of the same mother placed before it, **even boxes and however far away**: 465 of 490 steps in a plain box
+  were wrong because of a boolean 5 m from it.
+  The size in dose is known for booleans only so far: 20 MeV electrons in water left 3.0% too much in a plate with 4 holes drilled one after the other (16.58 against 16.09 +- 0.03 MeV a primary in Geant4 11.1.1), and 1.7% too much
+  in a plate with 6 slots of which each pair is one `G4UnionSolid`. The same shapes made of plain boxes agree with Geant4 within 0.03 MeV. Photons of 6 MeV point the same way by 1 to 4%. Cylinders, spheres and phantoms are being
+  measured, and the numbers will stand here. **Until then, use this version for electrons and photons only in geometries made of the four solids above.**
 - *Boolean solids built from each other* (`G4SubtractionSolid`, `G4UnionSolid`, `G4IntersectionSolid`), for example a plate with holes subtracted one after the other. The run ends with "an illegal memory access":
   with neutrons from 2 in a chain on, with photons and electrons from 3 on; other particles are being tested. **Do not get round it with `G4GPU_STACK_BYTES`:** from 5 on, the solid is then not there for the particles, and the dose is wrong without a message (a plate with 5 holes got no dose at all
   from 6 MeV photons). Place the holes as daughter volumes of the plate.
 - *`G4Polyhedra`:* only 3 to 12 sides over the full circle are right. With 13 to 16 sides 1 to 4% of the paths are wrong, with 17 or more the solid is not there at all. Over a part of the circle it has another shape than
   in Geant4. This comes without a message.
 
-Example B1 has no boolean solid and is not concerned.
+Example B1 is made of `G4Box`, `G4Trd` and a full `G4Cons` only and is not concerned.
 
 **Seeds given in the program's code did not work in any version before this one** (repaired here, RISK V1208). `G4Random::setTheSeed(n)` before the run manager was
 made was lost: every job gave the same run, whatever its seed. After it, the seed reached only the beam's random numbers and not the showers, so the jobs were not
