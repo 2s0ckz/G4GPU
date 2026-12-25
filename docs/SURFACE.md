@@ -138,7 +138,7 @@ Commands that are neither in the last table nor the program's own are refused by
 | the depth and the unit of a scorer, `SetUnit`, `GetUnitValue`, `GetPrimitive` | as in Geant4; the depth says whose copy number is the key of the maps (V1216) | test_hits |
 | `G4StatAnalysis` | works; its figure of merit has the time of the processor and not that of the card (V1216) | test_small |
 | `G4PSEnergyDeposit` | its total is in MeV | test_surface |
-| `G4PSDoseDeposit` | its total is in Gy: the energy over the mass of its volumes, less what daughters and higher layers take away; for a `G4VoxelGrid` the sum over its cells (V1217). Over several volumes that is one dose; the maps of the events keep each copy number apart, as in Geant4 | test_surface, test_scored_mass |
+| `G4PSDoseDeposit` | its `total`, a member of ours alone, is in Gy as a plain number (a map of an event has Geant4's inner unit, 1 Gy = 1e-12): the energy over the mass of its volumes, less what daughters and higher layers take away; for a `G4VoxelGrid` the sum over its cells (V1217). Over several volumes that is one dose; the maps of the events keep each copy number apart, as in Geant4 | test_surface, test_scored_mass |
 | `G4PSEnergyDeposit3D` | MeV a cell of a `G4VoxelGrid` | test_voxel_scoring |
 | `G4PSTrackLength`, `G4PSCellFlux`, `G4PSNofStep`, `kFlatSurfaceFlux` | refused | test_surface |
 | several scorers of one detector, several detectors of one volume (`G4MultiSensitiveDetector`), one detector on several volumes | work | test_surface |
