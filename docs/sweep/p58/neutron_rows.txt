@@ -8,3 +8,18 @@ Events: Geant4 as many as the sweep's stored row; the port as many as the stored
   Known beforehand, from V977: the class's cross section above 20 MeV has ten nodes a decade, +0.4 % in the mean, at most 2 %. That is no repair and stays.
   It may show as a mean above zero in fast neutron rows; it is then named, not removed.
 The first report comes after 20 rows. The rows count once gate ba89 is green.
+
+IS THERE A COMMON OFFSET? Written on 2026-12-24 at 22:00, when rows 1 to 26 had been compared with Geant4 and nothing after them.
+Why it is asked: lead at 300 MeV and 1 GeV stands at +0.159 +- 0.069 %, thirteen rows off lead at +0.139 +- 0.053, slow neutrons at +0.120 +- 0.047.
+Those numbers raised the question, so they and rows 1 to 26 do not answer it.
+  Which mean    rows 27 to 304 without the neutron beams: 274 rows with both sides expected, less any that fails to run (named). Weight 1/sigma^2 of
+                each row, both sides' errors. The four neutron beams in water stay out: they carry the known +0.4 % of the cross section.
+  Which error   1/sqrt(sum of the weights). No common part as in V1091: both sides have seeds of their own for every row. From the stored rows' errors
+                it will be about 0.009 %, no row weighs more than about 1 %.
+  Which limit   3 sigma. Beyond it there is an offset. Inside 2 there is none, and the report gives the largest one the data allow (mean + 2 sigma).
+                Between 2 and 3 it is open and is reported as open. No rows are added to decide it.
+  Common?       Only if the same mean describes everything: chi2 about the mean with a probability above 1e-3, and the same among the means of the six
+                materials and among those of the energies (up to 1 GeV, above). If not, there is no common factor, and the groups that differ are named.
+  Size          An offset below 0.05 % is reported and not looked for.
+  The question's own number, 0.14 % or so, is excluded or confirmed by the same mean at 3 sigma.
+Rows outside 3 sigma are repeated as said above; the mean is taken with the first result of every row, repeats are given beside it.
