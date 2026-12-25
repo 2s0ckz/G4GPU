@@ -26832,8 +26832,9 @@ the SCALED energy, `SelectModel(postStepScaledEnergy)`. For a particle that uses
 2.55, xi- up to 3.97 (2.82), omega- 6.35 (3.56), the antideuteron 8.0 (4.0), the antitriton and anti-He3 17.9 (6.0). That model makes no delta ray below 5 keV times the mass ratio, and up to there
 that is more than the largest transfer: the step ends with an ionisation and nothing comes of it. `sample_hadron_delta` took the limit once and made a delta ray of some keV.
 
-Only where the production cut is under about 10 keV, as in air (0.99 keV); in water at 0.7 mm there is none of these delta rays either way. Rates and losses were right: they are the
-antiproton's, whose own limit is 2 MeV. Positive particles keep G4BraggModel as long, which samples as G4BetheBlochModel does at these energies.
+**What it moves:** nothing in water at 0.7 mm, whose cut is far above these delta rays. In gas, or with any cut under about 10 keV, up to 8% of a slow antideuteron's range: the tables are the antiproton's and
+leave out of the loss what the delta rays take, and then none is made. In Geant4 an antideuteron of 7.8 MeV ends after 515.56(7) mm of air, with a cut of 100 mm, which moves that loss into the tables, after 478.64(6) (11.5.0; 11.1.1
++8.1% with its range table repaired). A fault of Geant4, then, and the port had it right by accident; it is copied as all others are, the neutrons' and the range table excepted. Positive particles keep G4BraggModel as long, which samples as G4BetheBlochModel does at these energies.
 
 **Found** by the steps recorded for V1075 with 11.5.0: 2 steps of sigma- in air. Both versions have the same lines, so it is one repair for both.
 
