@@ -467,8 +467,10 @@ the pipeline.
 
 `safety_out` is the isotropic safety: a lower bound on the distance from an interior point to
 the solid's surface, in any direction. Urban MSC uses it to decide how long a step it can
-afford. Geant4 requires only that it never *over*estimate - an underestimate costs performance
-and nothing else.
+afford. The number must never be an *over*estimate. (This entry went on: "an underestimate costs
+performance and nothing else". That was wrong. Multiple scattering takes its steps and its sideways
+displacement from the number, and a smaller one gives another dose than Geant4's: V1270, by which the
+port has Geant4's own functions now and `inradius()` below is gone.)
 
 The default branch, for any solid without a closed form, was:
 
@@ -513,9 +515,13 @@ test that can only fail in that direction. Comparing it against another implemen
 underestimate cannot do that. The check that works is against an exact value: for the mesh, the
 nearest triangle; for a box, the closed form. `tests/test_mesh.cu` now compares the mesh's
 safety against the trapezoid's closed form and agrees to 5e-15 mm, which is a real check
-because one of the two is exact.
+because one of the two is exact. But the contract itself was read too generously here: what reads the
+number uses its size. The check that was missing is equality with 11.1.1's function, point by point
+(`tests/test_safety.cu`, V1270).
 
 ## A4. Zero safety is sound, and cost 40% of the run
+
+(Sound, and wrong all the same: it changes the dose and not only the time. V1270.)
 
 The first working version of mesh transport had no isotropic safety: a bounding box gives no
 lower bound on the distance from an interior point to the surface, so the honest answer was
@@ -27641,3 +27647,63 @@ instead of 0.90 MeV behind it; whether that is a mistake in the program or in Ge
 
 **In dose**, `test_solid_dose` (extras): e- of 20 MeV on the rod, the cylinder, the box with a polycone elsewhere and the two grids of V1263's table, in the solid and behind it, ten numbers against 11.1.1 within
 3.5 sigma. A gate sees the fault there without a word about safeties: the rod has 22% too much with the kernels before the repair.
+
+### V1270: the safety of most solids was zero or a crude bound, and multiple scattering made another dose of it (P63, 2026-12-25)
+
+**What was wrong.** `safety_out` and `safety_in` stand for `DistanceToOut(p)` and `DistanceToIn(p)`, the two without a direction. Only the box, the full cone, the G4Trd and the
+orb had Geant4's formula. The others had a radius that fits in or around them, or zero: booleans, polycone, polyhedra, G4Trap, G4Tet and the voxel grid. Zero is a sound bound, and
+the note at G3 said that this costs speed only. It costs the dose. `G4UrbanMscModel` takes its step from the safety, and `G4VMultipleScattering` (11.1.1:339) moves the end of the
+step sideways by at most 0.99 of it. With zero there is no displacement at all. Measured before: electrons in and beside a plate with four holes, +3%.
+
+It reached further than the solid. `compute_safety` asked every volume of the scene that comes before in the layers, sisters too, and took the least answer: one boolean anywhere made the
+safety zero in the world, in its mother and in every sister placed before it (a ball 1 m from a holed plate: 1,580 of 1,580 safeties zero).
+
+**Now** every solid has the formula of its class in 11.1.1, term by term, also where that is crude, and the booleans have the rules of their classes
+(`geometry/safety.cuh`). Four peculiarities of 11.1.1 that had to be followed:
+
+- a G4Cons whose hole closes at one end stays open by 1e-6 mm there;
+- a G4TessellatedSolid answers from outside with the distance to its bounding box when Geant4 has cut it into voxels, zero in the whole box; with the nearest facet when it has not;
+- the box reaches to the solid's origin when there is a quadrangle, because `G4QuadrangularFacet::Extent` starts its maximum at 0;
+- in a phantom (`G4RegularNavigation`) the number is that of the cell the point is in, also where the next cell has the same material and the step goes on through it.
+
+**`compute_safety` asks the daughters only**, as `G4Navigator::ComputeSafety` does: `G4Flatten` writes into each volume which one is its mother. A sister is never nearer than the
+volume's own wall, but her crude number may say so. In a scene with an explicit layer no mother is written, and all volumes that could take over somewhere are asked, as before.
+
+**What 11.1.1's navigators do otherwise, not followed:**
+
+- **A mother with many daughters** (smart voxels, `G4VoxelSafety`). A daughter farther than the length the caller names is left out (V1071), so the number may be larger than the least
+  of all. Recorded for this: 11,621 steps of e- and e+ and 7,354 of muons, hadrons and ions in two boxes of water with 32 daughters of bone each. For electrons in the mother Geant4's
+  number is larger in 43% of the steps that ask, never less than the port's but for two; in a daughter all agree. It changes 469 of the 11,621 steps (4%): Geant4 takes the track for far
+  from every wall, sets no limit and does not displace it. All other steps agree, those of muons, hadrons and ions all. **No dose of it was found:** 2.8 million electrons of 3 MeV in
+  Geant4 itself, the lattice with voxels against without: 0.94688 and 0.94690 MeV in the bone, 0.09% (1 sigma) apart at most.
+- **A G4PVParameterised that is not a regular structure** (`G4ParameterisedNavigation`), in the mother beside the copies. Geant4 asks the copies of the point's own voxel, and takes the way
+  to that voxel's edge if it is less: a smaller number, so shorter steps and less displacement. Eight discs of growing radius in water, as in example B2b, 184,648 points in the mother:
+  smaller in 89% of them, 2.24 mm in the mean against 11.74. The port takes the least of all copies. The effect on a dose is being measured. **To be repaired:** it needs the slices or voxels of such a mother. Of
+  Geant4's 199 example programs some 20 have such a volume: B2b, B5, ExN02 and ExN04 and their descendants, DICOM's nested form. A calorimeter or a tracker with parameterised layers meets it,
+  a phantom of `G4PhantomParameterisation` does not.
+- On the face that ended the last step the navigator says zero and the models put 5e-10 mm. The port has stepped 1e-7 mm past the face and gives that. No recorded step differs by it.
+- `G4SafetyHelper` gives the last number again only for exactly the same point. The sphere of the last safety that `ComputeStep` uses does not reach multiple scattering (read, not run).
+
+**Checked** (`tests/test_safety.cu`, `ref/safety`: one source of random solids for the program that asks Geant4's classes and for the port's):
+
+| | compared | off |
+|---|---|---|
+| 18 kinds of plain solids, 200 of each with random parameters, on faces, rims, axes, in and out | 18,000,000 points | 0 beyond 1e-9 mm |
+| the three booleans, and booleans of booleans | 4,000,000 | 146, within 3e-7 mm of an operand's face |
+| `G4Navigator::ComputeSafety` in placed volumes with a hierarchy and turned and round sisters, replicas, a phantom; with voxels and without | 120,000 | 0 |
+| P52's recorded steps of e- and e+ in tubes, a ball, a plate with a hole | 80,608 steps | 0 (30,512 before) |
+| the same for muons, hadrons and ions | 30,211 | 5 (5,838 before), all at steps of no length at a face |
+| P61's recorded steps of e- and e+ in 26 solids, together and each alone | 19,590 | 2, below |
+| the joint recording of P52 and P61 (V1243), with a pair of neighbours and a phantom | 33,100 | 0 |
+| volumes of layers across each other: no other volume begins within the safety | 20,000 points, 40 ways | 0 |
+
+The 146: Geant4 has "on the surface" as a third answer, for a tube or torus with an angle in it, and the port's `inside` has two. Three of them are points on the faces of both operands of
+a union, where 11.1.1 takes the first operand's number and the port the larger.
+The two steps: one is 1.8e-7 off in its length (limit 1e-7), from the push off the face. In the other `G4Hype::DistanceToIn(p, v)` of 11.1.1 finds no wall from within the bore, where the
+ray meets the opposite one after 18.95 mm (asked of the class itself). The electron goes on through the solid. The port stops at the wall, and this is left.
+
+**What it costs** on the host, ns a call from inside, before and after, with other programs running (rough): box 28 and 36, voxel grid 11 and 147, a plate with one hole 12 and 101, with four
+12 and 249. The last three said zero before. The card's time is not measured.
+
+**Proof that the test sees it:** with the old functions 19 of the 22 kinds and all three geometries fail. Without the mothers the first geometry fails (5 of 250 points). With only daughters
+asked in a scene of layers another volume lies within the safety at 15,378 of 20,000 points.
