@@ -24680,6 +24680,10 @@ runs, that its correction lowers this very row by 0.075 +- 0.001%. The binary is
 Less that, the difference is +0.023 +- 0.044% from the second sample and +0.057 +- 0.040% from both. No cause is left to look for. This is a
 calculation until the row is run with a binary that has V1050; expected of it then: 2.29636e-12, 0.075% below the frozen one.
 
+**The row with V1050, on the card, Dec 25 (gate ba89's program, both seeds 90 and 91, 16 million, `G4GPU_LOSS_TABLES=11.1.1`, `G4GPU_NEUTRONS=11.1.1`):** 2.29632e-12 +- 0.025%, the two rows 1.0 sigma apart.
+Judged by the second rule, fixed on Dec 24 before its runs (its Geant4 sample decides, closed below 2.5 sigma): +0.021 +- 0.044% against 2.29583e-12 +- 0.036%, 0.5 sigma. **Closed, now by a run.** Against both of
+Geant4's samples +0.055 +- 0.040%. Expected had been 2.29636e-12; it is 0.077 +- 0.036% below the frozen binary, where V1050 had said 0.075%.
+
 **The port's own budget, asked by the lead, 04:35.** On minus off is +0.25 +- 0.036% of 14 MeV, 0.034 +- 0.005 MeV per electron; Geant4's
 products put 0.0125 MeV into the trapezoid. What fills the gap is additional pairs: above 150 MeV
 `G4GammaGeneralProcess` 11.1.1 adds the photonuclear cross section to the photon's total (0.54% of it in water at 193 MeV, 0.43% at 1.4 GeV,
