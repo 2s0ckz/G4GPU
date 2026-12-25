@@ -41,6 +41,7 @@
 #include "g4/G4EventManager.hh"
 #include "g4/G4Flatten.hh"
 #include "g4/G4NistManager.hh"
+#include "g4/G4ScoredMass.hh"
 #include "g4/G4StateManager.hh"
 #include "g4/G4Step.hh"
 #include "g4/G4UserActions.hh"
@@ -1326,97 +1327,34 @@ inline void G4RunManager::BeamOn(G4int n_events, const char* macro, G4int n_sele
 
 inline G4double G4RunManager::ScoredMass(G4int scorer_index) const {
   // Answered from the cache when it can be. Not an optimisation: the GUI asks for this once
-  // per scorer per frame to label its readout, the overlapped branch below is a 200,000-sample
+  // per scorer per frame to label its readout, the overlapped branch of own_mass is a 200,000-sample
   // Monte Carlo, and it prints a note when it runs. Uncached, that note repeated at the frame
   // rate and read like an error.
   const std::size_t si = static_cast<std::size_t>(scorer_index);
   if (scorer_index >= 0 && si < mass_cache_.size() && mass_cache_[si] >= 0) {
     return mass_cache_[si];
   }
-  // Volume comes from the solid; density from the material record the flattener already built.
-  //
-  // Two cases, deliberately not merged. If nothing overlaps the scored volume, its mass is
-  // its solid's volume times its density, exactly, with no sampling error - and B1's dose is
-  // measured against Geant4 to 0.09 sigma on that exact number, so replacing it with a Monte
-  // Carlo estimate would inject noise into a validated result for no gain. If something does
-  // overlap it, the analytic product is wrong: the overlapping region belongs to whichever
-  // volume has the higher layer, so the mass has to be integrated over the region this volume
-  // wins, and that integral has no closed form.
-  G4double mass_kg = 0;
-  const auto store = scene_.pool.store();
-
   if (scorer_index < 0 || si >= from_.size()) { return 0; }
+  G4double mass_kg = 0;
+  int cut = 0;
   const std::vector<int>& slots = from_[si];
   for (std::size_t i = 0; i < scene_.volumes.size(); ++i) {
-    const auto& v = scene_.volumes[i];
-    if (std::find(slots.begin(), slots.end(), v.score_index) == slots.end()) { continue; }
-    const G4double rho = scene_.materials.m[v.material].density;  // g/cm3
-    const G4double half = g4gpu::geom::solid_half_extent(store, v.solid);
-
-    // Does any volume that outranks this one come near it? Bounding spheres, which is
-    // conservative: a false positive costs a Monte Carlo integration, a false negative would
-    // report a mass that is too large and a dose that is too small.
-    bool overlapped = false;
-    for (std::size_t j = 0; j < scene_.volumes.size() && !overlapped; ++j) {
-      if (j == i) { continue; }
-      const auto& w = scene_.volumes[j];
-      const bool outranks =
-          (w.layer > v.layer) || (w.layer == v.layer && j > i);
-      if (!outranks) { continue; }
-      const auto d = w.xform.trans - v.xform.trans;
-      const G4double sep = std::sqrt(dot(d, d));
-      overlapped = sep < half + g4gpu::geom::solid_half_extent(store, w.solid);
-    }
-
-    if (!overlapped) {
-      const G4double vol_mm3 = g4gpu::geom::solid_volume(store, v.solid);
-      mass_kg += vol_mm3 * 1e-3 * rho * 1e-3;  // mm3 -> cm3 -> g -> kg
+    if (std::find(slots.begin(), slots.end(), scene_.volumes[i].score_index) == slots.end()) { continue; }
+    const g4gpu::g4::OwnMass m = g4gpu::g4::own_mass(scene_, static_cast<int>(i));
+    mass_kg += m.kg;
+    if (m.own_mm3 == m.solid_mm3 || ++cut > 1) { continue; }
+    if (m.in == 0) {
+      std::printf("volume %d is a voxel grid with cells that are not in the scene: %.6g mm3 of %.6g mm3 count for its scored mass.\n", static_cast<int>(i), m.own_mm3, m.solid_mm3);
       continue;
     }
-
-    // Integrate over the region this volume owns. The geometry is the flattened one, so
-    // locate() answers exactly the question the transport asks per step.
-    g4gpu::geom::Geometry<G4double> g{};
-    g.volumes = scene_.volumes.data();
-    g.n_volumes = static_cast<int>(scene_.volumes.size());
-    g.world = scene_.world;
-    g.store = store;
-    g.voxels = scene_.pool.voxel_store();
-
-    constexpr int kSamples = 200000;
-    unsigned int state = 0x2545F491u + static_cast<unsigned int>(i) * 2654435761u;
-    auto u = [&state]() {
-      state = state * 1664525u + 1013904223u;
-      return static_cast<G4double>(state >> 8) / static_cast<G4double>(1u << 24);
-    };
-    int owned = 0, in = 0;
-    const G4double* r = v.xform.rot;
-    for (int k = 0; k < kSamples; ++k) {
-      const G4double lx = (2 * u() - 1) * half;
-      const G4double ly = (2 * u() - 1) * half;
-      const G4double lz = (2 * u() - 1) * half;
-      // Local to world: the stored matrix is world -> local, so its transpose is the inverse.
-      const g4gpu::Vec3<G4double> p{
-          r[0] * lx + r[3] * ly + r[6] * lz + v.xform.trans.x,
-          r[1] * lx + r[4] * ly + r[7] * lz + v.xform.trans.y,
-          r[2] * lx + r[5] * ly + r[8] * lz + v.xform.trans.z};
-      in += g4gpu::geom::inside_volume(g, static_cast<int>(i), p);
-      if (g4gpu::geom::locate(g, p) == static_cast<int>(i)) { ++owned; }
-    }
-    // The samples say what share of the solid is its own; how large the solid is, is known. A volume whose neighbour's sphere touches
-    // its own and that loses no point has its whole volume: until V1132 two boxes side by side had a mass that was 0.4% off.
-    const G4double solid_mm3 = g4gpu::geom::solid_volume(store, v.solid);
-    const G4double vol_mm3 = owned >= in ? solid_mm3 : solid_mm3 * owned / in;
-    mass_kg += vol_mm3 * 1e-3 * rho * 1e-3;
-    if (owned >= in) { continue; }
     std::printf(
         "volume %d is overlapped by a higher layer, so its scored mass is the region it owns,\n"
         "  not its whole shape: %.6g mm3 of %.6g mm3 (%d of %d samples in it), +/- %.2f%%.\n"
         "  This is not a problem - a higher layer winning where two volumes overlap is what\n"
         "  the layer model is for - and the dose below already uses this mass.\n",
-        static_cast<int>(i), vol_mm3, solid_mm3, owned, in,
-        (owned > 0) ? 100.0 * std::sqrt((1.0 - static_cast<G4double>(owned) / in) / owned) : 0.0);
+        static_cast<int>(i), m.own_mm3, m.solid_mm3, m.own, m.in, (m.own > 0) ? 100.0 * std::sqrt((1.0 - static_cast<G4double>(m.own) / m.in) / m.own) : 0.0);
   }
+  if (cut > 1) { std::printf("  So are %d more volumes of the same scorer.\n", cut - 1); }
   if (scorer_index >= 0) {
     if (si >= mass_cache_.size()) { mass_cache_.resize(si + 1, -1.0); }
     mass_cache_[si] = mass_kg;
