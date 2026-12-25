@@ -26509,8 +26509,11 @@ lead the mean is 579 and the percentile 2,658. What the rest needs is a Bertini 
 **Tests.** `test_inelastic_transport` section 2 asks `at_rest_by_fritiof` against `stopping::stopping_arm` for every species. The same comparison in a small host program: 47 species, 10 of them Fritiof's, 0 disagree; with the
 anti-Lambda taken out of the rule it names -3122.
 
-**Not done yet.** (1) The run with the fault planted in the engine (no capture counts as Fritiof's, so antibaryons are launched 766 wide on 128 workspaces): built, not run. (2) `test_inelastic_transport` itself is not compiled
-with its new lines. (3) The seats go through the same drain, but only the front end of their unit was run on this. (4) `G4GPU_DRAIN_STREAMS=1` keeps the narrow launch for all captures. (5) Times on a quiet machine.
+**With the fault planted in the engine** (no capture counts as Fritiof's, so antibaryons are launched 766 wide on 128 workspaces), antiprotons of 150 MeV in water, 50,000: 16,824 events have another dose, the sum falls to a third, and the
+run names 27,838 captures with "no workspace slot for this interaction thread".
+
+**Not done yet.** (1) `test_inelastic_transport` compiles again (V1183 had broken its call of `run_arm_bertini`) and its sections on this rule pass; its section 3a had no reference table in that run and is to be repeated. (2) The seats go
+through the same drain, but only the front end of their unit was run on this. (3) `G4GPU_DRAIN_STREAMS=1` keeps the narrow launch for all captures. (4) Times on a quiet machine.
 
 ### V1183: the rounds of a slow kaon are played by all threads, the lowest that succeeds counts; and a K+ or K0 that no cascade can change ends at once (P61)
 
