@@ -27259,3 +27259,55 @@ beginning of the function. The sampled masses with daughters that were seen are 
 
 `tests/test_scored_mass.cu` (host): 10 set-ups against masses that are known without sampling, `G4LogicalVolume::GetMass` for the daughters. The code before fails 5 of the 9 that were there then. Each of the 8 rules taken out
 once: each fails.
+
+### V1240: the host wrote the rows of three tables 8 bytes before the place where the card read them; and what a unit costs to compile now (P52, 2026-12-25)
+
+**Never in a release.** In the branch integ/p67_layout and those made from it, from V1139 (310854a7) to 0e18c709.
+
+`MaterialRows`, the base of the tables with a row a material, was `struct alignas(8) { int n_rows; }`. MSVC puts the first member of a derived struct into the padding that `alignas` makes in its base, if it fits; the compiler of the
+kernels puts it behind. So a table whose head begins with an `int` had 8 bytes of head on the host and 16 on the card. A small program with both compilers shows it, and nothing about it is a warning.
+
+| table | on the host | on the card |
+|---|---|---|
+| EmElementSelectors: which element a pair, a bremsstrahlung photon, a CoulombScat happens on | rows from byte 8 | rows from byte 16 |
+| LeptonLambdaTables: the integral approach of e- and e+ | rows from byte 24, types 4 bytes earlier | rows from byte 32 |
+| HadronLambdaTables: the same of muons, hadrons and ions | the shape words 4 bytes earlier | |
+
+The tables whose head begins with a double were right. **What was seen:** an illegal memory access of every photon that made a pair, and of no other photon: the number of nodes of its selector was the upper half of `inv_dbin`, the bin
+0x3FF0.... The leptons', muons' and hadrons' rates would have been wrong without a word. Any result of a card build with 310854a7 and without 0e18c709 is void.
+
+**How it was found.** test_step_replay cut the kernel's 10,240 tracks down to one; the host ran the same step right; compute-sanitizer 11.6 (12.9 has none here) named the read; the run's own memory, which the replay writes to
+disk, had the head as `41 41 3 8` where the card expects 41, padding, 41, padding. Neither ptxas nor the scheduling of its code was at fault, and all jump tables of the 31 objects were right.
+
+**Why no test saw it.** In a test on the host one compiler writes and reads. The tests that run kernels build tables of their own with a double in front, or had not been run since.
+
+**The repair.** The base has one member of 8 bytes. The card's layout is what it was, so the kernels' PTX is too. A `static_assert` on a head of one int stops MSVC at the old form.
+
+**The test**: `tools/card_layout.ps1`, called by build_all, a minute and no card. MSVC reports the layout of every class that it meets in the engine's headers (`/d1reportAllClassLayout`); each size and each member's place becomes a
+`static_assert`, and nvcc compiles them for the card. 490 classes, 3,206 members. With the old base it names the three tables, in 12 places, and nothing else. It prints what it does not compare: `deex::StepLease`, which is
+different on purpose, and 17 members that it cannot ask for, all of objects of the host; a new one fails until it is named.
+
+**What a unit costs now.** The peak of its ptxas and the time of the whole unit, one at a time beside a gate, so the times are upper bounds. In brackets V1090's.
+
+| unit | s | GB | unit | s | GB |
+|---|--:|--:|---|--:|--:|
+| strange_charged | 441 (356) | 8.1 | muon_minus | 573 (311) | 7.9 |
+| muon_plus | 642 (325) | 7.5 | kaon_minus | 574 (254) | 6.8 |
+| kaon_plus | 512 (240) | 6.7 | pion_minus | 488 (271) | 6.7 |
+| pion_plus | 473 (267) | 6.3 | lepton | 388 (610) | 6.0 |
+| generic_ion | 430 (288) | 5.9 | he3 | 391 (255) | 5.7 |
+| strange_neutral | 415 (233) | 5.7 | antiproton | 527 (222) | 5.5 |
+| alpha | 383 (291) | 5.5 | proton | 413 (261) | 5.4 |
+| deuteron | 385 (252) | 5.4 | triton | 359 (275) | 5.3 |
+| gamma | 422 (326) | 5.2 | neutral | 699 (326) | 4.0 |
+| int_lightion_flat | 535 (1284, 17.1) | 1.5 | int_binary_flat | 427 (541, 5.6) | 1.3 |
+| transport_run | 64 (39) | 1.3 | int_binary | 386 (949, 30.3) | 1.2 |
+| int_lightion | 496 (1026, 25.6) | 1.2 | int_atrest | 380 (1982, 20) | 1.1 |
+| int_leptonuclear | 207 (681, 13.4) | 1.1 | int_bertini | 287 (766, 17.6) | 0.9 |
+| int_photonuclear | 213 (867, 15.6) | 0.9 | int_ftfp | 427 (953, 16.0) | 0.8 |
+| seats | 115 | 0.6 | pool | 20 (12) | 0.6 |
+| npool_factory | 33 (19) | 0.3 | | | |
+
+The interaction units are out of line now (V1020) and take 1 GB where they took 13 to 30. The largest is strange_charged with 8.1 GB. The peak is that of all processes of the unit together.
+
+**On the card:** the 10,240 photon steps of the replay that faulted run through (10:49 of the day).
