@@ -27557,6 +27557,8 @@ safety zero in the world, in its mother and in every sister placed before it (a 
 
 **`compute_safety` asks the daughters only**, as `G4Navigator::ComputeSafety` does: `G4Flatten` writes into each volume which one is its mother. A sister is never nearer than the
 volume's own wall, but her crude number may say so. In a scene with an explicit layer no mother is written, and all volumes that could take over somewhere are asked, as before.
+The same holds with a phantom whose classes have layers of their own or are absent. That was forgotten at first (30edb3e5 has it so): in such a phantom with a ball across it, another volume
+lay within the safety at 141 of 20,000 points, 0 now (`test_safety`, the arm "cells"). In a run the electron could be displaced across a wall there; the step itself ends at every wall.
 
 **Slices.** A mother that 11.1.1 cuts into smart voxels (`G4SmartVoxelHeader`; from 2 daughters placed one by one up, or one volume with copies) is cut the same way here:
 `src/g4/G4SmartVoxels.hh` builds the headers and nodes in Geant4's order of operations, `src/g4/G4SolidExtents.hh` has each solid's `CalculateExtent`, and `src/geometry/slices.cuh`
