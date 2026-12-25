@@ -146,7 +146,8 @@ daughters near its corners it is too small, 6% in our test. It concerns `G4PSDos
   in water, with 6 and 20 MeV electrons. Phantoms of several materials have not been measured. All rows of grids are against Geant4 with `SetSkipEqualMaterials(false)`; a comparison with its default, which passes over cells of the
   same material in one step, is still open.
 
-  Photons of 6 MeV: no difference seen inside a tube, a polycone, a sphere and the voxel grid (each within 0.3%, which is the error); the plate with 4 holes reads 1.0 +- 0.3% high. A narrow beam spreads too
+  Photons of 6 MeV: +0.3 to +0.7% (+-0.1%) inside the tube and -0.5 to -0.8% (+-0.14%) in the water behind it, where the first millimetre is 4.8% low; the plate with 4 holes reads 1.0 +- 0.3% high; inside a polycone and the
+  voxel grid no difference was seen within 0.3%. Box and `G4Orb` agree within 0.1 to 0.2%, inside and behind. A narrow beam spreads too
   little in a cylinder: muons of 100 MeV 6.5%, protons of 150 MeV about 2% after 100 mm of water. Neutrons, and protons' total energy, showed no difference.
   **Until the next version, use this one for electrons and positrons only in geometries made of the four solids above, or in voxel phantoms scored cell by cell.** A solid made of plain boxes instead of booleans agrees with Geant4.
 - *Boolean solids built from each other* (`G4SubtractionSolid`, `G4UnionSolid`, `G4IntersectionSolid`), for example a plate with holes subtracted one after the other. The run ends with "an illegal memory access":
