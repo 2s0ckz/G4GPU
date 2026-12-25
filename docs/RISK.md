@@ -27833,3 +27833,24 @@ first pair that only one side takes; the expression itself was not read there.
 A = 145 (-2.6 sigma, counting fission pairs once). Judged alone, 120,000 new ones a side give 29,607 against Geant4's 29,308, +0.9 sigma, so
 that is not confirmed. In the new sample pi- a reaction is 0.2082 against 0.2034 (+2.7 sigma, the largest of about 40 means) and one bin of the
 proton spectrum is at -4.0 sigma: a pointer, to be tested on seeds of its own.
+
+### V1026: a hadron beam builds the interaction slots four times, and each build sends one image over the bus once a slot; open (P49, 2026-12-25)
+
+Measured on the Titan V (a run of 20,000 n of 100 MeV in water, twice, and one of 2,000 p of 1 GeV in lead): of 1.43 to 1.51 s between
+`BeamOn` and the first primary, 0.55 to 0.57 s build the slots smaller and 0.54 to 0.57 s build them again larger, around the flat pools.
+Another 0.16 to 0.26 s free the tracks' memory, 0.10 s make it again, 0.06 s build the flat pools. A photon beam, which has no flat pools, needs
+0.012 s. `Upload` had built them twice before that, 128 and then 1,782 (not timed).
+
+**Where it goes is a reading of the code and not a measurement.** `build_interaction_pool` copies one constructed image of 1.7 MB from the host
+into every slot, 1.3 GB for 766 slots, and `ftf::entry::build` does the same for its 128 workspaces of 0.7 MB. If that were all of the 0.55 s,
+the copies would run at 2.5 GB/s; what the bus gives on this machine was not measured. The Fermi break-up table, made on the host at every build, is the only other large item.
+
+**What it takes, once the layout has passed its gate:**
+1. Send the image once and copy it on the card, doubling the filled part each time (`cudaMemcpyDeviceToDevice`). The bytes in the slots are the
+   same, so no digit can move; the proof is to read the slots back and compare them with the image. Two loops, in `interaction_pool_build.cuh` and
+   `ftf_entry.cuh`; only units that build a pool need compiling (`transport_run_pool` and the test programs; `tools/reuse_unit.sh` decides).
+   It shortens all four builds.
+2. If the times then still show it, plan the flat pools' size before the slots are given back, so that `flat_pools_in_` builds them once.
+   This changes the order in which memory is planned, so it needs the memory tests again.
+Expected of the first: 1.1 s down to under 0.1 s, if the reading above is right. If the Fermi table is what costs, it is kept from one build to
+the next instead.
