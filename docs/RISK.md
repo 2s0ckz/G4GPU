@@ -23172,6 +23172,24 @@ P52 and P58 started. "Same" is no change beyond the statistics.
 | mu- 1 GeV, water | +0.01 +/- 0.04% | +0.3 | same, within 0.06 |
 | mu- 300 MeV, bone | +0.04 +/- 0.04% | +1.0 | same, within 0.06 |
 
+**After**, on the binary of gate ba89 (2026-12-24, `G4GPU_LOSS_TABLES=11.1.1` and `G4GPU_NEUTRONS=11.1.1`, new seeds, every run of the row in it), against the same Geant4 rows. The first seven rows of the table were wrong
+for one cause; each is now inside what was predicted.
+
+| row | before | after | sigma |
+|---|--:|--:|--:|
+| triton 100 MeV/n, water | -1.19 +/- 0.13% | +0.15 +/- 0.13% | +1.1 |
+| the same with `G4GPU_HADRON_INTEGRAL=0` | | -1.19 +/- 0.13% | -9.3 |
+| triton 100 MeV/n, bone | -1.29 +/- 0.13% | +0.13 +/- 0.13% | +1.0 |
+| deuteron 100 MeV/n at the face, water | +0.35 +/- 0.06% | +0.06 +/- 0.06% | +1.0 |
+| deuteron 100 MeV/n at the face, bone | +0.25 +/- 0.06% | +0.08 +/- 0.06% | +1.3 |
+| triton 100 MeV/n at the face, water | +0.19 +/- 0.07% | -0.01 +/- 0.07% | -0.1 |
+| mu- 100 MeV, bone | +0.24 +/- 0.04% | +0.06 +/- 0.04% | +1.6 |
+| mu- 300 MeV, lead | +0.13 +/- 0.03% | -0.03 +/- 0.03% | -0.9 |
+| pi+ 300 MeV, bone (two runs) | -0.47 +/- 0.13% | -0.18 +/- 0.11% | -1.6 |
+| C12 300 MeV/n, water (two runs) | +0.96 +/- 0.27% | -0.24 +/- 0.16% | -1.5 |
+
+So the triton's loss is the integral approach and nothing else: one variable brings it back to the digit. The other rows of the table have not been run on ba89 yet.
+
 The accepted-only queue alone is this build with `G4GPU_HADRON_INTEGRAL=0` against the build before:
 the triton in water must repeat -1.19% within 0.3. Speed: mu- 1 GeV in bone was 297,665 events/s with
 muPairProd's cross section integrated every step (P46) and 480,533 before P46; the table replaces the
