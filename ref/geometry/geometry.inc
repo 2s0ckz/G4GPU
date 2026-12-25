@@ -260,6 +260,9 @@ inline void looks(const Print& print) {
     const G4VisAttributes v(c);
     say(known ? name : "unknown", &v);
   }
+  G4ThreeVector by(1, 2, 3); by(1) = 5;
+  print("by number " + std::to_string(by(0)) + " " + std::to_string(by[1]) + " " + std::to_string(const_cast<const G4ThreeVector&>(by)(2)) +
+        (G4VVisManager::GetConcreteInstance() == nullptr ? " nobody draws" : ""));
   auto* const a = new G4MultiFunctionalDetector("a");
   auto* const b = new G4MultiFunctionalDetector("b");
   const auto has = [&](const char* what) { print(std::string(what) + (lv->GetSensitiveDetector() == nullptr ? " none" : " " + lv->GetSensitiveDetector()->GetName())); };

@@ -2089,6 +2089,7 @@ brown visible 1 0 colour 0.45 0.25 0 1 forced 0 0 wide 1 line 0 edges 0 parts 0
 Magenta visible 1 0 colour 1 0 1 1 forced 0 0 wide 1 line 0 edges 0 parts 0
 GREY visible 1 0 colour 0.5 0.5 0.5 1 forced 0 0 wide 1 line 0 edges 0 parts 0
 unknown visible 1 0 colour 0.5 0.25 0.125 1 forced 0 0 wide 1 line 0 edges 0 parts 0
+by number 1.000000 5.000000 3.000000 nobody draws
 detector none
 detector a
 another b

@@ -16,6 +16,7 @@
 #include "g4/G4Solids.hh"
 #include "g4/G4SystemOfUnits.hh"
 #include "g4/G4Transform3D.hh"
+#include "g4/G4VVisManager.hh"
 #include "../ref/geometry/geometry.inc"
 
 namespace {

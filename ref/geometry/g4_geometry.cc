@@ -19,6 +19,7 @@
 #include "G4Tubs.hh"
 #include "G4VExceptionHandler.hh"
 #include "G4VPVParameterisation.hh"
+#include "G4VVisManager.hh"
 #include "G4VisAttributes.hh"
 #include "geometry.inc"
 

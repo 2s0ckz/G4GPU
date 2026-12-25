@@ -109,6 +109,7 @@ Commands that are neither in the last table nor the program's own are refused by
 | a `G4Trap` whose side faces are no planes | refused as in Geant4 (GeomSolids0002, more than 1e-6 mm off); the builder leaves it out and says why (V1211) | test_geometry_api |
 | `G4PVPlacement(..., pMany, copy, pSurfChk)` | `pMany` is not used in Geant4 either; `pSurfChk` only looks for overlaps there, here the builder does it | - |
 | `G4LogicalVolume::GetMass(forced, propagate)` | works, with the daughters and their copies; of rings along rho Geant4 takes the given solid for each, and so does this | test_own_materials, test_geometry_api |
+| `G4VVisManager::GetConcreteInstance` | null, as in Geant4 without a vis manager: what a program would draw itself is not drawn | test_geometry_api |
 | `SetVisAttributes`, `G4VisAttributes`, `G4Colour`, the vis manager | no effect on a result; the viewer shows visibility, colour, opacity and wire frames | test_geometry_api |
 | `CADMesh` `SetReverse` | no effect: inside is found by counting crossings | - |
 | `CADMesh` `GetSolid(name)` | refuses: a file is one solid here | test_surface |
