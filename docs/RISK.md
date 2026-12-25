@@ -27850,8 +27850,9 @@ first pair that only one side takes; the expression itself was not read there.
 
 **Products against Geant4** (`ref/reaction`, the thread path on the host): p 1 GeV on lead, first 60,000 a side, showed 4% fewer residues below
 A = 145 (-2.6 sigma, counting fission pairs once). Judged alone, 120,000 new ones a side give 29,607 against Geant4's 29,308, +0.9 sigma, so
-that is not confirmed. In the new sample pi- a reaction is 0.2082 against 0.2034 (+2.7 sigma, the largest of about 40 means) and one bin of the
-proton spectrum is at -4.0 sigma: a pointer, to be tested on seeds of its own.
+that is not confirmed. That sample had two pointers of its own, pi- a reaction (0.2082 against 0.2034, +2.7 sigma, the largest of about 40 means) and
+the protons of 50 to 63 MeV (+4.0 sigma, one bin of 285). Both were tested on 240,000 more a side, seeds and limit of 3 sigma written down before:
+0.2047 against 0.2043 (+0.3) and 26,741 against 26,902 (-0.7). Neither is confirmed; no difference to Geant4 is known here.
 
 ### V1026: a hadron beam builds the interaction slots four times, and each build sends one image over the bus once a slot; open (P49, 2026-12-25)
 
