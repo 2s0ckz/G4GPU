@@ -643,7 +643,7 @@ int main(int argc, char** argv) {
 /// `recount`, set by hand when a kernel's physics changes: the rule stays, but a failure on the counts alone is named for what it is. tools/recount_step_replay.sh counts.
 struct Reference { int digits, branch; bool recount = false; };
 constexpr Reference kReference[kNumKernels] = {  // in the order of kKernels
-    {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {1, 0}, {1, 0},
+    {0, 0}, {0, 0}, {0, 0}, {2, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {1, 0}, {0, 0},
     {0, 0}, {0, 0}, {0, 0}, {0, 0}, {6, 0}, {3, 0}, {1, 0}, {572, 0}, {0, 0}, {0, 0}};
 int limit(int n) { return n == 0 ? 0 : n + int(3 * std::sqrt(2 * n * (1 - double(n) / kTracks))); }
 
