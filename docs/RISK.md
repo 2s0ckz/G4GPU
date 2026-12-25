@@ -23546,3 +23546,33 @@ ions at the face show none at 0.02%). `docs/sweep/p58/neutron_rows.txt` has the 
 **The number of rows was fixed before the first of them was compared (2026-12-24 21:52): the mean is judged when all 274 rows that can run have both sides**,
 and not earlier. Means given before that (20 rows on 2026-12-25: -0.01 +- 0.07%) are interim and decide nothing. The rows are run in an order drawn from the
 md5 of their names since 2026-12-25 07:49, so that any part of them is spread over species, energies and materials.
+
+### V1093: 6 MeV photons in a box of water behind another solid: behind a box and an orb the port agrees, behind a tube it is low, by the electrons that leave the tube
+
+P61 saw 0.7 to 1.6% too little in a box of water 5 mm behind five solids (1,000,000 photons a side, one seed a side for all five). Repeated with new seeds, 4,000,000
+photons a run; kernels of ccbbb488, before the repair of the solids' safety (V1263, V1270); Geant4 11.1.1, QBBC, default cuts; port minus Geant4 over Geant4:
+
+| solid in front | photons a side | inside it | in the box behind |
+|---|--:|--:|--:|
+| box 80 x 80 x 100 mm | 16M | -0.11 +- 0.07% | +0.01 +- 0.10% |
+| the same, a slab of vacuum between that counts what crosses | 8M | -0.04 +- 0.10% | -0.13 +- 0.14% |
+| the same, and the box behind in 50 slices of 1 mm | 8M | -0.10 +- 0.10% | +0.03 +- 0.14% |
+| orb, radius 50 mm | 8M | -0.03 +- 0.11% | +0.21 +- 0.14% |
+| nothing | 8M | | +0.07 +- 0.15% |
+| tube, 10 to 50 mm | 8M | +0.28 +- 0.11% | **-0.79 +- 0.14%** |
+| the same, slab and slices | 8M | **+0.67 +- 0.11%** | **-0.53 +- 0.14%** |
+
+- **Behind a box there is no difference**: P61's port value lies inside the new Geant4 value (0.45213 +- 0.00032 MeV a primary); it was the one Geant4 seed that lay 1.8 sigma
+  high, and all five rows shared it. No slice of the box behind is outside 1.8 sigma, the first five millimetres among them. What crosses the gap, both box
+  scenes together: primaries +0.03 +- 0.02%, scattered photons -0.16 +- 0.08%, electrons -0.14 +- 0.20% in number and -0.31 +- 0.23% in energy. Of the 60 or so numbers of the two
+  scenes six are outside 2 sigma, many of them the same photons counted twice; the largest, 3.1 sigma (scattered photons of 0.5 to 1 MeV, -0.9%), is 0.0% in the other scene.
+- **Behind the tube it is real, and it is the electrons.** Photons cross as in Geant4 (primaries -0.07 +- 0.03%, scattered +0.27 +- 0.12%). Electrons: -5.6 +- 0.3% in number, -3.4 +- 0.3%
+  in energy, most at low energy (-18% from 0.1 to 0.5 MeV, -1.6% above 4 MeV); positrons -6.8 +- 1.1%. The box behind misses it at its front: -4.8% in the first millimetre, -2.2% in
+  the fifth, nothing beyond 14 mm. What does not leave stays in the tube: +0.3 and +0.7%.
+- The cause is not proved here. It has the signs of the wrong safety in tubes and polycones (V1263), which P61 measured with electrons of 20 MeV (+2.6% inside, -15% behind this
+  tube), and boxes and orbs, whose safety was right, are clean. The proof is the same tube with the repaired library.
+- "Photons of 6 MeV: no difference in any of five solids (0.3%)", said beside V1263, was a matter of statistics: the tube has one.
+- V989 and V990 (Compton electrons, Rayleigh) are differences between 11.1.1 and 11.5.0; both sides here are 11.1.1's, so they cannot appear in this comparison.
+
+Program, list with seeds, every run's numbers and the comparison: `docs/sweep/p58/box_behind/` (port seeds are the listed ones + 1000; the 4 runs of box + box have 5801 to 5804 and
+6801 to 6804 and were made with P61's own program).
