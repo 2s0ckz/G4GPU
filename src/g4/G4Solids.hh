@@ -20,9 +20,14 @@ class G4Box : public G4VSolid {
     return pool.add_solid(make(g4gpu::geom::SolidType::kBox, {dx_, dy_, dz_}));
   }
   G4double Extent() const override { return std::sqrt(dx_ * dx_ + dy_ * dy_ + dz_ * dz_); }
+
+  G4String GetEntityType() const override { return "G4Box"; }
   G4double GetXHalfLength() const { return dx_; }
+  void SetXHalfLength(G4double v) { dx_ = v; Changed(); }
   G4double GetYHalfLength() const { return dy_; }
+  void SetYHalfLength(G4double v) { dy_ = v; Changed(); }
   G4double GetZHalfLength() const { return dz_; }
+  void SetZHalfLength(G4double v) { dz_ = v; Changed(); }
 
  private:
   G4double dx_, dy_, dz_;
@@ -40,6 +45,19 @@ class G4Trd : public G4VSolid {
     const G4double r = std::max(std::max(dx1_, dx2_), std::max(dy1_, dy2_));
     return std::sqrt(2 * r * r + dz_ * dz_);
   }
+
+  G4String GetEntityType() const override { return "G4Trd"; }
+  G4double GetXHalfLength1() const { return dx1_; }
+  void SetXHalfLength1(G4double v) { dx1_ = v; Changed(); }
+  G4double GetXHalfLength2() const { return dx2_; }
+  void SetXHalfLength2(G4double v) { dx2_ = v; Changed(); }
+  G4double GetYHalfLength1() const { return dy1_; }
+  void SetYHalfLength1(G4double v) { dy1_ = v; Changed(); }
+  G4double GetYHalfLength2() const { return dy2_; }
+  void SetYHalfLength2(G4double v) { dy2_ = v; Changed(); }
+  G4double GetZHalfLength() const { return dz_; }
+  void SetZHalfLength(G4double v) { dz_ = v; Changed(); }
+  void SetAllParameters(G4double dx1, G4double dx2, G4double dy1, G4double dy2, G4double dz) { dx1_ = dx1; dx2_ = dx2; dy1_ = dy1; dy2_ = dy2; dz_ = dz; Changed(); }
 
  private:
   G4double dx1_, dx2_, dy1_, dy2_, dz_;
@@ -59,6 +77,21 @@ class G4Para : public G4VSolid {
   G4double Extent() const override {
     return (dx_ + dy_ + dz_) * (1.0 + std::fabs(std::tan(theta_)) + std::fabs(std::tan(alpha_)));
   }
+
+  G4String GetEntityType() const override { return "G4Para"; }
+  G4double GetXHalfLength() const { return dx_; }
+  void SetXHalfLength(G4double v) { dx_ = v; Changed(); }
+  G4double GetYHalfLength() const { return dy_; }
+  void SetYHalfLength(G4double v) { dy_ = v; Changed(); }
+  G4double GetZHalfLength() const { return dz_; }
+  void SetZHalfLength(G4double v) { dz_ = v; Changed(); }
+  G4double GetAlpha() const { return alpha_; }
+  void SetAlpha(G4double v) { alpha_ = v; Changed(); }
+  G4double GetTanAlpha() const { return std::tan(alpha_); }
+  G4double GetTheta() const { return theta_; }
+  G4double GetPhi() const { return phi_; }
+  void SetThetaAndPhi(G4double theta, G4double phi) { theta_ = theta; phi_ = phi; Changed(); }
+  void SetAllParameters(G4double dx, G4double dy, G4double dz, G4double alpha, G4double theta, G4double phi) { dx_ = dx; dy_ = dy; dz_ = dz; alpha_ = alpha; SetThetaAndPhi(theta, phi); }
 
  private:
   G4double dx_, dy_, dz_, alpha_, theta_, phi_;
@@ -135,6 +168,22 @@ class G4Trap : public G4VSolid {
     }
   }
 
+  G4String GetEntityType() const override { return "G4Trap"; }
+  G4double GetZHalfLength() const { return dz_; }
+  G4double GetYHalfLength1() const { return dy1_; }
+  G4double GetXHalfLength1() const { return dx1_; }
+  G4double GetXHalfLength2() const { return dx2_; }
+  G4double GetYHalfLength2() const { return dy2_; }
+  G4double GetXHalfLength3() const { return dx3_; }
+  G4double GetXHalfLength4() const { return dx4_; }
+  G4double GetTheta() const { return theta_; }
+  G4double GetPhi() const { return phi_; }
+  G4double GetAlpha1() const { return alp1_; }
+  G4double GetAlpha2() const { return alp2_; }
+  void SetAllParameters(G4double dz, G4double theta, G4double phi, G4double dy1, G4double dx1, G4double dx2, G4double alp1, G4double dy2, G4double dx3, G4double dx4, G4double alp2) {
+    dz_ = dz; theta_ = theta; phi_ = phi; dy1_ = dy1; dx1_ = dx1; dx2_ = dx2; alp1_ = alp1; dy2_ = dy2; dx3_ = dx3; dx4_ = dx4; alp2_ = alp2; Changed();
+  }
+
  private:
   G4double dz_, theta_, phi_, dy1_, dx1_, dx2_, alp1_, dy2_, dx3_, dx4_, alp2_;
 };
@@ -167,6 +216,8 @@ class G4Tet : public G4VSolid {
     return std::max(std::max(p0_.mag(), p1_.mag()), std::max(p2_.mag(), p3_.mag()));
   }
 
+  G4String GetEntityType() const override { return "G4Tet"; }
+
  private:
   G4ThreeVector p0_, p1_, p2_, p3_;
 };
@@ -183,9 +234,18 @@ class G4Tubs : public G4VSolid {
         make(g4gpu::geom::SolidType::kTubs, {rmin_, rmax_, dz_, sphi_, dphi_}));
   }
   G4double Extent() const override { return std::sqrt(rmax_ * rmax_ + dz_ * dz_); }
+
+  G4String GetEntityType() const override { return "G4Tubs"; }
   G4double GetInnerRadius() const { return rmin_; }
+  void SetInnerRadius(G4double v) { rmin_ = v; Changed(); }
   G4double GetOuterRadius() const { return rmax_; }
+  void SetOuterRadius(G4double v) { rmax_ = v; Changed(); }
   G4double GetZHalfLength() const { return dz_; }
+  void SetZHalfLength(G4double v) { dz_ = v; Changed(); }
+  G4double GetStartPhiAngle() const { return StartPhi(sphi_, dphi_); }
+  G4double GetDeltaPhiAngle() const { return DeltaPhi(dphi_); }
+  void SetStartPhiAngle(G4double v, G4bool = true) { sphi_ = v; Changed(); }
+  void SetDeltaPhiAngle(G4double v) { sphi_ = GetStartPhiAngle(); dphi_ = v; Changed(); }
 
  private:
   G4double rmin_, rmax_, dz_, sphi_, dphi_;
@@ -214,6 +274,22 @@ class G4Cons : public G4VSolid {
     return std::sqrt(r * r + dz_ * dz_);
   }
 
+  G4String GetEntityType() const override { return "G4Cons"; }
+  G4double GetInnerRadiusMinusZ() const { return rmin1_; }
+  void SetInnerRadiusMinusZ(G4double v) { rmin1_ = v; Changed(); }
+  G4double GetOuterRadiusMinusZ() const { return rmax1_; }
+  void SetOuterRadiusMinusZ(G4double v) { rmax1_ = v; Changed(); }
+  G4double GetInnerRadiusPlusZ() const { return rmin2_; }
+  void SetInnerRadiusPlusZ(G4double v) { rmin2_ = v; Changed(); }
+  G4double GetOuterRadiusPlusZ() const { return rmax2_; }
+  void SetOuterRadiusPlusZ(G4double v) { rmax2_ = v; Changed(); }
+  G4double GetZHalfLength() const { return dz_; }
+  void SetZHalfLength(G4double v) { dz_ = v; Changed(); }
+  G4double GetStartPhiAngle() const { return StartPhi(sphi_, dphi_); }
+  G4double GetDeltaPhiAngle() const { return DeltaPhi(dphi_); }
+  void SetStartPhiAngle(G4double v, G4bool = true) { sphi_ = v; Changed(); }
+  void SetDeltaPhiAngle(G4double v) { sphi_ = GetStartPhiAngle(); dphi_ = v; Changed(); }
+
  private:
   G4double rmin1_, rmax1_, rmin2_, rmax2_, dz_, sphi_, dphi_;
 };
@@ -225,6 +301,10 @@ class G4Orb : public G4VSolid {
     return pool.add_solid(make(g4gpu::geom::SolidType::kOrb, {r_}));
   }
   G4double Extent() const override { return r_; }
+
+  G4String GetEntityType() const override { return "G4Orb"; }
+  G4double GetRadius() const { return r_; }
+  void SetRadius(G4double v) { r_ = v; Changed(); }
 
  private:
   G4double r_;
@@ -242,6 +322,20 @@ class G4Sphere : public G4VSolid {
   }
   G4double Extent() const override { return rmax_; }
 
+  G4String GetEntityType() const override { return "G4Sphere"; }
+  G4double GetInnerRadius() const { return rmin_; }
+  void SetInnerRadius(G4double v) { rmin_ = v; Changed(); }
+  G4double GetOuterRadius() const { return rmax_; }
+  void SetOuterRadius(G4double v) { rmax_ = v; Changed(); }
+  G4double GetStartThetaAngle() const { return stheta_; }
+  void SetStartThetaAngle(G4double v) { stheta_ = v; Changed(); }
+  G4double GetDeltaThetaAngle() const { return dtheta_; }
+  void SetDeltaThetaAngle(G4double v) { dtheta_ = v; Changed(); }
+  G4double GetStartPhiAngle() const { return StartPhi(sphi_, dphi_); }
+  G4double GetDeltaPhiAngle() const { return DeltaPhi(dphi_); }
+  void SetStartPhiAngle(G4double v, G4bool = true) { sphi_ = v; Changed(); }
+  void SetDeltaPhiAngle(G4double v) { sphi_ = GetStartPhiAngle(); dphi_ = v; Changed(); }
+
  private:
   G4double rmin_, rmax_, sphi_, dphi_, stheta_, dtheta_;
 };
@@ -256,6 +350,14 @@ class G4Torus : public G4VSolid {
         make(g4gpu::geom::SolidType::kTorus, {rmin_, rmax_, rtor_, sphi_, dphi_}));
   }
   G4double Extent() const override { return rtor_ + rmax_; }
+
+  G4String GetEntityType() const override { return "G4Torus"; }
+  G4double GetRmin() const { return rmin_; }
+  G4double GetRmax() const { return rmax_; }
+  G4double GetRtor() const { return rtor_; }
+  G4double GetSPhi() const { return StartPhi(sphi_, dphi_); }
+  G4double GetDPhi() const { return DeltaPhi(dphi_); }
+  void SetAllParameters(G4double rmin, G4double rmax, G4double rtor, G4double sphi, G4double dphi) { rmin_ = rmin; rmax_ = rmax; rtor_ = rtor; sphi_ = sphi; dphi_ = dphi; Changed(); }
 
  private:
   G4double rmin_, rmax_, rtor_, sphi_, dphi_;
@@ -273,6 +375,14 @@ class G4EllipticalTube : public G4VSolid {
     return std::sqrt(r * r + dz_ * dz_);
   }
 
+  G4String GetEntityType() const override { return "G4EllipticalTube"; }
+  G4double GetDx() const { return dx_; }
+  G4double GetDy() const { return dy_; }
+  G4double GetDz() const { return dz_; }
+  void SetDx(G4double v) { dx_ = v; Changed(); }
+  void SetDy(G4double v) { dy_ = v; Changed(); }
+  void SetDz(G4double v) { dz_ = v; Changed(); }
+
  private:
   G4double dx_, dy_, dz_;
 };
@@ -288,6 +398,14 @@ class G4Ellipsoid : public G4VSolid {
     return pool.add_solid(make(g4gpu::geom::SolidType::kEllipsoid, {ax_, by_, cz_, z1_, z2_}));
   }
   G4double Extent() const override { return std::max(ax_, std::max(by_, cz_)); }
+
+  G4String GetEntityType() const override { return "G4Ellipsoid"; }
+  G4double GetDx() const { return ax_; }
+  G4double GetDy() const { return by_; }
+  G4double GetDz() const { return cz_; }
+  G4double GetSemiAxisMax(G4int i) const { return i == 0 ? ax_ : i == 1 ? by_ : cz_; }
+  G4double GetZBottomCut() const { return z1_; }
+  G4double GetZTopCut() const { return z2_; }
 
  private:
   G4double ax_, by_, cz_, z1_, z2_;
@@ -307,6 +425,8 @@ class G4EllipticalCone : public G4VSolid {
     return std::sqrt(r * r + zcut_ * zcut_);
   }
 
+  G4String GetEntityType() const override { return "G4EllipticalCone"; }
+
  private:
   G4double ax_, ay_, zmax_, zcut_;
 };
@@ -322,6 +442,11 @@ class G4Paraboloid : public G4VSolid {
     const G4double r = std::max(rlo_, rhi_);
     return std::sqrt(r * r + dz_ * dz_);
   }
+
+  G4String GetEntityType() const override { return "G4Paraboloid"; }
+  G4double GetZHalfLength() const { return dz_; }
+  G4double GetRadiusMinusZ() const { return rlo_; }
+  G4double GetRadiusPlusZ() const { return rhi_; }
 
  private:
   G4double dz_, rlo_, rhi_;
@@ -340,6 +465,18 @@ class G4Hype : public G4VSolid {
     const G4double r = rmax_ + std::fabs(std::tan(stout_)) * dz_;
     return std::sqrt(r * r + dz_ * dz_);
   }
+
+  G4String GetEntityType() const override { return "G4Hype"; }
+  G4double GetInnerRadius() const { return rmin_; }
+  void SetInnerRadius(G4double v) { rmin_ = v; Changed(); }
+  G4double GetOuterRadius() const { return rmax_; }
+  void SetOuterRadius(G4double v) { rmax_ = v; Changed(); }
+  G4double GetZHalfLength() const { return dz_; }
+  void SetZHalfLength(G4double v) { dz_ = v; Changed(); }
+  G4double GetInnerStereo() const { return stin_; }
+  void SetInnerStereo(G4double v) { stin_ = v; Changed(); }
+  G4double GetOuterStereo() const { return stout_; }
+  void SetOuterStereo(G4double v) { stout_ = v; Changed(); }
 
  private:
   G4double rmin_, rmax_, stin_, stout_, dz_;
@@ -373,6 +510,8 @@ class G4Polycone : public G4VSolid {
     return e;
   }
 
+  G4String GetEntityType() const override { return "G4Polycone"; }
+
  private:
   G4double sphi_, dphi_;
   std::vector<G4double> sec_;
@@ -405,6 +544,9 @@ class G4Polyhedra : public G4VSolid {
     return e / std::cos(3.14159265358979323846 / std::max(3, sides_));
   }
 
+  G4String GetEntityType() const override { return "G4Polyhedra"; }
+  G4int GetNumSide() const { return sides_; }
+
  private:
   G4double sphi_, dphi_;
   G4int sides_;
@@ -429,6 +571,7 @@ class G4BooleanSolid : public G4VSolid {
   G4double Extent() const override {
     return std::max(a_->Extent(), b_->Extent() + trans_.mag());
   }
+  std::uint64_t Version() const override { return a_->Version() + b_->Version(); }
 
  protected:
   G4int BuildWith(g4gpu::geom::SolidType op, g4gpu::g4::SolidPool& pool) const {
@@ -482,6 +625,8 @@ class G4UnionSolid : public G4BooleanSolid {
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
     return BuildWith(g4gpu::geom::SolidType::kUnion, pool);
   }
+  G4String GetEntityType() const override { return "G4UnionSolid"; }
+
 };
 
 class G4SubtractionSolid : public G4BooleanSolid {
@@ -493,6 +638,8 @@ class G4SubtractionSolid : public G4BooleanSolid {
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
     return BuildWith(g4gpu::geom::SolidType::kSubtraction, pool);
   }
+  G4String GetEntityType() const override { return "G4SubtractionSolid"; }
+
 };
 
 class G4IntersectionSolid : public G4BooleanSolid {
@@ -504,6 +651,8 @@ class G4IntersectionSolid : public G4BooleanSolid {
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
     return BuildWith(g4gpu::geom::SolidType::kIntersection, pool);
   }
+  G4String GetEntityType() const override { return "G4IntersectionSolid"; }
+
 };
 
 // ---------------------------------------------------------------- voxel volumes
@@ -665,6 +814,8 @@ class G4VoxelGrid : public G4VSolid {
   G4int GetNx() const { return nx_; }
   G4int GetNy() const { return ny_; }
   G4int GetNz() const { return nz_; }
+
+  G4String GetEntityType() const override { return "G4VoxelGrid"; }
 
  private:
   G4double hx_, hy_, hz_;
@@ -876,6 +1027,8 @@ class G4TessellatedSolid : public G4VSolid {
     }
     return reach * std::sqrt(3.0);
   }
+
+  G4String GetEntityType() const override { return "G4TessellatedSolid"; }
 
  private:
   std::vector<std::unique_ptr<G4VFacet>> facets_;

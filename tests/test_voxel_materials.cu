@@ -204,7 +204,7 @@ double Run(bool voxels, int cell_mat, const char* particle, double energy, int e
     // are all class 1, so every one of them must carry cell_mat's device index - which is NOT
     // cell_mat, because the model list has materials in it that nothing places.
     G4LogicalVolume* lv = nullptr;
-    for (G4PVPlacement* p : G4PVPlacement::Registry()) {
+    for (G4VPhysicalVolume* p : G4PVPlacement::Registry()) {
       if (p->GetName() == "Target") { lv = p->GetLogicalVolume(); }
     }
     auto* grid = (lv != nullptr) ? dynamic_cast<G4VoxelGrid*>(lv->GetSolid()) : nullptr;

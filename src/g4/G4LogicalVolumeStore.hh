@@ -49,12 +49,12 @@ class G4PhysicalVolumeStore {
     static G4PhysicalVolumeStore inst;
     return &inst;
   }
-  std::size_t size() const { return G4PVPlacement::Registry().size(); }
-  static void Clean() { G4PVPlacement::Registry().clear(); }
-  G4PVPlacement* GetVolume(const G4String& name, G4bool verbose = true) const {
-    for (G4PVPlacement* p : G4PVPlacement::Registry()) { if (p->GetName() == name) { return p; } }
+  std::size_t size() const { return G4VPhysicalVolume::Registry().size(); }
+  static void Clean() { G4VPhysicalVolume::Registry().clear(); }
+  G4VPhysicalVolume* GetVolume(const G4String& name, G4bool verbose = true) const {
+    for (G4VPhysicalVolume* p : G4VPhysicalVolume::Registry()) { if (p->GetName() == name) { return p; } }
     if (verbose) { std::printf("WARNING: G4PhysicalVolumeStore has no volume named \"%s\"\n", name.c_str()); }
     return nullptr;
   }
-  G4PVPlacement* operator[](std::size_t i) const { return G4PVPlacement::Registry()[i]; }
+  G4VPhysicalVolume* operator[](std::size_t i) const { return G4VPhysicalVolume::Registry()[i]; }
 };

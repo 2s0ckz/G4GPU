@@ -96,9 +96,9 @@ class G4RunManager {
   /// to SetRandomSeed or /random/setSeeds could reproduce a freshly started process: the
   /// showers would replay and the primaries would not.
   ///
-  /// Here rather than in Initialize() because a project that wants its own host seed writes
-  /// G4Random::setTheSeed() in main() after constructing the run manager, as Geant4's examples
-  /// do, and last writer wins. Doing it in Initialize() would silently outrank that.
+  /// Only if the program has not seeded the engine before: 11 of the 25 examples of Geant4 that call
+  /// G4Random::setTheSeed do it before they make the run manager. Such a seed was overwritten here
+  /// until V1208, and every job of such a program gave the same run.
   G4RunManager() {
     engine_ = new g4gpu::host::TransportEngine<G4double, G4StepHook>();
     // QBBC AS IT SHIPS, since V1126. The engine's own member still starts in stage 1, the comparison partner from the
@@ -107,9 +107,18 @@ class G4RunManager {
     // default that a user meets; the member itself is in a header that every kernel unit reads.
     engine_->SetHadronicStage(g4gpu::had::HadronicStage::kFinal);
     Instance() = this;
-    G4Random::setTheSeed(static_cast<long>(seed_));
+    if (G4Random::getTheEngine()->SeedStamp() <= Seeds().stamp) {  // the program has said nothing since the last manager
+      if (Seeds().given) {
+        seed_ = Seeds().s1; seed2_ = Seeds().s2; stream_pos_ = Seeds().pos;
+      } else {
+        G4Random::setTheSeed(static_cast<long>(seed_));
+        Seeds().stamp = G4Random::getTheEngine()->SeedStamp();
+      }
+    }
+    TakeSeeds();
   }
   ~G4RunManager() {
+    Seeds().s1 = seed_; Seeds().s2 = seed2_; Seeds().pos = stream_pos_;
     run_.reset();  // before the actions, as in Geant4: a program's run may use what its run action owns
     if (Instance() == this) { Instance() = nullptr; }
     engine_->Free();
@@ -228,13 +237,15 @@ class G4RunManager {
     seed2_ = s2;
     stream_pos_ = 0;
     G4Random::setBothSeeds(static_cast<long>(s1), s2);
+    Seeds().stamp = G4Random::getTheEngine()->SeedStamp();
+    Seeds().given = false;
   }
-  unsigned int GetRandomSeed() const { return seed_; }
-  unsigned int GetSecondRandomSeed() const { return seed2_; }
+  unsigned int GetRandomSeed() const { TakeSeeds(); return seed_; }
+  unsigned int GetSecondRandomSeed() const { TakeSeeds(); return seed2_; }
   /// How far into the seed's stream the next run will start. Advances by one per primary.
   /// Exposed so a test can assert that it moved, which is the observable behind "two runs in
   /// one process are not the same run".
-  long long GetRandomStreamPosition() const { return stream_pos_; }
+  long long GetRandomStreamPosition() const { TakeSeeds(); return stream_pos_; }
 
   /// Accepted for source compatibility. There is no per-event seed file to write: a run is
   /// reproducible from its seed and event index alone.
@@ -653,8 +664,31 @@ class G4RunManager {
   G4int batch_asked_ = 0, batch_chosen_ = 0;
   G4int verbose_ = 0;
   G4int print_progress_ = -1;
-  unsigned int seed_ = 0xF00Du;
-  unsigned int seed2_ = 0u;
+  /// The seed of the host's engine is the card's, whoever gave it: G4Random::setTheSeed is all that most programs call (V1208). Only a LATER seeding counts.
+  /// A program that goes back to an engine of before would else start the card's streams again, and replay showers.
+  void TakeSeeds() const {
+    const CLHEP::HepRandomEngine* const e = G4Random::getTheEngine();
+    if (e->SeedStamp() <= Seeds().stamp) { return; }
+    const auto s = static_cast<unsigned long long>(static_cast<unsigned long>(e->getSeed()));  // 32 bits here, 64 on Linux
+    seed_ = static_cast<unsigned int>(s);
+    seed2_ = static_cast<unsigned int>(e->SecondSeed()) ^ static_cast<unsigned int>(s >> 32);
+    stream_pos_ = 0;
+    Seeds().stamp = e->SeedStamp();
+    Seeds().given = true;
+  }
+  /// For the next manager of the process: the last seeding that was taken, and where the streams of a program's own seed stand.
+  struct LastSeeds {
+    unsigned long long stamp = 0;
+    unsigned int s1 = 0, s2 = 0;
+    long long pos = 0;
+    bool given = false;
+  };
+  static LastSeeds& Seeds() {
+    static LastSeeds s;
+    return s;
+  }
+  mutable unsigned int seed_ = 0xF00Du;
+  mutable unsigned int seed2_ = 0u;
   /// Where the next run starts in the seed's random stream, in primaries.
   ///
   /// Zero at construction, so a process that runs N events gets the same N events every time
@@ -668,7 +702,7 @@ class G4RunManager {
   /// shower - every track's Philox stream was keyed on (seed, index-within-run), so run two
   /// fired different primaries into identical showers, and a generator that drew nothing
   /// repeated the run exactly. Both halves carry on now.
-  long long stream_pos_ = 0;
+  mutable long long stream_pos_ = 0;
   g4gpu::ProcessFlags processes_{};
   G4bool initialised_ = false;
 };
@@ -762,14 +796,14 @@ inline void G4RunManager::ReinitializeGeometry(G4bool destroy_first, G4bool prop
   (void)prop;
   if (destroy_first) {
     UndoSlots();
-    G4PVPlacement::Registry().clear();
+    G4VPhysicalVolume::Registry().clear();
     G4LogicalVolume::Registry().clear();
   }
   construct_again_ = true;
 }
 
 inline void G4RunManager::ConstructAgain() {
-  auto& placed = G4PVPlacement::Registry();
+  auto& placed = G4VPhysicalVolume::Registry();
   auto& logical = G4LogicalVolume::Registry();
   const std::size_t old_placed = placed.size(), old_logical = logical.size();
   G4VPhysicalVolume* const before = world_;
@@ -781,11 +815,11 @@ inline void G4RunManager::ConstructAgain() {
     const auto holds = [&in_world](const G4LogicalVolume* lv) { return std::find(in_world.begin(), in_world.end(), lv) != in_world.end(); };
     for (G4bool more = true; more;) {
       more = false;
-      for (const G4PVPlacement* p : placed) {
+      for (const G4VPhysicalVolume* p : placed) {
         if (p->GetMotherLogical() != nullptr && holds(p->GetMotherLogical()) && !holds(p->GetLogicalVolume())) { in_world.push_back(p->GetLogicalVolume()); more = true; }
       }
     }
-    std::vector<G4PVPlacement*> stay;
+    std::vector<G4VPhysicalVolume*> stay;
     for (std::size_t i = 0; i < placed.size(); ++i) {
       if (i >= old_placed || placed[i] == world_ || (placed[i]->GetMotherLogical() != nullptr && holds(placed[i]->GetMotherLogical()))) { stay.push_back(placed[i]); }
     }
@@ -834,10 +868,18 @@ inline std::vector<std::uint64_t> G4RunManager::SetUp() const {
   std::vector<std::uint64_t> s;
   const auto put = [&s](const void* p) { s.push_back(static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(p))); };
   const auto number = [&s](G4double v) { std::uint64_t u; std::memcpy(&u, &v, sizeof u); s.push_back(u); };
-  for (const G4PVPlacement* p : G4PVPlacement::Registry()) {
+  for (const G4VPhysicalVolume* p : G4VPhysicalVolume::Registry()) {
     const G4LogicalVolume* const lv = p->GetLogicalVolume();
-    put(p); put(lv); put(lv->GetSolid()); put(lv->GetMaterial()); put(p->GetMotherLogical()); put(p->GetAnchor());
-    number(p->GetTranslation().x()); number(p->GetTranslation().y()); number(p->GetTranslation().z());
+    put(p); put(lv); put(lv->GetSolid()); s.push_back(p->IsParameterised() ? 0 : lv->GetSolid()->Version()); put(lv->GetMaterial()); put(p->GetMotherLogical()); put(p->GetAnchor());
+    if (p->IsReplicated()) {  // the place and the matrix are those of whichever copy came last
+      EAxis axis; G4int n; G4double width, offset; G4bool consuming;
+      p->GetReplicationData(axis, n, width, offset, consuming);
+      s.push_back(static_cast<std::uint64_t>(axis)); s.push_back(static_cast<std::uint64_t>(n)); number(width); number(offset); put(p->GetParameterisation());
+    } else {
+      number(p->GetTranslation().x()); number(p->GetTranslation().y()); number(p->GetTranslation().z());
+      put(p->GetRotation());
+      if (p->GetRotation() != nullptr) { for (int i = 0; i < 9; ++i) { number(p->GetRotation()->data()[i]); } }
+    }
     s.push_back(static_cast<std::uint64_t>(static_cast<std::int64_t>(p->ExplicitLayer())));
   }
   const auto* const manager = G4SDManager::GetSDMpointer();
@@ -866,8 +908,8 @@ inline void G4RunManager::CheckProgram() {
   const auto use = [&used](const G4Material* m) {
     if (m != nullptr && std::find(used.begin(), used.end(), m) == used.end()) { used.push_back(m); }
   };
-  for (const G4PVPlacement* pv : G4PVPlacement::Registry()) {
-    use(pv->GetLogicalVolume()->GetMaterial());
+  for (G4VPhysicalVolume* pv : G4VPhysicalVolume::Registry()) {
+    g4gpu::g4::for_each_copy(pv, [&use](const G4VSolid*, const G4Material* m) { use(m); });
     if (const auto* grid = dynamic_cast<const G4VoxelGrid*>(pv->GetLogicalVolume()->GetSolid())) {
       for (const G4Material* m : grid->CellMaterials()) { use(m); }
     }
@@ -953,13 +995,13 @@ inline void G4RunManager::MapScorerSlots() {
   const auto& scorers = G4SDManager::GetSDMpointer()->Scorers();
   slot_pv_.assign(scorers.size(), G4VTouchable());
   slot_mat_.assign(scorers.size(), nullptr);
-  for (G4PVPlacement* pv : G4PVPlacement::Registry()) {
+  for (G4VPhysicalVolume* pv : G4VPhysicalVolume::Registry()) {
     G4LogicalVolume* lv = pv->GetLogicalVolume();
     const G4int slot = G4SDManager::GetSDMpointer()->SlotFor(lv);
     if (slot < 0 || slot >= static_cast<G4int>(slot_pv_.size())) { continue; }
     // The first placement stands for the copies of the volume, and the touchable knows whether there are any.
-    G4PVPlacement* const first = slot_pv_[slot].GetVolume();
-    slot_pv_[slot] = G4VTouchable(first != nullptr ? first : pv, first != nullptr);
+    G4VPhysicalVolume* const first = slot_pv_[slot].GetVolume();
+    slot_pv_[slot] = G4VTouchable(first != nullptr ? first : pv, first != nullptr || pv->IsReplicated());
     if (first == nullptr) { slot_mat_[slot] = lv->GetMaterial(); }
   }
 
@@ -1166,6 +1208,7 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
   EventBook book(ends, !shared_.empty(), from_, sink.get(), sums, sums_sq);
   g4gpu::host::EventSink* const to = &book;
 
+  TakeSeeds();  // also what GeneratePrimaries or BeginOfRunAction has set
   // stream_pos_, and then advanced by what this run consumed. This is the whole of what makes
   // a second BeamOn in one process an independent sample rather than a repeat: the device
   // streams carry on from where the last run left them, exactly as CLHEP's engine does for the

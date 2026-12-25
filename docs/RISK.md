@@ -26460,6 +26460,9 @@ With `__noinline__` on `stop_run` there is one trap a unit; the muons take 438 C
 3,040 bytes. No draw changes: the branch is taken only where the run ends. Looked for and not to blame: the deposits' table (hybrid/scoring/event_table.cuh), whose search is inlined in several
 places too. Open: whether the kernels compiled with the copies also stepped slower.
 
+**The build looks now** (P64): `build_engine_unit.bat` counts the traps in each finished object (`tools/unit_check.ps1 -Traps 16`, the instruction's own code word in the machine code) and refuses the
+unit above 16. Counted: the muons 1 and the neutrals 2 with the word, the neutrals 390 without it, and in ba89's library 296 (muons), 284 (neutrals), 201 (ions, alphas), 1,029 (captures at rest).
+
 ### V1196: on the card a reaction drew its random numbers without the run's seed, and by the slot of its event (found by P60's reading, P61, 2026-12-24, repaired)
 
 Found because a run with ten threads was not equal to itself: of 115 events of 1,000 protons of 150 MeV 16 to 22 agreed, on one thread all. Photons and electrons always agreed. The run of the
@@ -26674,7 +26677,17 @@ vertices without one); the wrong sign, the kept weight, the limits of `LW`, the 
 
 `QBBC(0)`, with the verbose level and the type that Geant4's constructor takes, did not compile; found by the reference program of this entry.
 
-**Open:** dose and error with a biased source against Geant4 (`test_weighted_dose`, `ref/weights`): written and linked, not run on the card yet.
+**The dose on the card** (`test_weighted_dose`, `ref/weights`; Titan V, ba89's kernels, the 11.1.1 loss table): four samples of 4,000,000 events against two of 3,000,000 of Geant4.
+
+| | here | Geant4 | |
+|---|---|---|---|
+| drawn from the spectrum, dose (1e-15 Gy an event) | 1.13441 +- 0.00065 | 1.13484 +- 0.00095 | -0.4 sigma |
+| with weights, dose | 1.13467 +- 0.00051 | 1.13447 +- 0.00070 | +0.2 sigma |
+| drawn, energy without weights (MeV) | 0.056643 +- 0.000032 | 0.056665 +- 0.000047 | -0.4 sigma |
+| with weights, energy without weights | 0.64230 +- 0.00035 | 0.64324 +- 0.00057 | -1.4 sigma |
+
+The spread of single events is 0.995 to 1.003 of Geant4's in all 16 comparisons. In the first sample the two doses agreed to eight digits. That is chance and not built in: with the same seed and 1,000,000, 3,000,000 and
+3,990,000 events they differ by 5e-3, 5e-4 and 8e-5, and in the three other samples by 1e-3. The same samples showed V1208.
 
 ### V1203: a particle, a vertex and the small classes answer as in 11.1.1; the geantino has a name again (P64)
 
@@ -26840,3 +26853,112 @@ leave out of the loss what the delta rays take, and then none is made. In Geant4
 
 **Proof:** `sampling.exe em_sampling_scaled.csv scaled` asks the running 11.1.1 for 11,200 delta rays of eight such particles in air on both sides of these energies; for the six negative kinds 4,800 come
 back empty. `test_em_sampling` reads it as well: none differs. With the energy not scaled 2,400 do, all in the gaps named above.
+
+### V1207: a daughter flush with its mother was not entered, and tracks were lost behind phi faces (P64, 2026-12-24, repaired)
+
+In every version up to gate ba89. Found by comparing the volumes along rays with 11.1.1's navigator, for replicas; no test had followed a ray from the world's face to the world's face through every solid.
+`tests/test_ray_exits.cu` does now, step by step as a track goes and in the transport's double, and asks at seven points of each piece who owns it (`locate`, which knows nothing of the steps).
+
+**What was wrong**, 200,000 rays each, uniform, with ba89's geometry:
+
+| set-up | pieces | lost for ever | pieces in the wrong volume |
+|---|---|---|---|
+| G4Tubs, wedge of 400 mm radius | 274,823 | 8,159 | 90 |
+| the same of 50 mm radius | 287,883 | 850 | 1 |
+| G4Cons, G4Sphere, G4Polycone, G4Polyhedra cut in phi, 400 mm | about 290,000 | 6,471 to 6,791 | 41 to 139 |
+| any other curved or slanted solid | 280,000 to 470,000 | 2 to 8 | 0 to 1 |
+| a rod in a pipe of the same length | 486,949 | 13 | 12,433 |
+| four slices that fill a tube | 549,841 | 9 | 86,432 |
+| a mesh that fills its box | 454,525 | 0 | 77,016 |
+| a mesh with one face on its box's | 600,582 | 0 | 6,517 |
+| boxes, voxel phantoms (also flush with their box), a mesh inside a larger box, example B1's volumes | | 0 | 0 |
+
+1. *Several volumes that begin at one place.* The first in the list was entered, the mother. A box finds its daughter in the next step, of no length; as the way into any other solid is not found from
+   inside it, the track crossed the whole mother in the mother's material. `step_to_boundary` leaves it to `locate` now, whenever another volume begins within the push of 1e-7 mm.
+2. *The band behind the end face of a phi wedge was an angle*, 1e-9 rad. From 100 mm of radius on it is wider than the push: the track was still "inside" after it had left, no face lay ahead, and it went
+   on in the solid's material without an end. It is a length now, and lies behind both faces.
+3. *Rays nearly parallel to a face.* Whether a ray crosses a face was asked 1e-6 mm before and behind it, with a band of 1e-9 mm: at less than 0.06 degrees both sides were "inside" and the way out was not
+   seen; and at less than 0.6 degrees a track that had left was within the band behind the face, as in 2. Crossings are judged without a band now (`kCrossingBand`), and `generic_dist` gives a point that
+   stands outside in the band the way out of the band. Geant4 needs neither: its navigator knows the volume just left and blocks it, and pushes by 1e-7 mm after ten steps of no length. Here a track
+   carries only its volume. No way of the 40 million tried has more than 30 steps.
+4. *A quadric nearly parallel to its axis* had one root, the straight line's, below a leading term of 1e-9: 0.1 um off, too far to be seen as a crossing. A beam of 0.001 degrees around the axis of a
+   G4Paraboloid flew through it.
+5. *G4Torus* was searched in 96 pieces for a change of sign, so a ray that dipped into it and out within one piece, up to 6 mm at 300 mm, met nothing: 42 of 20,000 rays at a torus of 3 mm by 300 mm.
+   Between the zeros of its derivatives the quartic is monotone; the roots are bracketed by them.
+6. *A mesh asked for a point 1e-10 mm behind its face* counted that face as passed.
+
+**After it:** 0 lost and 0 wrong in 98 set-ups of 200,000 rays, a quarter of them parallel to an axis and a quarter within 1e-9 to 0.1 of it: every solid alone; every solid three deep in itself and turned by
+90 degrees, so that each face of a daughter lies on one of its mother; a ring, disc or wedge on each kind of face of a tube; sisters that share a face; phantoms and meshes. Each also with the last bit of every
+coordinate moved at random after every step, for the rounding of a card (the hybrid's test `ray_exits`, P63, which has the same set-ups and more for its own navigator).
+Each repair taken out makes the test fail: 1 with 94 failures, 2 with one, 3 with 4 and 86, 4 with 4, 5 with 4, 6 with 2. **2 is hidden by 3**: a track that is still
+"inside" by the band of 2 gets the way out of the band from 3, so 2 alone no longer loses one. What fails is a point put on the face where phi begins, which was outside.
+
+**What does not change:** the ways through example B1's volumes, 27 boxes face to face, a phantom in the world and a mesh in a box are those of ba89 to the last bit, and a box, trapezoid, orb, hyperboloid
+and two booleans alone as well. For daughters flush with a box, a phantom that fills its box among them, a step of no length is gone: the same way, but another number of steps, so runs differ by their
+random numbers. The renderer (float) keeps its bands; `test_float_render` and `test_render_layers` print what they printed.
+
+**The doses** (`tests/test_flush_dose.cu`, `ref/flush`): ten slices of water and acrylic glass that fill a tube of air, and a wedge of 30 degrees and 400 mm radius with a box of water behind it, under 6 MeV
+photons and 150 MeV protons, 1,000,000 and 200,000 events, one seed, MeV an event. Before, with ba89 on the Titan V:
+
+| | photons, before | Geant4 | protons, before | Geant4 |
+|---|---|---|---|---|
+| first slice | 0.00126 | 0.1183 | 0.0186 | 11.76 |
+| second | 0.1491 | 0.2420 | 13.90 | 14.82 |
+| the eighth | 0.1988 | 0.1921 | 31.59 | 23.57 |
+| the ninth | 0.1673 | 0.1601 | 17.21 | 0.031 |
+| wedge | 1.657 | 1.252 | 144.6 | 99.8 |
+| box behind | 0.710 | 0.753 | 0.157 | 43.45 |
+
+Both were made to hit the fault with the whole beam; they say how large it can be. All 24 numbers but one are more than 4 sigma off.
+
+**Our own results are not touched.** B1 and the sweep, the depth-dose phantom, the neutron slab, voxel phantoms and the scenes of the tests are boxes, or curved solids that lie free: 0 lost and 0 wrong in ba89 too,
+with 200,000 rays each (the depth-dose phantom with 40 plates of 5 mm). The project that the builder writes in its selftest loses one of 200,000 rays at a sphere. What a user has built was not looked at.
+
+**Open:** the doses after it, and the price in time. A G4Trap whose side faces are no planes is refused by 11.1.1 (GeomSolids0002) and accepted here.
+
+### V1208: G4Random::setTheSeed did not reach the card, and before the run manager it was lost: every job of such a program was the same run (P64)
+
+Two faults, in the published f7a4888 and before:
+
+- **Before the run manager.** `G4RunManager`'s constructor seeded the host's engine with its default 0xF00D and overwrote the program's seed. 25 example programs of Geant4 11.1.1 call `setTheSeed`; 11 of
+  them do it there. Every job gave the same digits, whatever its seed.
+- **After it.** The seed was the primaries' alone; the card's streams kept the default key. With a beam that draws no random number the jobs were the same again. With one that does, the jobs shared the
+  random numbers of their showers, so they were not independent and the error of their mean is not the one that their number promises.
+
+`/random/setSeeds` and `G4RunManager::SetRandomSeed` seeded both and were right. V1133 said that `setTheSeed` works; it had looked at the host's engine alone. What showed it: three seeds of
+`test_weighted_dose` with the same digits.
+
+**Now there is one seed.** Each seeding of an engine gets a stamp, and the run manager takes the seeds of the engine in use when they are newer than the last it took: when it is made, before the engine is
+started, and when it is asked for its seed. Newer, and not other: a program that goes back to an engine of before would else start the card's streams again and replay its showers. An engine of the
+program's own, whose `setSeed` does nothing, passes the seed on too. A second run manager in a process goes on where the first one stopped if the program gave a seed; without one it begins as a new process
+does, as before. **A program that never seeds has the digits of before.**
+
+**Proof:** `tests/test_seed_calls.cu`, host only, with an engine that notes the key, the position and the first primary; 22 checks over all these orders. Taken out one at a time, each with a failing test:
+the seed before the manager, the seed taken before the run, newer and not other, the way to the second manager, a program's own engine, the second number, the start of the streams, the manager's own seed.
+
+### V1206: a detector with replicas, parameterised volumes or a G4Transform3D did not compile (P64)
+
+`G4PVPlacement` was the only volume, with one of Geant4's four constructors, and `G4VPhysicalVolume` another name for it; `G4ThreeVector` had a third of CLHEP's members. Now there are `G4VPhysicalVolume`
+as a base class, `G4PVReplica`, `G4PVParameterised` with `G4VPVParameterisation`, `G4Transform3D` with its rotations, translations and reflections, `geomdefs.hh`, and vectors and matrices with CLHEP's
+names and its order of operations. A placement holds the program's own matrix and no copy, as there: a matrix that is turned after its use turns the volume.
+
+**Copies** are made by Geant4's navigators on the way, one volume that changes at each step. The card has a list of volumes; each copy becomes one of the list (`g4/G4VolumeCopies.hh`). The list is
+searched at every step, so this is for some hundreds of copies; from 100,000 on it is refused, and a phantom is a `G4VoxelGrid`.
+
+**A replica's solid is not what Geant4 tracks in.** It cuts the mother by the width, whatever the solid says. Here the solid is the volume, so a replica is taken only where the solid is that cell: a box in
+a box, a tube in a tube along z and phi, and along rho, where each ring gets its own radii. Everything else ends the program by name. `G4LogicalVolume::GetMass` takes the given solid for every ring, as
+11.1.1 does, so the mass of a tube of rings is wrong in both.
+
+**Refused by name:** nested parameterisations, rings with volumes in them, a field manager, a detector or `G4UserLimits` as an argument of `G4LogicalVolume`; with 11.1.1's own words a volume in itself,
+a second daughter beside a replica, and a replica without a mother or without copies.
+
+Of the 328 sources in Geant4's examples that name a detector construction or a placement, 77 compile unchanged; before it was 13. What stops most of the others: hits of the program's own (`G4VHit`, 22), `G4UserLimits`
+(20), magnetic fields (28), parallel worlds (12), `G4ProductionCuts` (10).
+
+**Proof** (`ref/geometry`, `tests/test_geometry_api.cu`): one source compiled against 11.1.1 and here. 661 lines of vectors, matrices and transformations agree in every digit. In four geometries - the four
+constructors and a matrix turned after its use; layers of two plates in a turned box; slices, sectors and rings of tubes; tubes, balls and boxes that change with the copy's number - the volumes, copy numbers
+and distances along 600 rays agree to 0.01 um, and all masses. This comparison found V1207. Rules taken out once, each with a failing test: the sign and the offset of a replica in phi, the middle of the row,
+the radii of the rings, a copy's material, dimensions and number, the given solid in the mass of rings, the inverse in a `G4Transform3D`, daughters of copies, the matrix held and not copied, the check of the
+cell, the sibling of a replica.
+
+**Open:** no run on a card with copies yet; the price of a long list of volumes is not measured. A scorer has one sum over all copies.
