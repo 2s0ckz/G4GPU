@@ -62,6 +62,11 @@ inline FlatStats& flat_heavy_stats_() {
   static FlatStats s;
   return s;
 }
+/// Seconds the heavy targets took of the drain, beside the flat unit's own.
+inline double& flat_heavy_seconds_() {
+  static double s = 0.0;
+  return s;
+}
 /// Can a target of more than 64 nucleons occur in this geometry, and is their pool allowed (`G4GPU_CASCADE_FLAT_HEAVY=0` is the
 /// thread path)? Set by `BeamOn` before it plans the memory and the stack.
 inline bool& flat_heavy_wanted_() {
@@ -243,8 +248,10 @@ inline FlatLeft flat_heavy_after_(int n, const Scene<double>& scene, const had::
                                   const had::InteractionPool<double>* pool_ptr, int n_slots, vis::TrajectoryBuffer traj, int* status_warn,
                                   SecondaryArena sec, EmitterBooks books, StepTap<double> hook) {
   if (n <= 0 || !flat_heavy_pool_().ok()) { return {n, flat_pool_().strag}; }
+  const auto t0 = std::chrono::steady_clock::now();
   const int left = flat_heavy_drain(flat_heavy_pool_(), scene, items, flat_pool_().strag, n, 0, out, batch, score, voxel_score, had, pool_ptr,
                                     n_slots, traj, status_warn, sec, books, hook, flat_heavy_stats_());
+  flat_heavy_seconds_() += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   return {left, flat_heavy_pool_().strag};
 }
 
@@ -4349,9 +4356,9 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
     }
     if (flat_heavy_stats_().entries > 0) {
       const FlatStats& fs = flat_heavy_stats_();
-      std::printf("  of what it handed on, %lld entries: %lld finished on the %d lanes for heavy targets in %lld rounds (%lld launches); handed to "
-                  "the thread path: %lld straggler, %lld capacity, %lld light or refused, %lld re-entry (docs/RISK.md V1025)\n",
-                  fs.entries, fs.finished, flat_heavy_pool_().lanes, fs.rounds, fs.launches, fs.handed[1], fs.handed[2], fs.handed[3],
+      std::printf("  of what it handed on, %lld entries: %lld finished on the %d lanes for heavy targets in %lld rounds (%lld launches), %.2f s; "
+                  "handed to the thread path: %lld straggler, %lld capacity, %lld light, slow or refused, %lld re-entry (docs/RISK.md V1025)\n",
+                  fs.entries, fs.finished, flat_heavy_pool_().lanes, fs.rounds, fs.launches, flat_heavy_seconds_(), fs.handed[1], fs.handed[2], fs.handed[3],
                   fs.handed[6]);
     }
     if (flat_ion_stats_().entries > 0) {

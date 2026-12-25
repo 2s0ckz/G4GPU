@@ -17,6 +17,11 @@ namespace g4gpu::host {
 
 namespace {
 
+/// Below this kinetic energy, MeV, a reaction goes on to the thread path, which is faster there while a round is narrow (docs/RISK.md V1025 has
+/// the times). A RULE OF SPEED, AND BY THE REACTION ALONE: the two paths draw the same numbers, but on the card they round differently, so a
+/// choice by the width of the round would let the schedule into the dose. G4GPU_CASCADE_FLAT_HEAVY_FROM=<MeV> moves it.
+__device__ double heavy_from_mev = 120.0;
+
 /// 240 nucleons hold every natural nuclide. A cascade on Pb-208 had up to 299 tracks and 388 collisions at 1 GeV, 352 and 585 at 3 GeV
 /// (measured on the host, V1018); a longer one is handed to the thread path.
 struct HeavyPolicy {
@@ -37,7 +42,7 @@ struct HeavyPolicy {
     bic::flat::flat_start(r, e, p.pdg, p.kin_energy, 0, 0, rng);
   }
   __device__ static void model(Rec& r) {
-    if (r.ta <= kLightNucleons) { return bic::flat::flat_hand_off(r, bic::flat::kHandRefused); }
+    if (r.ta <= kLightNucleons || r.kin < heavy_from_mev) { return bic::flat::flat_hand_off(r, bic::flat::kHandRefused); }
     bic::flat::stage_model(r);
   }
   __device__ static void request(Rec&, const npool::FactoryLists&) {}
@@ -73,6 +78,12 @@ struct HeavyPolicy {
 std::size_t flat_heavy_lane_bytes() { return flatk::lane_bytes<HeavyPolicy>(); }
 
 FlatPool flat_heavy_pool_build(int lanes, int k_steps, int strag_capacity) {
+  if (const char* v = std::getenv("G4GPU_CASCADE_FLAT_HEAVY_FROM")) {
+    const double from = std::atof(v);
+    if (cudaMemcpyToSymbol(heavy_from_mev, &from, sizeof from) != cudaSuccess) {
+      std::printf("G4GPU_CASCADE_FLAT_HEAVY_FROM=%s did not reach the card, the default stays\n", v);
+    }
+  }
   return flatk::pool_build<HeavyPolicy>(lanes, k_steps, strag_capacity);
 }
 

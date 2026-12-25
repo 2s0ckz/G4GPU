@@ -27768,7 +27768,7 @@ asked in a scene of layers another volume lies within the safety at 15,378 of 20
 `transport_run_int_binary_heavy.cu` holds the flat cascade on a record for 240 nucleons, where the flat path stops at 64 and the thread
 path takes the rest. Two stages are shared out over the 32 lanes of a warp: the search for a new track's collisions over the nucleus
 (`collision_search.cuh`) and the widths of the evaporation channels (`deex::WidthCrew`). What it gains was measured in a program of its own
-(V1018); in the engine nothing is measured yet, and the choice between the two paths by nucleus, energy and width of the round is still owed.
+(V1018); in the engine nothing is measured yet.
 
 **Proven on the host** (`test_bic_heavy`, 2,160 calls of protons, neutrons and pions of 30 MeV to 1.4 GeV on Cu-65, Ag-107, Pb-208 and
 U-238): every final state is `bic::apply_yourself`'s from the same key to the last bit, none handed back. 22,153 searches found 305
@@ -27794,3 +27794,42 @@ with more than 5.6 kB of stack. The program it was measured in took 6 minutes an
 **Geant4's side of the check on the card** (11.1.1 as it ships, photo- and lepto-nuclear reactions off, `ref/b1mat`, seeds fixed beforehand, all
 chunks used): p 1 GeV in lead 523.04 +- 1.07 nGy for 400,000 events, n 150 MeV in lead 142.52 +- 0.33 nGy for 1,000,000. The port's rows need
 `G4GPU_NEUTRONS=11.1.1` and `G4GPU_LOSS_TABLES=11.1.1`. They are not run yet.
+
+**What a round costs on either path** (Titan V, `out/hwid.txt`, a program of its own with 3,250 lanes and 766 thread-path slots; one round, one
+energy). Thread path over heavy record, above 1 the heavy record is faster:
+
+| reactions | 100 | 350 | 854 | 2,500 |
+|---|---|---|---|---|
+| p 1000 MeV on lead | 1.48 | 2.19 | 3.20 | 3.82 |
+| p 300 | 0.85 | 0.83 | 1.34 | 2.09 |
+| p 100 | 0.35 | 0.42 | 0.75 | 1.08 |
+| n 1000 | 1.92 | 1.47 | 2.19 | 3.54 |
+| n 300 | 1.11 | 0.92 | 1.37 | 2.03 |
+| n 150 | 0.56 | 0.44 | 0.85 | 1.32 |
+| n 50 | 0.39 | 0.35 | 0.75 | 1.00 |
+| n 20 | 1.29 | 1.22 | 1.76 | 1.63 |
+| pi- 300 | 1.17 | 1.04 | 1.81 | 2.38 |
+| pi- 100 | 0.30 | 0.24 | 0.59 | 1.05 |
+| n 150 on silver | 0.78 | 0.81 | 1.44 | 2.21 |
+| p 1000 on silver | 1.51 | 1.49 | 2.55 | 3.49 |
+| p 1000 on copper-65 | 1.42 | 1.29 | 2.07 | 3.06 |
+| p 1000 on uranium | 1.26 | 1.52 | 1.37 | 2.27 |
+
+**The choice is by the reaction alone:** a nucleus above 64 nucleons and at least 120 MeV (`G4GPU_CASCADE_FLAT_HEAVY_FROM`). The width of the
+round would choose better, but 4 of these 53,256 reactions ended differently on the two paths, from the same draws and another rounding, so
+the width would let the schedule into an event's dose. Summed over the rows the rule costs 2.7% against the faster path of each; its worst row
+is n 150 on lead at 350 reactions, 213 ms against 93. The border was measured at 100 and at 150 MeV, not between. Rounds of mixed energy, as a
+beam makes them, are not measured here.
+
+**Why host and card part in 1 to 3% of the long cascades: Geant4's own rounding.** `G4Scatterer::GetTimeToInteraction` boosts the two positions
+with the time coordinate 100, so a distance of 1e-12 mm is the difference of numbers near 100, whose last digit is 1e-14, and the squared
+impact parameter carries an error of 1e-3 to 1e-2. The port has the expression as it stands. Two builds of the same host code, one with fused
+multiply-add and `/fp:fast`, part in 98 of 3,000 cascades of p 1 GeV, 26 of 3,000 of n 150 MeV and 32 of 2,000 of pi- 300 MeV; card and
+host in 3.0%, 1.2% and 1.2%. In six reactions followed step by step in the two host builds the first difference was each time one pair within
+1% of the edge of its cross section or of the 500 mb gate. On the card two reactions were followed: everything agrees to about 1e-14 up to the
+first pair that only one side takes; the expression itself was not read there.
+
+**Products against Geant4** (`ref/reaction`, the thread path on the host): p 1 GeV on lead, first 60,000 a side, showed 4% fewer residues below
+A = 145 (-2.6 sigma, counting fission pairs once). Judged alone, 120,000 new ones a side give 29,607 against Geant4's 29,308, +0.9 sigma, so
+that is not confirmed. In the new sample pi- a reaction is 0.2082 against 0.2034 (+2.7 sigma, the largest of about 40 means) and one bin of the
+proton spectrum is at -4.0 sigma: a pointer, to be tested on seeds of its own.
