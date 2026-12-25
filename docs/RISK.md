@@ -26316,6 +26316,10 @@ V1015 lets a reaction ask for its places when it knows how many, but the host st
 Now the host learns it: for each kind the products made so far in the run over the places thought possible, and it holds one and a half times that share, everything before the first round. It decides only how many start. If they make
 more than expected, some find no place and are made again (V1015), so no digit can depend on it.
 
+The same run twice gives the same reactions and may hold other places. No clock enters in a run of its own (BeamOn), but the queue is in the order in which the card's threads filed, and
+if a round cannot take all that wait, that order says which come first. In the hybrid the host's threads take a part of the queue too. The products do not depend on any of it: each reaction has its
+own key, and the sums of an event differ by the order of adding, as before (2.8e-15 here).
+
 Written before a build: V1015 alone 16 to 17 s for that beam, with this 11.9 to 12.6 s.
 
 ### V1183: the rounds of a slow kaon are played by all threads, the lowest that succeeds counts; and a K+ or K0 that no cascade can change ends at once (P61)
