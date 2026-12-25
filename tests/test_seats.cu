@@ -1826,6 +1826,22 @@ void EarlySums() {
   }
 }
 
+/// The memory beside the tracks: a raise of 0 is not a lack of room, and a real lack still says so (docs/RISK.md V1022).
+void MemoryIsDivided() {
+  constexpr std::size_t kMb = std::size_t(1) << 20;
+  const std::size_t usual = 700 * kMb, least = 500 * kMb;
+  const MemoryPlan none = plan_memory(8550 * kMb, 0, 128, usual, 32, least);
+  Check(!none.no_room && none.stack == 0 && none.slots == 128 && none.rest == 7850 * kMb, "no raise needed: there is room");
+  const MemoryPlan kept = plan_memory(8550 * kMb, 1900 * kMb, 128, usual, 32, least);
+  Check(!kept.no_room && kept.stack == 1900 * kMb && kept.rest == 5950 * kMb, "a raise is kept beside the tracks");
+  const MemoryPlan few = plan_memory(2700 * kMb, 1900 * kMb, 128, usual, 32, least);
+  Check(!few.no_room && few.slots == 32 && few.stack == 1900 * kMb && few.rest == 300 * kMb, "fewer slots come before no reaction");
+  const MemoryPlan full = plan_memory(2000 * kMb, 1900 * kMb, 128, usual, 32, least);
+  Check(full.no_room && full.stack == 0 && full.slots == 32 && full.rest == 1500 * kMb, "a real lack of room says so");
+  const MemoryPlan tiny = plan_memory(600 * kMb, 0, 128, usual, 32, least);
+  Check(tiny.no_room, "also where no raise is needed");
+}
+
 void Rules_() {
   EarlySums();
   Waiting();
@@ -1940,6 +1956,7 @@ int main(int argc, char** argv) {
     std::printf("  small events: the table was asked %.4f times for each\n", calls);
   }
   PrimaryKeys(false);
+  MemoryIsDivided();
   Rules_();
   std::printf("  %lld reactions were made behind one that found no place\n", toy::g_passed_over);
   Check(toy::g_passed_over > 100, "rounds pass over a reaction without a place");

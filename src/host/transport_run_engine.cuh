@@ -1250,21 +1250,20 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
       // it keeps to its working set (seat_rules.hh). The kernels' code is loaded into the same place (V1006).
       if (seats_selected()) {
         const std::size_t code = kStepCodeBytes;
-        std::size_t stack = StackRaiseBytes();
-        // 256 MB of tracks are a million seats; with less than that beside a reaction's needs, a slot fewer comes first.
-        const auto left = [&](std::size_t beside) { return free_b > beside ? free_b - beside : std::size_t(0); };
-        if (left(beside_the_batch(usual)) < (std::size_t(256) << 20)) { first_slots = least; }
-        if (left(beside_the_batch(first_slots)) < (std::size_t(256) << 20)) { stack = 0; }  // as the two-copy loop (V1127)
-        const std::size_t rest = left(beside_the_batch(first_slots) - StackRaiseBytes() + stack);
+        const std::size_t raise = StackRaiseBytes();
+        const seats::MemoryPlan plan = seats::plan_memory(free_b, raise, usual, beside_the_batch(usual) - raise, least,
+                                                          beside_the_batch(least) - raise);  // as the two-copy loop (V1127)
+        first_slots = plan.slots;
+        const std::size_t stack = plan.stack, rest = plan.rest;
         if (mem_err != cudaSuccess || rest < (std::size_t(64) << 20)) {
           std::printf("\nFATAL: %.2f GB of the card is free, too little for the seat scheduler's tracks beside %.2f GB of kernels' code "
-                      "and buffers.\n", double(free_b) / 1073741824.0, double(beside_the_batch(first_slots) - StackRaiseBytes()) / 1073741824.0);
+                      "and buffers.\n", double(free_b) / 1073741824.0, double(beside_the_batch(plan.slots) - raise) / 1073741824.0);
           seats::leave(2);
         }
-        if (stack == 0) {
+        if (plan.no_room) {
           std::printf("seats: THIS CARD HAS NO ROOM FOR A NUCLEAR REACTION: %.2f GB are free and the reactions' stack alone takes %.2f GB. "
                       "A beam that makes none runs; one that makes one is refused there (docs/RISK.md V1127)\n",
-                      double(free_b) / 1073741824.0, double(StackRaiseBytes()) / 1073741824.0);
+                      double(free_b) / 1073741824.0, double(raise) / 1073741824.0);
         }
         // The share of what is free, as ever; on a short card a fifth of what is left goes to the lists that grow with the tracks.
         const std::size_t budget = std::min(static_cast<std::size_t>(static_cast<double>(free_b - stack - code) * mem_fraction_),

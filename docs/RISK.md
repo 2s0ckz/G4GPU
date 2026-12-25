@@ -27340,3 +27340,10 @@ Dose in B1's trapezoid against the release before (ba90), same seeds, one run's 
 | mu- 100 MeV, 4M | +0.008% (0.04) | -0.017% (0.04) |
 | p 300 MeV, 3.2M | -0.087% (0.06) | -0.022% (0.06) |
 | C12 300 MeV/n, 0.4M | -0.049% (0.28) | -0.013% (0.27) |
+### V1022: the seats said that no nuclear reaction would find room, and then made 34,955 of them (P49, 2026-12-25, message only)
+
+Every run on the seats printed "THIS CARD HAS NO ROOM FOR A NUCLEAR REACTION: 8.35 GB are free and the reactions' stack alone takes 0.00 GB". The raise is 0 where the device's stack limit already covers the kernels; the
+code kept 0 for the raise as well where there is no room (V1127), and took the one for the other. The sizes were right: with nothing to raise nothing had to be kept.
+
+The division of the memory is a function of its own now (`plan_memory`, seat_rules.hh), and says `no_room` in a word of its own. `test_seats`: a raise of 0 has room; a raise is kept beside the tracks; fewer slots come first; a card that is really full
+says so, also where no raise is needed. With the old reading the first of these fails, with the word never set the last two. Run on the host only; on the card with the layout build.

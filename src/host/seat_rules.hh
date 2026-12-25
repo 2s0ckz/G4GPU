@@ -100,6 +100,30 @@ struct Tuning {
   }
 };
 
+/// How the card's free memory is divided before the seats are made: the reactions' needs first, the tracks take the rest.
+struct MemoryPlan {
+  int slots = 0;          ///< interaction slots counted on
+  std::size_t stack = 0;  ///< kept for the raise of the device stack
+  std::size_t rest = 0;   ///< for the tracks and what grows with them
+  bool no_room = false;   ///< a nuclear reaction would find no memory: the raise is not kept, so that a beam that makes none runs
+};
+/// `raise`: what the raise will take, which is 0 where the device's stack limit already covers the kernels. That is no lack of room:
+/// read as one, it announced on an empty Titan V that no reaction was possible, before 34,955 of them (docs/RISK.md V1022).
+/// `beside_usual`, `beside_least`: all else a reaction needs beside the tracks, with that many slots.
+inline MemoryPlan plan_memory(std::size_t free, std::size_t raise, int usual, std::size_t beside_usual, int least,
+                              std::size_t beside_least) {
+  constexpr std::size_t kTracks = std::size_t(256) << 20;  // a million seats; with less than that, fewer slots come first
+  const auto left = [&](std::size_t beside) { return free > beside ? free - beside : std::size_t(0); };
+  MemoryPlan p;
+  const bool few = left(raise + beside_usual) < kTracks;
+  const std::size_t beside = few ? beside_least : beside_usual;
+  p.slots = few ? least : usual;
+  p.no_room = left(raise + beside) < kTracks;
+  p.stack = p.no_room ? 0 : raise;
+  p.rest = left(p.stack + beside);
+  return p;
+}
+
 /// What a scan of the ordinary seats found.
 struct WideItem {
   int seat = -1;
