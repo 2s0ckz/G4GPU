@@ -121,6 +121,15 @@ right, but it was divided by a wrong mass:
 It concerned `G4PSDoseDeposit`, the builder and its generated projects, and the viewer: compile your project again. Energies in MeV, the `.dose` files (MeV per cell) and phantoms whose cells
 all have the volume's own material were right, and example B1 has not changed in any digit.
 
+**Boolean solids nested more than 4 deep were wrong in every version before this one, without any message**; now such a solid is refused by name before the run (RISK V1260). `G4SubtractionSolid`,
+`G4UnionSolid` and `G4IntersectionSolid` may be built from each other four times in a chain. From the fifth on, some surfaces were missing for the particles: they flew past the solid or entered it too late,
+so the dose was wrong. The common case is a plate or collimator with 5 or more holes subtracted one after the other. Run such a result again, and either
+
+- place the holes as daughter volumes of the plate, or
+- unite the holes in pairs, the pairs in pairs, and subtract that one union, so that no chain is longer than 4.
+
+Solids with at most 4 booleans in a chain, all other solids, meshes, voxel phantoms and example B1 were right. The limit itself will go in a later version.
+
 **Seeds given in the program's code did not work before the version of 2026-12-25** (RISK V1208). `G4Random::setTheSeed(n)` before the run manager was
 made was lost: every job gave the same run, whatever its seed. After it, the seed reached only the beam's random numbers and not the showers, so the jobs were not
 independent and the error bar of their mean was too small. Seeds given with `/random/setSeeds` or `G4RunManager::SetRandomSeed` were right.
