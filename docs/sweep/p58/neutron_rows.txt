@@ -9,7 +9,7 @@ Events: Geant4 as many as the sweep's stored row; the port as many as the stored
   It may show as a mean above zero in fast neutron rows; it is then named, not removed.
 The first report comes after 20 rows. The rows count once gate ba89 is green.
 
-IS THERE A COMMON OFFSET? Written on 2026-12-24 at 22:00, when rows 1 to 26 had been compared with Geant4 and nothing after them.
+IS THERE A COMMON OFFSET? Written on 2026-12-24 at 21:52, when rows 1 to 26 had been compared with Geant4 and nothing after them.
 Why it is asked: lead at 300 MeV and 1 GeV stands at +0.159 +- 0.069 %, thirteen rows off lead at +0.139 +- 0.053, slow neutrons at +0.120 +- 0.047.
 Those numbers raised the question, so they and rows 1 to 26 do not answer it.
   Which mean    rows 27 to 304 without the neutron beams: 274 rows with both sides expected, less any that fails to run (named). Weight 1/sigma^2 of
@@ -23,3 +23,13 @@ Those numbers raised the question, so they and rows 1 to 26 do not answer it.
   Size          An offset below 0.05 % is reported and not looked for.
   The question's own number, 0.14 % or so, is excluded or confirmed by the same mean at 3 sigma.
 Rows outside 3 sigma are repeated as said above; the mean is taken with the first result of every row, repeats are given beside it.
+
+A FACTOR THAT MULTIPLIES EVERY DOSE: EXCLUDED, by calculation on 2026-12-24.
+  Volume    G4Trd: 2*30*(120*130 + 0) = 936000 mm3; density as G4NistMaterialBuilder.cc has it. The port prints these masses in all six materials to its six
+            digits (936 g, 1.7316 kg, 2.52626 kg, 879.84 g, 1.12768 g, 10.6236 kg). Geant4's program does not print its mass; its source gives the same.
+  Units     e_SI = 1.602176634e-19 in CLHEP's SystemOfUnits.h and in the port's; gray = joule/kilogram in both. Dose from the port's printed edep agrees.
+  Divisor   "The run consists of N" read in 65 Geant4 and 30 port logs: N is the number the comparison divides by in every one.
+  Rounding  six printed digits, at most 5e-6.
+  Rows that would show it (stored, P59's binary, gun 1 um before the face, so mass, units, count and printing are the same code):
+            p d t He3 alpha of 1 to 10 MeV: water -0.004 +- 0.005 %, bone -0.017 +- 0.005 %; e- e+ gamma: lead +0.023 +- 0.008, Al -0.032 +- 0.012,
+            polyethylene -0.053 +- 0.015, air -0.031 +- 0.022. (Errors as if independent; one seed for all of them, so the true ones are larger.)
