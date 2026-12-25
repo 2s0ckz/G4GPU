@@ -46,3 +46,4 @@ THE RULE ON "COMMON", MADE FULL on 2026-12-24 at 21:58, still before any of rows
   The list has no photon, electron or muon beam. Three photon rows are added, bone, gun as in B1, 1, 6 and 100 MeV, 0.05 % on each side, own seeds on
   both sides, ba89 (which has V1050) with range tables at 11.1.1; about half an hour of one core each, so they come after the 304 rows. They are judged by
   themselves: their mean (expected +- 0.04 %) beyond 3 sigma is an offset in photons, inside 2 none. P59's +0.18 +- 0.07 % is not mixed in.
+2026-12-25 07:55: the rows left run in the order of the md5 of "order <name>", on both sides, those that Geant4 already has first. The rule is unchanged: judged at 274.
