@@ -1,6 +1,6 @@
 // G4GeneralParticleSource and its commands under /gps/, as in 11.1.1: with the same engine it makes the same primaries (ref/primaries, tests/test_gps.cu; docs/RISK.md V1201).
 //
-// Refused by name: a polarisation, the geantino, an excited ion, a source without any particle, and /gps/ene/type Epn, with which 11.1.1 itself ends.
+// Refused by name: a polarisation, an excited ion, and /gps/ene/type Epn, with which 11.1.1 itself ends.
 #pragma once
 #include <functional>
 #include <memory>
@@ -46,7 +46,7 @@ class G4GeneralParticleSource : public G4VPrimaryGenerator {
       const G4SingleParticleSource& one = *s.source;
       const auto* const d = one.GetParticleDefinition();
       G4cout << "\tsource " << i << " with intensity: " << s.intensity << "\n \t\tNum Particles: " << one.GetNumberOfParticles()
-             << "; Particle type: " << (d != nullptr ? d->GetParticleName() : G4String("none")) << "\n \t\tEnergy: " << G4BestUnit(one.GetParticleEnergy(), "Energy")
+             << "; Particle type: " << d->GetParticleName() << "\n \t\tEnergy: " << G4BestUnit(one.GetParticleEnergy(), "Energy")
              << "\n \t\tPosition: " << G4BestUnit(one.GetPosDist()->GetCentreCoords(), "Length") << "\n \t\tAngular Distribution: " << one.GetAngDist()->GetDistType()
              << "\n \t\tEnergy Distribution: " << one.GetEneDist()->GetEnergyDisType() << "\n \t\tPosition Distribution Type: " << one.GetPosDist()->GetPosDisType()
              << "; Position Shape: " << one.GetPosDist()->GetPosDisShape() << G4endl;
@@ -75,6 +75,8 @@ class G4GeneralParticleSource : public G4VPrimaryGenerator {
   }
 
   void SetParticleDefinition(G4ParticleDefinition* d) { GetCurrentSource()->SetParticleDefinition(d); }
+  /// Of Geant4's base class, and without effect there too: the place is that of the source's G4SPSPosDistribution, which GetParticlePosition() gives.
+  void SetParticlePosition(const G4ThreeVector&) {}
   G4ParticleDefinition* GetParticleDefinition() const { return GetCurrentSource()->GetParticleDefinition(); }
   void SetParticleCharge(G4double q) { GetCurrentSource()->SetParticleCharge(q); }
   void SetParticlePolarization(const G4ThreeVector& p) { GetCurrentSource()->SetParticlePolarization(p); }

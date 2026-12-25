@@ -20,9 +20,6 @@ class G4SingleParticleSource : public G4VPrimaryGenerator {
 
   /// One vertex. The particles share its place; each has its own direction and energy.
   void GeneratePrimaryVertex(G4Event* event) override {
-    if (definition_ == nullptr) {
-      g4gpu::g4::Refuse("G4GeneralParticleSource without a particle", "Geant4's is the geantino, which nothing here transports. Name one: /gps/particle proton.");
-    }
     at_ = pos_.GenerateOne();
     G4PrimaryVertex& vertex = event->NewPrimaryVertex(at_, time_);
     for (G4int i = 0; i < number_; ++i) {
@@ -72,7 +69,7 @@ class G4SingleParticleSource : public G4VPrimaryGenerator {
   G4SPSPosDistribution pos_;
   G4SPSAngDistribution ang_;
   G4SPSEneDistribution ene_;
-  G4ParticleDefinition* definition_ = nullptr;
+  G4ParticleDefinition* definition_ = G4ParticleTable::GetParticleTable()->FindParticle("geantino");  // as in Geant4; a run refuses it
   G4ThreeVector at_, direction_{1, 0, 0};
   G4double energy_ = 1. * MeV, time_ = 0, weight_ = 1;
   G4int number_ = 1;

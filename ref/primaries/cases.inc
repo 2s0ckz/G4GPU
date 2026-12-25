@@ -37,6 +37,7 @@ inline void append(std::vector<std::string>& to, std::initializer_list<const cha
 inline std::vector<Case> all() {
   std::vector<Case> c;
   // ---- the gun
+  c.push_back({"gun without a command: a geantino", true, {"/gun/particle no_such_particle"}});
   c.push_back({"gun as it is made", true, {"/gun/particle proton"}});
   c.push_back({"gun energy, direction, position, time", true, {"/gun/particle e-", "/gun/energy 6 MeV", "/gun/direction 1 2 3", "/gun/position 1 2 -3 mm", "/gun/time 20 us"}});
   c.push_back({"gun without units", true, {"/gun/particle proton", "/gun/energy 0.25", "/gun/position 1 2 3", "/gun/time 7"}});
@@ -45,6 +46,8 @@ inline std::vector<Case> all() {
   c.push_back({"gun energy kept for another particle", true, {"/gun/momentumAmp 700 MeV", "/gun/energy 30 MeV", "/gun/particle proton", "/gun/particle alpha"}});
   c.push_back({"gun refusals", true, {"/gun/particle proton", "/gun/direction 0 0 0", "/gun/number 0", "/gun/momentum 0 0 0", "/gun/number -3"}});
   c.push_back({"gun of three", true, {"/gun/particle gamma", "/gun/number 3"}});
+  c.push_back({"source without a command: a geantino", false, {"/gps/number 1"}});
+  c.push_back({"source told to be one", false, {"/gps/particle chargedgeantino", "/gps/particle no_such_particle", "/gps/particle"}});
   // ---- the source: energies
   const auto gps = [&c](const char* name, std::initializer_list<const char*> lines) {
     c.push_back({name, false, {"/gps/source/clear", "/gps/source/add 1", "/gps/particle proton"}});

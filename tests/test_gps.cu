@@ -90,9 +90,9 @@ int main(int argc, char** argv) {
         G4Event e(i);
         if (of_gun) { gun.GeneratePrimaryVertex(&e); } else { gps.GeneratePrimaryVertex(&e); }
         for (int v = 0; v < e.GetNumberOfPrimaryVertex(); ++v) {
-          const G4PrimaryVertex& x = e.GetPrimaryVertex(v);
+          const G4PrimaryVertex& x = *e.GetPrimaryVertex(v);
           for (int k = 0; k < x.GetNumberOfParticle(); ++k) {
-            const G4PrimaryParticle& p = x.GetPrimary(k);
+            const G4PrimaryParticle& p = *x.GetPrimary(k);
             const G4ThreeVector &d = p.GetMomentumDirection(), &at = x.GetPosition();
             out.push_back({i, {at.x(), at.y(), at.z(), d.x(), d.y(), d.z(), p.GetKineticEnergy(), x.GetT0(), x.GetWeight() * p.GetWeight()}, p.GetParticleDefinition()->GetParticleName()});
           }
@@ -125,8 +125,7 @@ int main(int argc, char** argv) {
   ui->ApplyCommand("/gps/source/clear");
   ui->ApplyCommand("/gps/source/add 1");
   ui->ApplyCommand("/gps/particle proton");
-  for (const char* c : {"/gps/ene/type Epn", "/gps/polarization 1 0 0", "/gps/ion 6 12",
-                        "/gps/particle geantino"}) {
+  for (const char* c : {"/gps/ene/type Epn", "/gps/polarization 1 0 0", "/gps/ion 6 12"}) {
     check(ui->ApplyCommand(c) != 0, std::string(c) + " is accepted");
   }
   ui->ApplyCommand("/gps/particle ion");

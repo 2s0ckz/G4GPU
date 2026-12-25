@@ -50,8 +50,10 @@ Commands that are neither in the last table nor the program's own are refused by
 | position, direction, energy, momentum, time, definition | work; a new gun shoots 1 GeV along +x, as in Geant4 (V1200) | test_gun_run, test_ion_gun, test_gun_position |
 | `SetParticlePolarization` | zero works, anything else ends the program: no process here reads it | test_gun_position |
 | `SetParticleCharge`, the Q of `/gun/ion` | no effect, in Geant4 neither: only a field reads it (V274) | - |
-| `G4PrimaryVertex(position, t0)`, several vertices an event | work | test_gun_run |
-| `G4PrimaryParticle` | works, without polarisation and preassigned decay (not there) | test_gun_run |
+| `G4PrimaryVertex`, several vertices an event, changed after `AddPrimaryVertex` too | work (V1203) | test_particles, test_gun_run |
+| `G4PrimaryParticle` of a definition or a PDG number, with momentum, four-momentum or energy | works, the same numbers as 11.1.1. A mass of its own (`SetMass`, or four numbers that give another) and a polarisation are refused; daughters, proper time and user information are not there (V1203) | test_particles |
+| `G4ParticleTable::FindParticle` by name or PDG number, `G4IonTable::GetIon(Z, A)`, `G4Electron::Electron()` and 49 more | work; null for a name that is none. tau and the hadrons with charm or bottom are missing (V1203) | test_particles |
+| `G4ParticleDefinition`: mass, charge, PDG number, type, spin, life time, baryon and lepton number, Z and A | those of 11.1.1; life time, spin and moment of an ion are refused | test_particles |
 | the gun's own beams (rectangular, elliptical, isotropic, angular spread, spectrum file) | this program's, not Geant4's | test_gun_position, test_gun_run |
 | `G4Random::setTheEngine`, `setTheSeed`, `setTheSeeds` | work; every engine is one Mersenne twister, whatever its name | test_surface |
 | `G4RandGauss`, `G4RandFlat`, `G4RandExponential`, `CLHEP::RandGauss` with the second number it keeps, `G4RandomDirection` | the same numbers from the same engine (V1201) | test_gps |
@@ -59,7 +61,7 @@ Commands that are neither in the last table nor the program's own are refused by
 | of these: the biases of `/gps/hist`, `/gps/ene/biasAlpha`, `applyEneWeight`, type `LW`, `/gps/source/flatsampling` | the same primaries and weights (V1202) | test_gps |
 | `G4PrimaryVertex::SetWeight`, `G4PrimaryParticle::SetWeight` | the scorers count with the weight, `G4Step::GetTotalEnergyDeposit` without, as in Geant4. Refused with a `G4PSEnergyDeposit3D` and with a step hook of one's own | test_weights |
 | biasing within a run (`G4GenericBiasingPhysics`, `G4ImportanceBiasing`, `G4WeightWindowBiasing`, `G4GeometrySampler`, `G4IStore`, `G4VBiasingOperator`) | the compiler stops and says why (V1202) | - |
-| of these: a polarisation, the geantino, an excited ion, type `Epn` (it ends 11.1.1 too) | refused | test_gps |
+| of these: a polarisation, a geantino in the run, an excited ion, type `Epn` (it ends 11.1.1 too) | refused | test_gps |
 
 ## Materials, solids, volumes
 
@@ -88,6 +90,9 @@ Commands that are neither in the last table nor the program's own are refused by
 | call | what it does | test |
 |---|---|---|
 | `QBBC` | works | the physics tests |
+| `G4PhysListFactory` | QBBC; another name is known and refused (V1203) | test_small |
+| `G4Cache`, `G4VectorCache`, `G4MapCache`, `G4AutoLock`, `G4Threading`, `G4Timer`, `G4VStateDependent`, `G4AutoDelete`, `G4DataVector` | work; one thread, the master (V1203) | test_small |
+| `CLHEP/Units`, `CLHEP/Random` (RandFlat, RandGauss, RandGaussQ, RandExponential), `CLHEP/Vector` (Hep3Vector, HepRotation) | every unit and constant has 11.1.1's value. At global scope `mL`, `km2`, `ampere`, `watt`, `lumen` and 25 more are missing: write `CLHEP::` | test_small |
 | any other `G4VUserPhysicsList` or `G4VModularPhysicsList`, `RegisterPhysics` of a constructor that is not there, `G4EmStandardPhysics_option4` | refused | test_surface |
 | `SetDefaultCutValue`, `SetCutValue`, `/run/setCut` | one cut for gamma, e-, e+ and proton; refuse four that differ. After `Initialize` the next run has the cut | test_surface, test_rerun |
 | `SetCutsWithDefault`, `DumpCutValuesTable` | no effect: the first repeats the default, the second prints | - |

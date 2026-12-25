@@ -25648,7 +25648,7 @@ names (the first one only is counted):
 | 46 | `class G4VPhysicalVolume;` declared by the program: it is an alias of `G4PVPlacement` here. The cure is in a header that every kernel unit reads |
 | 45 | a physics list or constructor of its own (`ConstructParticle` is final) |
 | 23 | `G4VDiscreteProcess`, a process of its own |
-| 21 | `G4Cache` |
+| 21 | `G4Cache` (there since V1203; the new count is in that entry) |
 | 9 | fields (`G4UniformMagField`, `G4MagneticField`, `G4FieldManager`, `G4Mag_UsualEqRhs`, `G4ElectricField`) |
 | 8 | `ClassifyNewTrack` |
 | 8 | `G4AnalysisManager` |
@@ -25762,3 +25762,31 @@ vertices without one); the wrong sign, the kept weight, the limits of `LW`, the 
 `QBBC(0)`, with the verbose level and the type that Geant4's constructor takes, did not compile; found by the reference program of this entry.
 
 **Open:** dose and error with a biased source against Geant4 (`test_weighted_dose`, `ref/weights`): written and linked, not run on the card yet.
+
+### V1203: a particle, a vertex and the small classes answer as in 11.1.1; the geantino has a name again (P64)
+
+**Found while the examples' generators were compiled unchanged:**
+
+- **A vertex that the program fills after `AddPrimaryVertex(vertex)` was written into freed memory.** The event copied the vertex and deleted it. Geant4 keeps it, and a program may go on: `SetPrimary`,
+  `SetWeight` afterwards. The event owns it now, and the vertex its particles; `GetPrimaryVertex(i)` and `GetPrimary(i)` give pointers, null where there is none. What the guns make is still kept from event to event.
+- **`FindParticle("geantino")` ended the program.** Many generators set a geantino and leave the choice to the macro. The three particles that nothing here transports (geantino, chargedgeantino, opticalphoton) have a
+  definition; a primary of them is refused in the run. A new gun has a geantino, as in Geant4, and so has a new general source.
+- `FindParticle` of a name that is none gives null, and `G4ParticleGun::SetParticleDefinition(nullptr)` ends the program as in Geant4 (Event0101); `/gun/particle` with such a name gives code 500 and
+  stops a macro. It ended the program with a list of names.
+- A light nucleus had Z = A = 0. The masses of kaon+-, sigma+ and its antiparticle differ from Geant4's in the last digit in the kernels' table; a program gets Geant4's now, **the kernels keep theirs until the layout build**.
+- `G4IonTable::GetIon(2212)` gives null in 11.1.1, with a warning: kept.
+
+**New:** `G4ParticleDefinition.hh`, `G4IonTable.hh`, `G4ParticleTypes.hh` and 50 classes such as `G4Electron` (their functions return a `G4ParticleDefinition*`, so `G4Electron* e = ...` does not compile);
+PDG number, type, spin, life time and the rest (refused for a nucleus of the ion table, whose life time is in a table that is not here); `G4PrimaryParticle` with a momentum, four numbers or a PDG number;
+`CLHEP/Units`, `CLHEP/Random`, `CLHEP/Vector`; `G4Cache`, `G4AutoLock`, `G4Threading`, `G4Timer`, `G4VStateDependent`, `G4AutoDelete`, `G4DataVector`, `G4PhysListFactory` (QBBC; the other names are refused).
+
+**A primary with a mass of its own is refused.** `Set4Momentum(px, py, pz, E)` makes the mass of the four numbers, and Geant4 tracks the particle with that; a track here has the mass of its particle. Rounding (1e-12 of
+E squared) is let pass. So a file with masses of five digits is refused, which is why `G4HEPEvtInterface` is not here.
+
+**Proof.** The same source is compiled against Geant4 11.1.1 and here, and the lines are compared, numbers in all 17 digits. `test_particles`: 176 lines, 50 particles, 11 ions, 38 primary particles, changes after
+`AddPrimaryVertex`; 47 species of the kernels against the same numbers. `test_small`: 234 lines, among them each of the 173 units and constants of CLHEP. `test_gps`: 122 sets with the new guns. Rules removed once: Z and A
+of the neutron, the encoding, the mass that `SetMomentum` keeps, the energy of an impossible four-vector, the ownership (it crashes), the state after a refusal, who is still asked, the thread's number: one of the tests fails
+each time (the encoding only after a case was made for it).
+
+**How far that carries,** sources of Geant4's examples that compile unchanged: generators (`*rimary*.cc`) 161 of 244, 61 before; messengers 103 of 334. The largest obstacle in both is `class G4VPhysicalVolume;`
+declared by the program (34 and 65 files), which is an alias here; after that `ConstructParticle` of an own physics list (44).

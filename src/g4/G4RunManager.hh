@@ -437,59 +437,6 @@ class G4RunManager {
   /// What this replaces: the seeding kernel chose a track buffer by species with the gamma
   /// buffer as its default, so `/gun/particle proton` transported 6 MeV gammas and printed a
   /// dose for them.
-  /// Refuses a gun set to a species this transport cannot fire, and says what is missing.
-  ///
-  /// The list of accepted species is `g4gpu::species_disposition`, not a list written here:
-  /// this function used to name five species and describe the gaps of the rest, and every
-  /// sentence of that description had gone stale - it said the muon "needs a range table",
-  /// which landed months ago, and that He3's ion scaling "is not transcribed", which it now is.
-  /// A guard that repeats a fact is a guard that will contradict it.
-  void CheckSpecies(const g4gpu::Source<G4double>& src) const {
-    using g4gpu::ParticleType;
-    using g4gpu::SpeciesDisposition;
-    const ParticleType t = src.particle;
-    // A NUCLEUS IS A PRIMARY WHEN IT HAS A NUCLIDE (P30). `/gun/particle ion` + `/gun/ion Z A`
-    // gives the gun G4IonTable::GetIon's definition, which carries (Z, A); the bare
-    // `GenericIon` name gives the placeholder, which does not, and is refused here as in
-    // RunEvents.
-    if (t == ParticleType::kGenericIon
-        && (gun_ == nullptr || gun_->GetParticleDefinition() == nullptr
-            || gun_->GetParticleDefinition()->GetIonZA() == 0)) {
-      RefuseBareGenericIon();
-    }
-    if (g4gpu::species_disposition(t) == SpeciesDisposition::kStepped) { return; }
-    const G4String name = (gun_ != nullptr) ? gun_->GetParticleName() : G4String("?");
-
-    if (g4gpu::is_neutrino(t)) {
-      std::printf(
-          "\nFATAL: \"%s\" is not a primary this transport will fire.\n"
-          "  QBBC registers no process for a neutrino - only G4Transportation - so every\n"
-          "  event would cross the world depositing exactly nothing, and the run would print\n"
-          "  a dose of zero that looks like a measurement. A neutrino made by a DECAY has its\n"
-          "  energy booked as carried out of the event; as a primary there is nothing else in\n"
-          "  the event for that book to balance against.\n",
-          name.c_str());
-      std::exit(2);
-    }
-
-    std::printf(
-        "\nFATAL: \"%s\" is not transported.\n"
-        "\n"
-        "  Stepped today: gamma, e-, e+, mu-, mu+, pi+, pi-, kaon+, kaon-, proton,\n"
-        "  anti_proton, deuteron, triton, alpha, He3, neutron, pi0, and every real nuclide\n"
-        "  (/gun/particle ion + /gun/ion Z A, or as a secondary).\n"
-        "\n"
-        "  What each remaining species needs:\n"
-        "\n"
-        "    hyperons, K0L, K0S, anti-nuclei, b/c hadrons - no transport and no physics.\n"
-        "      They are reachable only through a cascade, and a cascade that emits one has\n"
-        "      it counted by name and reported rather than dropped (see RunStats).\n"
-        "\n"
-        "  Refusing rather than transporting \"%s\" as something it is not.\n",
-        name.c_str(), name.c_str());
-    std::exit(2);
-  }
-
   /// A primary of the bare `GenericIon` definition: refused, by name.
   ///
   /// `particle_def(kGenericIon)` is G4GenericIon's 938.2723 MeV placeholder, the particle the
@@ -524,6 +471,9 @@ class G4RunManager {
           "  Call fParticleGun->SetParticleDefinition(...) before GeneratePrimaryVertex, or\n"
           "  set one on the G4PrimaryParticle you built by hand.\n");
       std::exit(2);
+    }
+    if (!def->IsTransported()) {
+      g4gpu::g4::Refuse(("a primary \"" + def->GetParticleName() + "\"").c_str(), "Nothing here transports it. Name another particle, by SetParticleDefinition, /gun/particle or /gps/particle.");
     }
     return def->GetType();
   }
@@ -1023,13 +973,18 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
     event.Reset(i);
     primary_->GeneratePrimaries(&event);
     for (G4int v = 0; v < event.GetNumberOfPrimaryVertex(); ++v) {
-      const G4PrimaryVertex& vtx = event.GetPrimaryVertex(v);
+      const G4PrimaryVertex& vtx = *event.GetPrimaryVertex(v);
       for (G4int p = 0; p < vtx.GetNumberOfParticle(); ++p) {
-        const G4PrimaryParticle& pp = vtx.GetPrimary(p);
+        const G4PrimaryParticle& pp = *vtx.GetPrimary(p);
         g4gpu::Primary<G4double> rec;
         rec.pos = {vtx.GetPosition().x(), vtx.GetPosition().y(), vtx.GetPosition().z()};
         rec.dir = {pp.GetMomentumDirection().x(), pp.GetMomentumDirection().y(),
                    pp.GetMomentumDirection().z()};
+        if (!pp.HasMassOfParticle()) {
+          std::printf("mass %.9g MeV, that of the particle %.9g MeV\n", pp.GetMass(), pp.GetParticleDefinition()->GetPDGMass());
+          g4gpu::g4::Refuse("a primary with a mass of its own", "The four numbers of Set4Momentum, or SetMass, give another mass than the particle has, and a track here has only that. "
+                            "SetMomentum(px, py, pz) takes the particle's.");
+        }
         rec.ekin = pp.GetKineticEnergy();
         rec.t0 = vtx.GetT0();
         rec.particle = SpeciesOf(pp.GetParticleDefinition());
