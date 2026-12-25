@@ -66,20 +66,20 @@ inline OwnMass own_mass(const FlatScene& s, int i) {
   all.n_volumes = static_cast<int>(s.volumes.size());
   all.voxels = s.pool.voxel_store();
   G4bool taken = false;
-  std::vector<geom::Volume<G4double>> near;
+  std::vector<geom::Volume<G4double>> beside;  // not `near`: windows.h makes that word empty, and the viewer includes it
   int me = 0, world = 0;
   for (int j = 0; j < all.n_volumes; ++j) {
     if (j != i && j != s.world && apart(s, i, j)) { continue; }
-    if (j == i) { me = static_cast<int>(near.size()); }
-    if (j == s.world) { world = static_cast<int>(near.size()); }
-    near.push_back(s.volumes[static_cast<std::size_t>(j)]);
+    if (j == i) { me = static_cast<int>(beside.size()); }
+    if (j == s.world) { world = static_cast<int>(beside.size()); }
+    beside.push_back(s.volumes[static_cast<std::size_t>(j)]);
     taken = taken || (j != i && geom::volume_rank(geom::layer_hi_of(all, j), j) > geom::volume_rank(geom::layer_lo_of(all, i), i));
   }
 
   if (taken) {
     geom::Geometry<G4double> g{};
-    g.volumes = near.data();
-    g.n_volumes = static_cast<int>(near.size());
+    g.volumes = beside.data();
+    g.n_volumes = static_cast<int>(beside.size());
     g.world = world;
     g.store = store;
     g.voxels = all.voxels;

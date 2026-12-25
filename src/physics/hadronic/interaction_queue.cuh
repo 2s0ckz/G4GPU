@@ -320,6 +320,7 @@ __host__ __device__ __noinline__ bool enqueue_interaction(
 /// but both end in BERTINI, so both go in the kernel that carries Bertini. The anti-baryons end
 /// in FTFP and go in the other one. A kernel that carried both would be the 22 GB ptxas run
 /// `InteractionBucket`'s own comment records.
+__host__ __device__ inline bool at_rest_by_fritiof(ParticleType t);
 __host__ __device__ inline InteractionBucket at_rest_bucket(ParticleType t) {
   const int pdg = pdg_code(t);
   if (pdg == 13) { return InteractionBucket::kAtRest; }  // mu-, G4MuonMinusCapture
@@ -330,18 +331,28 @@ __host__ __device__ inline InteractionBucket at_rest_bucket(ParticleType t) {
     case 3312:    // Xi-
     case 3334:    // Omega-
       return InteractionBucket::kAtRest;
-    case -2212:   // anti-proton    G4HadronicAbsorptionFritiof
+    default:
+      break;
+  }
+  return at_rest_by_fritiof(t) ? InteractionBucket::kAtRest : InteractionBucket::kNone;
+}
+/// Is this species' capture at rest G4HadronicAbsorptionFritiof's? Only these need one of FTFP's workspaces, and there
+/// are fewer of them than slots, so the drain launches them apart (docs/RISK.md V1020).
+__host__ __device__ inline bool at_rest_by_fritiof(ParticleType t) {
+  const int pdg = pdg_code(t);
+  switch (pdg) {
+    case -2212:   // anti-proton
     case -2112:   // anti-neutron   (neutral, and in the list)
     case -3122:   // anti-Lambda    (neutral)
     case -3212:   // anti-Sigma0    (neutral)
     case -3222:   // anti-Sigma+    (charge -1)
     case -3322:   // anti-Xi0       (neutral)
-      return InteractionBucket::kAtRest;
+      return true;
     default:
       break;
   }
-  // Anti-nuclei: `particle->GetBaryonNumber() < -1`, which is the Fritiof arm.
-  return (pdg <= -1000000000) ? InteractionBucket::kAtRest : InteractionBucket::kNone;
+  // Anti-nuclei: `particle->GetBaryonNumber() < -1`.
+  return pdg <= -1000000000;
 }
 
 /// Does QBBC give this species an at-rest nuclear process?

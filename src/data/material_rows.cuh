@@ -32,10 +32,13 @@ class RowsKey {
 };
 
 /// The base of a table: `struct RangeTable : data::MaterialRows<RangeTable<real_t>, RangeRow<real_t>> { head };`
+/// Its one member is 8 bytes wide, and the struct is not `alignas(8)` around an int: into the padding of such a base MSVC puts the first
+/// member of the table, and the compiler of the kernels puts it behind (docs/RISK.md V1240). Where the head of a table begins with an
+/// int, the card then looked for the rows 8 bytes behind the place where the host had written them.
 template <typename Table, typename Row_>
-struct alignas(8) MaterialRows {
+struct MaterialRows {
   using Row = Row_;
-  int n_rows;  ///< rows behind the head; `n_materials` of a table are those a builder has filled
+  long long n_rows;  ///< rows behind the head; `n_materials` of a table are those a builder has filled
 
   MaterialRows() = delete;
   __host__ MaterialRows(RowsKey k) : n_rows(k.rows) {}
@@ -50,10 +53,16 @@ struct alignas(8) MaterialRows {
   /// A builder asks this first.
   __host__ void need(int n, const char* what) const {
     if (n <= n_rows) { return; }
-    std::printf("\nFATAL: %s for %d materials in a table of %d rows\n", what, n, n_rows);
+    std::printf("\nFATAL: %s for %d materials in a table of %lld rows\n", what, n, n_rows);
     ::g4gpu::seats::leave(2);
   }
 };
+
+/// What the two compilers must agree on: with an `alignas(8)` base MSVC says 8 here.
+struct HeadOfAnInt : MaterialRows<HeadOfAnInt, double> {
+  int first;
+};
+static_assert(sizeof(HeadOfAnInt) == 16, "the head of a table begins behind its base");
 
 /// A table on the host, with its rows. Converts to the table, so that a function that takes `Table&` takes it.
 template <typename Table>
