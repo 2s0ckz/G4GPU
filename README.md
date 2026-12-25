@@ -70,7 +70,7 @@ tables](#physics) below say exactly what is there and what is not.
 | **Electron shower**, 100k e− of 1 GeV in 4 m of water, R80 | 1,079.26 mm | 1,081.70 mm | **+2.44 mm** |
 | energy contained in the phantom | 97.6448% | 97.8498% | +0.21% |
 
-**Doses were wrong in some geometries in every version before this one** (repaired here, RISK V1207). Run a result of an earlier version again if its
+**Doses were wrong in some geometries in every version before that of 2026-12-25** (RISK V1207). Run a result of an earlier version again if its
 geometry has one of these:
 
 - *a G4Tubs, G4Cons, G4Sphere, G4Torus, G4Polycone or G4Polyhedra with a phi cut-out* (a segment, not the full circle). Of rays through such solids of
@@ -111,13 +111,17 @@ commit f7a4888 this was not so: seeds that differ only in their low bits ran the
 another order, and the second number was ignored. A single run and its error bar were not affected;
 an average over such seeds was, because its error bar came out too small (RISK V363, V1122).
 
-**Known fault: the dose in Gy of voxel phantoms and of volumes with daughters**, in this version and all before it; found on 2026-12-25, repaired in a coming version.
-The deposited energy is right, but it is divided by a wrong mass. For a voxel phantom with several materials the dose is wrong by the mean density of its cells over
-the density of the volume's own material: **several hundred times too large if that was left as air**, which is what an imported phantom starts with. For a volume with
-daughters near its corners it is too small, 6% in our test. It concerns `G4PSDoseDeposit`, the builder and its generated projects, and the viewer. Energies in MeV and the
-`.dose` files (MeV per cell) are right: divide them by the mass yourself. A phantom whose cells all have the volume's own material is right too.
+**The dose in Gy of voxel phantoms and of volumes with daughters was wrong in every version before this one** (repaired here, RISK V1217). The deposited energy was
+right, but it was divided by a wrong mass:
 
-**Seeds given in the program's code did not work in any version before this one** (repaired here, RISK V1208). `G4Random::setTheSeed(n)` before the run manager was
+- *a voxel phantom with several materials:* by the mass it would have if all of it were the volume's own material. The dose was wrong by the mean density of the cells over the density of
+  that material: **several hundred times too large if that was left as air**, which is what an imported phantom starts with.
+- *a volume with daughters near its corners:* the daughters were counted in. A box of water of 20 cm with a 4 cm box of lead in each corner had 8 kg instead of 7.488, so the dose was 6.4% too small.
+
+It concerned `G4PSDoseDeposit`, the builder and its generated projects, and the viewer: compile your project again. Energies in MeV, the `.dose` files (MeV per cell) and phantoms whose cells
+all have the volume's own material were right, and example B1 has not changed in any digit.
+
+**Seeds given in the program's code did not work before the version of 2026-12-25** (RISK V1208). `G4Random::setTheSeed(n)` before the run manager was
 made was lost: every job gave the same run, whatever its seed. After it, the seed reached only the beam's random numbers and not the showers, so the jobs were not
 independent and the error bar of their mean was too small. Seeds given with `/random/setSeeds` or `G4RunManager::SetRandomSeed` were right.
 
@@ -185,7 +189,7 @@ coarse for the resonances of heavy elements: reaction rates are 14 to 17% too hi
 is 1.4% too much in water and bone, and the dose behind 10 cm of them comes out 1.7 ± 0.2% higher than with Geant4's separate processes. G4GPU
 copies this; with a finer table it agrees with them to −0.2 ± 0.2%.
 
-**`G4_GRAPHITE` at low energy** (repaired here, RISK V1213): in earlier versions protons, alphas and ions below 2 MeV per nucleon had a stopping power up to 8% too
+**`G4_GRAPHITE` at low energy** (repaired in the version of 2026-12-25, RISK V1213): before it, protons, alphas and ions below 2 MeV per nucleon had a stopping power up to 8% too
 low there (−8.1% at 0.1 MeV, −1.5% at 1 MeV), because the measured values for graphite were not used. It concerned the last 40 µm of a proton's range. The other 308
 NIST materials were right.
 
@@ -221,13 +225,9 @@ f7a4888 and before:
 - *light ions above about 4 GeV per nucleon:* one reaction in nine made another nucleon resonance of nearly the same mass than Geant4 (V960);
 - *rare:* a kaon made inside a nucleus stood still, in 2 of 8,000 reactions of the Binary cascade (V957), and a fast rho, omega or K* never scattered on a nucleon (V961).
 
-**Set the gun yourself.** A `G4ParticleGun` without a direction or an energy starts with 1 MeV along +z here and with 1 GeV along +x in Geant4.
-A program that sets both, as B1 does, is not concerned. This changes to Geant4's values in the next version.
-
-**What is still missing for very fast hadrons**: the port has no bremsstrahlung or pair production of
-hadrons. The table gives the energy in GeV from which they are 0.1%, 1% and 10% of the particle's
-energy loss (Geant4's own numbers, docs/RISK.md V1072). Ions and hyperons have neither process in
-QBBC; muons have both here. A run with such a track says so at its end (RISK V1058).
+**Very fast hadrons radiate now.** Pions, kaons, protons and antiprotons have Geant4's bremsstrahlung and pair production in this version (RISK V1072); all versions before
+it left both out. A result of such a version is concerned if its particles come near these energies. The table gives the energy in GeV from which the two processes are 0.1%, 1% and 10%
+of the particle's own energy loss (Geant4's numbers). In water and bone a pion of 10 GeV loses 0.2 to 0.3% by them, in lead 2.5%. Ions and hyperons have neither process in QBBC, and muons had both before.
 
 | material | pions | kaons | protons, antiprotons |
 |---|--:|--:|--:|
@@ -326,6 +326,9 @@ face" is tier 4's `/B1/gun/z 39.999 mm`, 1 um upstream of the trapezoid.
 **These rates are those of commit f7a4888 and have not been measured again for this version.** Known changes: beams of kaons of a few MeV are about two
 to three times slower and antiprotons up to 2.4 times, because their reactions now repeat cascades as often as Geant4 does (RISK V1182); 6 MeV photons pay
 about 1% for a check of the random streams, and the same check may cost other beams more; that is being measured. The physics is not concerned.
+
+**Large runs of protons and neutrons are faster in this version**, with the same dose event by event (RISK V1023): a million neutrons of 100 MeV in water took 5.6 s instead of 7.9, a million protons of 150 MeV 4.2 s
+instead of 6.0, both without the start of the program and measured while the PC was at other work. Photons, electrons, heavy ions and protons of 1 GeV in lead did not change.
 
 **The history, kept as measured.** Events per second in real time, excluding initialisation - geometry, physics tables, data
 loading - and excluding the final dose report. This is host wall clock over generating every
@@ -668,16 +671,29 @@ closed - the same question has the mechanism.
 | 30 `G4VSolid` primitives + boolean operations, `Inside`/`DistanceToIn`/`DistanceToOut` against Geant4's own | `test_solids` |
 | layered navigation, safety, voxel grids, tessellated meshes | `test_navigation`, `test_voxels`, `test_mesh` |
 | `G4ParticleGun` position and direction sampling | `test_gun_position` |
-| the Geant4-shaped API — `G4NistManager`, `G4Box`, `G4LogicalVolume`, `G4PVPlacement`, `G4MultiFunctionalDetector`, the action chain, `G4UImanager` macros | [`examples/B1`](examples/B1): Geant4's example B1 written again for this port, with the same classes and calls. **Geant4's own source folder of B1 does not build unchanged yet**, see below |
+| the Geant4-shaped API — `G4NistManager`, `G4Box`, `G4LogicalVolume`, `G4PVPlacement`, `G4MultiFunctionalDetector`, the action chain, `G4UImanager` macros | [`examples/B1`](examples/B1): Geant4's example B1 written again for this port, with the same classes and calls. Geant4's own B1 compiles unchanged too, see below |
 
-**How much of Geant4's own example code compiles unchanged** (11.1.1, counted 2026-12-25): 13 of 328 detector classes, 84 of 251 run classes, and none of the
-197 complete programs. Most need a physics list other than `QBBC`, which this port refuses by name, or a call it does not have, such as `SetNumberOfThreads`. A program has to be
-adapted; [`examples/B1`](examples/B1) shows how. An earlier version of this page said that B1 builds unmodified, which was true of the copy in this repository only.
+**How much of Geant4's own example code compiles unchanged** (11.1.1, counted 2026-12-25): 133 of 328 detector classes, 145 of 251 run classes and 11 of 208 main programs. Of the
+197 complete programs one does, basic B1. Most of the others need a physics list other than `QBBC`, which this port refuses by name. Compiling is all that was counted: it does not say that each class was run.
+[`docs/EXAMPLES_PLAN.md`](docs/EXAMPLES_PLAN.md) lists what the others ask for.
 
-**New for programs and macros in this version:** weighted primaries and the biased sources of `G4GeneralParticleSource`, whose primaries are Geant4's to the last bit; the
+**New for programs in this version:**
+
+- *Copies:* `G4PVReplica`, `G4PVParameterised` and placements with a `G4Transform3D`. Each copy is searched at every step, so this is for some hundreds of copies; a large phantom is a `G4VoxelGrid` (RISK V1206).
+- *Scorers read after each event,* by copy number, with `G4Event::GetHCofThisEvent` and `G4THitsMap` as in Geant4. The sums need memory for each copy and event; a run with too many copies is refused before it starts,
+  with the numbers (RISK V1216). What it costs in speed has not been measured.
+- *Materials:* as many as you like up to 32,767; it was 32 (RISK V1139).
+- *Weighted primaries* count in the cells of voxel phantoms and are seen in step hooks too. `G4Track::SetWeight` in a step hook does not compile any more: it had no effect on any scorer (RISK V1209).
+- *Calls that stopped the compiler:* `SetNumberOfThreads` (the card does the work, and the run says so once), a global field of zero, `G4UIterminal` (RISK V1208, V1218). In a program that sets a seed in every
+  event, the first event's seed counts for the whole run; the events are independent of each other, and a second run with the same seeds is the first one again, as in Geant4.
+- *A `G4Trap` whose side faces are not flat* is refused, as in Geant4; before, it became another shape without a word (RISK V1211).
+
+**New in the version before it (2026-12-25):** weighted primaries and the biased sources of `G4GeneralParticleSource`, whose primaries are Geant4's to the last bit; the
 analysis manager with histograms, profiles and ntuples in csv files, equal to Geant4's in every byte; a program's own `G4Run`, messengers and commands; aliases, loops,
 conditions and arithmetic in macros; a detector, scorer or cut changed between two runs. A new gun shoots 1 GeV along +x, as Geant4's does; before it was 1 MeV along +z,
 so a program that relied on that has to set both.
+
+**Times** (RISK V1075, V974): what decays at rest waits for it now, as in Geant4. The electron of a stopped mu+ came 2.2 us too early before. Doses are not concerned, only programs that read the time.
 
 ### Particles transported
 
