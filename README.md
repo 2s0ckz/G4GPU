@@ -70,27 +70,28 @@ tables](#physics) below say exactly what is there and what is not.
 | **Electron shower**, 100k e− of 1 GeV in 4 m of water, R80 | 1,079.26 mm | 1,081.70 mm | **+2.44 mm** |
 | energy contained in the phantom | 97.6448% | 97.8498% | +0.21% |
 
-**Known fault: wrong doses in some geometries, in this version and all before it.** Found on 2026-12-24, after the tests of this version; the
-repair is being tested and comes with the next one. Until then do not trust a result if your geometry has one of these:
+**Doses were wrong in some geometries in every version before this one** (repaired here, RISK V1207). Run a result of an earlier version again if its
+geometry has one of these:
 
 - *a G4Tubs, G4Cons, G4Sphere, G4Torus, G4Polycone or G4Polyhedra with a phi cut-out* (a segment, not the full circle). Of rays through such solids of
   400 mm radius, 3 to 4% were never let out again and went on in the solid's material; at 50 mm radius 0.4%.
 - *a daughter, other than a box or a voxel phantom, with a face on a face of its mother*, such as a rod in a pipe of the same length, slices that fill a
-  tube, or an imported mesh that touches the box around it. A track that comes in through that face crosses the mother's material. Wrong pieces of
+  tube, or an imported mesh that touches the box around it. A track that came in through that face crossed the mother's material. Wrong pieces of
   the path: 16% in a sliced tube, 2.6% for a rod in a pipe, 17% for a mesh that fills its box, 1.1% for a mesh with one face on the box's.
 
-In any other curved or slanted solid about 2 rays in 100,000 were lost. Not concerned: boxes, voxel phantoms (also when they fill their mother), an
-imported mesh that does not touch its mother's faces, and example B1. The numbers above are from
-200,000 rays each, followed on the CPU against Geant4's navigator or the known shape.
+In any other curved or slanted solid about 2 rays in 100,000 were lost. Now 0 are lost and 0 pieces are wrong in 98 set-ups of 200,000 rays each: every solid alone, three
+deep in itself, with faces on each kind of face, phantoms and meshes (`test_ray_exits`). Never concerned: boxes, voxel phantoms (also when they fill their mother), an
+imported mesh that does not touch its mother's faces, and example B1.
 
-**How wrong a dose can be**, in two set-ups made to send the whole beam through such a face (this version against Geant4 11.1.1, difference in the dose; the slices are water and acrylic glass in turn, wedge and box are water):
+**How wrong a dose could be**, in two set-ups made to send the whole beam through such a face (difference in the dose from Geant4 11.1.1; the slices are water and
+acrylic glass in turn, wedge and box are water):
 
-| beam | ten slices of 20 mm that fill a tube of air | wedge of 30 degrees, 400 mm radius, and a box behind its phi face |
-|---|---|---|
-| photons 6 MeV | first slice −99%, second −38%, the others +3 to +5% | wedge +32%, box −6% |
-| protons 150 MeV | first slice −99.8%, the next six −6 to −26%, Bragg peak one slice too deep | wedge +45%, box −99.6% |
-
-A volume whose front face lies on its mother's can get no dose at all, and what leaves a phi cut-out at a large radius can stay in the solid until its energy is spent.
+| beam | | ten slices of 20 mm that fill a tube of air | wedge of 30 degrees, 400 mm radius, and a box behind its phi face |
+|---|---|---|---|
+| photons 6 MeV | before | first slice −99%, second −38%, the others +3 to +5% | wedge +32%, box −6% |
+| | **now** | all ten within 1.5% and 2.0 standard errors (first +1.5 ± 0.7%, second +0.9 ± 0.5%) | wedge +0.31 ± 0.24%, box −0.35 ± 0.32% |
+| protons 150 MeV | before | first slice −99.8%, the next six −6 to −26%, Bragg peak one slice too deep | wedge +45%, box −99.6% |
+| | **now** | the eight up to the Bragg peak within 0.23% and 1.8 standard errors (first −0.20 ± 0.14%); the peak in the right slice, the two behind it, 0.1% of its dose, within 1.4 standard errors | wedge −0.01 ± 0.05%, box +0.10 ± 0.15% |
 
 **The Bragg-peak rows changed with P15 and are like for like again.** They used to compare two
 transports with no inelastic process at all; with P15 and P9e both sides run QBBC's inelastic
@@ -104,7 +105,7 @@ The B1 figure is **one sample**. Ten runs with different seeds (`/random/setSeed
 a difference of 0.14 σ. The ten doses scatter by 0.88 pGy, and each run prints an error of 0.87, so
 the printed error is the real one (RISK V1122). The gate is 3 σ.
 
-**Runs with different seeds are independent since this version**: seeds 1 to 101 share none of
+**Runs with different seeds are independent since the version of 2026-12-24**: seeds 1 to 101 share none of
 183,046 showers told apart. Both numbers of `/random/setSeeds` count, and each must fit 32 bits. Up to
 commit f7a4888 this was not so: seeds that differ only in their low bits ran the same showers in
 another order, and the second number was ignored. A single run and its error bar were not affected;
@@ -116,9 +117,9 @@ the density of the volume's own material: **several hundred times too large if t
 daughters near its corners it is too small, 6% in our test. It concerns `G4PSDoseDeposit`, the builder and its generated projects, and the viewer. Energies in MeV and the
 `.dose` files (MeV per cell) are right: divide them by the mass yourself. A phantom whose cells all have the volume's own material is right too.
 
-**Known fault: seeds given in the program's code**, in this version and before; repaired in the next. `G4Random::setTheSeed(n)` before the run manager is
-made is lost: every job gives the same run, whatever its seed. After it, the seed reaches only the beam's random numbers and not the showers, so the jobs
-are not independent. Give the seed with `/random/setSeeds` in the macro, or with `G4RunManager::SetRandomSeed`: both are right.
+**Seeds given in the program's code did not work in any version before this one** (repaired here, RISK V1208). `G4Random::setTheSeed(n)` before the run manager was
+made was lost: every job gave the same run, whatever its seed. After it, the seed reached only the beam's random numbers and not the showers, so the jobs were not
+independent and the error bar of their mean was too small. Seeds given with `/random/setSeeds` or `G4RunManager::SetRandomSeed` were right.
 
 **Narrow beams were too narrow in every version before this one** (protons, antiprotons, pions,
 kaons and muons, RISK V1066): the sideways shift of a multiple-scattering step was left out. The
@@ -171,9 +172,9 @@ coarse for the resonances of heavy elements: reaction rates are 14 to 17% too hi
 is 1.4% too much in water and bone, and the dose behind 10 cm of them comes out 1.7 ± 0.2% higher than with Geant4's separate processes. G4GPU
 copies this; with a finer table it agrees with them to −0.2 ± 0.2%.
 
-**Known fault: `G4_GRAPHITE` at low energy**, in this version and before: protons below 2 MeV and alphas and ions below 2 MeV per nucleon have a stopping
-power up to 8% too low there (−8.1% at 0.1 MeV, −1.5% at 1 MeV), because the measured values for graphite are not used. It concerns the last 40 µm of a proton's range.
-The other 308 NIST materials are not concerned.
+**`G4_GRAPHITE` at low energy** (repaired here, RISK V1213): in earlier versions protons, alphas and ions below 2 MeV per nucleon had a stopping power up to 8% too
+low there (−8.1% at 0.1 MeV, −1.5% at 1 MeV), because the measured values for graphite were not used. It concerned the last 40 µm of a proton's range. The other 308
+NIST materials were right.
 
 **Programs that gave a wrong number in commit f7a4888 and before.** The B1 example, and runs with one gun particle, one energy
 scorer a volume and materials from `G4NistManager`, are not concerned. Concerned is a program with one of these (RISK V1130 to V1135):
@@ -227,7 +228,7 @@ QBBC; muons have both here. A run with such a track says so at its end (RISK V10
 | tungsten | 1.2, 5.5, 34 | 6.1, 25, 150 | 12, 48, 290 |
 | lead | 1.1, 5.2, 32 | 5.9, 23, 140 | 12, 46, 270 |
 
-The B1 and Bragg-peak rows of the table at the top are from the full test run of this version (2026-12-24, one run each); the
+The B1 and Bragg-peak rows of the table at the top are from the full test run of the version of 2026-12-24 (one run each; the one of 2026-12-25 passed the same limits); the
 electron shower was taken by P14d — WentzelVI
 dispatched for e± above 100 MeV and the continuous loss in `G4VEnergyLossProcess::AlongStepDoIt`'s
 shape (RISK V95, V96). The B1 row is the one that moved: −0.071 ± 0.0045 pGy on the mean of
@@ -274,7 +275,7 @@ PE), 52 of 61 (lead), 44 of 46 (the rarer species at 1 GeV), 191 of 194 (the low
 dose: a 10 GeV photon or electron in lead stops on the track pool's FATAL at the default settings; both run,
 and agree, with 10,000 events in flight (V362). Of the 18 rows outside, eight are hadrons in lead, whose dose is
 high on average by 0.79 +- 0.14% at 300 MeV and 1.90 +- 0.22% at 1 GeV (at 10 GeV +1.00 +- 0.45%, not
-certain; up to +6.3%, kaon- at 1 GeV). The cause of the excess in lead is found and repaired in this version: the
+certain; up to +6.3%, kaon- at 1 GeV). The cause of the excess in lead was found and repaired in the version of 2026-12-24: the
 excitation energy of long-lived nuclei was left as dose, and kaons and hyperons broke up the nucleus with the wrong model (V1081, V1082, V1087). All 20 hadron rows in
 lead at 300 MeV and 1 GeV, run again with new seeds and those repairs, are inside 3 sigma; the kaon- at 1 GeV stands at +0.13 +- 0.21%. On average G4GPU
 is still 0.16 +- 0.07% above Geant4 there, which may be chance or a small common cause; that is being looked at. Two more are the triton at 100 MeV/n
@@ -656,9 +657,14 @@ closed - the same question has the mechanism.
 | `G4ParticleGun` position and direction sampling | `test_gun_position` |
 | the Geant4-shaped API — `G4NistManager`, `G4Box`, `G4LogicalVolume`, `G4PVPlacement`, `G4MultiFunctionalDetector`, the action chain, `G4UImanager` macros | [`examples/B1`](examples/B1): Geant4's example B1 written again for this port, with the same classes and calls. **Geant4's own source folder of B1 does not build unchanged yet**, see below |
 
-**How much of Geant4's own example code compiles unchanged** (11.1.1, counted 2026-12-25): 13 of 328 detector classes, 31 of 251 run classes, and none of the
+**How much of Geant4's own example code compiles unchanged** (11.1.1, counted 2026-12-25): 13 of 328 detector classes, 84 of 251 run classes, and none of the
 197 complete programs. Most need a physics list other than `QBBC`, which this port refuses by name, or a call it does not have, such as `SetNumberOfThreads`. A program has to be
 adapted; [`examples/B1`](examples/B1) shows how. An earlier version of this page said that B1 builds unmodified, which was true of the copy in this repository only.
+
+**New for programs and macros in this version:** weighted primaries and the biased sources of `G4GeneralParticleSource`, whose primaries are Geant4's to the last bit; the
+analysis manager with histograms, profiles and ntuples in csv files, equal to Geant4's in every byte; a program's own `G4Run`, messengers and commands; aliases, loops,
+conditions and arithmetic in macros; a detector, scorer or cut changed between two runs. A new gun shoots 1 GeV along +x, as Geant4's does; before it was 1 MeV along +z,
+so a program that relied on that has to set both.
 
 ### Particles transported
 
