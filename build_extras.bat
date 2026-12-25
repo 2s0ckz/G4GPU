@@ -78,7 +78,7 @@ rem has no path. test_voxel_materials needs one because what it checks - that a 
 rem transported as the material its class was assigned - was wrong for every phantom whose
 rem classes used a material no ordinary volume did, and the symptom was a gamma crossing 200 mm
 rem of tissue depositing nothing. See docs/RISK.md V20.
-set TESTS_SCENE=test_trajectory test_voxel_materials test_voxel_layers test_seed_spread test_seed_runs test_nonfinite test_beam_pools test_gun_run test_surface test_weighted_dose
+set TESTS_SCENE=test_trajectory test_voxel_materials test_voxel_layers test_seed_spread test_seed_runs test_nonfinite test_beam_pools test_gun_run test_surface test_weighted_dose test_flush_dose
 
 rem test_voxel_layers is here for the same reason: what it checks - that a voxel class on a
 rem layer of its own transports as the volume that WINS its cells - is a property of a run,
