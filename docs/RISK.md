@@ -23509,7 +23509,7 @@ them now, from the row's name, and writes them into runs.csv (seed1, seed2); `po
 ### V1092: lead at 300 MeV and 1 GeV on the fixed engine: every row inside 3 sigma, the changes as predicted, but the 1 GeV mean is outside its limit
 
 The rule was written before the first dose (`docs/sweep/p58/closure.txt`): 3 sigma for a row, 2 for the mean of an energy, and the change of the port must
-agree with V1087's prediction. Port: tree 8fa5d53, 82 runs with seeds of their own (`docs/sweep/p58/rows.csv`). Geant4: the stored rows plus all unaltered
+agree with V1087's prediction. Port: tree 8fa5d53, 81 runs with seeds of their own (`docs/sweep/p58/rows.csv`). Geant4: the stored rows plus all unaltered
 pairs. The full table is `docs/sweep/p58/lead_300_1000.txt`; "was" is P59's port against the same Geant4 events.
 
 | row, lead | was, % | now, % | sigma | change | predicted |
