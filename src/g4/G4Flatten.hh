@@ -193,8 +193,12 @@ inline FlatScene flatten(G4double range_cut_mm = 0.7 /*mm*/) {
   std::map<const G4VSolid*, G4double> volume_of;
 
   // Without an explicit layer a volume lies in its mother and beside its sisters, as Geant4 wants it. A layer may
-  // put a volume across any other, so with one of them in the scene no mother is told.
-  const bool tree = std::none_of(placements.begin(), placements.end(), [](const G4VPhysicalVolume* p) { return p->ExplicitLayer() >= 0; });
+  // put a volume across any other, so with one of them in the scene no mother is told. So may a phantom whose classes have layers, or are absent:
+  // in some of its cells it owns the place of a sister, and in others the sister owns its.
+  const bool tree = std::none_of(placements.begin(), placements.end(), [](const G4VPhysicalVolume* p) {
+    const auto* const grid = dynamic_cast<const G4VoxelGrid*>(p->GetLogicalVolume()->GetSolid());
+    return p->ExplicitLayer() >= 0 || (grid != nullptr && (!grid->ClassLayers().empty() || !grid->ClassAbsent().empty()));
+  });
 
   // Emit one volume - one copy of @p p, with the solid and the material of that copy - returning its index.
   auto emit = [&](G4VPhysicalVolume* p, G4VSolid* solid, const G4Material* material, const geom::Transform<G4double>& x, int layer, int mother) {
