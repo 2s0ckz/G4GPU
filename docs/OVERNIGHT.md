@@ -132,10 +132,9 @@ it came in at 731 ms, marginally *faster* than the driver it generalises.
 ## Voxel volumes
 
 Built on your `G4NestedPhantomParameterisation` hint: one volume carrying `nx*ny*nz` material
-indices, not one volume per voxel, traversed by a 3D DDA. A step ends where the *material*
-changes, so a homogeneous region costs one step rather than one per cell - `tests/test_voxels.cu`
-confirms a uniform 64^3 grid is crossed in exactly one step, and that a checkerboard conserves
-path length to 1.7e-13 mm.
+indices, not one volume per voxel, traversed by a 3D DDA. A step ends at the wall of
+each cell (since V1244; before, only where the *material* changes) - `tests/test_voxels.cu` counts the
+steps of rays through a uniform 64^3 grid, and shows that a checkerboard conserves path length to 1.7e-13 mm.
 
 `.raw`, `.bin` and uncompressed `.mat` import. `.h5` does not: HDF5 is a library dependency
 this project does not take, and the importer says so and says what to convert to rather than

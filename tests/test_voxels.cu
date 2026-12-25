@@ -95,7 +95,7 @@ int main() {
     check(material_at(g, 1, Vec3<real_t>{0, 0, 25}) == 3, "cell 7 is material 3");
     check(material_at(g, 1, Vec3<real_t>{0, 0, 45}) == 3, "cell 9 is material 3");
 
-    // March along +z from inside the world and record where the material changes.
+    // March along +z from inside the world and record where each step ends: at every wall, whatever is behind it.
     Vec3<real_t> p{0, 0, -150};
     const Vec3<real_t> d{0, 0, 1};
     int vol = locate(g, p);
@@ -111,23 +111,20 @@ int main() {
       p = p + (dist + kPushDistance<real_t>()) * d;
       vol = resolve_after_step(g, entered, p);
     }
-    printf("  material changes at z =");
+    printf("  steps end at z =");
     for (double b : boundaries) { printf(" %.4f", b); }
     printf("\n  total path in the grid = %.6f mm (expect 100)\n", in_grid);
 
-    check(boundaries.size() == 3, "three segments: two internal boundaries and the exit");
-    if (boundaries.size() == 3) {
-      check(std::fabs(boundaries[0] - (-10.0)) < 1e-6, "first boundary at z = -10");
-      check(std::fabs(boundaries[1] - 20.0) < 1e-6, "second boundary at z = +20");
-      check(std::fabs(boundaries[2] - 50.0) < 1e-6, "exit at z = +50");
-    }
+    bool each = boundaries.size() == 10;
+    for (std::size_t k = 0; each && k < boundaries.size(); ++k) { each = std::fabs(boundaries[k] - (-40.0 + 10.0 * static_cast<double>(k))) < 1e-6; }
+    check(each, "ten steps, each to the wall of its cell of 10 mm");
     check(std::fabs(in_grid - 100.0) < 1e-5, "the segments sum to the box thickness");
   }
 
   // ---------------------------------------------------------------- homogeneous grid
   //
-  // The reason a voxel volume is affordable: identical cells cost one step, not one per cell.
-  printf("== homogeneous grid is crossed in one step ==\n");
+  // Equal cells cost a step each, as in Geant4: the safety is that of the cell, and scattering needs step and safety of one piece (docs/RISK.md V1244).
+  printf("== a homogeneous grid has a step for each cell ==\n");
   {
     const int n = 64;
     std::vector<short> cells;
@@ -149,31 +146,44 @@ int main() {
     g.voxels.count = static_cast<int>(cells.size());
 
     Philox<real_t> rng(31, 7);
-    int worst_steps = 0;
-    int trials = 0;
+    int trials = 0, other_count = 0, through_a_wall = 0, most = 0;
+    const real_t cell = real_t(200) / n;
     for (int t = 0; t < 2000; ++t) {
       const real_t ct = 2 * rng.uniform() - 1;
       const real_t st = std::sqrt(1 - ct * ct);
       const real_t ph = units::twopi<real_t>() * rng.uniform();
       const Vec3<real_t> d{st * std::cos(ph), st * std::sin(ph), ct};
-      // Start on the far side and aim through the centre, so the grid is definitely crossed.
-      Vec3<real_t> p{-350 * d.x, -350 * d.y, -350 * d.z};
+      // From the far side at a point well inside, so the grid is definitely crossed.
+      const Vec3<real_t> aim{80 * (2 * rng.uniform() - 1), 80 * (2 * rng.uniform() - 1), 80 * (2 * rng.uniform() - 1)};
+      Vec3<real_t> p = aim - real_t(350) * d;
       int vol = locate(g, p);
       if (vol == kOutsideWorld) { continue; }
       ++trials;
+      const Vec3<real_t> in = p + box_dist_in(vols[1].solid.p, p, d) * d, out = in + box_dist_out(vols[1].solid.p, in, d) * d;
+      const auto walls = [&](real_t a, real_t b) {  // between two neighbours, crossed from a to b
+        const auto of = [&](real_t x) { return std::min(n - 1, std::max(0, static_cast<int>(std::floor((x + 100) / cell)))); };
+        return std::abs(of(b) - of(a));
+      };
+      const int want = 1 + walls(in.x, out.x) + walls(in.y, out.y) + walls(in.z, out.z);
       int steps_in_grid = 0;
-      for (int k = 0; k < 40 && vol != kOutsideWorld; ++k) {
+      for (int k = 0; k < 4 * n && vol != kOutsideWorld; ++k) {
         int entered = kOutsideWorld;
         const real_t dist = step_to_boundary(g, vol, p, d, entered);
-        if (vol == 1) { ++steps_in_grid; }
+        if (vol == 1) {
+          ++steps_in_grid;
+          const Vec3<real_t> a = p + real_t(1e-7) * d, b = p + (dist - real_t(1e-7)) * d;
+          if (dist > real_t(1e-6) && walls(a.x, b.x) + walls(a.y, b.y) + walls(a.z, b.z) != 0) { ++through_a_wall; }
+        }
         p = p + (dist + kPushDistance<real_t>()) * d;
         vol = resolve_after_step(g, entered, p);
       }
-      worst_steps = std::max(worst_steps, steps_in_grid);
+      other_count += steps_in_grid != want;
+      most = std::max(most, steps_in_grid);
     }
-    printf("  %d rays, most steps inside a 64^3 uniform grid = %d\n", trials, worst_steps);
+    printf("  %d rays, most steps inside a 64^3 uniform grid = %d; %d rays with another number of steps than cells\n", trials, most, other_count);
     check(trials > 1000, "enough rays crossed the grid");
-    check(worst_steps == 1, "a uniform 64^3 grid costs exactly one step");
+    check(through_a_wall == 0, "no step goes through a wall between equal cells");
+    check(other_count == 0, "a ray has as many steps as it meets cells");
   }
 
   // ---------------------------------------------------------------- checkerboard

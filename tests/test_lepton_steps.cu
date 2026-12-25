@@ -181,10 +181,10 @@ struct Tally { int n = 0, bad = 0; double worst = 0; int shown = 0; };
 const std::vector<std::string> kLeftOut = {"2866", "3015", "3186", "5062", "5543", "5704", "11362", "11468", "16773", "18820", "18822", "19321", "21417", "21548",
                                            "21596", "21702", "21810", "21891", "21902", "22123", "22173", "22696", "26428"};
 
-int replay(const std::string& path, bool metals) {
+int replay(const std::string& path, bool metals, bool by_cell = true) {
   const bool solids = path.find("solids") != std::string::npos;  // docs/RISK.md V1263
   SolidScene other;
-  if (solids) { other.build(); }
+  if (solids) { other.build(by_cell); }
   const bool cold = path.find("cold") != std::string::npos;  // below 1 keV (docs/RISK.md V1078)
   int low = 0, low_crossed = 0;
   const int show = std::getenv("STEPS_SHOW") != nullptr ? std::atoi(std::getenv("STEPS_SHOW")) : 2;
@@ -430,6 +430,8 @@ int main(int argc, char** argv) {
   bad += replay("ref/oracle/lepton_steps_cold.csv", false);
   std::printf("in and beside solids of every kind\n");
   bad += replay("ref/oracle/lepton_steps_solids.csv", false);
+  std::printf("the same, nobody scoring the phantom by cell\n");
+  bad += replay("ref/oracle/lepton_steps_solids.csv", false, false);
   std::printf("%s\n", bad == 0 ? "PASS" : "FAIL");
   return bad == 0 ? 0 : 1;
 }

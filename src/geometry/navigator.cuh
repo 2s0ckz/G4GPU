@@ -36,10 +36,8 @@ struct Volume {
   /// Which scorer this volume feeds, or -1 for none. A list of scored volumes would have to
   /// be searched once per step; a field on the volume the track is already reading is free.
   int score_index = -1;
-  /// Score each cell separately rather than the volume as a whole. Only meaningful for a
-  /// kVoxelGrid, and it changes the *stepping*: the navigator then ends a step at every cell
-  /// boundary, not only where the material changes, so a deposit belongs to exactly one cell.
-  /// See geom::voxel_step and G4PSEnergyDeposit3D, which limits steps for the same reason.
+  /// Score each cell separately rather than the volume as a whole. Only meaningful for a kVoxelGrid, and a matter of the scores alone: since V1244 a step ends at
+  /// every cell's wall in any grid, so its deposit belongs to exactly one cell.
   bool score_per_voxel = false;
 
   /// PER-CLASS LAYERS: whether this volume's layer varies from point to point, and over what
@@ -320,16 +318,16 @@ __host__ __device__ inline real_t step_to_boundary(const Geometry<real_t>& g, in
   }
   if (second <= best + kPushDistance<real_t>()) { next_volume = kOutsideWorld; }
 
-  // Inside a voxel grid, a step also ends where the *material* changes from one cell to the
-  // next. Identical neighbouring cells are crossed in one step, so a homogeneous region of a
-  // CT costs one step rather than one per voxel - the difference between a few steps and a
-  // few hundred through soft tissue. The volume does not change, so next_volume stays as it
-  // is and the caller simply re-reads the material at the new point.
+  // Inside a voxel grid a step also ends at the wall of its cell, whatever is behind it: for Geant4 a cell is a volume (G4PVParameterised, G4RegularNavigation with
+  // SetSkipEqualMaterials(false), as its DICOM example has it), and compute_safety gives the distance to that wall. Equal neighbours were crossed in one step until V1244 where
+  // nobody scored by cell. Nothing is wrong with that for a photon. For a charged particle multiple scattering cuts the sideways displacement of the whole step by the
+  // safety at its end, which was that of the last cell: 2% too much energy in water of 2 mm cells and 30% too little behind it. The volume does not change, so
+  // next_volume stays as it is and the caller re-reads the material at the new point.
   if (v.solid.type == SolidType::kVoxelGrid) {
     const VoxelGrid<real_t> grid = voxel_grid_of(v.solid);
     int changed_to = -1;
     const real_t t = voxel_step(g.voxels, grid, to_local(v.xform, p),
-                                dir_to_local(v.xform, dir), changed_to, v.score_per_voxel);
+                                dir_to_local(v.xform, dir), changed_to, true);
     if (t < best) {
       best = t;
       next_volume = vol;  // still this volume, in a different cell

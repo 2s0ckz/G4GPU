@@ -41,7 +41,17 @@ struct SolidScene {
   g4gpu::g4::FlatScene flat;
   std::vector<std::string> name;  ///< of the solid in each box of water, for the report
 
-  void build() {
+  /// The phantom is the same with a scorer that wants its cells one by one and with one that does not (V1244). A program has one world, so it is made once.
+  void build(bool by_cell) {
+    static SolidScene made;
+    if (made.name.empty()) { made.make_world(); }
+    *this = made;
+    for (auto& v : flat.volumes) {
+      v.score_index = 0;  // every deposit is looked at
+      v.score_per_voxel = by_cell && v.solid.type == g4gpu::geom::SolidType::kVoxelGrid;
+    }
+  }
+  void make_world() {
     using namespace step_solids;
     for (const G4VSolid* s : make()) { name.push_back(s->GetName()); }
     name.push_back("the ball with a turned box beside it, and that");
@@ -57,10 +67,6 @@ struct SolidScene {
       new G4PVPlacement(nullptr, G4ThreeVector(), new G4LogicalVolume(grid, nist->FindOrBuildMaterial("G4_WATER"), "s"), "s", in, false, 0);
     });
     flat = g4gpu::g4::flatten(0.7 * mm);
-    for (auto& v : flat.volumes) {
-      v.score_index = 0;  // every deposit is looked at
-      v.score_per_voxel = v.solid.type == g4gpu::geom::SolidType::kVoxelGrid;  // each cell's walls end a step (solid_world.hh)
-    }
   }
   g4gpu::geom::Geometry<double> geometry() const {
     g4gpu::geom::Geometry<double> g{flat.volumes.data(), static_cast<int>(flat.volumes.size()), flat.world};

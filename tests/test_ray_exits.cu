@@ -154,7 +154,7 @@ int main(int argc, char** argv) {
 
   const auto lv = [](G4VSolid* s, const char* name) { return new G4LogicalVolume(s, water, name); };
   const auto put = [](G4LogicalVolume* l, G4ThreeVector at, G4LogicalVolume* in_it) { new G4PVPlacement(nullptr, at, l, l->GetName(), in_it, false, 0); };
-  // Voxel phantoms: 20 x 16 x 24 cells of three materials in blobs, so that runs of equal cells are crossed in one piece.
+  // Voxel phantoms: 20 x 16 x 24 cells of three materials in blobs, with runs of equal cells.
   static auto* const bone = new G4Material("bone", 13, 27 * g / mole, 2 * g / cm3);
   static auto* const lung = new G4Material("lung", 7, 14 * g / mole, 0.3 * g / cm3);
   const auto phantom = [](double hx, double hy, double hz) {

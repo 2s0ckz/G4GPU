@@ -389,7 +389,7 @@ double mass_of(ParticleType t, const TrackState<real_t>& p) {
 /// The steps of hadron_steps_solids.csv that are left out, one by one: another one is a failure. They have no length and lie within Geant4's tolerance of a face.
 const std::vector<std::string> kLeftOut = {"5973"};
 
-int replay(const std::string& path, bool metals, bool strange = false, bool slow = false) {
+int replay(const std::string& path, bool metals, bool strange = false, bool slow = false, bool by_cell = true) {
   const bool cold = path.find("cold") != std::string::npos;  // below 1 keV (V1078)
   const bool bare = path.find("bare") != std::string::npos;  // nuclei to which Geant4 has no ground state (V985)
   int without_state = 0, without_state_ionised = 0;
@@ -398,7 +398,7 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
   em::loss_tables_choice() = em::LossTables::k11_1_1;  // the running Geant4 is the released 11.1.1
   const bool solids = path.find("solids") != std::string::npos;  // solids of every kind (solid_scene.cuh, V1243)
   SolidScene other;
-  if (solids) { other.build(); }
+  if (solids) { other.build(by_cell); }
   int turned_back = 0;
   std::vector<std::string> left_out;  // steps of the solids that are not compared
   auto blocks = std::make_unique<step_blocks::Blocks>();
@@ -723,6 +723,8 @@ int main(int argc, char** argv) {
   bad += replay("ref/oracle/hadron_steps_bare.csv", false);  // nuclei without a ground state in G4ENSDFSTATE (V985)
   std::printf("in and beside solids of every kind\n");
   bad += replay("ref/oracle/hadron_steps_solids.csv", false);
+  std::printf("the same, nobody scoring the phantom by cell\n");
+  bad += replay("ref/oracle/hadron_steps_solids.csv", false, false, false, false);
   std::printf("%s\n", bad == 0 ? "PASS" : "FAIL");
   return bad == 0 ? 0 : 1;
 }

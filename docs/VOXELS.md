@@ -168,27 +168,18 @@ which is the back-reference the flattened scene does not carry.
 ## How a step inside one works
 
 `geom::voxel_step` (`src/geometry/voxels.cuh`) is an Amanatides-Woo DDA in the solid's own
-frame. It returns the distance to the next point where the **material** changes, or - when the
-volume is being scored per voxel - to the next **cell boundary**.
+frame. It returns the distance to the next **cell boundary**, whatever is behind it, as Geant4 does
+with `SetSkipEqualMaterials(false)`.
 
-Stopping only at material changes is the important optimisation and the main divergence from
-Geant4: a homogeneous region of a CT is crossed in one step rather than one step per voxel.
-Through soft tissue that is the difference between a few steps and a few hundred. It is exact
-for transport, because nothing about the physics changes while the material does not - the
-cross-sections, the range table and the density-effect parameters are all per material - but it
-means **there is no step boundary at every cell**, which Geant4's regular navigation does have.
+Until V1244 (docs/RISK.md) a run of equal cells was crossed in one step unless the volume was scored
+per voxel. That is exact for a photon, but not for a charged particle: multiple scattering moves the
+end of a step sideways by no more than the safety there, which is the distance to the wall of the
+point's own cell. A long step lost most of its displacement: 2% too much energy in water of 2 mm
+cells, 30% too little behind it. Geant4's own default (`SkipEqualMaterials` true) has a fault of the
+same kind.
 
-Two consequences follow, and both are visible:
-
-* A per-voxel scorer needs a boundary at every cell, or a deposit that spans several cells has
-  to be divided between them after the fact, by length, which is not how the energy was laid
-  down. So attaching a `G4PSEnergyDeposit3D` switches that volume to stopping at every cell -
-  `Volume::score_per_voxel`, set by the flattener - and the run gets slower by roughly the
-  factor you would expect. Geant4 pays that cost always; here it is paid when it is asked for.
-* Anything else that depends on step *boundaries* rather than on the material - a step-limiting
-  process, a user stepping action counting steps - would see a different number of steps here
-  than in Geant4 for the same phantom. Nothing in this project currently does, but a comparison
-  against Geant4 that counted steps would disagree, and would be right to.
+A deposit therefore belongs to one cell. `Volume::score_per_voxel`, set by the flattener for a
+`G4PSEnergyDeposit3D`, says only whether the cells are scored.
 
 ## What is not implemented
 

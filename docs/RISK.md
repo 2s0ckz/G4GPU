@@ -27638,15 +27638,50 @@ port needs one more step of no length than Geant4. Along a slanting face the two
 
 **The phantom is recorded with `SetSkipEqualMaterials(false)`.** By default Geant4 passes the walls between cells of equal material within one step
 (`G4RegularNavigation::ComputeStepSkippingEqualMaterials`); if a process then ends the step behind such a wall, the step still counts as ended by geometry, the process acts in a next step of no length,
-and Urban starts anew there as at a face. 134 of 1,090 lepton steps and 14 of 280 others in the phantom differ for that alone. A `G4VoxelGrid` scored by cell has every wall and one that is not scored has none
-between equal materials, as two of Geant4's own ways to describe the same thing.
-
-**OPEN: what Geant4's default does to a dose.** Its electrons take other steps in a phantom than the port's do. The grids of V1263's table do not answer it: they too were run with `SetSkipEqualMaterials(false)`, and their
-agreement with the port cell by cell (17.318 against 17.309 +- 0.006 MeV, 0.05%) is one for equal rules. With the default P61's program gave NaN for the energy in the grid (5,000 events of e- of 20 MeV, seed 43) and 0.65
-instead of 0.90 MeV behind it; whether that is a mistake in the program or in Geant4 is not known.
+and Urban starts anew there as at a face. 134 of 1,090 lepton steps and 14 of 280 others in the phantom differ for that alone. What this default does to a dose, and what the port does, is V1244.
 
 **In dose**, `test_solid_dose` (extras): e- of 20 MeV on the rod, the cylinder, the box with a polycone elsewhere and the two grids of V1263's table, in the solid and behind it, ten numbers against 11.1.1 within
-3.5 sigma. A gate sees the fault there without a word about safeties: the rod has 22% too much with the kernels before the repair.
+3.5 sigma. A gate sees the fault there without a word about safeties: with the kernels before the repair nine of the ten fail, the rod by +22.2% (171 sigma), the box beside the polycone by +2.3% and -29%,
+the grids by +2.0% and +1.6%, and -27% and -23% behind them. The tenth, in the cylinder, is 0.2% off.
+
+### V1244: every cell of a phantom has walls, and Geant4's default for a phantom is wrong for electrons (P52, 2026-12-25)
+
+**The port.** A `G4VoxelGrid` whose cells were not scored one by one crossed equal cells in one step (`step_to_boundary`). With V1270 the safety became that of the cell a point is in. So a long step had its sideways
+displacement (`G4VMultipleScattering::AlongStepDoIt`) cut to what is left of its last cell. The recording of V1243 did not show it: its phantom was scored by cell, and it was called covered here. Host, `step_lepton`,
+e- of 20 MeV on 80 x 80 x 100 mm of water and 50 mm of water behind, photons not followed, 10,000 events:
+
+| | in, MeV | behind, MeV | steps of e- and e+ an event |
+|---|--:|--:|--:|
+| box | 17.049 +- 0.033 | 0.779 +- 0.020 | 22.5 |
+| cells of 2 mm, long steps | 17.393 +- 0.031 | 0.525 +- 0.016 | 41.9 |
+| cells of 5 mm, long steps | 17.334 +- 0.031 | 0.566 +- 0.016 | 34.1 |
+| cells of 2 mm, a step ends at each wall | 17.095 +- 0.033 | 0.726 +- 0.019 | 133.4 |
+
+Now a step ends at each wall in every grid, whoever scores it, which is Geant4 with `SetSkipEqualMaterials(false)`. `score_per_voxel` is a matter of the scores alone. `test_lepton_steps` and `test_hadron_steps`
+replay the recording with the phantom in both forms, and `test_voxels` counts the steps of rays in equal cells. Without the change the second form fails in 102 of 1,208 lepton steps and 33 of 461 others in the phantom, and `test_voxels` in three checks. **What it costs:** more steps where nobody scores by cell. In Geant4, water in cells of
+2 mm, steps an event in the grid, long steps against walls: photon of 6 MeV, 2.0 against 56 of photons and 8.5 against 11.2 of charged particles; e- of 20 MeV, 6.3 against 77 and 84 against 137. The time on the card is not measured.
+
+**Geant4.** Its default, `SkipEqualMaterials` true, has a fault of the same kind, in 11.1.1 and in 11.5.0. After a step through several cells the navigator still has the cell the step began in when multiple scattering asks
+for the safety at the end (`G4Navigator::ComputeSafety`), and a point outside a box has `DistanceToOut` 0: no displacement at all. The same beam, everything transported, 40,000 events, MeV in / behind:
+
+| | 11.1.1 | 11.5.0 |
+|---|--:|--:|
+| box | 17.306 +- 0.016 / 0.944 +- 0.010 | 17.279 +- 0.016 / 0.931 +- 0.010 |
+| the cells as a `G4PVParameterised` without the regular structure | 17.334 +- 0.016 / 0.890 +- 0.010 | 17.316 +- 0.016 / 0.885 +- 0.010 |
+| regular structure, `SetSkipEqualMaterials(false)` | 17.324 +- 0.016 / 0.874 +- 0.010 | 17.319 +- 0.016 / 0.895 +- 0.010 |
+| **regular structure, the default** | **17.661 +- 0.015 / 0.638 +- 0.008** | **17.684 +- 0.015 / 0.660 +- 0.008** |
+
+*Cause shown* with `/process/msc/LateralDisplacement false`, 11.1.1: the box then gives the default's numbers, 17.675 +- 0.015 / 0.657 +- 0.008, and the default does not change, 17.652 +- 0.015 / 0.654 +- 0.008. With walls
+nothing changes either (17.321 +- 0.016 / 0.911 +- 0.010): in steps of 2 mm at most the displacement does little.
+
+Other beams, 11.1.1, default against walls: photons of 6 MeV 0.9137 +- 0.0041 against 0.9090 +- 0.0041 in and 0.4532 +- 0.0029 against 0.4560 +- 0.0029 behind; protons of 150 MeV 66.76 +- 0.11 against 66.65 +- 0.12 and
+53.05 +- 0.16 against 52.56 +- 0.16. Nothing is seen there with these errors. In layers of water and bone the default has 17.925 +- 0.014 against 17.770 +- 0.015 in and 0.343 +- 0.006 against 0.377 +- 0.006 behind.
+
+**A NaN in the scores of 11.1.1's default** is Geant4's as well. The kernel adds `G4ScoreSplittingProcess` by itself for a regular structure, and `G4EnergySplitter` divides 0 by 0 for a step without a deposit: 911,569 hits
+of 40,000 events came to a detector on the cells with a deposit that is no number. 11.5.0 gives none (scoring's History, 2024-10-10, "Safeguard for 0 energy deposited in G4EnergySplitter").
+
+**So the port is compared with `SetSkipEqualMaterials(false)`.** The DICOM example does the same: `DicomPhantomParameterisationColour` sets it in its constructor, and the scorer is `G4PSDoseDeposit3D`.
+`G4PSDoseDeposit_RegNav` stands in its README alone, not in the code of 11.1.1.
 
 ### V1270: the safety of most solids was zero or a crude bound, and multiple scattering made another dose of it (P63, 2026-12-25)
 
