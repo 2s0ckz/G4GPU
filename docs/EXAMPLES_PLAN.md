@@ -1,0 +1,59 @@
+# What keeps Geant4's 197 example programs from building here
+
+All of 11.1.1's `examples/` directories with a `main`. **One builds complete and unchanged: basic B1** (every source through the host compiler, headers of 9c25f6bf). For the others a script read
+each source and noted every Geant4 name that is used and not here. That finds what is asked for; it does not prove that nothing else is in the way, so **every number of completed programs
+below is an upper limit**. The compiler's first complaint is in the script's list for 111 of the 118 programs where it names a header; the other seven are six headers in a `shared` folder that
+the compile run did not look into, and one random engine.
+
+**First thing in the way** (compiler): a physics list of the program's own 63 programs, `FTFP_BERT` 27, parallel worlds or scoring meshes 15, fields 7, all others 6 or fewer.
+
+**All things in the way.** "Alone": programs that need only this one (and small names). A program needs 5 of the 21 kinds in the middle of the list; only 8 need one or none.
+
+| | what is asked for | programs | alone | what it means here |
+|---|---|--:|--:|---|
+| T | names without use, `G4UIterminal`, visualisation, thread classes, small helpers | 171 | 3 | host only, many small headers |
+| S | actions that see each step or track (33 a stepping action alone, 78 with tracking or stacking) | 125 | 0 | the program's class compiled for the card, or steps sent to the host |
+| C | a physics list of its own made of constructors, particle constructors | 112 | 1 | host only, as long as the constructors are QBBC's |
+| P | process classes, 69 of them registering processes one by one | 98 | 0 | host only for a fixed set of processes; free combinations are not possible with today's units |
+| L | `FTFP_BERT`, its constructors, or the list factory | 94 | 1 | physics: Bertini up to 6 GeV with FTFP above, Geant4's elastic; much of it is ported for QBBC |
+| H | hits and own detectors (42 with an own `G4VHit`, 42 read scorers event by event) | 84 | 0 | the second half host only; own hits need S |
+| Q | `G4EmCalculator`, `G4LossTableManager`, cross sections asked on the host | 57 | 0 | mostly host only, from the tables that exist |
+| X | navigator, transportation manager, some solids and helpers | 54 | 1 | host only, except own solids |
+| F | fields (20 of the 50 only `G4GlobalMagFieldMessenger`, whose field is zero by default) | 50 | 0 | card: curved steps; host only for a zero field |
+| E | EM options 1 to 4, SS, GS, WVI (29 with option 3 or 4) | 45 | 0 | physics |
+| W | Livermore, Penelope, LowEP, atomic deexcitation | 41 | 0 | physics |
+| N | other hadronic lists and constructors: QGSP, HP, INCL | 37 | 0 | physics |
+| U | user limits | 37 | 0 | card, small |
+| G | regions with cuts of their own | 34 | 0 | card: material rows exist; `G4Region` to be compared |
+| D | DNA and chemistry | 32 | 0 | physics, a project of its own |
+| R | radioactive decay | 31 | 0 | physics |
+| M | parallel worlds, `/score/` meshes | 28 | 0 | meshes: `G4VoxelGrid` exists; parallel worlds: card |
+| ! | other libraries (ROOT 8, HepMC or Pythia 4, MPI 4, DICOM, others) | 20 | 0 | not ours |
+| Z | exotic physics, fast simulation, polarisation, crystals | 18 | 0 | physics, one by one |
+| B | biasing | 15 | 0 | card: weights exist |
+| J, O | GDML 11, optical photons 10 | 21 | 0 | GDML host only; optical physics |
+
+**Which additions together** (T counted as done). Best set of each size, by trying all:
+
+| additions | programs | | additions | programs |
+|---|--:|---|---|--:|
+| L or C or X | 5 | | L C S D H P | 31 |
+| L S | 10 | | L C S D H P B | 38 |
+| L C S | 16 | | L C S P H F U X + D | 53 |
+| L C S D | 23 | | all but `!` | 177 |
+
+There is no short way: nothing below four additions reaches 20 programs. By kind of example:
+
+| set | all 197 | basic (10) | medical and advanced without DNA (35) | electromagnetic (19) | hadronic (17) |
+|---|--:|--:|--:|--:|--:|
+| L S F | 12 | 3 | 0 | 0 | 3 |
+| L S F H U X | 24 | 7 | 1 | 0 | 4 |
+| with R C M | 37 | **10** | 1 | 0 | 4 |
+| with E W G P Q | 80 | 10 | 17 | 12 | 10 |
+| with N | 105 | 10 | 26 | 13 | 15 |
+| with B J O | 129 | 10 | 30 | 13 | 16 |
+| with D Z | 177 | 10 | 31 | 19 | 17 |
+
+**The programs' own physics lists** (108 programs have one). **None contains only QBBC's constructors.** 9 register transport alone (`particleGun`, `exgps`, ...), 30 are made of constructors, each with at least one
+that QBBC lacks, 69 register processes themselves. Nearest: B3a and B3b lack only `G4RadioactiveDecayPhysics`, air_shower only `G4OpticalPhysics`, HGCal_testbeam what FTFP_BERT needs. In 33 lists the EM
+option 0 that is here is one of the choices, so such a list could run with that choice and refuse the others by name.
