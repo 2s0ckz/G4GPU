@@ -124,7 +124,7 @@ all have the volume's own material were right, and example B1 has not changed in
 **Chains of boolean solids, and some G4Polyhedra, were wrong in every version before this one.** What is beyond the limits is refused by name before the run now (RISK V1260 to V1262). Run a result
 again if its geometry has one of these:
 
-- *Boolean solids nested deep:* `G4SubtractionSolid`, `G4UnionSolid` and `G4IntersectionSolid` built from each other, for example a plate with holes subtracted one after the other. From 3 in a chain on, the run ended with
+- *Boolean solids nested deep:* `G4SubtractionSolid`, `G4UnionSolid` and `G4IntersectionSolid` built from each other, for example a plate with holes subtracted one after the other. From 2 in a chain on with neutrons, from 3 on with photons and electrons, the run ended with
   "an illegal memory access"; the memory for it is reserved now, and 4 in a chain run. From 5 on the solid was not there for the particles, which showed as a wrong dose only if `G4GPU_STACK_BYTES` had been raised: a
   plate with 5 holes got no dose at all from 6 MeV photons. Place the holes as daughter volumes of the plate, or unite them in pairs, the pairs in pairs, and subtract that one union: 8 holes need 4 levels.
 - *`G4Polyhedra`:* with 13 to 16 sides 1 to 4% of the paths were wrong, with 17 or more the solid was not there at all, and over a part of the circle it had another shape than in Geant4. 3 to 12 sides over the full circle
