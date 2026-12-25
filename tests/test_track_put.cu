@@ -34,7 +34,7 @@ struct Field {
 /// The fields of TrackState in their order. A COMPILER THAT SAYS "more elements than binding names": TrackState has a new field. Name
 /// it here, and if a step can change it, write it in TrackBuffer::put_moved.
 #define TRACK_FIELDS                                                                                                        \
-  species, ion_za, pos, dir, ekin, volume, event, rng_key, step, msc_tlimit, msc_tlimitmin, ngp_left, ngp_prev_step,          \
+  species, ion_za, pos, dir, ekin, volume, event, rng_key, step, msc_tlimit, msc_tlimitmin, ngp_left, ngp_prev_step, rad_word0, rad_word1, \
       parent_key, global_time, local_time, proper_time, track_length, vertex_pos, vertex_dir, vertex_ekin, vertex_volume,     \
       creator_process, weight, polarization, status, flags, user_data
 #define TEXT_OF(...) #__VA_ARGS__
@@ -109,7 +109,8 @@ int main() {
     const bool carries = carries_step_state(species);
     for (const Field& f : fields) {
       if (std::strcmp(f.name, "species") == 0) { continue; }  // the same on both sides, or another field would not be stored
-      const bool neutral = !carries && (std::strcmp(f.name, "ngp_left") == 0 || std::strcmp(f.name, "ngp_prev_step") == 0);
+      const bool neutral = !carries && (std::strcmp(f.name, "ngp_left") == 0 || std::strcmp(f.name, "ngp_prev_step") == 0)
+                           || (!carries_radiative_state(species) && (std::strcmp(f.name, "rad_word0") == 0 || std::strcmp(f.name, "rad_word1") == 0));
       if (neutral) { continue; }
       Check(!Changed(f, there, before), "put and load lose the field ", f.name);
       if (!Changed(f, now, before)) {

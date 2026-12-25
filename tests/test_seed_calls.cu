@@ -34,7 +34,9 @@ namespace g4gpu::host {
 template <typename R, typename H>
 void TransportEngine<R, H>::Upload(const g4::FlatScene&, int batch, int) { batch_ = batch > 0 ? batch : 1000; }
 template <typename R, typename H>
-RunStats TransportEngine<R, H>::BeamOn(int, const Primary<R>* p, unsigned long long key, std::vector<double>&, std::vector<double>&, vis::TrajectoryBuffer, EventSink*, long long at) {
+RunStats TransportEngine<R, H>::BeamOn(int n, PrimaryFeed<R>& feed, unsigned long long key, std::vector<double>&, std::vector<double>&, vis::TrajectoryBuffer, EventSink*, long long at) {
+  int got = 0;
+  const Primary<R>* const p = feed.Take(0, n, &got);  // every event of the run is made, as the engine does
   g_call = {key, at, static_cast<double>(p[0].pos.x)};
   return {};
 }

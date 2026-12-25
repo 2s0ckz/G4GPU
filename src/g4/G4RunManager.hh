@@ -1208,7 +1208,7 @@ inline g4gpu::host::RunStats G4RunManager::RunEvents(G4int n_events, std::vector
   EventBook book(ends, !shared_.empty(), from_, sink.get(), sums, sums_sq);
   g4gpu::host::EventSink* const to = &book;
 
-  TakeSeeds();  // also what GeneratePrimaries or BeginOfRunAction has set
+  TakeSeeds();  // also what BeginOfRunAction has set, or GeneratePrimaries for the first event: the later ones are made while the run goes
   // stream_pos_, and then advanced by what this run consumed. This is the whole of what makes
   // a second BeamOn in one process an independent sample rather than a repeat: the device
   // streams carry on from where the last run left them, exactly as CLHEP's engine does for the

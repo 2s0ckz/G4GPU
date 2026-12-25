@@ -206,7 +206,7 @@ int main(int argc, char** argv) {
                                   "r.event = rng.event_word();");
     char msg[160];
     std::snprintf(msg, sizeof msg, "%d generators from a track, %d built by hand", sites, without);
-    check(sites == 8 && without == 0, msg);
+    check(sites == 9 && without == 0, msg);
     std::snprintf(msg, sizeof msg, "the nucleus factory: %d streams, %d keyed, %d requests keyed",
                   streams, keyed, asked);
     check(streams == 4 && keyed == 4 && asked == 3 && passed_on == 1, msg);

@@ -98,10 +98,10 @@ Said run(HostPool& p, const Beam& w, double e, int z, int a, const data::LevelTa
   had::InteractionOutcome o;
   Said said;
   switch (w.kind) {
-    case kFtfp: said.code = had::run_one_model<double, had::InelasticModel::kFtfp>(proj, t, s, p.view, 0, lt, fermi, rng, o); break;
-    case kBertini: said.code = had::run_one_model<double, had::InelasticModel::kBertini>(proj, t, s, p.view, 0, lt, fermi, rng, o); break;
-    case kBinary: said.code = had::run_one_model<double, had::InelasticModel::kBinary>(proj, t, s, p.view, 0, lt, fermi, rng, o); break;
-    case kLightIon: said.code = had::run_one_model<double, had::InelasticModel::kLightIon>(proj, t, s, p.view, 0, lt, fermi, rng, o); break;
+    case kFtfp: said.code = had::run_one_model<double, had::InelasticModel::kFtfp>(proj, t, s, p.view, 0, lt, fermi, rng, o, nullptr); break;
+    case kBertini: said.code = had::run_one_model<double, had::InelasticModel::kBertini>(proj, t, s, p.view, 0, lt, fermi, rng, o, nullptr); break;
+    case kBinary: said.code = had::run_one_model<double, had::InelasticModel::kBinary>(proj, t, s, p.view, 0, lt, fermi, rng, o, nullptr); break;
+    case kLightIon: said.code = had::run_one_model<double, had::InelasticModel::kLightIon>(proj, t, s, p.view, 0, lt, fermi, rng, o, nullptr); break;
     case kPhoton: {
       const preco::PrecoWorkspace pws = had::preco_workspace_of<double>(s);
       const auto ws = had::gamma_workspace_of<double>(s, pws);

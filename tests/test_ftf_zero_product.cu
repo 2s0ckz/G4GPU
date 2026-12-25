@@ -164,7 +164,7 @@ int main() {
       hp::HadNucleus nuc{8, 16, 0};
       had::InteractionOutcome oo;
       const bool ran = had::run_one_model<double, had::InelasticModel::kFtfp>(
-          nbar, nuc, *slot, pool, 0, lt, pool.fermi, r, oo);
+          nbar, nuc, *slot, pool, 0, lt, pool.fermi, r, oo, nullptr);
       const std::vector<Ref>& want = g4[static_cast<std::size_t>(skip)];
       bool same = ran && r.n == draws[skip]
                   && slot->fs.n_secondaries == static_cast<int>(want.size());
@@ -204,7 +204,7 @@ int main() {
           hp::HadNucleus nuc{w.z, w.a, 0};
           had::InteractionOutcome oo;
           if (!had::run_one_model<double, had::InelasticModel::kFtfp>(w.p, nuc, *slot, pool, 0, lt,
-                                                                      pool.fermi, r, oo)) {
+                                                                      pool.fermi, r, oo, nullptr)) {
             continue;
           }
           ++events;
