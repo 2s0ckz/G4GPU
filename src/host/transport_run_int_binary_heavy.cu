@@ -78,6 +78,8 @@ struct HeavyPolicy {
 
 std::size_t flat_heavy_lane_bytes() { return flatk::lane_bytes<HeavyPolicy>(); }
 
+std::size_t flat_heavy_pool_bytes(int lanes, int strag_capacity) { return flatk::pool_bytes<HeavyPolicy>(lanes, strag_capacity, 0); }
+
 FlatPool flat_heavy_pool_build(int lanes, int k_steps, int strag_capacity) {
   if (const char* v = std::getenv("G4GPU_CASCADE_FLAT_HEAVY_FROM")) {
     const double from = std::atof(v);

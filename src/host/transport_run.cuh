@@ -288,6 +288,15 @@ struct EventSink {
 template <typename real_t, typename StepHook>
 struct SeatEngine;  // host/seat_table.cuh
 
+/// The pools of a run with nuclear reactions, as they are now; 0 lanes where there is no pool.
+struct FlatPoolsBuilt {
+  int binary = 0, light_ion = 0, heavy = 0;  ///< lanes
+  int slots = 0;                             ///< of the thread path
+  long long tracks = 0;                      ///< places for tracks on one side
+  std::size_t stack_to_come = 0;             ///< bytes that the interaction kernels' stack will take when the first of them runs
+  std::size_t bytes = 0, planned = 0;        ///< what the flat pools take, and what they were planned to take
+};
+
 /// Owns the device-side scene and the track buffers, and runs events on them.
 ///
 /// @tparam StepHook a device functor called once per step of every track - the general
@@ -338,6 +347,8 @@ class TransportEngine {
   /// where none does and @p run_events are many (docs/RISK.md V1126, V1215). Null: nobody knows the beam, and they are built. BeamOn asks it; every other way in
   /// must, before its first reaction.
   void PreparePools(const Primary<real_t>* primaries, int n, long long run_events = 0);
+  /// What the last PreparePools left: a test reads it.
+  FlatPoolsBuilt flat_pools_built();
 
   /// What Upload actually chose. Only meaningful after Upload.
   int ChosenBatch() const { return batch_; }

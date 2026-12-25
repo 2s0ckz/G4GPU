@@ -28,6 +28,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "host/card_memory.hh"
 #include "host/flat_drain.cuh"
 #include "host/transport_run_int_impl.cuh"
 #include "physics/hadronic/bic/flat/ion_flat.cuh"
@@ -1179,8 +1180,44 @@ std::size_t lane_bytes() {
   return b;
 }
 
+/// The numbers that the variables or the model give: tail entries, emission buffers, continuation workspaces, larger records.
 template <class Pol>
-FlatPool pool_build(int lanes, int k_steps, int strag_capacity) {
+struct PoolCounts {
+  int tail = 0, emit = 0, workspaces = 32, big = 0;
+  explicit PoolCounts(int tail_width) {
+    const auto of = [](const char* name, int least, int otherwise) {
+      const char* v = std::getenv(name);
+      return v ? std::max(least, std::atoi(v)) : otherwise;
+    };
+    tail = of("G4GPU_FLAT_TAIL_WIDTH", 0, tail_width > 0 ? tail_width : Pol::kTailWidth);
+    emit = std::min(tail, of("G4GPU_FLAT_TAIL_EMIT", 1, Pol::kTailEmitWidth));
+    workspaces = of("G4GPU_FLAT_TAIL_BIG", 1, 32);
+    if constexpr (HasGrow<Pol>::value) {
+      if (factory_enabled<Pol>()) { big = of("G4GPU_FLAT_GROW_RECORDS", 1, Pol::kBigRecords); }
+    }
+  }
+};
+
+/// All that `pool_build` allocates. What is added there is added here: the engine shares the card out by this, and with 4 MB too little it gave every pool
+/// back (docs/RISK.md V1025).
+template <class Pol>
+std::size_t pool_bytes(int lanes, int strag_capacity, int tail_width) {
+  if (lanes <= 0) { return 0; }
+  const PoolCounts<Pol> n(tail_width);
+  const std::size_t l = static_cast<std::size_t>(lanes);
+  std::size_t b = lane_bytes<Pol>() * l + sizeof(bic::CascadeBuffers) + sizeof(int) * kFcNum + sizeof(int) * (static_cast<std::size_t>(Pol::kP) + 4) * l +
+                  sizeof(int) * static_cast<std::size_t>(strag_capacity) + 2 * sizeof(int);
+  if constexpr (HasGrow<Pol>::value) { b += sizeof(typename Pol::Big) * static_cast<std::size_t>(n.big); }
+  if (n.tail > 0) {
+    b += (sizeof(typename Pol::Tail) + sizeof(int)) * static_cast<std::size_t>(n.tail) + sizeof(int) * kTailBins * l +
+         sizeof(physics::hadronic::HadronicStepResult<double, had::kInteractionSecondaryCap>) * static_cast<std::size_t>(n.emit);
+    b += deex::flat::big_workspaces_bytes(n.workspaces);
+  }
+  return b;
+}
+
+template <class Pol>
+FlatPool pool_build(int lanes, int k_steps, int strag_capacity, int tail_width = 0) {
   FlatPool p;
   if (lanes <= 0) { return p; }
   p.lanes = lanes;
@@ -1228,8 +1265,7 @@ FlatPool pool_build(int lanes, int k_steps, int strag_capacity) {
   // factory is on - with the factory off a capacity hand-back is an exact rerun (V310).
   if constexpr (HasGrow<Pol>::value) {
     if (factory_enabled<Pol>()) {
-      int nb = Pol::kBigRecords;
-      if (const char* v = std::getenv("G4GPU_FLAT_GROW_RECORDS")) { nb = std::max(1, std::atoi(v)); }
+      const int nb = PoolCounts<Pol>(tail_width).big;
       const std::size_t bb = sizeof(typename Pol::Big) * static_cast<std::size_t>(nb);
       if (cudaMalloc(&p.big, bb) == cudaSuccess) {
         p.n_big = nb;
@@ -1250,23 +1286,15 @@ FlatPool pool_build(int lanes, int k_steps, int strag_capacity) {
   // tail - if the card could not hold it with 1 GB to spare, since the pool is built before the
   // batch is sized and must not be what makes the run page.
   {
-    static const int w_env = [] {
-      const char* v = std::getenv("G4GPU_FLAT_TAIL_WIDTH");
-      return v ? std::max(0, std::atoi(v)) : -1;
-    }();
-    static const int e_env = [] {
-      const char* v = std::getenv("G4GPU_FLAT_TAIL_EMIT");
-      return v ? std::max(1, std::atoi(v)) : -1;
-    }();
-    const int w = (w_env >= 0) ? w_env : Pol::kTailWidth;
-    const int ew = std::min(w, (e_env > 0) ? e_env : Pol::kTailEmitWidth);
+    const PoolCounts<Pol> counts(tail_width);
+    const int w = counts.tail, ew = counts.emit;
     using Filled = physics::hadronic::HadronicStepResult<double, had::kInteractionSecondaryCap>;
     const std::size_t eb = sizeof(typename Pol::Tail) * static_cast<std::size_t>(w);
     const std::size_t bb = sizeof(int) * kTailBins * static_cast<std::size_t>(lanes);
     const std::size_t ob = sizeof(int) * static_cast<std::size_t>(w);
     const std::size_t fb = sizeof(Filled) * static_cast<std::size_t>(ew);
     size_t free_b = 0, total_b = 0;
-    cudaMemGetInfo(&free_b, &total_b);
+    host::card_memory(&free_b, &total_b);
     if (w > 0 && eb + bb + ob + fb + (std::size_t(1) << 30) < free_b) {
       if (cudaMalloc(&p.tail_entries, eb) != cudaSuccess ||
           cudaMalloc(&p.tail_bins, bb) != cudaSuccess ||
@@ -1296,9 +1324,7 @@ FlatPool pool_build(int lanes, int k_steps, int strag_capacity) {
         G4GPU_CUDA_CHECK(cudaDeviceSynchronize());
         // The continuation's workspaces (`bf::TailFallback`): `G4GPU_FLAT_TAIL_BIG` of them
         // (default 32) at the slot's capacities, 536,576 B each.
-        int nbig = 32;
-        if (const char* v = std::getenv("G4GPU_FLAT_TAIL_BIG")) { nbig = std::max(1, std::atoi(v)); }
-        const deex::flat::BigWorkspaces big = deex::flat::build_big_workspaces(nbig);
+        const deex::flat::BigWorkspaces big = deex::flat::build_big_workspaces(counts.workspaces);
         p.tail_big = big.arrays;
         p.tail_big_ws = big.views;
         p.tail_big_busy = big.busy;

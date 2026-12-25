@@ -27841,7 +27841,6 @@ as long as the longest of them takes, and the whole drain waits.
 reactions, which run on the thread path on lead either way. Again with 12,000 events, the seeds 3464 and 3465 and each run twice: off 22.8, 22.8, 22.9, 22.2 s, on 23.2, 22.3, 22.8, 22.1. So carbon gains nothing and
 loses nothing (V1027 has what it waits for).
 
-
 **Fewer lanes** (seed 3462, loop time in s) cost little, so a card with less room gets as many as fit, not fewer than 2,048, and below that none:
 
 | beam | off | 1,536 lanes | 2,048 | 3,250 |
@@ -27863,29 +27862,12 @@ again with it. `test_beam_pools` runs 2,000 neutrons of 44.9 MeV on lead, no poo
 start; pi+, alpha and K- of 40 MeV and the unknown beam have it, water never. With the rule taken out (every beam gets it) it fails in 1 line, and without the making again in 2. The first
 version of that check passed both, because it took "all alike" for a card without room.
 
-
-**Memory:** 3,250 lanes of 206,956 bytes and 111 MB for the tails, 758.5 MB, and 16 MB of code. A card with less memory gets fewer lanes, or none. The engine was run on the Titan V with its questions for the free memory and for the
-card's size answered as another card would (two functions put in at the link; p 1 GeV on lead, 4,000 events, one run each):
-
-| answered as | threads | the flat pools | the unit | loop, s | with the unit off |
-|---|---|---|---|---|---|
-| 12 GB | 163,840 | yes | 3,250 lanes | 8.4 | |
-| 8 GB, an RTX 3070 | 70,656 | **none** | 2,732, given back | **19.7** | 9.3 |
-| 7.2 GB, the same with a desktop on it | 70,656 | yes | none | 9.9 | |
-| 6 GB | 30,720 | yes | none | 9.3 | 9.3 |
-| 5.4 GB | 30,720 | none | none | 22.9 | |
-
-These cards were not used themselves: the table shows what the engine plans on them, and its times are the Titan V's. An RTX 3070 has 46 units of 1,536
-threads (V190). The stack of the interaction kernels, 27,648 bytes for each thread, is 1.8 GB there and 4.2 GB on the Titan V.
-
-**The row of 8 GB is a fault of this rule.** It set 112 MB aside for what the unit takes beside its lanes. By the pools of five widths that is 112.0 MB and
-1,616 bytes a lane, 116.2 MB here. The tracks were then 4 MB short of their quarter, and `flat_pools_in_` gave all the pools back. The run took twice as long
-as without the unit.
+**Memory:** 3,250 lanes of 206,956 bytes and 111 MB for the tails, 758.5 MB, and 16 MB of code. On a card with less memory the tails
+and the slots of the thread path make room for it, and it gets fewer lanes: V1028, which also has the fault of the first rule on 8 GB.
 
 **An event's draws depend on whether the flat pools are there**, in a light material: they take their nuclei from the factory and the thread path does not (V321). For
 100,000 p of 200 MeV in water 20,934 events differ between a card with the pools and one without, and the mean by 0.052 +- 0.040%. Whatever
 the card's size, runs with the pools agree event by event, and so do runs without them.
-
 
 **An event does not depend on the lanes, the width of a drain or the loop**: all runs with the unit agree event by event to 1e-14. Against the thread path 0 to 14 events of a run part
 (1 in 1,600 for p 1 GeV on lead, 1 in 20,000 or fewer for n 150 MeV). One such event was followed (event 16003 of p 1 GeV, seed 3362, alone and with the same dose): a neutron of 251 MeV on Pb-207 leaves 7 products by the unit, the host and a laboratory build of
@@ -27895,8 +27877,6 @@ host with fused arithmetic then has the engine's very outcome. So it is the roun
 280,000 pairs the error is 1e-5 in the mean and 1e-3 rms, with either arithmetic.
 Known, harmless in the mean, and open: that function in unfused arithmetic should bring the paths together; it is not tried, and it has to be shown that it does and that it costs no time.
 
-
-
 **The answer of the heavy record does not depend on its round.** 2,500 reactions each of p 1 GeV, n 150 MeV, pi- 300 MeV and of the mixture, on the
 card in one round, again, in rounds of 100 and of 850, in the other order, and each beside a stranger: the same to the last bit, all twenty
 times. With other keys all 10,000 differ, so the comparison sees. Against the thread path 109 of the 10,000 differ in some last digit and none
@@ -27905,7 +27885,6 @@ ended differently.
 n 150 MeV and pi- 300 MeV on lead and of p 600 MeV on copper, where 1,721 have the nucleus of 63 nucleons and are handed on. In one round, again, in
 rounds of 100 and 850, in the other order, with the halves of the list exchanged, on 300 lanes and beside strangers: every track the same to the last
 bit. With other keys all 7,500 on lead differ. Against the plain kernel no event is another one and 57, 22, 25 and 13 differ in some last digit.
-
 
 **Why host and card part in 1 to 3% of the long cascades: Geant4's own rounding.** `G4Scatterer::GetTimeToInteraction` boosts the two positions
 with the time coordinate 100, so a distance of 1e-12 mm is the difference of numbers near 100, whose last digit is 1e-14, and the squared
@@ -27937,7 +27916,7 @@ the copies would run at 2.5 GB/s; what the bus gives on this machine was not mea
    same, so no digit can move; the proof is to read the slots back and compare them with the image. Two loops, in `interaction_pool_build.cuh` and
    `ftf_entry.cuh`; only units that build a pool need compiling (`transport_run_pool` and the test programs; `tools/reuse_unit.sh` decides).
    It shortens all four builds.
-2. If the times then still show it, plan the flat pools' size before the slots are given back, so that `flat_pools_in_` builds them once.
+2. Done with V1028: plan the flat pools' size before the slots are given back, so that `flat_pools_in_` builds them once.
    This changes the order in which memory is planned, so it needs the memory tests again.
 Expected of the first: 1.1 s down to under 0.1 s, if the reading above is right. If the Fermi table is what costs, it is kept from one build to
 the next instead.
@@ -27982,4 +27961,46 @@ apart from the others and wait longer. In a patient with a gold marker or a fill
 **So: not next.** Before any code, two cheap measurements would decide it: a drain that waits for 1,500 of these on the thread path (what the waiting costs), and the
 laboratory program of V1018 with two nuclei (what the unit gives at 330 and at 1,500).
 
+### V1028: a card of 5.4 to 8 GB makes room for the flat pools by fewer tails and slots, and all pools are planned before one is built (P49, 2026-12-25)
 
+**The fault** (V1025): the heavy targets' unit was given what was left over, with 112 MB set aside for all it takes beside its lanes. It takes 112.0 MB and 1,616
+bytes a lane. On a card of 8 GB the tracks were 4 MB short of their quarter and every flat pool was given back: p 1 GeV on lead took 19.7 s
+instead of 9.3 without the unit. The Titan V's 12 GB showed nothing of it.
+
+**Now** each unit says what a pool of a given size takes, to the byte (`flatk::pool_bytes`), and `flat_pools_in_` plans before it builds. What does not fit is tried again in this order:
+
+1. the Binary cascade's tail pool with 1,024 entries instead of 4,096, 258 MB less;
+2. fewer slots of the thread path, 1.7 MB each, as many as it needs, not under 256;
+3. without the unit for heavy targets, again with 1 and 2;
+4. no flat pools.
+
+The slots are built once after that and not twice, 0.5 s less for a hadron beam on any card (V1026, its second remedy).
+
+**What it brings** (the Titan V answering as another card, see V1025; p 1 GeV on lead, 4,000 events, one run each, the same dose to every printed digit):
+
+| answered as | threads | slots | the unit | loop, s | before |
+|---|---|---|---|---|---|
+| 12 GB | 163,840 | 796 | 3,250 lanes | 6.7 | the same rule |
+| 8 GB | 70,656 | 718 | 2,710 | 7.0 | 19.7 |
+| 7.2 GB | 70,656 | 482 | 2,487 | 6.9 | 9.9 |
+| 6 GB | 30,720 | 477 | 2,123 | 7.1 | 9.3 |
+| 5.4 GB | 30,720 | 421 | none | 9.7 | 22.9 |
+| 5 GB | 30,720 | 283 | none | 9.9 | 24.1 |
+
+These cards were not used themselves: the table shows what the engine plans on them, and its times are the Titan V's. An RTX 3070 has 46 units of 1,536 threads (V190).
+The planning was run with the finished units and a stand-in for their sizes.
+
+**What fewer slots cost** (as 6 GB, 600 slots and no unit against 256 slots, 1,024 tails and the unit; on lead, one run each, loop in s): p 10 GeV 34.2 and 31.7, pi+
+10 GeV 34.8 and 30.9, n 150 MeV 13.7 and 11.5, C12 290 MeV a nucleon 7.3 and **8.2**. Carbon's reactions on lead are the slots' own (V1027).
+In water, where the unit has no work, 256 slots and 1,024 tails lose nothing (p 200 MeV 3.4 and 2.9 s, p 1 GeV 2.6 and 2.5, C12 3.1 and 2.8), and 600 slots with 1,024 tails neither (3.2, 2.5, 2.9).
+Doses are the same to every printed digit in all six pairs.
+
+
+**`test_small_cards`** asks for the pools of five cards on one, with and without the unit, no beam: which pools there are, that the unit takes none of the others away,
+that they take the bytes they were planned to take, and that room is left for the stack (`host::pretend_card`, which only a program can call). It is not run yet on the units it was compiled with: they wait for the gate.
+
+**What else a small card could have, not done:**
+- **The stack.** The slots' kernels need 10,424 bytes a thread at the most and the stepping kernels 8,304, but the reserve is 27,648 with the flat pools, for `flat_grow`,
+  `flat_solo` and `flat_setup`. V1181 has the plan: their arrays in one shared pool of 45 MB, and 16,384 are enough. That is 0.74 GB on an RTX 3070, 0.32 on a card of 30 units of 1,024 threads and 1.72 on the Titan V: more than the ladder above takes.
+- **The light-ion pool**, 471 MB, for a beam without ions: 4 of 53,300 reactions of p 1 GeV on lead were its own. Fewer lanes there change no draw.
+- **Under 5 GB** nothing was tried. At 5 GB the slots are 283, near the end of the ladder.

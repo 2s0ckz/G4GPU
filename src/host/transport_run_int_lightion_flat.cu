@@ -97,6 +97,8 @@ struct IonPolicy {
 
 std::size_t flat_ion_lane_bytes() { return flatk::lane_bytes<IonPolicy>(); }
 
+std::size_t flat_ion_pool_bytes(int lanes, int strag_capacity) { return flatk::pool_bytes<IonPolicy>(lanes, strag_capacity, 0); }
+
 FlatPool flat_ion_pool_build(int lanes, int k_steps, int strag_capacity) {
   return flatk::pool_build<IonPolicy>(lanes, k_steps, strag_capacity);
 }
