@@ -27278,7 +27278,7 @@ beginning of the function. The sampled masses with daughters that were seen are 
 `tests/test_scored_mass.cu` (host): 10 set-ups against masses that are known without sampling, `G4LogicalVolume::GetMass` for the daughters. The code before fails 5 of the 9 that were there then. Each of the 8 rules taken out
 once: each fails.
 
-### V1216: the scorers can be read event by event, by copy number, as Geant4's programs do it. NOT YET RUN ON A CARD (P64, 2026-12-25)
+### V1216: the scorers can be read event by event, by copy number, as Geant4's programs do it (P64, 2026-12-25)
 
 `G4Event::GetHCofThisEvent` was refused, and 42 programs of the examples read their scorers by it. Now `G4HCofThisEvent`, `G4THitsMap` and its kin, `G4SDManager::GetCollectionID`, `G4HCtable`, the depth and the unit of a
 scorer and `G4StatAnalysis` are there. The keys of the maps are Geant4's: the copy number at the scorer's depth.
@@ -27305,8 +27305,17 @@ scorer and `G4StatAnalysis` are there. The keys of the maps are Geant4's: the co
 - **Different from 11.1.1**: a copied `G4THitsMap` has numbers of its own (there two maps delete the same ones). `GetFOM` of `G4StatAnalysis` has the time of the processor, not of the card.
 
 **Proof:** `ref/hits`, one program for both sides, with 11.1.1's own navigator, scorers and `G4SDManager`: seven set-ups with rings, replicas, parameterised volumes, daughters, depths, units, weights and several primaries, and
-the calls of the maps: 2,127 lines, 0 differ (`test_hits`). `test_small` has `G4StatAnalysis` with 137 lines more. 26 rules taken out one by one, each fails (for the copy of a map the test program dies at the double delete). **In test_hits a stub that walks straight lines through the
-geometry stands for the engine**: the way from the kernels' slots to the maps has not run on a card.
+the calls of the maps: 2,127 lines, 0 differ (`test_hits`). `test_small` has `G4StatAnalysis` with 137 lines more. 26 rules taken out one by one, each fails (for the copy of a map the test program dies at the double delete). In test_hits a stub that walks straight lines through the
+geometry stands for the engine.
+
+**On the Titan V** (`test_hits_card`, 41 s): ten slices of water with one scorer between them, as replicas, as a parameterised volume and as placements with the numbers 0, 3, 6, ..., read event by event by `G4THitsMap`.
+They are compared with a run of the same showers in which each slice is a volume with a scorer of its own; its totals are made without any map. 20,000 events of one 50 MeV electron and 20,000 of three 150 MeV protons: the energies are at most 1.7e-16 apart, their
+squares 1.3e-16, the doses 7.2e-15, and no copy number is there that should not be. Two removals, each run once: maps that keep the event before, 18 checks fail; copy numbers one too high, 24 fail.
+Two whole events that change places would not show here, for sums and squares stay the same; the order of the events is compared in `test_hits`, with the stub.
+The price in time is still not measured.
+
+**When these headers change, `transport_run` must be compiled again**, though its kernels stay the same: it holds host copies of functions of `G4SDManager.hh`, `G4VPrimitiveScorer.hh` and `G4Flatten.hh`. With an old one the
+classes have two sizes in one program, and nothing says so: the first run of this test was linked that way, and its energies agreed all the same. `build_all` compiles it always; a library put together by hand does not.
 
 **Geant4's examples that compile unchanged** (9c25f6bf, now): run classes 116, 141 of 251; detectors 116, 122 of 328; main programs 11, 11 of 208; whole programs 1, 1 of 197. Nothing that compiled stopped. Most
 whole programs stop at a physics list of their own or at `FTFP_BERT`.
