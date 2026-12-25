@@ -49,12 +49,12 @@ int main(int argc, char** argv) {
   const data::Material<real_t>* mats = table->m;
   const int n_mats = table->count;
   auto sb = std::make_unique<data::SBTableSet<real_t>>();
-  auto bt = std::make_unique<data::BremsTable<real_t>>();
-  auto rt = std::make_unique<em::RangeTable<real_t>>();
-  auto elements = std::make_unique<em::EmElementSelectors<real_t>>();
-  auto urban = std::make_unique<em::UrbanTable<real_t>>();
-  auto wv = std::make_unique<em::WentzelLeptonTable<real_t>>();
-  auto lt = std::make_unique<em::LeptonLambdaTables<real_t>>();
+  data::HostTable<data::BremsTable<real_t>> bt(n_mats);
+  data::HostTable<em::RangeTable<real_t>> rt(n_mats);
+  data::HostTable<em::EmElementSelectors<real_t>> elements(n_mats);
+  data::HostTable<em::UrbanTable<real_t>> urban(n_mats);
+  data::HostTable<em::WentzelLeptonTable<real_t>> wv(n_mats);
+  data::HostTable<em::LeptonLambdaTables<real_t>> lt(n_mats);
   int zs[data::kMaxMaterials * data::kMaxElements], nz = 0;
   for (int j = 0; j < n_mats; ++j) { for (int i = 0; i < mats[j].n_elements; ++i) { zs[nz++] = static_cast<int>(mats[j].z[i] + 0.5); } }
   if (!data::load_sb_tables<real_t>(host::default_sb_dir(), zs, nz, *sb) || !host::make_element_selectors<real_t>(mats, n_mats, *elements)
