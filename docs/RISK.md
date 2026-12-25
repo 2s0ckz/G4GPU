@@ -25963,6 +25963,20 @@ other, because the range lies between Geant4's safety and the port's distance to
 maxLength) and misses a nearer volume, so Geant4 leaves the displacement out and the port makes it. In 3 it is too short, the distance to the edge of a voxel
 (`G4VoxelNavigation::ComputeVoxelSafety`), and Geant4 makes the displacement where the port leaves it out. The end of the step then differs by 0.3 to 27 mm (median 4.4 mm), on steps of 4 to 95 mm.
 
+What that does to a dose, where it is most frequent: e- of 0.3 MeV through 300 mm of air onto five tiles of water beside each other (200 x 200 x 20 mm each, a world of air of 6 m), 4,000,000
+electrons in Geant4 and as many in `step_lepton` on the host, photons not followed in either, the bound of 2.5 sigma set before the run. Geant4's safety was too short in 850,987 of its 164.0
+million steps in air (0.52%) and too long in 155. The largest of 14 differences is 1.6 sigma:
+
+| | Geant4 | G4GPU | difference |
+|---|--:|--:|--:|
+| energy in the air, MeV per electron | 0.20439 | 0.20446 | +0.03 +- 0.04% |
+| in the tile on the axis | 0.064711 | 0.064638 | -0.11 +- 0.11% |
+| in its two neighbours | 0.014402, 0.014546 | 0.014437, 0.014517 | +0.24, -0.20 +- 0.25% |
+| in the outer two | 0.000748, 0.000767 | 0.000756, 0.000758 | +1.1, -1.1 +- 0.9% |
+| mean square of x where they enter, mm2 | 14,426 | 14,428 | +0.02 +- 0.18% |
+| mean square of y | 3,063.9 | 3,062.2 | -0.05 +- 0.10% |
+| steps per electron | 45.991 | 46.003 | +0.03 +- 0.03% |
+
 **What the "0 different" does not hold for, besides these 65:** 144 of the hadrons' steps, in which Geant4 limits the step to 0.2 of the range by a safety carried over from an earlier step (V1071).
 Outside the count of steps are 9,624 with an interaction forced at less than 1e-8 of its length, which `exp(-n)` cannot carry (of these only Urban's limit is compared), and 381 of isomers, which the
 port does not transport.
