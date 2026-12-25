@@ -25924,11 +25924,14 @@ In every version up to gate ba89. Found by comparing the volumes along rays with
 **After it:** 0 lost and 0 wrong in 98 set-ups of 200,000 rays, a quarter of them parallel to an axis and a quarter within 1e-9 to 0.1 of it: every solid alone; every solid three deep in itself and turned by
 90 degrees, so that each face of a daughter lies on one of its mother; a ring, disc or wedge on each kind of face of a tube; sisters that share a face; phantoms and meshes. Each also with the last bit of every
 coordinate moved at random after every step, for the rounding of a card (the hybrid's test `ray_exits`, P63, which has the same set-ups and more for its own navigator).
-Each repair taken out makes the test fail: 1 with 94 failures, 2 with one, 3 with 4 and 86, 4 with 4, 5 with 4, 6 with 2. **2 is hidden by 3**: alone it no longer loses a track, and what fails is a point on
-the face where phi begins, which was outside.
+Each repair taken out makes the test fail: 1 with 94 failures, 2 with one, 3 with 4 and 86, 4 with 4, 5 with 4, 6 with 2. **2 is hidden by 3**: a track that is still
+"inside" by the band of 2 gets the way out of the band from 3, so 2 alone no longer loses one. What fails is a point put on the face where phi begins, which was outside.
 
 **What does not change:** the ways through example B1's volumes, 27 boxes face to face, a phantom in the world and a mesh in a box are those of ba89 to the last bit, and a box, trapezoid, orb, hyperboloid
 and two booleans alone as well. For daughters flush with a box, a phantom that fills its box among them, a step of no length is gone: the same way, but another number of steps, so runs differ by their
 random numbers. The renderer (float) keeps its bands; `test_float_render` and `test_render_layers` print what they printed.
+
+**The doses** (`tests/test_flush_dose.cu`, `ref/flush`): ten slices of water and acrylic glass that fill a tube of air, and a wedge of 30 degrees and 400 mm radius with a box of water behind it, under 6 MeV
+photons and 150 MeV protons. Geant4 has run (1,000,000 and 200,000 events each).
 
 **Open:** nothing of this has run on a card yet, neither the dose before and after nor the price in time. A G4Trap whose side faces are no planes is refused by 11.1.1 (GeomSolids0002) and accepted here.
