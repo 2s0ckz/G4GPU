@@ -27168,8 +27168,12 @@ The sums of volumes stay with the host: the card's sum of an event has to be wit
 any more**: the volumes would not see it. It was there and did nothing to a scorer.
 
 **Proof:** `test_weights` (host): what the engine is handed. `test_voxel_scoring` (card, with the extras): 2,000 protons of 200 MeV with another weight for each event, every recorded step has the weight of its
-primary, and each cell is the sum of its steps times it; 200,000 protons with weight 1/2 leave half of what they leave with weight 1 in every cell. **Open until the layout build:** neither has run on the card,
-and the price is not measured.
+primary, and each cell is the sum of its steps times it; 200,000 protons with weight 1/2 leave half of what they leave with weight 1 in every cell.
+
+**On the card** (Titan V, layout build, P52): `test_voxel_scoring` passes; 251,859 recorded steps, none with another weight than its primary's; the worst cell 4.4e-16 off its steps times the weights,
+9.1e-15 off half. With the weight left out where the primary goes into the track (track_place.cuh) three of its lines fail: every step has another weight, cells are off by 0.23, and by a half. `test_weighted_dose`
+passes with and without that line, since the volumes get the weight on the host: it is no witness for it. That run had 23 of the 28 kernels of the hook; those of antiprotons, kaons and hyperons were left out,
+which 200 MeV protons do not make. The gate builds all. **Open:** the price.
 
 ### V1211: a G4Trap with side faces that are no planes was transported as another volume; Geant4 refuses it (P64)
 
