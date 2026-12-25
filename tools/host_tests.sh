@@ -53,8 +53,16 @@ one() {
     [ $rc = 0 ] || echo "$t does not compile in tools/build_tests.ps1: $(grep -m1 -a error "$HT_OUT/$t.nvcc.log" | cut -c1-200)"; return
   fi
   if [ -n "$HT_NVCC" ]; then
+    # A project with an action of its own (test_custom_hook, test_voxel_scoring) includes the kernels that build_hook_engine.bat generates from its header.
+    local h hook= inc=
+    if grep -q '"hook_kernels.cuh"' "$HT_TREE/tests/$t.cu"; then
+      for h in "$HT_TREE"/tests/include/*.hh; do grep -q "\"$(basename "$h")\"" "$HT_TREE/tests/$t.cu" && hook=$(basename "$h" .hh); done
+      mkdir -p "$HT_OUT/hook_$t"; inc="-I \"$w\\tests\\include\" -I \"$o\\hook_$t\" "
+      powershell -NoProfile -ExecutionPolicy Bypass -File tools/gen_hook_units.ps1 -ImplHeader "$w\\src\\host\\transport_run_impl.cuh" \
+        -HookHeader "$w\\tests\\include\\$hook.hh" -HookType "$hook" -OutDir "$o\\hook_$t" > "$HT_OUT/$t.gen.log" 2>&1
+    fi
     { echo "@echo off"; echo "set VSCMD_SKIP_SENDTELEMETRY=1"; echo "call \"$w\\setupenv.bat\" >nul"; echo "cd /d \"$o\""
-      echo "nvcc -std=c++17 -O2 -arch=sm_70 -ptx -I \"$w\\src\" -I \"$w\\src\\g4\" -o $t.ptx \"$w\\tests\\$t.cu\""; } | sed 's/$/\r/' > "$HT_OUT/$t.nvcc.bat"
+      echo "nvcc -std=c++17 -O2 -arch=sm_70 -ptx -I \"$w\\src\" -I \"$w\\src\\g4\" $inc-o $t.ptx \"$w\\tests\\$t.cu\""; } | sed 's/$/\r/' > "$HT_OUT/$t.nvcc.bat"
     cmd //c "$o\\$t.nvcc.bat" > "$HT_OUT/$t.nvcc.log" 2>&1; rc=$?; rm -f "$HT_OUT/$t.ptx"
     echo "$t $rc" >> "$HT_RES"
     [ $rc = 0 ] || echo "$t does not compile with nvcc: $(grep -m1 -a error "$HT_OUT/$t.nvcc.log" | cut -c1-200)"; return
