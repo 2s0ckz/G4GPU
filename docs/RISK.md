@@ -27058,10 +27058,23 @@ photons and 150 MeV protons, 1,000,000 and 200,000 events, one seed, MeV an even
 
 Both were made to hit the fault with the whole beam; they say how large it can be. All 24 numbers but one are more than 4 sigma off.
 
+After, with gate ba90 (64e20611, 2026-12-25), the same six rows with the statistical error of each side:
+
+| | photons, after | Geant4 | protons, after | Geant4 |
+|---|---|---|---|---|
+| first slice | 0.1201 +- 0.0006 | 0.1183 +- 0.0006 | 11.732 +- 0.012 | 11.756 +- 0.012 |
+| second | 0.2442 +- 0.0009 | 0.2420 +- 0.0009 | 14.795 +- 0.016 | 14.817 +- 0.016 |
+| the eighth | 0.1916 +- 0.0008 | 0.1921 +- 0.0008 | 23.591 +- 0.026 | 23.569 +- 0.026 |
+| the ninth | 0.1604 +- 0.0007 | 0.1601 +- 0.0007 | 0.0331 +- 0.0016 | 0.0307 +- 0.0015 |
+| wedge | 1.2555 +- 0.0021 | 1.2517 +- 0.0021 | 99.803 +- 0.035 | 99.813 +- 0.035 |
+| box behind | 0.7503 +- 0.0017 | 0.7529 +- 0.0017 | 43.497 +- 0.046 | 43.452 +- 0.046 |
+
+All 24 numbers lie within 2.0 sigma of Geant4's, chi square 26.1. One seed on each side.
+
 **Our own results are not touched.** B1 and the sweep, the depth-dose phantom, the neutron slab, voxel phantoms and the scenes of the tests are boxes, or curved solids that lie free: 0 lost and 0 wrong in ba89 too,
 with 200,000 rays each (the depth-dose phantom with 40 plates of 5 mm). The project that the builder writes in its selftest loses one of 200,000 rays at a sphere. What a user has built was not looked at.
 
-**Open:** the doses after it, and the price in time. A G4Trap whose side faces are no planes was accepted (V1211).
+**Open:** the price in time. A G4Trap whose side faces are no planes was accepted (V1211).
 
 ### V1208: G4Random::setTheSeed did not reach the card, and before the run manager it was lost: every job of such a program was the same run (P64)
 
