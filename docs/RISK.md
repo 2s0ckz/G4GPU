@@ -27341,6 +27341,27 @@ Dose in B1's trapezoid against the release before (ba90), same seeds, one run's 
 | p 300 MeV, 3.2M | -0.087% (0.06) | -0.022% (0.06) |
 | C12 300 MeV/n, 0.4M | -0.049% (0.28) | -0.013% (0.27) |
 
+### V1241: the gate of the layout would have ended without its card phase, and three smaller faults of the two gate scripts (P52, 2026-12-25)
+
+- **The card phase.** V1184 had put its label `:loses` into build_all.bat between `if "%G4GPU_CARD_HELD%"=="1" (...)` and `:await_card`. A batch file runs on into a
+  label, so after BUILD OK the script would have run exampleB1 without a macro and ended: no test, no dose gate. Only branches with 9f9b661c have it, main never had.
+  Found by reading, when the lock of build_extras.bat was to be made like build_all's. The labels stand behind the last `exit /b` now.
+- **The code of a failed phase.** With `G4GPU_CARD_HELD=1` the script ended with `exit /b %ERRORLEVEL%` inside the brackets, which cmd fills in before the phase has run: 0,
+  whatever failed. In main as well. The release gates clear that variable.
+- **The lock.** Both scripts asked `if exist out\gpu.lock` and then wrote it, so two that asked together both had the card. tools/card.bat renames a file of its own to
+  gpu.lock, which refuses where the name exists. The first form took its own name from %RANDOM% and two of six had the lock at once: cmd seeds it by the second. With a
+  number reserved by mkdir six started together hold it one after the other.
+- **build_extras.bat had no lock** at all for its tests, the viewer's and the builder's runs (ba90: an hour lost to beams beside it). It takes it at BUILD OK and gives it back at its
+  end or at a failure; tried with stand-ins for the compiles, with a pass, a failing test, and the lock held by the caller.
+
+**Programs are kept** (tools/keep_program.ps1): g4view, g4builder, the fifteen scene tests and the two hook projects were compiled at every run. An object stays while its command, the two
+compilers, setupenv.bat and every file nvcc read for it have the same name, size and time; a program while its objects and libraries have. Shown: a line in interaction_queue.cuh, one
+more flag, a line in setupenv.bat, a library exchanged for an older one, a program replaced by another: each is made again. A whole run of either script still RUNS every test
+(`G4GPU_TESTS_ALL=0` lets those out that passed with the same program).
+
+**test_rare_shower** ended with code 3 as the extras would have run it, "a hadronic reaction was filed and the engine lent no way to run it": it had only been run with the photo- and
+electro-nuclear reactions switched off. It asks for the seats' hadrons itself now: 1,000,000 events, 13,667,902 steps in each of three ways, no dose beyond 1e-9, 4.4 s.
+
 ### V1022: the seats said that no nuclear reaction would find room, and then made 34,955 of them (P49, 2026-12-25, message only)
 
 Every run on the seats printed "THIS CARD HAS NO ROOM FOR A NUCLEAR REACTION: 8.35 GB are free and the reactions' stack alone takes 0.00 GB". The raise is 0 where the device's stack limit already covers the kernels; the
