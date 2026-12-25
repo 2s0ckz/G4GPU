@@ -51,6 +51,12 @@ class HepRandomEngine {
   virtual void setSeed(long s, int = 0) = 0;
   /// CLHEP's list of seeds, which ends at a zero.
   virtual void setSeeds(const long* seeds, int = -1) = 0;
+  virtual void showStatus() const { std::printf("random engine %s of the host: it does not say where it stands\n", name()); }
+  /// The number that the last seed was given.
+  long getSeed() const { return seed_; }
+
+ protected:
+  long seed_ = 0;
 };
 
 /// The default: a 64-bit Mersenne twister. Host side only.
@@ -58,13 +64,22 @@ class MixMaxRng : public HepRandomEngine {
  public:
   G4double flat() override { return dist_(gen_); }
   const char* name() const override { return "MixMaxRng"; }
-  void setSeed(long s, int = 0) override { gen_.seed(static_cast<unsigned long long>(s)); }
+  void setSeed(long s, int = 0) override { seed_ = s; gen_.seed(static_cast<unsigned long long>(s)); }
   void setSeeds(const long* seeds, int = -1) override { setSeeds(seeds[0], (seeds[0] != 0) ? seeds[1] : 0); }
   /// Two numbers in one 64-bit seed; with a second of 0 it is `setSeed` of the first.
   void setSeeds(long long s1, long long s2) {
+    seed_ = static_cast<long>(s1);
     gen_.seed(s2 == 0 ? static_cast<unsigned long long>(s1)
                       : (static_cast<unsigned long long>(static_cast<unsigned int>(s2)) << 32)
                             | static_cast<unsigned int>(s1));
+  }
+
+  /// Two engines that say the same go on alike. The state itself is 312 numbers.
+  void showStatus() const override {
+    MixMaxRng copy = *this;
+    const G4double next = copy.flat();
+    std::printf("------- %s engine status -------\n the host's generator is a 64-bit Mersenne twister under this name; seed %ld, its next number is %.17g\n"
+                " the card's streams are counted by the run manager (GetRandomStreamPosition)\n---------------------------------------\n", name(), getSeed(), next);
   }
 
  private:
@@ -108,6 +123,9 @@ class HepRandom {
       Current()->setSeeds(list);
     }
   }
+
+  static long getTheSeed() { return Current()->getSeed(); }
+  static void showEngineStatus() { Current()->showStatus(); }
 
   static G4double flat() { return Current()->flat(); }
 

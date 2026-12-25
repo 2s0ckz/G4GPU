@@ -1,0 +1,3 @@
+// As in Geant4 (docs/RISK.md V1204).
+#pragma once
+#include "g4/G4AnalysisHistos.hh"

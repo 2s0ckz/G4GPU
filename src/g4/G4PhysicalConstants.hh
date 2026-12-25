@@ -1,26 +1,39 @@
-// Physical constants, in Geant4 internal units. Mirrors CLHEP/Units/PhysicalConstants.h.
+// Physical constants in Geant4's internal units: the names that Geant4 has at global scope, those of CLHEP/Units/PhysicalConstants.h.
 #pragma once
+#include "CLHEP/Units/PhysicalConstants.h"
 #include "g4/G4SystemOfUnits.hh"
 
-inline constexpr G4double pi = 3.14159265358979323846;
-inline constexpr G4double twopi = 2 * pi;
-inline constexpr G4double halfpi = pi / 2;
-inline constexpr G4double pi2 = pi * pi;
-
-inline constexpr G4double Avogadro = 6.02214076e+23 / mole;
-inline constexpr G4double c_light = 2.99792458e+8 * m / s;
-inline constexpr G4double c_squared = c_light * c_light;
-inline constexpr G4double h_Planck = 6.62607015e-34 * joule * s;
-inline constexpr G4double hbar_Planck = h_Planck / twopi;
-inline constexpr G4double hbarc = hbar_Planck * c_light;
-inline constexpr G4double electron_charge = -eplus;
-inline constexpr G4double e_squared = eplus * eplus;
-inline constexpr G4double electron_mass_c2 = 0.510998910 * MeV;
-inline constexpr G4double proton_mass_c2 = 938.272013 * MeV;
-inline constexpr G4double neutron_mass_c2 = 939.56536 * MeV;
-inline constexpr G4double amu_c2 = 931.494028 * MeV;
-inline constexpr G4double amu = amu_c2 / c_squared;
-inline constexpr G4double k_Boltzmann = 8.617333e-11 * MeV / kelvin;
-inline constexpr G4double fine_structure_const = 0.007297352565305215;
-inline constexpr G4double classic_electr_radius = 2.817940545232519e-12 * mm;
-inline constexpr G4double electron_Compton_length = 3.8615929818578764e-10 * mm;
+using CLHEP::alpha_rcl2;
+using CLHEP::amu;
+using CLHEP::amu_c2;
+using CLHEP::Avogadro;
+using CLHEP::Bohr_radius;
+using CLHEP::c_light;
+using CLHEP::c_squared;
+using CLHEP::classic_electr_radius;
+using CLHEP::e_squared;
+using CLHEP::electron_charge;
+using CLHEP::electron_Compton_length;
+using CLHEP::electron_mass_c2;
+using CLHEP::elm_coupling;
+using CLHEP::epsilon0;
+using CLHEP::fine_structure_const;
+using CLHEP::h_Planck;
+using CLHEP::halfpi;
+using CLHEP::hbar_Planck;
+using CLHEP::hbarc;
+using CLHEP::hbarc_squared;
+using CLHEP::k_Boltzmann;
+using CLHEP::kGasThreshold;
+using CLHEP::mu0;
+using CLHEP::neutron_mass_c2;
+using CLHEP::pi;
+using CLHEP::pi2;
+using CLHEP::proton_mass_c2;
+using CLHEP::STP_Pressure;
+using CLHEP::STP_Temperature;
+using CLHEP::twopi;
+using CLHEP::twopi_mc2_rcl2;
+using CLHEP::Bohr_magneton;
+using CLHEP::nuclear_magneton;
+using CLHEP::universe_mean_density;

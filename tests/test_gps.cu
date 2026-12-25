@@ -90,11 +90,11 @@ int main(int argc, char** argv) {
         G4Event e(i);
         if (of_gun) { gun.GeneratePrimaryVertex(&e); } else { gps.GeneratePrimaryVertex(&e); }
         for (int v = 0; v < e.GetNumberOfPrimaryVertex(); ++v) {
-          const G4PrimaryVertex& x = e.GetPrimaryVertex(v);
+          const G4PrimaryVertex& x = *e.GetPrimaryVertex(v);
           for (int k = 0; k < x.GetNumberOfParticle(); ++k) {
-            const G4PrimaryParticle& p = x.GetPrimary(k);
+            const G4PrimaryParticle& p = *x.GetPrimary(k);
             const G4ThreeVector &d = p.GetMomentumDirection(), &at = x.GetPosition();
-            out.push_back({i, {at.x(), at.y(), at.z(), d.x(), d.y(), d.z(), p.GetKineticEnergy(), x.GetT0()}, p.GetParticleDefinition()->GetParticleName()});
+            out.push_back({i, {at.x(), at.y(), at.z(), d.x(), d.y(), d.z(), p.GetKineticEnergy(), x.GetT0(), x.GetWeight() * p.GetWeight()}, p.GetParticleDefinition()->GetParticleName()});
           }
         }
       },
@@ -125,14 +125,11 @@ int main(int argc, char** argv) {
   ui->ApplyCommand("/gps/source/clear");
   ui->ApplyCommand("/gps/source/add 1");
   ui->ApplyCommand("/gps/particle proton");
-  for (const char* c : {"/gps/ene/type LW", "/gps/ene/type Epn", "/gps/ene/biasAlpha 1", "/gps/source/flatsampling true", "/gps/polarization 1 0 0", "/gps/ion 6 12",
-                        "/gps/particle geantino"}) {
+  for (const char* c : {"/gps/ene/type Epn", "/gps/polarization 1 0 0", "/gps/ion 6 12"}) {
     check(ui->ApplyCommand(c) != 0, std::string(c) + " is accepted");
   }
   ui->ApplyCommand("/gps/particle ion");
   check(ui->ApplyCommand("/gps/ion 6 12 6 4438") != 0, "an excited ion is accepted");
-  ui->ApplyCommand("/gps/ene/type Lin");
-  check(ui->ApplyCommand("/gps/ene/applyEneWeight true") != 0, "/gps/ene/applyEneWeight is accepted");
   ui->ApplyCommand("/gps/ene/type Mono");
   check(gps.GetParticleDefinition()->GetParticleName() == "proton" && gps.GetCurrentSource()->GetEneDist()->GetEnergyDisType() == "Mono", "a refused command changed the source");
   check(ui->GetCurrentValues("/gps/energy") == "Not implemented yet", "the current value of /gps/energy is not 11.1.1's answer");

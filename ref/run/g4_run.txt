@@ -1,0 +1,243 @@
+program 0
+type 0, progress -1
+run -1 1, event -1 -1
+BeamOn(4)
+GenerateRun; state 3; run -1 1, event -1 -1; master 1 1
+Run()
+BeginOfRunAction: id 0, 0 of 4 events, 0 kept; the manager's 1; state 3; run 0 1, event -1 -1
+BeginOfEventAction 0; run 0 1, event 0 0
+EndOfEventAction 0, 0 recorded; run 0 1, event 0 0
+RecordEvent 0, 0 before it; state 3; run 0 1, event 0 -1
+BeginOfEventAction 1; run 0 1, event 1 1
+EndOfEventAction 1, 1 recorded; run 0 1, event 1 1
+RecordEvent 1, 1 before it; state 3; run 0 1, event 1 -1
+BeginOfEventAction 2; run 0 1, event 2 2
+EndOfEventAction 2, 2 recorded; run 0 1, event 2 2
+RecordEvent 2, 2 before it; state 3; run 0 1, event 2 -1
+BeginOfEventAction 3; run 0 1, event 3 3
+EndOfEventAction 3, 3 recorded; run 0 1, event 3 3
+RecordEvent 3, 3 before it; state 3; run 0 1, event 3 -1
+EndOfRunAction: id 0, 4 of 4 events, 0 kept; the manager's 1; state 3; run 0 1, event -1 -1
+sum 8 added 12
+after it: run 0 1, event -1 -1; state 2; generator 4 calls, 4 without an event, ids 0
+the run is still there: sum 8
+BeamOn(0)
+~Run() of 0, sum 8; a manager 1
+after it: run -1 1, event -1 -1; state 2; generator 4 calls, 4 without an event, ids 0
+BeamOn(2)
+GenerateRun; state 3; run -1 1, event -1 -1; master 1 1
+Run()
+BeginOfRunAction: id 1, 0 of 2 events, 0 kept; the manager's 1; state 3; run 1 1, event -1 -1
+BeginOfEventAction 0; run 1 1, event 0 0
+EndOfEventAction 0, 0 recorded; run 1 1, event 0 0
+RecordEvent 0, 0 before it; state 3; run 1 1, event 0 -1
+BeginOfEventAction 1; run 1 1, event 1 1
+EndOfEventAction 1, 1 recorded; run 1 1, event 1 1
+RecordEvent 1, 1 before it; state 3; run 1 1, event 1 -1
+EndOfRunAction: id 1, 2 of 2 events, 0 kept; the manager's 1; state 3; run 1 1, event -1 -1
+sum 2 added 2
+after it: run 1 1, event -1 -1; state 2; generator 6 calls, 6 without an event, ids 2
+BeamOn(1)
+~Run() of 1, sum 2; a manager 1
+GenerateRun; state 3; run -1 1, event -1 -1; master 0 0
+Run()
+BeginOfRunAction: id 40, 0 of 1 events, 0 kept; the manager's 1; state 3; run 40 1, event -1 -1
+BeginOfEventAction 0; run 40 1, event 0 0
+EndOfEventAction 0, 0 recorded; run 40 1, event 0 0
+RecordEvent 0, 0 before it; state 3; run 40 1, event 0 -1
+EndOfRunAction: id 40, 1 of 1 events, 0 kept; the manager's 1; state 3; run 40 1, event -1 -1
+sum 0.5 added 0
+after it: run 40 1, event -1 -1; state 2; generator 7 calls, 7 without an event, ids 42
+Run()
+Run()
+RecordEvent 3, 0 before it; state 2; run 40 1, event -1 -1
+RecordEvent 3, 0 before it; state 2; run 40 1, event -1 -1
+RecordEvent 3, 1 before it; state 2; run 40 1, event -1 -1
+Merge
+merged: 3 events, sum 10.5, 1 kept, the first is 9
+~Run() of 7, sum 10.5; a manager 1
+the manager goes
+~Run() of 40, sum 0.5; a manager 1
+~Action()
+done
+program 1
+type 0, progress -1
+run -1 1, event -1 -1
+BeamOn(4)
+GenerateRun; state 3; run -1 1, event -1 -1; master 1 1
+Run()
+BeginOfRunAction: id 0, 0 of 4 events, 0 kept; the manager's 1; state 3; run 0 1, event -1 -1
+BeginOfEventAction 0; run 0 1, event 0 0
+EndOfEventAction 0, 0 recorded; run 0 1, event 0 0
+RecordEvent 0, 0 before it; state 3; run 0 1, event 0 -1
+BeginOfEventAction 1; run 0 1, event 1 1
+EndOfEventAction 1, 0 recorded; run 0 1, event 1 1
+RecordEvent 1, 0 before it; state 3; run 0 1, event 1 -1
+BeginOfEventAction 2; run 0 1, event 2 2
+EndOfEventAction 2, 0 recorded; run 0 1, event 2 2
+RecordEvent 2, 0 before it; state 3; run 0 1, event 2 -1
+BeginOfEventAction 3; run 0 1, event 3 3
+EndOfEventAction 3, 0 recorded; run 0 1, event 3 3
+RecordEvent 3, 0 before it; state 3; run 0 1, event 3 -1
+EndOfRunAction: id 0, 0 of 4 events, 0 kept; the manager's 1; state 3; run 0 1, event -1 -1
+sum 8 added 12
+after it: run 0 1, event -1 -1; state 2; generator 4 calls, 4 without an event, ids 0
+the run is still there: sum 8
+BeamOn(0)
+~Run() of 0, sum 8; a manager 1
+after it: run -1 1, event -1 -1; state 2; generator 4 calls, 4 without an event, ids 0
+BeamOn(2)
+GenerateRun; state 3; run -1 1, event -1 -1; master 1 1
+Run()
+BeginOfRunAction: id 1, 0 of 2 events, 0 kept; the manager's 1; state 3; run 1 1, event -1 -1
+BeginOfEventAction 0; run 1 1, event 0 0
+EndOfEventAction 0, 0 recorded; run 1 1, event 0 0
+RecordEvent 0, 0 before it; state 3; run 1 1, event 0 -1
+BeginOfEventAction 1; run 1 1, event 1 1
+EndOfEventAction 1, 0 recorded; run 1 1, event 1 1
+RecordEvent 1, 0 before it; state 3; run 1 1, event 1 -1
+EndOfRunAction: id 1, 0 of 2 events, 0 kept; the manager's 1; state 3; run 1 1, event -1 -1
+sum 2 added 2
+after it: run 1 1, event -1 -1; state 2; generator 6 calls, 6 without an event, ids 2
+BeamOn(1)
+~Run() of 1, sum 2; a manager 1
+GenerateRun; state 3; run -1 1, event -1 -1; master 0 0
+Run()
+BeginOfRunAction: id 40, 0 of 1 events, 0 kept; the manager's 1; state 3; run 40 1, event -1 -1
+BeginOfEventAction 0; run 40 1, event 0 0
+EndOfEventAction 0, 0 recorded; run 40 1, event 0 0
+RecordEvent 0, 0 before it; state 3; run 40 1, event 0 -1
+EndOfRunAction: id 40, 0 of 1 events, 0 kept; the manager's 1; state 3; run 40 1, event -1 -1
+sum 0.5 added 0
+after it: run 40 1, event -1 -1; state 2; generator 7 calls, 7 without an event, ids 42
+the manager goes
+~Run() of 40, sum 0.5; a manager 1
+~Action()
+done
+program 2
+type 0, progress -1
+run -1 1, event -1 -1
+BeamOn(4)
+GenerateRun; state 3; run -1 1, event -1 -1; master 1 1
+BeginOfRunAction: id 0, 0 of 4 events, 0 kept; the manager's 1; state 3; run 0 1, event -1 -1
+BeginOfEventAction 0; run 0 1, event 0 0
+EndOfEventAction 0, 0 recorded; run 0 1, event 0 0
+BeginOfEventAction 1; run 0 1, event 1 1
+EndOfEventAction 1, 1 recorded; run 0 1, event 1 1
+BeginOfEventAction 2; run 0 1, event 2 2
+EndOfEventAction 2, 2 recorded; run 0 1, event 2 2
+BeginOfEventAction 3; run 0 1, event 3 3
+EndOfEventAction 3, 3 recorded; run 0 1, event 3 3
+EndOfRunAction: id 0, 4 of 4 events, 0 kept; the manager's 1; state 3; run 0 1, event -1 -1
+after it: run 0 1, event -1 -1; state 2; generator 4 calls, 4 without an event, ids 0
+BeamOn(0)
+after it: run -1 1, event -1 -1; state 2; generator 4 calls, 4 without an event, ids 0
+BeamOn(2)
+GenerateRun; state 3; run -1 1, event -1 -1; master 1 1
+BeginOfRunAction: id 1, 0 of 2 events, 0 kept; the manager's 1; state 3; run 1 1, event -1 -1
+BeginOfEventAction 0; run 1 1, event 0 0
+EndOfEventAction 0, 0 recorded; run 1 1, event 0 0
+BeginOfEventAction 1; run 1 1, event 1 1
+EndOfEventAction 1, 1 recorded; run 1 1, event 1 1
+EndOfRunAction: id 1, 2 of 2 events, 0 kept; the manager's 1; state 3; run 1 1, event -1 -1
+after it: run 1 1, event -1 -1; state 2; generator 6 calls, 6 without an event, ids 2
+BeamOn(1)
+GenerateRun; state 3; run -1 1, event -1 -1; master 0 0
+BeginOfRunAction: id 40, 0 of 1 events, 0 kept; the manager's 1; state 3; run 40 1, event -1 -1
+BeginOfEventAction 0; run 40 1, event 0 0
+EndOfEventAction 0, 0 recorded; run 40 1, event 0 0
+EndOfRunAction: id 40, 1 of 1 events, 0 kept; the manager's 1; state 3; run 40 1, event -1 -1
+after it: run 40 1, event -1 -1; state 2; generator 7 calls, 7 without an event, ids 42
+the manager goes
+~Action()
+done
+program 3
+type 0, progress -1
+run -1 1, event -1 -1
+BeamOn(4)
+GenerateRun; state 3; run -1 1, event -1 -1; master 1 1
+Run()
+BeginOfRunAction: id 0, 0 of 4 events, 0 kept; the manager's 1; state 3; run 0 1, event -1 -1
+RecordEvent 0, 0 before it; state 3; run 0 1, event 0 -1
+RecordEvent 1, 1 before it; state 3; run 0 1, event 1 -1
+RecordEvent 2, 2 before it; state 3; run 0 1, event 2 -1
+RecordEvent 3, 3 before it; state 3; run 0 1, event 3 -1
+EndOfRunAction: id 0, 4 of 4 events, 0 kept; the manager's 1; state 3; run 0 1, event -1 -1
+sum 8 added 0
+after it: run 0 1, event -1 -1; state 2; generator 4 calls, 4 without an event, ids 0
+the run is still there: sum 8
+BeamOn(0)
+~Run() of 0, sum 8; a manager 1
+after it: run -1 1, event -1 -1; state 2; generator 4 calls, 4 without an event, ids 0
+BeamOn(2)
+GenerateRun; state 3; run -1 1, event -1 -1; master 1 1
+Run()
+BeginOfRunAction: id 1, 0 of 2 events, 0 kept; the manager's 1; state 3; run 1 1, event -1 -1
+RecordEvent 0, 0 before it; state 3; run 1 1, event 0 -1
+RecordEvent 1, 1 before it; state 3; run 1 1, event 1 -1
+EndOfRunAction: id 1, 2 of 2 events, 0 kept; the manager's 1; state 3; run 1 1, event -1 -1
+sum 2 added 0
+after it: run 1 1, event -1 -1; state 2; generator 6 calls, 6 without an event, ids 2
+BeamOn(1)
+~Run() of 1, sum 2; a manager 1
+GenerateRun; state 3; run -1 1, event -1 -1; master 0 0
+Run()
+BeginOfRunAction: id 40, 0 of 1 events, 0 kept; the manager's 1; state 3; run 40 1, event -1 -1
+RecordEvent 0, 0 before it; state 3; run 40 1, event 0 -1
+EndOfRunAction: id 40, 1 of 1 events, 0 kept; the manager's 1; state 3; run 40 1, event -1 -1
+sum 0.5 added 0
+after it: run 40 1, event -1 -1; state 2; generator 7 calls, 7 without an event, ids 42
+the manager goes
+~Run() of 40, sum 0.5; a manager 1
+~Action()
+done
+program 4
+type 0, progress -1
+run -1 1, event -1 -1
+BeamOn(4)
+BeginOfEventAction 0; run 0 1, event 0 0
+EndOfEventAction 0, 0 recorded; run 0 1, event 0 0
+BeginOfEventAction 1; run 0 1, event 1 1
+EndOfEventAction 1, 1 recorded; run 0 1, event 1 1
+BeginOfEventAction 2; run 0 1, event 2 2
+EndOfEventAction 2, 2 recorded; run 0 1, event 2 2
+BeginOfEventAction 3; run 0 1, event 3 3
+EndOfEventAction 3, 3 recorded; run 0 1, event 3 3
+after it: run 0 1, event -1 -1; state 2; generator 4 calls, 4 without an event, ids 0
+BeamOn(0)
+after it: run -1 1, event -1 -1; state 2; generator 4 calls, 4 without an event, ids 0
+BeamOn(2)
+BeginOfEventAction 0; run 1 1, event 0 0
+EndOfEventAction 0, 0 recorded; run 1 1, event 0 0
+BeginOfEventAction 1; run 1 1, event 1 1
+EndOfEventAction 1, 1 recorded; run 1 1, event 1 1
+after it: run 1 1, event -1 -1; state 2; generator 6 calls, 6 without an event, ids 2
+BeamOn(1)
+BeginOfEventAction 0; run 40 1, event 0 0
+EndOfEventAction 0, 0 recorded; run 40 1, event 0 0
+after it: run 40 1, event -1 -1; state 2; generator 7 calls, 7 without an event, ids 42
+the manager goes
+done
+program 5
+type 0, progress -1
+run -1 1, event -1 -1
+BeamOn(4)
+GenerateRun; state 3; run -1 1, event -1 -1; master 1 1
+BeginOfRunAction: id 0, 0 of 4 events, 0 kept; the manager's 1; state 3; run 0 1, event -1 -1
+EndOfRunAction: id 0, 4 of 4 events, 0 kept; the manager's 1; state 3; run 0 1, event -1 -1
+after it: run 0 1, event -1 -1; state 2; generator 4 calls, 4 without an event, ids 0
+BeamOn(0)
+after it: run -1 1, event -1 -1; state 2; generator 4 calls, 4 without an event, ids 0
+BeamOn(2)
+GenerateRun; state 3; run -1 1, event -1 -1; master 1 1
+BeginOfRunAction: id 1, 0 of 2 events, 0 kept; the manager's 1; state 3; run 1 1, event -1 -1
+EndOfRunAction: id 1, 2 of 2 events, 0 kept; the manager's 1; state 3; run 1 1, event -1 -1
+after it: run 1 1, event -1 -1; state 2; generator 6 calls, 6 without an event, ids 2
+BeamOn(1)
+GenerateRun; state 3; run -1 1, event -1 -1; master 0 0
+BeginOfRunAction: id 40, 0 of 1 events, 0 kept; the manager's 1; state 3; run 40 1, event -1 -1
+EndOfRunAction: id 40, 1 of 1 events, 0 kept; the manager's 1; state 3; run 40 1, event -1 -1
+after it: run 40 1, event -1 -1; state 2; generator 7 calls, 7 without an event, ids 42
+the manager goes
+~Action()
+done
