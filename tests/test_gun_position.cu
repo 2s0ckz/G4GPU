@@ -20,8 +20,10 @@
 
 #include "g4/G4ParticleGun.hh"
 #include "g4/G4SystemOfUnits.hh"
+#include "g4/G4UImanager.hh"
 #include "g4/G4UserActions.hh"
 #include "g4/Randomize.hh"
+#include "no_engine.cuh"
 
 namespace {
 
@@ -39,14 +41,14 @@ G4ThreeVector VertexOf(G4ParticleGun& gun) {
   G4Event event(0);
   gun.GeneratePrimaryVertex(&event);
   if (event.GetNumberOfPrimaryVertex() != 1) { return G4ThreeVector(1e30, 1e30, 1e30); }
-  return event.GetPrimaryVertex(0).GetPosition();
+  return event.GetPrimaryVertex(0)->GetPosition();
 }
 
 G4ThreeVector DirectionOf(G4ParticleGun& gun) {
   G4Event event(0);
   gun.GeneratePrimaryVertex(&event);
   if (event.GetNumberOfPrimaryVertex() != 1) { return G4ThreeVector(0, 0, 0); }
-  return event.GetPrimaryVertex(0).GetPrimary(0).GetMomentumDirection();
+  return event.GetPrimaryVertex(0)->GetPrimary(0)->GetMomentumDirection();
 }
 
 }  // namespace
@@ -143,7 +145,7 @@ int main() {
         for (int i = 0; i < n; ++i) {
           G4Event event(0);
           g.GeneratePrimaryVertex(&event);
-          const G4double e = event.GetPrimaryVertex(0).GetPrimary(0).GetKineticEnergy() / MeV;
+          const G4double e = event.GetPrimaryVertex(0)->GetPrimary(0)->GetKineticEnergy() / MeV;
           ++in[e < 1 || e > 10 ? 3 : e < 2 ? 0 : e < 4 ? 1 : 2];
         }
       };
@@ -174,8 +176,42 @@ int main() {
       three.SetParticleEnergy(6 * MeV);
       G4Event event(0);
       three.GeneratePrimaryVertex(&event);
-      expect(event.GetNumberOfPrimaryVertex() == 1 && event.GetPrimaryVertex(0).GetNumberOfParticle() == 3, "G4ParticleGun(3) makes three particles");
+      expect(event.GetNumberOfPrimaryVertex() == 1 && event.GetPrimaryVertex(0)->GetNumberOfParticle() == 3, "G4ParticleGun(3) makes three particles");
     }
+  }
+
+  // ---- what a new gun is, and what the commands refuse, as in Geant4
+  {
+    G4ParticleGun gun(table->FindParticle("proton"), 3);
+    expect(gun.GetNumberOfParticles() == 3 && gun.GetParticleDefinition()->GetParticleName() == "proton", "the gun of a particle and a number");
+    expect(DirectionOf(gun) == G4ThreeVector(1, 0, 0) && gun.GetParticleEnergy() == 1 * GeV, "a new gun shoots 1 GeV along +x");
+    G4UImanager* const ui = G4UImanager::GetUIpointer();
+    const struct { const char* cmd; G4int code; } rows[] = {{"/gun/direction 0 0 0", 399}, {"/gun/number 0", 399}, {"/gun/momentum 0 0 0", 399}, {"/gun/energy 6 cm", 1},
+        {"/gun/time 5 mm", 1}, {"/gun/polarization 1 0 0", 1}, {"/gun/polarization 0 0 0", 0}, {"/gun/time 7", 0}, {"/gun/momentumAmp 5", 0}, {"/gun/direction 0 2 0", 0}};
+    for (const auto& r : rows) { expect(ui->ApplyGunCommand(&gun, r.cmd) == r.code, r.cmd); }
+    expect(gun.GetParticleTime() == 7 * ns && gun.GetParticleMomentum() == 5 * GeV && DirectionOf(gun) == G4ThreeVector(0, 1, 0) && gun.GetNumberOfParticles() == 3,
+           "the commands set the gun, the refused ones nothing");
+  }
+
+  // ---- the time and the momentum
+  {
+    G4ParticleGun gun(2);
+    gun.SetParticleDefinition(table->FindParticle("proton"));
+    gun.SetParticleTime(20 * us);
+    gun.SetParticleMomentum(G4ThreeVector(0, 3 * GeV, 4 * GeV));
+    G4Event event(0);
+    gun.GeneratePrimaryVertex(&event);
+    const auto& v = *event.GetPrimaryVertex(0);
+    const G4double m = 938.272013;  // G4Proton
+    const G4double e = std::sqrt(25e6 + m * m) - m;
+    expect(v.GetT0() == 20000., "the vertex has the gun's time");
+    expect(std::fabs(v.GetPrimary(1)->GetKineticEnergy() / e - 1) < 1e-14 && std::fabs(v.GetPrimary(1)->GetMomentumDirection().y() - 0.6) < 1e-15,
+           "a momentum of 5 GeV gives its energy and direction");
+    gun.SetParticleDefinition(table->FindParticle("gamma"));
+    expect(gun.GetParticleEnergy() == 5 * GeV && gun.GetParticleMomentum() == 5 * GeV, "another particle keeps the momentum, as in Geant4");
+    gun.SetParticleEnergy(1 * MeV);
+    gun.SetParticleDefinition(table->FindParticle("proton"));
+    expect(gun.GetParticleEnergy() == 1 * MeV && gun.GetParticleMomentum() == 0, "after SetParticleEnergy it keeps the energy");
   }
 
   if (failures == 0) { std::printf("test_gun_position: OK\n"); }

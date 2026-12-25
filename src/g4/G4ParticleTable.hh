@@ -1,3 +1,4 @@
-// G4ParticleTable and G4ParticleDefinition live in G4ParticleGun.hh.
+// G4ParticleTable stands with G4ParticleDefinition.
 #pragma once
-#include "g4/G4ParticleGun.hh"
+#include "g4/G4IonTable.hh"
+#include "g4/G4ParticleDefinition.hh"

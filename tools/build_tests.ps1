@@ -43,7 +43,7 @@ param(
   [string]$Plain = "",
   [string]$Gpu = "",
   [string]$Arch = "",
-  [ValidateSet("build", "run", "all")][string]$Mode = "all",
+  [ValidateSet("build", "front", "run", "all")][string]$Mode = "all",
   [int]$Jobs = 6,
   [double]$MinFreeGB = 12
 )
@@ -60,11 +60,23 @@ $plainNames = Split-Names $Plain
 $gpuNames = Split-Names $Gpu
 if ($Jobs -lt 1) { $Jobs = 1 }
 
+# -Mode front is a build without ptxas, for a check beside a gate (tools\host_tests.sh -nvcc): a card test is compiled with its flags of a build, for the
+# same cards, but every code=sm_NN is PTX, and its files go to out\front. What it leaves untested is ptxas and the run. A plain test is built as ever.
+$front = $Mode -eq "front"
+if ($front) {
+  $Arch = ($Arch -replace "-arch=sm_(\d+)", '-gencode arch=compute_$1,code=x') -replace "arch=compute_(\d+),code=\S+", 'arch=compute_$1,code=compute_$1'
+  if ($Gpu -and $Arch -notmatch "code=compute_") { Write-Host "FATAL: -Mode front needs -Arch with the cards of a build"; exit 1 }
+  New-Item -ItemType Directory -Force (Join-Path $Root "out\front") | Out-Null
+}
+
 # One entry per test: how it is compiled and how it is run.
 function New-Item2([string]$name, [bool]$isGpu) {
   $exe = Join-Path $Root "tests\$name.exe"
   $src = Join-Path $Root "tests\$name.cu"
   $d = Join-Path $deps "$name.d"
+  $deps2 = $deps
+  $lib = "out/$name.lib"
+  if ($front -and $isGpu) { $deps2 = Join-Path $Root "out\front"; $exe = Join-Path $deps2 "$name.exe"; $d = Join-Path $deps2 "$name.d"; $lib = "out/front/$name.lib" }
   # A plain test gets PTX and no machine code (RISK V946). Its kernels are probes that show the code compiles for the device; the
   # test calls the same functions on the host. nvcc's default turned them into sm_52 code, which no card this project supports can
   # run - up to 12 GB and 10 minutes of ptxas for one test. The two that do launch a kernel get it from the driver, as before.
@@ -73,16 +85,16 @@ function New-Item2([string]$name, [bool]$isGpu) {
   # A test that instantiates a whole hadronic reaction is compiled as the engine's units of the same reactions are, function by function (tools\unit_form.bat,
   # form mid; docs/RISK.md V942): taken as one closed program test_blir_flat had 3,300 CPU seconds of ptxas and 16 GB behind it and was not at its end, where
   # the engine's unit of the same code was made in 306 s. A fixed list, and never the first switch without the second: that gives wrong jump tables without a word.
-  $byFunction = $isGpu -and $name -in @("test_blir_flat", "test_bic_flat", "test_tail_flat")
+  $byFunction = $isGpu -and -not $front -and $name -in @("test_blir_flat", "test_bic_flat", "test_tail_flat")
   if ($byFunction) { $flags = "$flags -Xptxas --Ofast-compile=mid -Xptxas --disable-optimizer-constants" }
   if ($isGpu) { $flags = "$flags $Arch" } else { $flags = "$flags -gencode arch=compute_70,code=compute_70" }
   $cmd = "$flags -I `"$Root\src`" -MD -MF `"$d`" -o `"$exe`" `"$src`""
-  if ($isGpu) { $cmd = "$cmd -Xlinker /IMPLIB:out/$name.lib" }
+  if ($isGpu) { $cmd = "$cmd -Xlinker /IMPLIB:$lib" }
   return [pscustomobject]@{ Name = $name; Gpu = $isGpu; ByFunction = $byFunction; Exe = $exe; Src = $src; Deps = $d
-    Recipe = (Join-Path $deps "$name.recipe"); RecipeNow = $cmd; Args = $cmd
-    Out = (Join-Path $deps "$name.out.log"); Err = (Join-Path $deps "$name.err.log")
-    RunOut = (Join-Path $deps "$name.run.log"); RunErr = (Join-Path $deps "$name.runerr.log")
-    Pass = (Join-Path $deps "$name.pass")
+    Recipe = (Join-Path $deps2 "$name.recipe"); RecipeNow = $cmd; Args = $cmd
+    Out = (Join-Path $deps2 "$name.out.log"); Err = (Join-Path $deps2 "$name.err.log")
+    RunOut = (Join-Path $deps2 "$name.run.log"); RunErr = (Join-Path $deps2 "$name.runerr.log")
+    Pass = (Join-Path $deps2 "$name.pass")
     Proc = $null; Started = $null }
 }
 $items = @()
@@ -157,7 +169,7 @@ function Invoke-Scheduled($queue, [scriptblock]$launch, [scriptblock]$onDone, [b
 }
 
 $swAll = [System.Diagnostics.Stopwatch]::StartNew()
-if ($Mode -eq "build" -or $Mode -eq "all") {
+if ($Mode -eq "build" -or $front -or $Mode -eq "all") {
   $toBuild = @()
   foreach ($it in $items) {
     $why = (& $fresh -Target $it.Exe -Deps $it.Deps -Recipe $it.Recipe -RecipeNow $it.RecipeNow | Select-Object -Last 1)

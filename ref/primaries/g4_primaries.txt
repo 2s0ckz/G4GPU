@@ -1,0 +1,2055 @@
+CASE gun without a command: a geantino
+/gun/particle no_such_particle -> 500
+0 geantino 0 0 0 1 0 0 1000 0 1
+1 geantino 0 0 0 1 0 0 1000 0 1
+2 geantino 0 0 0 1 0 0 1000 0 1
+3 geantino 0 0 0 1 0 0 1000 0 1
+4 geantino 0 0 0 1 0 0 1000 0 1
+SUM 2000 8528660271194733701
+BITS 4812151711314893861
+CASE gun as it is made
+/gun/particle proton -> 0
+0 proton 0 0 0 1 0 0 1000 0 1
+1 proton 0 0 0 1 0 0 1000 0 1
+2 proton 0 0 0 1 0 0 1000 0 1
+3 proton 0 0 0 1 0 0 1000 0 1
+4 proton 0 0 0 1 0 0 1000 0 1
+SUM 2000 12524568095790938917
+BITS 4812151711314893861
+CASE gun energy, direction, position, time
+/gun/particle e- -> 0
+/gun/energy 6 MeV -> 0
+/gun/direction 1 2 3 -> 0
+/gun/position 1 2 -3 mm -> 0
+/gun/time 20 us -> 0
+0 e- 1 2 -3 0.2672612419124244 0.53452248382484879 0.80178372573727319 6 20000 1
+1 e- 1 2 -3 0.2672612419124244 0.53452248382484879 0.80178372573727319 6 20000 1
+2 e- 1 2 -3 0.2672612419124244 0.53452248382484879 0.80178372573727319 6 20000 1
+3 e- 1 2 -3 0.2672612419124244 0.53452248382484879 0.80178372573727319 6 20000 1
+4 e- 1 2 -3 0.2672612419124244 0.53452248382484879 0.80178372573727319 6 20000 1
+SUM 2000 16467347568727306725
+BITS 5456894565612780517
+CASE gun without units
+/gun/particle proton -> 0
+/gun/energy 0.25 -> 0
+/gun/position 1 2 3 -> 0
+/gun/time 7 -> 0
+0 proton 10 20 30 0.2672612419124244 0.53452248382484879 0.80178372573727319 250 7 1
+1 proton 10 20 30 0.2672612419124244 0.53452248382484879 0.80178372573727319 250 7 1
+2 proton 10 20 30 0.2672612419124244 0.53452248382484879 0.80178372573727319 250 7 1
+3 proton 10 20 30 0.2672612419124244 0.53452248382484879 0.80178372573727319 250 7 1
+4 proton 10 20 30 0.2672612419124244 0.53452248382484879 0.80178372573727319 250 7 1
+SUM 2000 13626114859714725
+BITS 4375147935139590085
+CASE gun momentum
+/gun/particle proton -> 0
+/gun/momentum 0 3 4 GeV -> 0
+0 proton 10 20 30 0 0.59999999999999998 0.80000000000000004 4149.0017530144723 7 1
+1 proton 10 20 30 0 0.59999999999999998 0.80000000000000004 4149.0017530144723 7 1
+2 proton 10 20 30 0 0.59999999999999998 0.80000000000000004 4149.0017530144723 7 1
+3 proton 10 20 30 0 0.59999999999999998 0.80000000000000004 4149.0017530144723 7 1
+4 proton 10 20 30 0 0.59999999999999998 0.80000000000000004 4149.0017530144723 7 1
+SUM 2000 278505418071749765
+BITS 17701005679589429285
+CASE gun momentum kept for another particle
+/gun/particle proton -> 0
+/gun/momentumAmp 700 MeV -> 0
+/gun/direction 0 1 0 -> 0
+/gun/particle alpha -> 0
+0 alpha 10 20 30 0 1 0 65.160282544216443 7 1
+1 alpha 10 20 30 0 1 0 65.160282544216443 7 1
+2 alpha 10 20 30 0 1 0 65.160282544216443 7 1
+3 alpha 10 20 30 0 1 0 65.160282544216443 7 1
+4 alpha 10 20 30 0 1 0 65.160282544216443 7 1
+SUM 2000 14057397294388438725
+BITS 16092168802278559557
+CASE gun energy kept for another particle
+/gun/momentumAmp 700 MeV -> 0
+/gun/energy 30 MeV -> 0
+/gun/particle proton -> 0
+/gun/particle alpha -> 0
+0 alpha 10 20 30 0 1 0 30 7 1
+1 alpha 10 20 30 0 1 0 30 7 1
+2 alpha 10 20 30 0 1 0 30 7 1
+3 alpha 10 20 30 0 1 0 30 7 1
+4 alpha 10 20 30 0 1 0 30 7 1
+SUM 2000 13030194668834829541
+BITS 15191717548244958757
+CASE gun refusals
+/gun/particle proton -> 0
+/gun/direction 0 0 0 -> 399
+/gun/number 0 -> 399
+/gun/momentum 0 0 0 -> 399
+/gun/number -3 -> 399
+0 proton 10 20 30 0 1 0 30 7 1
+1 proton 10 20 30 0 1 0 30 7 1
+2 proton 10 20 30 0 1 0 30 7 1
+3 proton 10 20 30 0 1 0 30 7 1
+4 proton 10 20 30 0 1 0 30 7 1
+SUM 2000 15710243830700098597
+BITS 15191717548244958757
+CASE gun of three
+/gun/particle gamma -> 0
+/gun/number 3 -> 0
+0 gamma 10 20 30 0 1 0 30 7 1
+0 gamma 10 20 30 0 1 0 30 7 1
+0 gamma 10 20 30 0 1 0 30 7 1
+1 gamma 10 20 30 0 1 0 30 7 1
+1 gamma 10 20 30 0 1 0 30 7 1
+SUM 6000 8924918322133548629
+BITS 4388513082377647141
+CASE source without a command: a geantino
+/gps/number 1 -> 0
+0 geantino 0 0 0 0 0 -1 1 0 1
+1 geantino 0 0 0 0 0 -1 1 0 1
+2 geantino 0 0 0 0 0 -1 1 0 1
+3 geantino 0 0 0 0 0 -1 1 0 1
+4 geantino 0 0 0 0 0 -1 1 0 1
+SUM 2000 10943361004206754533
+BITS 2693492122363142181
+CASE source told to be one
+/gps/particle chargedgeantino -> 0
+/gps/particle no_such_particle -> 500
+/gps/particle -> 0
+0 geantino 0 0 0 0 0 -1 1 0 1
+1 geantino 0 0 0 0 0 -1 1 0 1
+2 geantino 0 0 0 0 0 -1 1 0 1
+3 geantino 0 0 0 0 0 -1 1 0 1
+4 geantino 0 0 0 0 0 -1 1 0 1
+SUM 2000 10943361004206754533
+BITS 2693492122363142181
+CASE as it is made
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+0 proton 0 0 0 0 0 -1 1 0 1
+1 proton 0 0 0 0 0 -1 1 0 1
+2 proton 0 0 0 0 0 -1 1 0 1
+3 proton 0 0 0 0 0 -1 1 0 1
+4 proton 0 0 0 0 0 -1 1 0 1
+SUM 2000 17552181054193851685
+BITS 2693492122363142181
+CASE the simple commands
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/particle e- -> 0
+/gps/energy 6 MeV -> 0
+/gps/direction 1 2 3 -> 0
+/gps/position 1 2 -3 mm -> 0
+/gps/time 20 us -> 0
+/gps/number 3 -> 0
+0 e- 1 2 -3 0.2672612419124244 0.53452248382484879 0.80178372573727319 6 20000 1
+0 e- 1 2 -3 0.2672612419124244 0.53452248382484879 0.80178372573727319 6 20000 1
+0 e- 1 2 -3 0.2672612419124244 0.53452248382484879 0.80178372573727319 6 20000 1
+1 e- 1 2 -3 0.2672612419124244 0.53452248382484879 0.80178372573727319 6 20000 1
+1 e- 1 2 -3 0.2672612419124244 0.53452248382484879 0.80178372573727319 6 20000 1
+SUM 6000 968094782190579045
+BITS 9532165784267388261
+CASE units left out
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/energy 2 -> 0
+/gps/position 1 2 3 -> 0
+/gps/time 5 -> 0
+/gps/direction 0 0 7 -> 0
+0 proton 10 20 30 0 0 1 2000 5 1
+1 proton 10 20 30 0 0 1 2000 5 1
+2 proton 10 20 30 0 0 1 2000 5 1
+3 proton 10 20 30 0 0 1 2000 5 1
+4 proton 10 20 30 0 0 1 2000 5 1
+SUM 2000 11141904774715528325
+BITS 1051984887750243109
+CASE the simple commands take back a spectrum, a volume and an angle
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Gauss -> 0
+/gps/ene/sigma 1 MeV -> 0
+/gps/pos/type Volume -> 0
+/gps/pos/shape Sphere -> 0
+/gps/pos/radius 1 cm -> 0
+/gps/ang/type iso -> 0
+/gps/energy 5 MeV -> 0
+/gps/position 1 2 3 cm -> 0
+/gps/direction 0 1 0 -> 0
+0 proton 10 20 30 0 1 0 5 0 1
+1 proton 10 20 30 0 1 0 5 0 1
+2 proton 10 20 30 0 1 0 5 0 1
+3 proton 10 20 30 0 1 0 5 0 1
+4 proton 10 20 30 0 1 0 5 0 1
+SUM 2000 3171269334517259365
+BITS 12635760671925567973
+CASE Mono
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/mono 250 -> 0
+0 proton 0 0 0 0 0 -1 0.25 0 1
+1 proton 0 0 0 0 0 -1 0.25 0 1
+2 proton 0 0 0 0 0 -1 0.25 0 1
+3 proton 0 0 0 0 0 -1 0.25 0 1
+4 proton 0 0 0 0 0 -1 0.25 0 1
+SUM 2000 17748062307640417381
+BITS 12614879632008634405
+CASE Gauss
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Gauss -> 0
+/gps/ene/mono 10 MeV -> 0
+/gps/ene/sigma 4 MeV -> 0
+0 proton 0 0 0 0 0 -1 5.146791934967041 0 1
+1 proton 0 0 0 0 0 -1 14.610233306884766 0 1
+2 proton 0 0 0 0 0 -1 12.283480644226074 0 1
+3 proton 0 0 0 0 0 -1 8.0954310894012451 0 1
+4 proton 0 0 0 0 0 -1 12.232023000717163 0 1
+SUM 2000 1156233132129919321
+BITS 11914558529927670261
+CASE Gauss between limits
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Gauss -> 0
+/gps/ene/mono 10 MeV -> 0
+/gps/ene/sigma 4 MeV -> 0
+/gps/ene/min 9 MeV -> 0
+/gps/ene/max 12 MeV -> 0
+0 proton 0 0 0 0 0 -1 11.673582434654236 0 1
+1 proton 0 0 0 0 0 -1 10.824624478816986 0 1
+2 proton 0 0 0 0 0 -1 11.781669855117798 0 1
+3 proton 0 0 0 0 0 -1 9.6315207481384277 0 1
+4 proton 0 0 0 0 0 -1 10.069567069411278 0 1
+SUM 2000 4382291943882774501
+BITS 3075358361887128797
+CASE Lin
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Lin -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 10 MeV -> 0
+/gps/ene/gradient 2 -> 0
+/gps/ene/intercept 1 -> 0
+0 proton 0 0 0 0 0 -1 4.5738141955345659 0 1
+1 proton 0 0 0 0 0 -1 6.5544610306589215 0 1
+2 proton 0 0 0 0 0 -1 8.4478738584014632 0 1
+3 proton 0 0 0 0 0 -1 9.4742020813475527 0 1
+4 proton 0 0 0 0 0 -1 5.9274373031969967 0 1
+SUM 2000 3108151443797285401
+BITS 14120390571316079954
+CASE Lin falling
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Lin -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 10 MeV -> 0
+/gps/ene/gradient -1 -> 0
+/gps/ene/intercept 11 -> 0
+0 proton 0 0 0 0 0 -1 2.0029043281743117 0 1
+1 proton 0 0 0 0 0 -1 9.4531724299892268 0 1
+2 proton 0 0 0 0 0 -1 5.0216213575947242 0 1
+3 proton 0 0 0 0 0 -1 6.9888388862902522 0 1
+4 proton 0 0 0 0 0 -1 3.455939122150907 0 1
+SUM 2000 16607593027072902891
+BITS 6534939352310515416
+CASE Lin flat
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Lin -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 10 MeV -> 0
+/gps/ene/gradient 0 -> 0
+/gps/ene/intercept 1 -> 0
+0 proton 0 0 0 0 0 -1 4.914296012294141 0 1
+1 proton 0 0 0 0 0 -1 9.3199604714468602 0 1
+2 proton 0 0 0 0 0 -1 1.29006789650842 0 1
+3 proton 0 0 0 0 0 -1 6.1844691877396718 0 1
+4 proton 0 0 0 0 0 -1 5.3622171304953321 0 1
+SUM 2000 2083026733879431358
+BITS 14896778331429701049
+CASE Pow
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Pow -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 100 MeV -> 0
+/gps/ene/alpha -2.7 -> 0
+0 proton 0 0 0 0 0 -1 1.3014310602016306 0 1
+1 proton 0 0 0 0 0 -1 1.0331985898140539 0 1
+2 proton 0 0 0 0 0 -1 1.4173105347560295 0 1
+3 proton 0 0 0 0 0 -1 1.4315856219636098 0 1
+4 proton 0 0 0 0 0 -1 1.3762094259433659 0 1
+SUM 2000 4900240835159351661
+BITS 17620108201900553230
+CASE Pow -1
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Pow -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 100 MeV -> 0
+/gps/ene/alpha -1 -> 0
+0 proton 0 0 0 0 0 -1 93.790522264305693 0 1
+1 proton 0 0 0 0 0 -1 1.3451294026334191 0 1
+2 proton 0 0 0 0 0 -1 25.063473877513442 0 1
+3 proton 0 0 0 0 0 -1 11.537727535230275 0 1
+4 proton 0 0 0 0 0 -1 28.819082376219558 0 1
+SUM 2000 1176047519820745038
+BITS 10394057313602648769
+CASE Exp
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Exp -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 100 MeV -> 0
+/gps/ene/ezero 20 -> 0
+0 proton 0 0 0 0 0 -1 5.924623373557047 0 1
+1 proton 0 0 0 0 0 -1 23.857977593856713 0 1
+2 proton 0 0 0 0 0 -1 3.9906683763877089 0 1
+3 proton 0 0 0 0 0 -1 12.616327405823306 0 1
+4 proton 0 0 0 0 0 -1 12.029625717123489 0 1
+SUM 2000 14097685056141598187
+BITS 14862700164748949063
+CASE CPow
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type CPow -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 100 MeV -> 0
+/gps/ene/alpha -1.5 -> 0
+/gps/ene/ezero 20 -> 0
+0 proton 0 0 0 0 0 -1 1.2968099437336877 0 1
+1 proton 0 0 0 0 0 -1 3.9565621792426549 0 1
+2 proton 0 0 0 0 0 -1 2.7370823318264321 0 1
+3 proton 0 0 0 0 0 -1 4.3346910562744405 0 1
+4 proton 0 0 0 0 0 -1 11.853677194946444 0 1
+SUM 2000 2865335952420048764
+BITS 6205478990318007355
+CASE Brem
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Brem -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 20 MeV -> 0
+/gps/ene/temp 2e10 -> 0
+0 proton 0 0 0 0 0 -1 1.7789999999999999 0 1
+1 proton 0 0 0 0 0 -1 3.2610000000000001 0 1
+2 proton 0 0 0 0 0 -1 1.95 0 1
+3 proton 0 0 0 0 0 -1 4.8380000000000001 0 1
+4 proton 0 0 0 0 0 -1 4.1349999999999998 0 1
+SUM 2000 4104174601521635388
+BITS 2455076012576974274
+CASE Bbody
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Bbody -> 0
+/gps/ene/min 0.01 MeV -> 0
+/gps/ene/max 20 MeV -> 0
+/gps/ene/temp 2e10 -> 0
+0 proton 0 0 0 0 0 -1 5.9409907442654255 0 1
+1 proton 0 0 0 0 0 -1 6.6625913186507129 0 1
+2 proton 0 0 0 0 0 -1 7.4557658272243756 0 1
+3 proton 0 0 0 0 0 -1 10.240063286244608 0 1
+4 proton 0 0 0 0 0 -1 2.9026534293808295 0 1
+SUM 2000 3914417284843608476
+BITS 15523848901610770352
+CASE Cdg over the knee
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Cdg -> 0
+/gps/ene/min 5 keV -> 0
+/gps/ene/max 100 keV -> 0
+/gps/ene/calculate -> 0
+0 proton 0 0 0 0 0 -1 0.033048258428578614 0 1
+1 proton 0 0 0 0 0 -1 0.012285037787203891 0 1
+2 proton 0 0 0 0 0 -1 0.01289955396450149 0 1
+3 proton 0 0 0 0 0 -1 0.012488058180168744 0 1
+4 proton 0 0 0 0 0 -1 0.034127983598950404 0 1
+SUM 2000 18333101278785728068
+BITS 6966945004438453611
+CASE Cdg below
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Cdg -> 0
+/gps/ene/min 1 keV -> 0
+/gps/ene/max 10 keV -> 0
+/gps/ene/calculate -> 0
+0 proton 0 0 0 0 0 -1 0.0026686158313533651 0 1
+1 proton 0 0 0 0 0 -1 0.0049019238558503262 0 1
+2 proton 0 0 0 0 0 -1 0.0020215323488560629 0 1
+3 proton 0 0 0 0 0 -1 0.0038667500446965958 0 1
+4 proton 0 0 0 0 0 -1 0.001257392934422406 0 1
+SUM 2000 2380073435057816981
+BITS 8862240489107228408
+CASE Cdg above
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Cdg -> 0
+/gps/ene/min 20 keV -> 0
+/gps/ene/max 300 keV -> 0
+/gps/ene/calculate -> 0
+0 proton 0 0 0 0 0 -1 0.15017185463152832 0 1
+1 proton 0 0 0 0 0 -1 0.042195424445196417 0 1
+2 proton 0 0 0 0 0 -1 0.14728442139000125 0 1
+3 proton 0 0 0 0 0 -1 0.060754797877865939 0 1
+4 proton 0 0 0 0 0 -1 0.074455971468610715 0 1
+SUM 2000 8503151535696125150
+BITS 7318931415668979331
+CASE User
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type User -> 0
+/gps/hist/type energy -> 0
+/gps/hist/point 1 0 -> 0
+/gps/hist/point 2 3 -> 0
+/gps/hist/point 4 1 -> 0
+/gps/hist/point 9 2 5 -> 0
+0 proton 0 0 0 0 0 -1 7.2232917160603289 0 1
+1 proton 0 0 0 0 0 -1 5.6996440516542073 0 1
+2 proton 0 0 0 0 0 -1 1.5821435143152944 0 1
+3 proton 0 0 0 0 0 -1 2.5899469879385131 0 1
+4 proton 0 0 0 0 0 -1 1.6564842538328517 0 1
+SUM 2000 1754151276093454480
+BITS 11792671522004633607
+CASE User, momenta
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type User -> 0
+/gps/ene/emspec false -> 0
+/gps/hist/type energy -> 0
+/gps/hist/point 100 0 -> 0
+/gps/hist/point 200 3 -> 0
+/gps/hist/point 400 1 -> 0
+/gps/hist/point 900 2 -> 0
+0 proton 0 0 0 0 0 -1 7.2352483422810119 0 1
+1 proton 0 0 0 0 0 -1 10.363096059009131 0 1
+2 proton 0 0 0 0 0 -1 9.1043603172459182 0 1
+3 proton 0 0 0 0 0 -1 6.3463507831275576 0 1
+4 proton 0 0 0 0 0 -1 10.333567512102263 0 1
+SUM 2000 16417575694390090070
+BITS 2818251029023066834
+CASE Arb Lin
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Arb -> 0
+/gps/hist/type arb -> 0
+/gps/hist/point 1 2 -> 0
+/gps/hist/point 2 5 -> 0
+/gps/hist/point 4 3 -> 0
+/gps/hist/point 7 1.5 -> 0
+/gps/hist/point 10 1 -> 0
+/gps/hist/inter Lin -> 0
+0 proton 0 0 0 0 0 -1 1.1483089978166456 0 1
+1 proton 0 0 0 0 0 -1 6.8456026796232781 0 1
+2 proton 0 0 0 0 0 -1 3.6242697149893264 0 1
+3 proton 0 0 0 0 0 -1 5.420920281478641 0 1
+4 proton 0 0 0 0 0 -1 2.2349432121089823 0 1
+SUM 2000 7421469444226787963
+BITS 88905870021639971
+CASE Arb Log
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Arb -> 0
+/gps/hist/type arb -> 0
+/gps/hist/point 1 2 -> 0
+/gps/hist/point 2 5 -> 0
+/gps/hist/point 4 3 -> 0
+/gps/hist/point 7 1.5 -> 0
+/gps/hist/point 10 1 -> 0
+/gps/hist/inter Log -> 0
+0 proton 0 0 0 0 0 -1 4.9205520808306593 0 1
+1 proton 0 0 0 0 0 -1 4.6690433375160421 0 1
+2 proton 0 0 0 0 0 -1 3.9435589928416368 0 1
+3 proton 0 0 0 0 0 -1 5.077847108306961 0 1
+4 proton 0 0 0 0 0 -1 2.2258959801783522 0 1
+SUM 2000 7768375127046141326
+BITS 9097290605356891186
+CASE Arb Exp
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Arb -> 0
+/gps/hist/type arb -> 0
+/gps/hist/point 1 2 -> 0
+/gps/hist/point 2 5 -> 0
+/gps/hist/point 4 3 -> 0
+/gps/hist/point 7 1.5 -> 0
+/gps/hist/point 10 1 -> 0
+/gps/hist/inter Exp -> 0
+0 proton 0 0 0 0 0 -1 3.3157480489932301 0 1
+1 proton 0 0 0 0 0 -1 8.0580231874931645 0 1
+2 proton 0 0 0 0 0 -1 5.4999615144429059 0 1
+3 proton 0 0 0 0 0 -1 8.4701710110617849 0 1
+4 proton 0 0 0 0 0 -1 7.3775484871453347 0 1
+SUM 2000 15250907958372847047
+BITS 5401893700114256739
+CASE Arb Spline
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Arb -> 0
+/gps/hist/type arb -> 0
+/gps/hist/point 1 2 -> 0
+/gps/hist/point 2 5 -> 0
+/gps/hist/point 4 3 -> 0
+/gps/hist/point 7 1.5 -> 0
+/gps/hist/point 10 1 -> 0
+/gps/hist/inter Spline -> 0
+0 proton 0 0 0 0 0 -1 5.1258159365226037 0 1
+1 proton 0 0 0 0 0 -1 3.2222456815125846 0 1
+2 proton 0 0 0 0 0 -1 1.3903395985368905 0 1
+3 proton 0 0 0 0 0 -1 8.7718071711720214 0 1
+4 proton 0 0 0 0 0 -1 4.2862818777576752 0 1
+SUM 2000 15846170508799301695
+BITS 6418152645345245684
+CASE Arb, an integral spectrum
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Arb -> 0
+/gps/ene/diffspec false -> 0
+/gps/hist/type arb -> 0
+/gps/hist/point 1 10 -> 0
+/gps/hist/point 2 7 -> 0
+/gps/hist/point 5 3 -> 0
+/gps/hist/point 8 1 -> 0
+/gps/hist/point 9 0 -> 0
+/gps/hist/inter Lin -> 0
+0 proton 0 0 0 0 0 -1 2.2317392039881598 0 1
+1 proton 0 0 0 0 0 -1 7.8278977553926055 0 1
+2 proton 0 0 0 0 0 -1 7.713470049143301 0 1
+3 proton 0 0 0 0 0 -1 4.9334156933400655 0 1
+4 proton 0 0 0 0 0 -1 1.3230960139386831 0 1
+SUM 2000 8705194292786057341
+BITS 8979049214120208737
+CASE Arb from a file
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Arb -> 0
+/gps/hist/file gps_points.txt -> 0
+/gps/hist/inter Log -> 0
+0 proton 0 0 0 0 0 -1 4.637026731996988 0 1
+1 proton 0 0 0 0 0 -1 4.6505994550327854 0 1
+2 proton 0 0 0 0 0 -1 7.3462184402823842 0 1
+3 proton 0 0 0 0 0 -1 2.987524533302838 0 1
+4 proton 0 0 0 0 0 -1 3.2704439871283175 0 1
+SUM 2000 17852117007426141809
+BITS 18186662798650785738
+CASE a histogram made anew
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type User -> 0
+/gps/hist/type energy -> 0
+/gps/hist/point 1 1 -> 0
+/gps/hist/point 2 3 -> 0
+/gps/hist/reset energy -> 0
+/gps/hist/point 5 1 -> 0
+/gps/hist/point 8 1 -> 0
+0 proton 0 0 0 0 0 -1 5 0 1
+1 proton 0 0 0 0 0 -1 7.2794911592317035 0 1
+2 proton 0 0 0 0 0 -1 5.0264045087739717 0 1
+3 proton 0 0 0 0 0 -1 5.6961029888736654 0 1
+4 proton 0 0 0 0 0 -1 7.2667354647518883 0 1
+SUM 2000 10238553720797440119
+BITS 8032969324179508406
+CASE Beam Circle
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle gamma -> 0
+/gps/pos/type Beam -> 0
+/gps/pos/shape Circle -> 0
+/gps/pos/centre 1 -2 3 cm -> 0
+/gps/pos/rot1 1 1 0 -> 0
+/gps/pos/rot2 -1 1 1 -> 0
+/gps/pos/halfx 3 cm -> 0
+/gps/pos/halfy 2 cm -> 0
+/gps/pos/halfz 5 -> 0
+/gps/pos/radius 4 cm -> 0
+/gps/pos/inner_radius 15 mm -> 0
+/gps/pos/paralp 10 deg -> 0
+/gps/pos/parthe 20 deg -> 0
+/gps/pos/parphi 0.3 -> 0
+/gps/ang/type iso -> 0
+/gps/pos/sigma_r 2 mm -> 0
+0 gamma 28.871284428915004 -47.204867753669937 6.9619239087075293 -0.38651004636376307 0.32162795169882558 -0.86438732333711354 1 0 1
+1 gamma 31.411413900814395 -20.288251593002975 19.150167253091315 -0.27795851791775084 -0.68105705423169161 0.6774218413944284 1 0 1
+2 gamma -1.0630937784854471 -51.16664594230523 19.948223918090108 0.75908156433529628 -0.62242938613327703 -0.19072712959626761 1 0 1
+3 gamma 27.59222344849152 -36.33007560239038 13.038850474559052 0.71957483010927714 -0.64501807596852712 0.25722314349036451 1 0 1
+4 gamma -21.015686522304875 -28.225878161296507 41.394904180504184 -0.93517937621905978 -0.34607141189983553 0.075326702836276974 1 0 1
+SUM 2000 2037823869420060864
+BITS 15634604812541222478
+CASE Beam Rectangle
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle gamma -> 0
+/gps/pos/type Beam -> 0
+/gps/pos/shape Rectangle -> 0
+/gps/pos/centre 1 -2 3 cm -> 0
+/gps/pos/rot1 1 1 0 -> 0
+/gps/pos/rot2 -1 1 1 -> 0
+/gps/pos/halfx 3 cm -> 0
+/gps/pos/halfy 2 cm -> 0
+/gps/pos/halfz 5 -> 0
+/gps/pos/radius 4 cm -> 0
+/gps/pos/inner_radius 15 mm -> 0
+/gps/pos/paralp 10 deg -> 0
+/gps/pos/parthe 20 deg -> 0
+/gps/pos/parphi 0.3 -> 0
+/gps/ang/type beam2d -> 0
+/gps/pos/sigma_x 2 mm -> 0
+/gps/pos/sigma_y 3 mm -> 0
+/gps/ang/sigma_x 20 mrad -> 0
+/gps/ang/sigma_y 30 mrad -> 0
+/gps/ang/rot1 0 1 0 -> 0
+/gps/ang/rot2 0 0 1 -> 0
+0 gamma 9.5417115430771027 -42.368528359633927 19.044880048644483 -0.99897167525553776 -0.014165028697649311 -0.043069060810971761 1 0 1
+1 gamma 24.683960113120584 -8.1536716755636025 28.581184105657908 -0.99988357210903178 0.015226359693609959 -0.0010000984769221813 1 0 1
+2 gamma 14.043186427289253 -8.4556987134886903 33.750557429611028 -0.9991837151671582 -0.0067427056744190994 -0.039830130114568062 1 0 1
+3 gamma 0.4325281050111105 -48.157902187644304 20.704784853672294 -0.99998728672489856 0.0050137676912783051 -0.00053714254484530353 1 0 1
+4 gamma -6.6284220144556905 -30.411853301277517 33.108284356589088 -0.99926676044085327 -0.028081217833638514 -0.026026653319667158 1 0 1
+SUM 2000 11845136861017308266
+BITS 8566180911832843103
+CASE Plane Circle
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle gamma -> 0
+/gps/pos/type Plane -> 0
+/gps/pos/shape Circle -> 0
+/gps/pos/centre 1 -2 3 cm -> 0
+/gps/pos/rot1 1 1 0 -> 0
+/gps/pos/rot2 -1 1 1 -> 0
+/gps/pos/halfx 3 cm -> 0
+/gps/pos/halfy 2 cm -> 0
+/gps/pos/halfz 5 -> 0
+/gps/pos/radius 4 cm -> 0
+/gps/pos/inner_radius 15 mm -> 0
+/gps/pos/paralp 10 deg -> 0
+/gps/pos/parthe 20 deg -> 0
+/gps/pos/parphi 0.3 -> 0
+/gps/ang/type cos -> 0
+0 gamma 16.061654933810928 -1.6139075683533548 36.162218748917859 0.64363131401322859 0.031956818562631717 -0.76466822437509463 1 0 1
+1 gamma 1.2905416600988158 -12.291681157966336 38.208888590967426 -0.51926969661580835 -0.11458328002047252 -0.84689412214058768 1 0 1
+2 gamma -12.236035965968114 -49.9246795359687 26.155678214999707 -0.6672412851385805 0.70960315734665669 -0.22638998761047674 1 0 1
+3 gamma 40.169357595469464 -22.530236143471313 13.650203130529611 0.38723655887456992 0.26226070760343373 -0.88389318852355014 1 0 1
+4 gamma -11.19864907072289 -46.072622830022596 27.563013120350146 -0.82024026620405666 0.53073143953859891 -0.21337770451194094 1 0 1
+SUM 2000 15225129370311316650
+BITS 15745230927867339122
+CASE Plane Annulus
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle gamma -> 0
+/gps/pos/type Plane -> 0
+/gps/pos/shape Annulus -> 0
+/gps/pos/centre 1 -2 3 cm -> 0
+/gps/pos/rot1 1 1 0 -> 0
+/gps/pos/rot2 -1 1 1 -> 0
+/gps/pos/halfx 3 cm -> 0
+/gps/pos/halfy 2 cm -> 0
+/gps/pos/halfz 5 -> 0
+/gps/pos/radius 4 cm -> 0
+/gps/pos/inner_radius 15 mm -> 0
+/gps/pos/paralp 10 deg -> 0
+/gps/pos/parthe 20 deg -> 0
+/gps/pos/parphi 0.3 -> 0
+/gps/ang/type iso -> 0
+0 gamma -13.52179097664358 -9.9396031156114066 46.791093930516084 -0.84247401715159032 0.22935429334059854 -0.48747732106293606 1 0 1
+1 gamma -4.5588074964657324 7.1611448387064982 50.859976167586112 0.77345234231433013 0.62324433636630172 0.11549013531815008 1 0 1
+2 gamma 5.8304257234578838 3.5499728102994155 43.859773543420765 -0.90207881461998574 0.42867225881303717 0.049939030206144819 1 0 1
+3 gamma -4.4272036163484128 -21.533600413872328 36.446801601238043 0.88115174226583304 -0.22759078634854268 -0.4144563198590886 1 0 1
+4 gamma 40.214252134373723 2.6799625700009244 26.232855217813601 0.44087603138542769 -0.80950199258359645 -0.38773038177710872 1 0 1
+SUM 2000 10051811856196820497
+BITS 7356434062507304692
+CASE Plane Ellipse
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle gamma -> 0
+/gps/pos/type Plane -> 0
+/gps/pos/shape Ellipse -> 0
+/gps/pos/centre 1 -2 3 cm -> 0
+/gps/pos/rot1 1 1 0 -> 0
+/gps/pos/rot2 -1 1 1 -> 0
+/gps/pos/halfx 3 cm -> 0
+/gps/pos/halfy 2 cm -> 0
+/gps/pos/halfz 5 -> 0
+/gps/pos/radius 4 cm -> 0
+/gps/pos/inner_radius 15 mm -> 0
+/gps/pos/paralp 10 deg -> 0
+/gps/pos/parthe 20 deg -> 0
+/gps/pos/parphi 0.3 -> 0
+/gps/ang/type cos -> 0
+0 gamma 11.518003017287253 -24.191734140274857 27.145131421218945 -0.45986111671843177 0.82283846645488912 -0.33386316276678885 1 0 1
+1 gamma -2.3008184788591777 -17.563363264523858 37.368727607167656 0.23773184516537904 -0.5209986238007227 -0.81978290040230595 1 0 1
+2 gamma 0.66645792940809301 -9.9615431218324773 39.685999474379713 -0.23518664505278575 0.93545471421785864 0.26384032981407446 1 0 1
+3 gamma 7.790010803636557 -39.396831250315792 21.406578973023827 -0.97350709243998979 0.16507131943612705 -0.15822578951818689 1 0 1
+4 gamma 33.816385025501297 -5.4544231611856802 25.364595906656511 -0.72090835880523418 0.51954190558609903 -0.45865820230832971 1 0 1
+SUM 2000 7048916868074809512
+BITS 6506802244232533501
+CASE Plane Square
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle gamma -> 0
+/gps/pos/type Plane -> 0
+/gps/pos/shape Square -> 0
+/gps/pos/centre 1 -2 3 cm -> 0
+/gps/pos/rot1 1 1 0 -> 0
+/gps/pos/rot2 -1 1 1 -> 0
+/gps/pos/halfx 3 cm -> 0
+/gps/pos/halfy 2 cm -> 0
+/gps/pos/halfz 5 -> 0
+/gps/pos/radius 4 cm -> 0
+/gps/pos/inner_radius 15 mm -> 0
+/gps/pos/paralp 10 deg -> 0
+/gps/pos/parthe 20 deg -> 0
+/gps/pos/parphi 0.3 -> 0
+/gps/ang/type cos -> 0
+0 gamma 31.299233077055469 -10.078843981472863 24.310961470735833 -0.42276688275696572 -0.59282231921016049 -0.685441361963403 1 0 1
+1 gamma -8.6663357401248078 -15.843633822926972 41.411350958598916 0.37946678153459684 0.37104248422080416 -0.84754494666361446 1 0 1
+2 gamma 27.326193221946333 -0.42788871552175323 31.122959031265957 -0.92783195963517695 -0.28681743757803624 -0.23846092380244749 1 0 1
+3 gamma -12.479538560692209 -19.916434164942785 41.28155219787471 -0.013694602087658353 0.95890345157540335 -0.28340188501567709 1 0 1
+4 gamma -2.174813851475129 -24.558712312774109 33.808050769350508 -0.2570501030431398 0.49584691474385484 -0.82949447355875239 1 0 1
+SUM 2000 12430831067544127772
+BITS 16298640330234079492
+CASE Plane Rectangle, the normal the other way
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle gamma -> 0
+/gps/pos/type Plane -> 0
+/gps/pos/shape Rectangle -> 0
+/gps/pos/centre 1 -2 3 cm -> 0
+/gps/pos/rot1 1 1 0 -> 0
+/gps/pos/rot2 -1 1 1 -> 0
+/gps/pos/halfx 3 cm -> 0
+/gps/pos/halfy 2 cm -> 0
+/gps/pos/halfz 5 -> 0
+/gps/pos/radius 4 cm -> 0
+/gps/pos/inner_radius 15 mm -> 0
+/gps/pos/paralp 10 deg -> 0
+/gps/pos/parthe 20 deg -> 0
+/gps/pos/parphi 0.3 -> 0
+/gps/ang/type cos -> 0
+/gps/pos/rot1 1 0 0 -> 0
+/gps/pos/rot2 0 -1 0 -> 0
+0 gamma -4.1269579318353848 -3.782607704723592 30 -0.90949685038345096 0.034054219054793854 -0.41431363640019242 1 0 1
+1 gamma -0.24895599987623385 -38.881546688447649 30 -0.20160473285779038 -0.89494148232189286 -0.39803928814732864 1 0 1
+2 gamma 26.330521575016689 -9.705261922881391 30 0.47645094566360563 -0.55708670414372741 -0.68018299040959196 1 0 1
+3 gamma 29.809287426464849 -2.427766200180109 30 0.74125704211292898 -0.34848610892820298 -0.57366839672590653 1 0 1
+4 gamma -5.5004872953115331 -31.189591747318367 30 0.22537457427208815 -0.45260660607922271 -0.86275927199023617 1 0 1
+SUM 2000 12442555401446171855
+BITS 858570699344339196
+CASE Plane of no shape
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle gamma -> 0
+/gps/pos/type Plane -> 0
+/gps/pos/shape Sphere -> 0
+/gps/pos/centre 1 -2 3 cm -> 0
+/gps/pos/rot1 1 1 0 -> 0
+/gps/pos/rot2 -1 1 1 -> 0
+/gps/pos/halfx 3 cm -> 0
+/gps/pos/halfy 2 cm -> 0
+/gps/pos/halfz 5 -> 0
+/gps/pos/radius 4 cm -> 0
+/gps/pos/inner_radius 15 mm -> 0
+/gps/pos/paralp 10 deg -> 0
+/gps/pos/parthe 20 deg -> 0
+/gps/pos/parphi 0.3 -> 0
+/gps/ang/type cos -> 0
+0 gamma 10 -20 30 -0.29776367070113885 0.035325371215514267 -0.95398580417062295 1 0 1
+1 gamma 10 -20 30 -0.61208578070149344 0.78890800500185232 0.054544997085348768 1 0 1
+2 gamma 10 -20 30 -0.76485666161215249 -0.59268119700688515 -0.25243471611883977 1 0 1
+3 gamma 10 -20 30 0.64202412236857564 0.67538181059636804 -0.36285594416025757 1 0 1
+4 gamma 10 -20 30 -0.63187361262616182 0.75380346228063722 0.18032215038781876 1 0 1
+SUM 2000 14099087426273262076
+BITS 11813770686774408629
+CASE Surface Sphere
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle gamma -> 0
+/gps/pos/type Surface -> 0
+/gps/pos/shape Sphere -> 0
+/gps/pos/centre 1 -2 3 cm -> 0
+/gps/pos/rot1 1 1 0 -> 0
+/gps/pos/rot2 -1 1 1 -> 0
+/gps/pos/halfx 3 cm -> 0
+/gps/pos/halfy 2 cm -> 0
+/gps/pos/halfz 5 -> 0
+/gps/pos/radius 4 cm -> 0
+/gps/pos/inner_radius 15 mm -> 0
+/gps/pos/paralp 10 deg -> 0
+/gps/pos/parthe 20 deg -> 0
+/gps/pos/parphi 0.3 -> 0
+/gps/ang/type cos -> 0
+0 gamma 23.229168428678221 -47.629623363863324 4.2785495071385675 0.82364117494968037 0.47831417345157828 0.30468141788242309 1 0 1
+1 gamma 43.210824004613755 1.7706552159421634 34.804137841813201 -0.91661062597543741 -0.34714339591007293 -0.19828369329054649 1 0 1
+2 gamma 47.046977922279936 -14.187276224579607 43.918824272788477 -0.95325909789179519 0.29050861811013939 -0.083077283840158389 1 0 1
+3 gamma -22.223708652799495 -40.14059525865278 17.510443431145021 0.80605881317258909 0.44690769542980596 -0.38799832663610401 1 0 1
+4 gamma 12.831664358894871 -53.880554850835644 51.0734354094932 0.4039232211318261 -0.84710131886128148 -0.34534821125056914 1 0 1
+SUM 2000 6157218933428692027
+BITS 5044561280190074815
+CASE Surface Ellipsoid
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle gamma -> 0
+/gps/pos/type Surface -> 0
+/gps/pos/shape Ellipsoid -> 0
+/gps/pos/centre 1 -2 3 cm -> 0
+/gps/pos/rot1 1 1 0 -> 0
+/gps/pos/rot2 -1 1 1 -> 0
+/gps/pos/halfx 3 cm -> 0
+/gps/pos/halfy 2 cm -> 0
+/gps/pos/halfz 5 -> 0
+/gps/pos/radius 4 cm -> 0
+/gps/pos/inner_radius 15 mm -> 0
+/gps/pos/paralp 10 deg -> 0
+/gps/pos/parthe 20 deg -> 0
+/gps/pos/parphi 0.3 -> 0
+/gps/ang/type cos -> 0
+0 gamma 33.290241151654044 -24.620711718531808 27.484798268048063 -0.23010392673472041 -0.37388963568786732 -0.8984757777627933 1 0 1
+1 gamma 11.49058833559145 -30.664249943232242 9.3528918833291321 0.46545331309278531 0.56516237470263042 0.6811348644368701 1 0 1
+2 gamma 29.800507010195474 2.546239314011018 28.79616415124784 -0.81507976074408506 0.35236735673948844 -0.45987197080251735 1 0 1
+3 gamma 24.009384150577276 -37.937400553418342 28.430822167800237 0.93740396440520501 0.27693407132597458 -0.21114290813623171 1 0 1
+4 gamma -20.655329551969189 -13.054563225109003 -0.3269833044695396 0.077771045741427611 -0.56713215791492055 0.81994681528929092 1 0 1
+SUM 2000 7484946612199302075
+BITS 17779826806030854764
+CASE Surface Cylinder
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle gamma -> 0
+/gps/pos/type Surface -> 0
+/gps/pos/shape Cylinder -> 0
+/gps/pos/centre 1 -2 3 cm -> 0
+/gps/pos/rot1 1 1 0 -> 0
+/gps/pos/rot2 -1 1 1 -> 0
+/gps/pos/halfx 3 cm -> 0
+/gps/pos/halfy 2 cm -> 0
+/gps/pos/halfz 5 -> 0
+/gps/pos/radius 4 cm -> 0
+/gps/pos/inner_radius 15 mm -> 0
+/gps/pos/paralp 10 deg -> 0
+/gps/pos/parthe 20 deg -> 0
+/gps/pos/parphi 0.3 -> 0
+/gps/ang/type cos -> 0
+0 gamma -23.863166417213961 -40.336476073193708 -3.365998065510766 0.454831587883474 0.88333729738669731 -0.11332892706173175 1 0 1
+1 gamma -5.1447022843843566 -40.107336720622513 -19.221686349245651 0.97843645369529775 -0.11137226449784916 -0.17394920172507436 1 0 1
+2 gamma 5.5106591987345439 -64.926486273931118 71.018670833246631 -0.86687013255993728 -0.025377173333207929 -0.49788771058254988 1 0 1
+3 gamma 13.188838784779342 0.82347592838485895 75.095842793773727 0.85706929828451917 -0.45974710723390289 0.23251841933089998 1 0 1
+4 gamma 14.584735732989104 -54.426231879076077 71.731759763546876 -0.81130988005637705 0.58436075479906369 0.017285449764923074 1 0 1
+SUM 2000 4816747714723435193
+BITS 18341087593539900341
+CASE Surface EllipticCylinder
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle gamma -> 0
+/gps/pos/type Surface -> 0
+/gps/pos/shape EllipticCylinder -> 0
+/gps/pos/centre 1 -2 3 cm -> 0
+/gps/pos/rot1 1 1 0 -> 0
+/gps/pos/rot2 -1 1 1 -> 0
+/gps/pos/halfx 3 cm -> 0
+/gps/pos/halfy 2 cm -> 0
+/gps/pos/halfz 5 -> 0
+/gps/pos/radius 4 cm -> 0
+/gps/pos/inner_radius 15 mm -> 0
+/gps/pos/paralp 10 deg -> 0
+/gps/pos/parthe 20 deg -> 0
+/gps/pos/parphi 0.3 -> 0
+/gps/ang/type cos -> 0
+0 gamma 2.426572502578642 -29.933437003036701 0.80572088676457909 0.78707217948439445 0.61486516810495295 0.049580332118222721 1 0 1
+1 gamma 0.3324461873447877 -9.7929635637871773 44.763625241145107 0.13765081674433161 -0.84286123915227751 0.52022801172592181 1 0 1
+2 gamma -26.380125450274541 -24.882017690822707 -9.5577001148836018 0.22386016134603243 0.68148626711749971 0.69675181800436259 1 0 1
+3 gamma -3.1751037612340838 -18.093472635231794 48.315166983966407 0.83683402137342167 -0.50999564543911513 0.19903080742721246 1 0 1
+4 gamma -19.896472528694311 -19.084520112268965 -15.831267361366784 0.60460884555384309 0.77984762602752367 0.16212903520740804 1 0 1
+SUM 2000 9066018219697077693
+BITS 7250497578801831324
+CASE Surface Para
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle gamma -> 0
+/gps/pos/type Surface -> 0
+/gps/pos/shape Para -> 0
+/gps/pos/centre 1 -2 3 cm -> 0
+/gps/pos/rot1 1 1 0 -> 0
+/gps/pos/rot2 -1 1 1 -> 0
+/gps/pos/halfx 3 cm -> 0
+/gps/pos/halfy 2 cm -> 0
+/gps/pos/halfz 5 -> 0
+/gps/pos/radius 4 cm -> 0
+/gps/pos/inner_radius 15 mm -> 0
+/gps/pos/paralp 10 deg -> 0
+/gps/pos/parthe 20 deg -> 0
+/gps/pos/parphi 0.3 -> 0
+/gps/ang/type cos -> 0
+0 gamma 47.078660119697233 -0.074390272240179911 56.341326383205271 -0.84446427939769975 -0.25511499448941505 0.47095267321461248 1 0 1
+1 gamma 13.344452978969741 1.5184471458960189 47.791023385640344 -0.14820456277855087 -0.9413725111467578 -0.30307293318418582 1 0 1
+2 gamma 41.974380311862276 -11.844342549962192 79.327882138667221 0.16386611238287885 0.68473131962907285 -0.710134435956707 1 0 1
+3 gamma -28.781976376891762 -28.303281116641468 -15.99789593945431 0.30383141166857341 0.25036474501344741 0.91924097370484592 1 0 1
+4 gamma 58.208622956183589 0.86520654600576918 77.565535364490557 0.10959868808274634 0.64237383060552256 -0.75851433033511517 1 0 1
+SUM 2000 9837349412812389771
+BITS 14332264149817266789
+CASE Volume Sphere
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle gamma -> 0
+/gps/pos/type Volume -> 0
+/gps/pos/shape Sphere -> 0
+/gps/pos/centre 1 -2 3 cm -> 0
+/gps/pos/rot1 1 1 0 -> 0
+/gps/pos/rot2 -1 1 1 -> 0
+/gps/pos/halfx 3 cm -> 0
+/gps/pos/halfy 2 cm -> 0
+/gps/pos/halfz 5 -> 0
+/gps/pos/radius 4 cm -> 0
+/gps/pos/inner_radius 15 mm -> 0
+/gps/pos/paralp 10 deg -> 0
+/gps/pos/parthe 20 deg -> 0
+/gps/pos/parphi 0.3 -> 0
+/gps/ang/type cos -> 0
+0 gamma -20.265473578470008 -23.89729636735996 50.683408051529923 0.049158928628027024 -0.54682923809954531 -0.83579972726462126 1 0 1
+1 gamma 6.4353288983104271 -30.521320430517189 28.947752459868983 -0.34765638786474656 0.78041120943821229 -0.51970508960373252 1 0 1
+2 gamma 14.231690314479739 -13.922531126696384 38.867494001242946 0.0086868932768918751 0.90893409230793754 -0.41684931777027268 1 0 1
+3 gamma 0.71765719043344234 -20.286652846691815 16.872249050437588 -0.073393878159900242 -0.17719627128941184 -0.98143508195385953 1 0 1
+4 gamma -1.2957865418015739 14.422119110209394 23.046232360794853 0.10261015232143397 -0.91833891642263821 -0.38226272539219269 1 0 1
+SUM 2000 3767038002301104327
+BITS 1141170265803445747
+CASE Volume Ellipsoid
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle gamma -> 0
+/gps/pos/type Volume -> 0
+/gps/pos/shape Ellipsoid -> 0
+/gps/pos/centre 1 -2 3 cm -> 0
+/gps/pos/rot1 1 1 0 -> 0
+/gps/pos/rot2 -1 1 1 -> 0
+/gps/pos/halfx 3 cm -> 0
+/gps/pos/halfy 2 cm -> 0
+/gps/pos/halfz 5 -> 0
+/gps/pos/radius 4 cm -> 0
+/gps/pos/inner_radius 15 mm -> 0
+/gps/pos/paralp 10 deg -> 0
+/gps/pos/parthe 20 deg -> 0
+/gps/pos/parphi 0.3 -> 0
+/gps/ang/type iso -> 0
+0 gamma 13.237065675206557 4.4306476487918971 5.5726335194762662 0.51342300189237366 0.075792156601140998 -0.85478206001621948 1 0 1
+1 gamma 4.2296706011497722 2.9118152951531826 -5.5842622975390412 -0.23078982011891952 0.36895577282826209 0.90033754593828674 1 0 1
+2 gamma 21.020388467258769 -29.524235386695679 34.892289329362505 0.60065130911305298 -0.71751246041271166 0.35269515734309814 1 0 1
+3 gamma -9.7744705916058443 -20.50756255762807 5.3508803342867601 0.29178233081395849 0.95568843556984673 0.039021603539995064 1 0 1
+4 gamma 23.585361601823692 -18.396517933768276 10.901206377950473 -0.64531544908404592 0.20107273374544329 0.73697878322078592 1 0 1
+SUM 2000 4528873204055921216
+BITS 8514051580473942253
+CASE Volume Cylinder
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle gamma -> 0
+/gps/pos/type Volume -> 0
+/gps/pos/shape Cylinder -> 0
+/gps/pos/centre 1 -2 3 cm -> 0
+/gps/pos/rot1 1 1 0 -> 0
+/gps/pos/rot2 -1 1 1 -> 0
+/gps/pos/halfx 3 cm -> 0
+/gps/pos/halfy 2 cm -> 0
+/gps/pos/halfz 5 -> 0
+/gps/pos/radius 4 cm -> 0
+/gps/pos/inner_radius 15 mm -> 0
+/gps/pos/paralp 10 deg -> 0
+/gps/pos/parthe 20 deg -> 0
+/gps/pos/parphi 0.3 -> 0
+/gps/ang/type user -> 0
+/gps/hist/type theta -> 0
+/gps/hist/point 0 0 -> 0
+/gps/hist/point 1 2 -> 0
+/gps/hist/point 2 1 -> 0
+0 gamma 5.3406505309643997 -29.862151994637163 -24.677925169630598 0.82308435564764504 0.016355287113024142 0.56768358094236948 1 0 1
+1 gamma 8.9555752884846491 11.864394927654583 25.386739399729649 -0.58521144432410999 -0.72116590223655164 0.37073886616246449 1 0 1
+2 gamma -4.4403157609891117 9.385182194822562 16.763981073262926 0.38096618287713779 -0.84260445201660128 0.38063434546271069 1 0 1
+3 gamma 21.802254279890917 -20.119915259977006 24.675094600275365 -0.19871743685250015 -0.70011166518040169 -0.68582434818916838 1 0 1
+4 gamma 34.136799316984991 -32.870173605856564 16.113582179988072 -0.74125589243615242 -0.54712294824906704 0.38883953171961844 1 0 1
+SUM 2000 9855515570259996299
+BITS 17908951283408694858
+CASE Volume EllipticCylinder
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle gamma -> 0
+/gps/pos/type Volume -> 0
+/gps/pos/shape EllipticCylinder -> 0
+/gps/pos/centre 1 -2 3 cm -> 0
+/gps/pos/rot1 1 1 0 -> 0
+/gps/pos/rot2 -1 1 1 -> 0
+/gps/pos/halfx 3 cm -> 0
+/gps/pos/halfy 2 cm -> 0
+/gps/pos/halfz 5 -> 0
+/gps/pos/radius 4 cm -> 0
+/gps/pos/inner_radius 15 mm -> 0
+/gps/pos/paralp 10 deg -> 0
+/gps/pos/parthe 20 deg -> 0
+/gps/pos/parphi 0.3 -> 0
+/gps/ang/type iso -> 0
+0 gamma -14.656237425682022 -5.6122971806476265 11.375449728804739 -0.82956115286635501 0.22259049534332789 0.51213451849866165 1 0 1
+1 gamma 0.59083476580376271 12.218722061651178 1.2236538495840108 -0.13996832528925982 -0.83644524404981324 -0.52987566619176651 1 0 1
+2 gamma -13.982154178118119 1.1637334101040047 -8.1076583200405423 0.92729312309761969 -0.37381902271468254 -0.019667285336379296 1 0 1
+3 gamma 31.737457566674891 -38.585125570490717 56.41375492006533 0.97692837629405482 0.19968840138130969 -0.075733017536862013 1 0 1
+4 gamma -4.839861584013887 -7.4120387021360834 15.19763286736525 -0.26967822026356125 -0.93555839783841133 0.22804416622554302 1 0 1
+SUM 2000 9395615415669136083
+BITS 14744113331656615500
+CASE Volume Para
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle gamma -> 0
+/gps/pos/type Volume -> 0
+/gps/pos/shape Para -> 0
+/gps/pos/centre 1 -2 3 cm -> 0
+/gps/pos/rot1 1 1 0 -> 0
+/gps/pos/rot2 -1 1 1 -> 0
+/gps/pos/halfx 3 cm -> 0
+/gps/pos/halfy 2 cm -> 0
+/gps/pos/halfz 5 -> 0
+/gps/pos/radius 4 cm -> 0
+/gps/pos/inner_radius 15 mm -> 0
+/gps/pos/paralp 10 deg -> 0
+/gps/pos/parthe 20 deg -> 0
+/gps/pos/parphi 0.3 -> 0
+/gps/ang/type iso -> 0
+0 gamma 45.945698044648921 -33.970192604052073 64.174471801963946 -0.31502328922407768 0.87704346134978828 -0.36270524417221428 1 0 1
+1 gamma -16.174706151927559 -28.73728176766965 37.420030476148604 -0.34638970557016691 0.84548372155119533 -0.40641290391294649 1 0 1
+2 gamma 24.02709945022858 -38.527378191327202 74.506000497210508 0.7870858246518313 -0.20182334888913309 0.58289213451145672 1 0 1
+3 gamma -20.056093256685152 -29.981467907934274 -10.665114578038299 0.22207177017167032 0.23040893557608544 -0.9474153531052345 1 0 1
+4 gamma -29.894828822014382 -27.115518234855102 -6.5776358309210252 0.99140388167072691 -0.09884272661887461 -0.085723152081346621 1 0 1
+SUM 2000 7983952842929475325
+BITS 13174662817648650287
+CASE confined to a box with a hole
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/pos/type Volume -> 0
+/gps/pos/shape Sphere -> 0
+/gps/pos/radius 12 cm -> 0
+/gps/pos/centre 0 0 5 cm -> 0
+/gps/pos/confine Box -> 0
+0 proton 27.376988188353181 -29.320130975364521 35.961076945126706 0 0 -1 1 0 1
+1 proton 1.325023206648865 20.867634833681478 7.031713576091903 0 0 -1 1 0 1
+2 proton 37.415135103445465 -37.344209982840042 87.487598331841383 0 0 -1 1 0 1
+3 proton -18.720235768012088 22.550503153260792 82.20801750651782 0 0 -1 1 0 1
+4 proton 68.101694448391953 27.496446036168237 28.622685742148533 0 0 -1 1 0 1
+SUM 2000 11610257990586478965
+BITS 11761021933447291924
+CASE confined to nothing
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/pos/type Volume -> 0
+/gps/pos/shape Sphere -> 0
+/gps/pos/radius 12 cm -> 0
+/gps/pos/confine Bix -> 0
+0 proton -2.0289107044517323 102.16116218190604 -44.753057307524728 0 0 -1 1 0 1
+1 proton 49.227780064848048 2.4648310882246562 -93.283795822190143 0 0 -1 1 0 1
+2 proton 41.642241184870187 -37.380835637363717 48.848999508511412 0 0 -1 1 0 1
+3 proton -65.175519228811055 -34.765883194869062 20.10867093226139 0 0 -1 1 0 1
+4 proton 22.16092542984245 51.682968042143017 83.843647821994722 0 0 -1 1 0 1
+SUM 2000 17082306973557949393
+BITS 15983962274312604287
+CASE iso within limits
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ang/type iso -> 0
+/gps/ang/mintheta 20 deg -> 0
+/gps/ang/maxtheta 60 deg -> 0
+/gps/ang/minphi 0.5 -> 0
+/gps/ang/maxphi 1.5 -> 0
+0 proton 0 0 0 -0.072702628399191768 -0.77249212783223287 -0.63084882520385055 1 0 1
+1 proton 0 0 0 -0.46369407366185322 -0.33317965507298009 -0.82096231551535048 1 0 1
+2 proton 0 0 0 -0.31147231391213293 -0.68581855009352344 -0.65775216762382416 1 0 1
+3 proton 0 0 0 -0.22401559760557455 -0.69884066537736722 -0.67929282083968467 1 0 1
+4 proton 0 0 0 -0.20775345814913138 -0.66947905849442146 -0.71318741636718475 1 0 1
+SUM 2000 15302641918296267268
+BITS 5174210063286461609
+CASE iso about axes
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ang/type iso -> 0
+/gps/ang/maxtheta 0.2 -> 0
+/gps/ang/rot1 0 1 1 -> 0
+/gps/ang/rot2 1 1 0 -> 0
+0 proton 0 0 0 0.5534068600380182 -0.59792865193213851 0.57984668185777966 1 0 1
+1 proton 0 0 0 0.53741313797096646 -0.45288806134067255 0.71139266444860538 1 0 1
+2 proton 0 0 0 0.72459508864592392 -0.4855734591266378 0.48906070512973848 1 0 1
+3 proton 0 0 0 0.56471323315306643 -0.61595884867195239 0.54926647544205132 1 0 1
+4 proton 0 0 0 0.48172880522676742 -0.53492783363003416 0.6941106331289485 1 0 1
+SUM 2000 11573326040095776231
+BITS 13067190831698103909
+CASE iso, the axes given up
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ang/type iso -> 0
+/gps/ang/maxtheta 0.2 -> 0
+/gps/ang/rot1 0 1 1 -> 0
+/gps/ang/user_coor false -> 0
+0 proton 0 0 0 0.13349539584297168 -0.11496751077755904 -0.98435839548120896 1 0 1
+1 proton 0 0 0 -0.097684964544975245 -0.16419067549846059 -0.98157988456427026 1 0 1
+2 proton 0 0 0 0.090590983007200518 -0.097893722943195177 -0.99106513045617239 1 0 1
+3 proton 0 0 0 0.043661591766283613 -0.04996704035174987 -0.99779605144684802 1 0 1
+4 proton 0 0 0 -0.14743566620969062 -0.069726893404297302 -0.9866108070893459 1 0 1
+SUM 2000 1126329490802520233
+BITS 3057959364452924556
+CASE cos within limits
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ang/type cos -> 0
+/gps/ang/mintheta 20 deg -> 0
+/gps/ang/maxtheta 60 deg -> 0
+0 proton 0 0 0 -0.60488236192827161 -0.18531444141986231 -0.77445199078401228 1 0 1
+1 proton 0 0 0 -0.54173180425387069 0.35522700647046285 -0.76180077850700556 1 0 1
+2 proton 0 0 0 0.62293185936013717 0.094348819995274072 -0.77656564356120072 1 0 1
+3 proton 0 0 0 0.54257967955117758 -0.29508715874152464 -0.78646732931762375 1 0 1
+4 proton 0 0 0 0.34267175308982023 -0.43654283840014907 -0.8318692324373409 1 0 1
+SUM 2000 13744359334882137971
+BITS 8324800106266312453
+CASE beam1d
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ang/type beam1d -> 0
+/gps/ang/sigma_r 3 deg -> 0
+0 proton 0 0 0 0.0044994046996093464 -0.0055434595985757503 -0.99997451238170465 1 0 1
+1 proton 0 0 0 0.017003959680849813 -0.011673907239326136 -0.99978726999544243 1 0 1
+2 proton 0 0 0 -0.017101412663642884 -0.042017025702300988 -0.9989705257093624 1 0 1
+3 proton 0 0 0 -0.027646163666376133 -0.0074483631245473823 -0.99959002171955325 1 0 1
+4 proton 0 0 0 -0.050594654930506452 -0.020779106694077048 -0.99850308443061864 1 0 1
+SUM 2000 16942125013894222088
+BITS 11321884660974470272
+CASE beam2d
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ang/type beam2d -> 0
+/gps/ang/sigma_x 3 deg -> 0
+/gps/ang/sigma_y 1 deg -> 0
+0 proton 0 0 0 0.0074375182427369665 0.0057446981074112001 -0.99995583990796499 1 0 1
+1 proton 0 0 0 0.074581461845395589 0.0070127192644920009 -0.99719026635718888 1 0 1
+2 proton 0 0 0 -0.0055061195859371324 0.018383812136352224 -0.9998158420921528 1 0 1
+3 proton 0 0 0 0.0033420979253634899 0.0074798651832280781 -0.99996644043602689 1 0 1
+4 proton 0 0 0 0.069719885812348975 -0.0052330604111305926 -0.99755288210753346 1 0 1
+SUM 2000 3964649836401610416
+BITS 788760043389522122
+CASE focused
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/pos/type Plane -> 0
+/gps/pos/shape Square -> 0
+/gps/pos/halfx 2 cm -> 0
+/gps/pos/halfy 2 cm -> 0
+/gps/ang/type focused -> 0
+/gps/ang/focuspoint 0 1 20 cm -> 0
+0 proton -16.198965693039447 15.944532588937392 0 0.080695054469710384 -0.029612654915825383 0.99629885017145681 1 0 1
+1 proton 4.520123308547138 13.521608226172781 0 -0.022591346606014705 -0.017600818963859965 0.99958983699832016 1 0 1
+2 proton -4.3211267371870896 -10.508287450334702 0 0.021487970228542843 0.10198300049353792 0.99455403812251064 1 0 1
+3 proton 9.3467692703407899 14.700981990315029 0 -0.046670032931792858 -0.023472814825541127 0.99863453524816137 1 0 1
+4 proton 17.777794451162514 11.705389821468998 0 -0.088536679261757276 -0.0084931543141895625 0.99603670753396234 1 0 1
+SUM 2000 15430428387328242366
+BITS 5889791311135135352
+CASE user phi
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ang/type user -> 0
+/gps/hist/type phi -> 0
+/gps/hist/point 0 0 -> 0
+/gps/hist/point 1 2 -> 0
+/gps/hist/point 6 1 -> 0
+/gps/ang/surfnorm false -> 0
+0 proton 0 0 0 -0.30245558813746148 -0.36797787873321819 0.87926838790407069 1 0 1
+1 proton 0 0 0 -0.36170979514086454 0.93070233890865739 -0.054398349691037629 1 0 1
+2 proton 0 0 0 -0.7224175586921705 -0.11038930609779883 -0.68258850854119335 1 0 1
+3 proton 0 0 0 -0.58020632785308002 -0.79832594306142091 -0.16135769505771086 1 0 1
+4 proton 0 0 0 -0.7590029064707442 -0.52688643059467111 0.38249872839549348 1 0 1
+SUM 2000 8672179926114739129
+BITS 1263050438089587536
+CASE user theta and phi about axes
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ang/type user -> 0
+/gps/hist/type phi -> 0
+/gps/hist/point 0 0 -> 0
+/gps/hist/point 1 2 -> 0
+/gps/hist/point 6 1 -> 0
+/gps/hist/type theta -> 0
+/gps/hist/point 0 0 -> 0
+/gps/hist/point 0.5 1 -> 0
+/gps/hist/point 1.5 3 -> 0
+/gps/ang/surfnorm false -> 0
+/gps/ang/rot1 0 1 1 -> 0
+/gps/ang/rot2 1 1 0 -> 0
+0 proton 0 0 0 0.50515563022265719 -0.79477865650392876 0.33636985064086822 1 0 1
+1 proton 0 0 0 0.42234118849496294 -0.9064035566913301 -0.0077790049472297026 1 0 1
+2 proton 0 0 0 0.54240527650685355 -0.62053596796142363 0.56633173006966775 1 0 1
+3 proton 0 0 0 0.92294589117887249 -0.073457362996977166 -0.37785565733169474 1 0 1
+4 proton 0 0 0 0.16070627408402205 -0.92136246398393351 -0.35392753980368064 1 0 1
+SUM 2000 18377508739470977266
+BITS 12016240345208167638
+CASE user theta along the surface
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/pos/type Surface -> 0
+/gps/pos/shape Sphere -> 0
+/gps/pos/radius 5 cm -> 0
+/gps/ang/type user -> 0
+/gps/hist/type theta -> 0
+/gps/hist/point 0 0 -> 0
+/gps/hist/point 1 1 -> 0
+0 proton -27.288801512710023 -40.421447297708951 11.01943330477811 0.5796011715018089 0.38864631098604485 -0.71625172038234519 1 0 1
+1 proton -40.072871660864791 9.0189538513723768 -28.510058370313363 0.51767058289269263 0.66749314497866885 0.53522898745679459 1 0 1
+2 proton 8.8621205466648227 -31.951273150292639 37.424309793124714 -0.67687323748106398 0.59324452856710785 -0.43577924423622233 1 0 1
+3 proton -4.0994835517175696 38.413343421014218 -31.742861903559056 0.10529500730621739 -0.58341635141849069 0.80531877063304569 1 0 1
+4 proton -37.012598293191772 -20.510622031841738 26.634225189664239 0.4030888919816481 -0.057323363091538633 -0.91336377046874528 1 0 1
+SUM 2000 3243533566886713643
+BITS 18275975677158663230
+CASE three sources
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/energy 1 MeV -> 0
+/gps/source/add 3 -> 0
+/gps/particle gamma -> 0
+/gps/energy 2 MeV -> 0
+/gps/ang/type iso -> 0
+/gps/source/add 0.5 -> 0
+/gps/particle e- -> 0
+/gps/ene/type Gauss -> 0
+/gps/ene/mono 3 MeV -> 0
+/gps/ene/sigma 100 keV -> 0
+0 gamma 0 0 0 -0.15422254871036242 0.58494732727733667 -0.79627384094944387 2 0 1
+1 gamma 0 0 0 0.68292483485760214 0.47001486988396984 0.55919557582537416 2 0 1
+2 gamma 0 0 0 -0.49321075078331272 -0.3270316364947306 -0.80609767649047304 2 0 1
+3 proton 0 0 0 0 0 -1 1 0 1
+4 gamma 0 0 0 -0.30853719194069917 -0.94603153353614622 -0.09914201301464344 2 0 1
+SUM 2000 14645864961102098853
+BITS 4899924735462073945
+CASE three sources, the second made strong
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/energy 1 MeV -> 0
+/gps/source/add 3 -> 0
+/gps/particle gamma -> 0
+/gps/energy 2 MeV -> 0
+/gps/ang/type iso -> 0
+/gps/source/add 0.5 -> 0
+/gps/particle e- -> 0
+/gps/ene/type Gauss -> 0
+/gps/ene/mono 3 MeV -> 0
+/gps/ene/sigma 100 keV -> 0
+/gps/source/set 1 -> 0
+/gps/source/intensity 40 -> 0
+/gps/time 3 ns -> 0
+0 gamma 0 0 0 -0.96809575146612281 -0.12658179018858354 -0.21625833252361984 2 3 1
+1 gamma 0 0 0 -0.76547994807044017 0.096406089593604888 0.6361967580798773 2 3 1
+2 gamma 0 0 0 0.1106746369740884 -0.069927938999614109 -0.99139356870917816 2 3 1
+3 gamma 0 0 0 0.52805709537625167 0.82143224638933354 -0.21541766086969161 2 3 1
+4 gamma 0 0 0 -0.80194319852740714 0.11051532225400709 0.58708897952757089 2 3 1
+SUM 2000 6207043010613016586
+BITS 1282329891469193897
+CASE three sources, one taken away
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/energy 1 MeV -> 0
+/gps/source/add 3 -> 0
+/gps/particle gamma -> 0
+/gps/energy 2 MeV -> 0
+/gps/ang/type iso -> 0
+/gps/source/add 0.5 -> 0
+/gps/particle e- -> 0
+/gps/ene/type Gauss -> 0
+/gps/ene/mono 3 MeV -> 0
+/gps/ene/sigma 100 keV -> 0
+/gps/source/delete 1 -> 0
+0 e- 0 0 0 0 0 -1 2.9764077931642534 0 1
+1 proton 0 0 0 0 0 -1 1 0 1
+2 proton 0 0 0 0 0 -1 1 0 1
+3 e- 0 0 0 0 0 -1 2.9271290957927705 0 1
+4 proton 0 0 0 0 0 -1 1 0 1
+SUM 2000 2273019627723613112
+BITS 8681163176252342755
+CASE three at once
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/energy 1 MeV -> 0
+/gps/source/add 3 -> 0
+/gps/particle gamma -> 0
+/gps/energy 2 MeV -> 0
+/gps/ang/type iso -> 0
+/gps/source/add 0.5 -> 0
+/gps/particle e- -> 0
+/gps/ene/type Gauss -> 0
+/gps/ene/mono 3 MeV -> 0
+/gps/ene/sigma 100 keV -> 0
+/gps/source/multiplevertex true -> 0
+0 proton 0 0 0 0 0 -1 1 0 1
+0 gamma 0 0 0 0.5699801013912501 -0.58916035881490836 0.57272397856132151 2 0 1
+0 e- 0 0 0 0 0 -1 2.8138999581336974 0 1
+1 proton 0 0 0 0 0 -1 1 0 1
+1 gamma 0 0 0 -0.90076471406746383 0.42682552300180587 0.080267694654792221 2 0 1
+SUM 6000 14740924871969588029
+BITS 16218127446393779813
+CASE one after another again
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/source/multiplevertex false -> 0
+/gps/source/show -> 0
+/gps/source/list -> 0
+0 proton 0 0 0 0 0 -1 1 0 1
+1 proton 0 0 0 0 0 -1 1 0 1
+2 proton 0 0 0 0 0 -1 1 0 1
+3 proton 0 0 0 0 0 -1 1 0 1
+4 proton 0 0 0 0 0 -1 1 0 1
+SUM 2000 17552181054193851685
+BITS 2693492122363142181
+CASE bias biasx
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/pos/type Volume -> 0
+/gps/pos/shape Cylinder -> 0
+/gps/pos/radius 2 cm -> 0
+/gps/pos/halfz 3 cm -> 0
+/gps/ang/type iso -> 0
+/gps/ene/type Lin -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 10 MeV -> 0
+/gps/ene/gradient 2 -> 0
+/gps/ene/intercept 1 -> 0
+/gps/hist/type biasx -> 0
+/gps/hist/point 0 0 -> 0
+/gps/hist/point 0.3 1 -> 0
+/gps/hist/point 0.6 5 -> 0
+/gps/hist/point 1 2 -> 0
+0 proton 2.6460262453807388 2.6596964147820188 -4.8759460009610152 -0.026158354008409553 0.3025250391356139 -0.95278242070871877 2.6725103624738393 0 0.47999999999999998
+1 proton 0.55906115989499128 18.722539879542502 28.602727392795515 -0.31598018373147918 0.94161897859313293 -0.11623348330944006 8.4174024262835463 0 0.47999999999999998
+2 proton -17.85414733786742 -2.7044225321487367 15.098401094300918 0.52386505481220791 -0.83009771327203152 0.19105808218221632 5.5824919999184015 0 2.3999999999999999
+3 proton 0.12928183820849881 -4.744027691028613 4.4481439109072838 -0.54492601843678312 0.44591040860001135 0.71008417946945268 5.7901496060693338 0 0.47999999999999998
+4 proton -15.656144265726628 -3.5328120397038063 -1.0731607176109677 0.37507415411441519 0.8989609934005145 0.22624878178614805 4.1125862212608526 0 2.3999999999999999
+SUM 2000 11839322385404942739
+BITS 17598246132630762249
+CASE bias biasy
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/pos/type Volume -> 0
+/gps/pos/shape Cylinder -> 0
+/gps/pos/radius 2 cm -> 0
+/gps/pos/halfz 3 cm -> 0
+/gps/ang/type iso -> 0
+/gps/ene/type Lin -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 10 MeV -> 0
+/gps/ene/gradient 2 -> 0
+/gps/ene/intercept 1 -> 0
+/gps/hist/type biasy -> 0
+/gps/hist/point 0 0 -> 0
+/gps/hist/point 0.3 1 -> 0
+/gps/hist/point 0.6 5 -> 0
+/gps/hist/point 1 2 -> 0
+0 proton 16.777320629653254 0.49667526165150022 -28.930408186725479 0.68934852267816282 -0.43671697711682744 0.57799385479378163 8.1094317377612875 0 0.47999999999999998
+1 proton -0.53373441022145229 -19.47685321666081 -15.899732732700802 -0.15929841875823611 0.72814967112828888 0.66664988578480266 7.2262301532368323 0 2.3999999999999999
+2 proton 2.7213629413582616 2.1510636687062785 -9.7092964751810271 -0.6631288557499132 -0.7477204125479282 0.034268138714656837 3.4715338676737537 0 0.47999999999999998
+3 proton -7.9129812450233104 -0.27755366116703684 -26.214132091035399 0.13038380026332552 -0.41165670738702254 -0.90196386839616172 8.4138121022532992 0 0.47999999999999998
+4 proton -9.9674373005050896 13.319129201236997 -0.58385769598381287 -0.91776277010516438 -0.39422915127826963 0.047904844131991142 9.7143185347622811 0 1.6000000000000001
+SUM 2000 8927992582131459479
+BITS 2780453169367891504
+CASE bias biasz
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/pos/type Volume -> 0
+/gps/pos/shape Cylinder -> 0
+/gps/pos/radius 2 cm -> 0
+/gps/pos/halfz 3 cm -> 0
+/gps/ang/type iso -> 0
+/gps/ene/type Lin -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 10 MeV -> 0
+/gps/ene/gradient 2 -> 0
+/gps/ene/intercept 1 -> 0
+/gps/hist/type biasz -> 0
+/gps/hist/point 0 0 -> 0
+/gps/hist/point 0.3 1 -> 0
+/gps/hist/point 0.6 5 -> 0
+/gps/hist/point 1 2 -> 0
+0 proton 17.987462059650817 8.1127152775988485 5.0054125171789892 -0.98315240962968753 -0.17476933591134797 0.053544548410138892 9.9907960817275079 0 0.47999999999999998
+1 proton -11.118729888308746 10.007449058528803 4.9931816332053458 -0.65271875133898205 0.27747151234183004 0.70495942542051171 8.0436286850198488 0 0.47999999999999998
+2 proton -2.3992176931900424 12.823174575664083 -9.6094074287024398 -0.62417027795981117 0.063095707456322397 0.77873640971265634 8.5493271689004953 0 0.47999999999999998
+3 proton 15.318553455311118 -6.5884047018743743 -3.5090317777415123 -0.99670806082433228 -0.054155443721766186 -0.060334313645700854 6.4545848345407277 0 0.47999999999999998
+4 proton 5.9637131633133968 9.2971679498479141 15.887694384903703 0.38417341354333506 0.84812523596769018 -0.36482101425385527 5.6552329436156201 0 1.6000000000000001
+SUM 2000 4320564928824886952
+BITS 7315875492676629606
+CASE bias biast
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/pos/type Volume -> 0
+/gps/pos/shape Cylinder -> 0
+/gps/pos/radius 2 cm -> 0
+/gps/pos/halfz 3 cm -> 0
+/gps/ang/type iso -> 0
+/gps/ene/type Lin -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 10 MeV -> 0
+/gps/ene/gradient 2 -> 0
+/gps/ene/intercept 1 -> 0
+/gps/hist/type biast -> 0
+/gps/hist/point 0 0 -> 0
+/gps/hist/point 0.3 1 -> 0
+/gps/hist/point 0.6 5 -> 0
+/gps/hist/point 1 2 -> 0
+0 proton 18.563118197946068 -1.9605922943895457 -16.402211901526925 -0.81829689536348038 -0.0015801638295073097 0.5747936100208153 8.066685394110511 0 1.6000000000000001
+1 proton -15.70841008273851 -12.338846368971947 29.902151583395067 0.4744536518463478 0.40637931243686287 -0.78086464042944548 4.2407072720755297 0 2.3999999999999999
+2 proton 10.189653741607533 -15.508044525981703 12.287212953767543 -0.12940182469593914 0.95183145596641283 -0.27797850132378987 4.1098749224036162 0 0.47999999999999998
+3 proton 7.7559409062950948 -15.95370543617847 -25.991223302580842 -0.87402904670032155 -0.4710283670658848 0.11918684047902772 9.9885321616860185 0 0.47999999999999998
+4 proton 8.0163006942513739 1.944654738459267 -26.471850017268281 0.12336183765968882 0.17358547584272396 -0.97706189137929211 5.3969972777296791 0 2.3999999999999999
+SUM 2000 16234920385314607044
+BITS 12369600252669905102
+CASE bias biasp
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/pos/type Volume -> 0
+/gps/pos/shape Cylinder -> 0
+/gps/pos/radius 2 cm -> 0
+/gps/pos/halfz 3 cm -> 0
+/gps/ang/type iso -> 0
+/gps/ene/type Lin -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 10 MeV -> 0
+/gps/ene/gradient 2 -> 0
+/gps/ene/intercept 1 -> 0
+/gps/hist/type biasp -> 0
+/gps/hist/point 0 0 -> 0
+/gps/hist/point 0.3 1 -> 0
+/gps/hist/point 0.6 5 -> 0
+/gps/hist/point 1 2 -> 0
+0 proton -12.19393781055707 6.2601731292348326 -25.165571532221136 -0.19375715914199104 0.60591524600685731 -0.77157298937798147 2.9966554329377657 0 1.6000000000000001
+1 proton -5.9395500388361313 -12.39608585315635 7.2523853170793018 0.09430950950251854 -0.26346958358727357 -0.96004661081727849 8.518020288589442 0 0.47999999999999998
+2 proton -10.300874040320856 -10.98545790863049 -4.0275744723129563 -0.27374751498349936 0.12647385153825902 -0.95344987436017692 8.1490148785186296 0 1.6000000000000001
+3 proton 15.548387786635807 10.493732795781131 -20.86343138736396 0.85775620120433627 0.039580211219097543 -0.5125306880327829 7.3948654791279411 0 0.47999999999999998
+4 proton 7.7434256975847262 -0.65587877450095888 3.4360162605908116 0.53760334409665045 -0.49834106423801106 0.6801755862350729 9.5576913007071891 0 0.47999999999999998
+SUM 2000 2469994003612252457
+BITS 7610860685899027924
+CASE bias biase
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/pos/type Volume -> 0
+/gps/pos/shape Cylinder -> 0
+/gps/pos/radius 2 cm -> 0
+/gps/pos/halfz 3 cm -> 0
+/gps/ang/type iso -> 0
+/gps/ene/type Lin -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 10 MeV -> 0
+/gps/ene/gradient 2 -> 0
+/gps/ene/intercept 1 -> 0
+/gps/hist/type biase -> 0
+/gps/hist/point 0 0 -> 0
+/gps/hist/point 0.3 1 -> 0
+/gps/hist/point 0.6 5 -> 0
+/gps/hist/point 1 2 -> 0
+0 proton -0.65550709793244977 1.4423415467737186 6.4276830559562228 -0.052754982451108094 0.15650147616131393 -0.98626781341880609 8.6555087857062141 0 1.6000000000000001
+1 proton -7.8369747147907241 -2.5385760125020127 -6.3384053538499394 -0.527810118896898 0.79193491038358022 -0.30701071008320452 5.7436490255467909 0 0.47999999999999998
+2 proton 5.2964246822386087 -17.265902299088761 15.551689887224356 -0.72584369016439365 0.26527613102150893 0.63464912491769421 7.447654120204807 0 0.47999999999999998
+3 proton 17.440219314407649 -9.7350320430286921 -18.921198745091218 0.92714194324663957 -0.046433696448222053 0.37182217376993454 5.7772253297763179 0 0.47999999999999998
+4 proton 0.18095121744508802 -19.571172517618511 -6.7082167647280215 0.23033084298418424 -0.35417136969774649 0.90637207793301822 6.2003771724035754 0 0.47999999999999998
+SUM 2000 15560732686785904351
+BITS 2220670230579071244
+CASE bias biaspt
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/pos/type Volume -> 0
+/gps/pos/shape Cylinder -> 0
+/gps/pos/radius 2 cm -> 0
+/gps/pos/halfz 3 cm -> 0
+/gps/ang/type iso -> 0
+/gps/ene/type Lin -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 10 MeV -> 0
+/gps/ene/gradient 2 -> 0
+/gps/ene/intercept 1 -> 0
+/gps/pos/type Surface -> 0
+/gps/pos/shape Sphere -> 0
+/gps/ang/type cos -> 0
+/gps/hist/type biaspt -> 0
+/gps/hist/point 0 0 -> 0
+/gps/hist/point 0.3 1 -> 0
+/gps/hist/point 0.6 5 -> 0
+/gps/hist/point 1 2 -> 0
+0 proton 9.7863770378513877 -5.9767148570333886 -16.386143658308733 -0.63377713868592411 -0.098010689812276619 0.76728120214273765 8.534542757568147 0 1.6000000000000001
+1 proton -16.013217050795078 6.6676843706055244 -9.9558457610646318 0.20798158550355528 -0.46340342052776329 0.86139475847871072 7.7710253134531904 0 1.6000000000000001
+2 proton -15.802574888006214 11.885342502576126 -3.0028753729405446 -0.10412845717743892 -0.96147830866888728 -0.25439482377804462 8.8925469727392787 0 0.47999999999999998
+3 proton -12.944638801414277 -14.831576210790178 -3.5299679041661118 0.49808001426952275 0.67404191190068008 0.54551242001126599 4.2449609140647571 0 0.47999999999999998
+4 proton -8.9349365046028932 4.0326120705895017 17.432869802383383 0.74172892861429029 -0.53731627333487952 -0.40140929095651751 7.4359608257095662 0 2.3999999999999999
+SUM 2000 475820631559979077
+BITS 10781075306238813905
+CASE bias biaspp
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/pos/type Volume -> 0
+/gps/pos/shape Cylinder -> 0
+/gps/pos/radius 2 cm -> 0
+/gps/pos/halfz 3 cm -> 0
+/gps/ang/type iso -> 0
+/gps/ene/type Lin -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 10 MeV -> 0
+/gps/ene/gradient 2 -> 0
+/gps/ene/intercept 1 -> 0
+/gps/pos/type Surface -> 0
+/gps/pos/shape Sphere -> 0
+/gps/ang/type cos -> 0
+/gps/hist/type biaspp -> 0
+/gps/hist/point 0 0 -> 0
+/gps/hist/point 0.3 1 -> 0
+/gps/hist/point 0.6 5 -> 0
+/gps/hist/point 1 2 -> 0
+0 proton -12.069786496109204 15.840195724094844 1.8461997076988304 0.69421238354344261 -0.58386465815635691 0.42091712663051933 1.3698251176722189 0 0.47999999999999998
+1 proton 19.499572374422907 4.3148912776265202 -1.0716298227025565 -0.94229691020257211 -0.012526994574851182 -0.33454387967740123 8.0560287801875639 0 2.3999999999999999
+2 proton -12.379352424779633 -1.7267058176441323 -15.613139356401597 0.16537318555691649 0.66718323873949448 0.72630450600546093 8.23080182346939 0 0.47999999999999998
+3 proton -8.0323486034733289 4.8960209665753514 -17.649655934525597 0.38205951014707062 -0.62988165547411423 0.67622454170443247 9.7451566485690861 0 0.47999999999999998
+4 proton 16.278480746700279 -6.4203967162533173 9.6845015661742799 -0.91905366172645164 0.032435238213473612 -0.39279552210945112 7.6241938179904469 0 1.6000000000000001
+SUM 2000 7830057831634335595
+BITS 12757623426598519325
+CASE two biases, one taken back after them
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ang/type iso -> 0
+/gps/ene/type Pow -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 10 MeV -> 0
+/gps/ene/alpha -2 -> 0
+/gps/hist/type biast -> 0
+/gps/hist/point 0 0 -> 0
+/gps/hist/point 0.1 3 -> 0
+/gps/hist/point 1 1 -> 0
+/gps/hist/type biase -> 0
+/gps/hist/point 0 0 -> 0
+/gps/hist/point 0.9 1 -> 0
+/gps/hist/point 1 1 -> 0
+/gps/hist/reset biast -> 0
+0 proton 0 0 0 -0.12436819353178816 0.87389575153209564 0.46993485494459081 5.3649318250980969 0 0.19999999999999996
+1 proton 0 0 0 0.20789694307980833 0.65009225414613292 0.73086176679127957 6.6435588719186818 0 0.19999999999999996
+2 proton 0 0 0 -0.1004222859103974 0.82145973068774703 0.56135485688728548 1.1918164841286714 0 1.8
+3 proton 0 0 0 0.23421849012184631 -0.24999681632981427 -0.9394909742568045 2.5653630065288899 0 1.8
+4 proton 0 0 0 0.13131037024595901 0.89282199758387149 0.43084390131022476 1.1062938063743231 0 1.8
+SUM 2000 6786667614986304477
+BITS 15025056906157008864
+CASE a bias taken back after events keeps its last weight
+/gps/hist/reset biase -> 0
+0 proton 0 0 0 -0.75410495471178507 0.080828108182366631 -0.65176110209707683 2.7937350091952484 0 0.19999999999999996
+1 proton 0 0 0 0.72071611651562972 0.55732660783051913 -0.41225639060996477 8.7203181829186818 0 0.19999999999999996
+2 proton 0 0 0 -0.055056486183617123 0.77868629683454382 -0.62499314752340929 1.022077337711438 0 0.19999999999999996
+3 proton 0 0 0 -0.18388501889466349 0.43316136221831775 0.88235907322771978 1.2276969049922422 0 0.19999999999999996
+4 proton 0 0 0 0.78163992353834122 -0.4673436248308655 -0.41307259199918289 4.4540313489396057 0 0.19999999999999996
+SUM 2000 11941372151753118582
+BITS 16742935103172678813
+CASE biasAlpha of Pow
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Pow -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 100 MeV -> 0
+/gps/ene/alpha -2.7 -> 0
+/gps/ene/biasAlpha -1 -> 0
+0 proton 0 0 0 0 0 -1 85.222861243247976 0 0.0040918730120673222
+1 proton 0 0 0 0 0 -1 3.1598168618417009 0 1.1077513424151422
+2 proton 0 0 0 0 0 -1 33.287021951579561 0 0.02023019801999313
+3 proton 0 0 0 0 0 -1 22.081494069110686 0 0.040646126292277727
+4 proton 0 0 0 0 0 -1 1.1368585471949462 0 6.2974771846497815
+SUM 2000 4899113675044143820
+BITS 14702528433608032740
+CASE biasAlpha, other limits and the first norm
+/gps/ene/max 50 MeV -> 0
+/gps/ene/biasAlpha -0.5 -> 0
+/gps/number 2 -> 0
+0 proton 0 0 0 0 0 -1 41.886332016515773 0 0.0055764498786093526
+0 proton 0 0 0 0 0 -1 17.313234286466322 0 0.038947974569164143
+1 proton 0 0 0 0 0 -1 7.6036703956841469 0 0.23804864234807901
+1 proton 0 0 0 0 0 -1 41.166749013519308 0 0.0057931459959574966
+2 proton 0 0 0 0 0 -1 30.017754997302927 0 0.011606061622320417
+SUM 4000 2356679842158817693
+BITS 11438918354679467352
+CASE biasAlpha of Pow -1
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Pow -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 100 MeV -> 0
+/gps/ene/alpha -1 -> 0
+/gps/ene/biasAlpha 0 -> 0
+0 proton 0 0 0 0 0 -1 60.032694310658485 0 0.35809781821493525
+1 proton 0 0 0 0 0 -1 56.436759868917541 0 0.38091444129929081
+2 proton 0 0 0 0 0 -1 86.421165645503208 0 0.24875360906833077
+3 proton 0 0 0 0 0 -1 4.8043592492769545 0 4.4745981178335699
+4 proton 0 0 0 0 0 -1 70.263955898691705 0 0.30595454780836273
+SUM 2000 2459373694636720589
+BITS 3242386645049714219
+CASE biasAlpha of Lin
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Lin -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 10 MeV -> 0
+/gps/ene/gradient -1 -> 0
+/gps/ene/intercept 11 -> 0
+/gps/ene/biasAlpha 1 -> 0
+0 proton 0 0 0 0 0 -1 6.545361788332932 0 0.68057937142717362
+1 proton 0 0 0 0 0 -1 9.9982619609374872 0 0.10019121753123029
+2 proton 0 0 0 0 0 -1 8.3066637479850893 0 0.32423802548504765
+3 proton 0 0 0 0 0 -1 5.7054964704557012 0 0.92796543770737339
+4 proton 0 0 0 0 0 -1 9.7391465992391293 0 0.12946241109661238
+SUM 2000 15531181005682825000
+BITS 9623396257346457368
+CASE biasAlpha of Exp
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Exp -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 100 MeV -> 0
+/gps/ene/ezero 20 -> 0
+/gps/ene/biasAlpha -1 -> 0
+0 proton 0 0 0 0 0 -1 4.6739502700317281 0 0.81561275347713524
+1 proton 0 0 0 0 0 -1 52.843042485309155 0 0.82948624364950785
+2 proton 0 0 0 0 0 -1 4.0731772149175391 0 0.73245145766779551
+3 proton 0 0 0 0 0 -1 1.371649435205035 0 0.2823264721123756
+4 proton 0 0 0 0 0 -1 49.228842693627421 0 0.92581103070460358
+SUM 2000 13332760950165741706
+BITS 4670721326308284107
+CASE biasAlpha of Gauss, which has no formula
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Gauss -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 100 MeV -> 0
+/gps/ene/sigma 1 MeV -> 0
+/gps/ene/biasAlpha -1 -> 0
+0 proton 0 0 0 0 0 -1 1.095415411258019 0 5.0445743931973128
+1 proton 0 0 0 0 0 -1 3.3767013790426184 0 15.550284517751942
+2 proton 0 0 0 0 0 -1 1.5578242465147931 0 7.1740457750592892
+3 proton 0 0 0 0 0 -1 31.227750845469281 0 143.80910716901954
+4 proton 0 0 0 0 0 -1 98.846086589337176 0 455.20305096281294
+SUM 2000 7458932730984747103
+BITS 14822836683399388169
+CASE LW Lin
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type LW -> 0
+/gps/hist/type arb -> 0
+/gps/hist/point 1 2 -> 0
+/gps/hist/point 2 5 -> 0
+/gps/hist/point 4 3 -> 0
+/gps/hist/point 7 1.5 -> 0
+/gps/hist/point 10 1 -> 0
+/gps/hist/inter Lin -> 0
+0 proton 0 0 0 0 0 -1 8.8399719483820753 0 1.1933380086029874
+1 proton 0 0 0 0 0 -1 8.990623926379012 0 1.168229345603498
+2 proton 0 0 0 0 0 -1 5.9597257863252864 0 2.0201371068373568
+3 proton 0 0 0 0 0 -1 8.7616439619104476 0 1.2063926730149253
+4 proton 0 0 0 0 0 -1 9.1380767750474252 0 1.1436538708254291
+SUM 2000 3631471184488586174
+BITS 3595209062792191961
+CASE Arb with biasAlpha Lin
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Arb -> 0
+/gps/hist/type arb -> 0
+/gps/hist/point 1 2 -> 0
+/gps/hist/point 2 5 -> 0
+/gps/hist/point 4 3 -> 0
+/gps/hist/point 7 1.5 -> 0
+/gps/hist/point 10 1 -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 10 MeV -> 0
+/gps/ene/biasAlpha -1 -> 0
+/gps/hist/inter Lin -> 0
+0 proton 0 0 0 0 0 -1 4.4157654398612864 0 1.2904246796842143
+1 proton 0 0 0 0 0 -1 5.1206663004935837 0 1.3075250196819228
+2 proton 0 0 0 0 0 -1 3.418580409602892 0 1.281427418540801
+3 proton 0 0 0 0 0 -1 4.618937862645577 0 1.3006880167488311
+4 proton 0 0 0 0 0 -1 2.8755742914199223 0 1.2413123759721543
+SUM 2000 2789520222964420582
+BITS 8718488974809986330
+CASE LW Log
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type LW -> 0
+/gps/hist/type arb -> 0
+/gps/hist/point 1 2 -> 0
+/gps/hist/point 2 5 -> 0
+/gps/hist/point 4 3 -> 0
+/gps/hist/point 7 1.5 -> 0
+/gps/hist/point 10 1 -> 0
+/gps/hist/inter Log -> 0
+0 proton 0 0 0 0 0 -1 6.4085075844171859 0 1.673327991075364
+1 proton 0 0 0 0 0 -1 2.8810004227551227 0 3.8207721244480495
+2 proton 0 0 0 0 0 -1 3.1553018311195302 0 3.5730802762025786
+3 proton 0 0 0 0 0 -1 6.2063168923545193 0 1.7411100600865683
+4 proton 0 0 0 0 0 -1 7.8552512409607473 0 1.3157735401631943
+SUM 2000 12554327030421075912
+BITS 14170899947962359501
+CASE Arb with biasAlpha Log
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Arb -> 0
+/gps/hist/type arb -> 0
+/gps/hist/point 1 2 -> 0
+/gps/hist/point 2 5 -> 0
+/gps/hist/point 4 3 -> 0
+/gps/hist/point 7 1.5 -> 0
+/gps/hist/point 10 1 -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 10 MeV -> 0
+/gps/ene/biasAlpha -1 -> 0
+/gps/hist/inter Log -> 0
+0 proton 0 0 0 0 0 -1 5.5326986186723488 0 1.3556416461966456
+1 proton 0 0 0 0 0 -1 2.961291642547184 0 1.3119470448264345
+2 proton 0 0 0 0 0 -1 5.7489696542306197 0 1.3404383894643332
+3 proton 0 0 0 0 0 -1 2.2448654491430124 0 1.1709699698815825
+4 proton 0 0 0 0 0 -1 1.1856904714426562 0 0.33258818612887681
+SUM 2000 3466781241366717150
+BITS 16546924711855352077
+CASE LW Exp
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type LW -> 0
+/gps/hist/type arb -> 0
+/gps/hist/point 1 2 -> 0
+/gps/hist/point 2 5 -> 0
+/gps/hist/point 4 3 -> 0
+/gps/hist/point 7 1.5 -> 0
+/gps/hist/point 10 1 -> 0
+/gps/hist/inter Exp -> 0
+0 proton 0 0 0 0 0 -1 6.1272531146555069 0 1.8351247369721888
+1 proton 0 0 0 0 0 -1 7.8837683860370946 0 1.3311182255126386
+2 proton 0 0 0 0 0 -1 5.458297507885109 0 2.1418587354169172
+3 proton 0 0 0 0 0 -1 2.1657882810149083 0 4.7926977688223182
+4 proton 0 0 0 0 0 -1 2.8711641262123169 0 4.0025491008013629
+SUM 2000 13437622966330270463
+BITS 16440005378573896850
+CASE Arb with biasAlpha Exp
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Arb -> 0
+/gps/hist/type arb -> 0
+/gps/hist/point 1 2 -> 0
+/gps/hist/point 2 5 -> 0
+/gps/hist/point 4 3 -> 0
+/gps/hist/point 7 1.5 -> 0
+/gps/hist/point 10 1 -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 10 MeV -> 0
+/gps/ene/biasAlpha -1 -> 0
+/gps/hist/inter Exp -> 0
+0 proton 0 0 0 0 0 -1 7.6432517889444487 0 1.1510112447100602
+1 proton 0 0 0 0 0 -1 1.2099001083301384 0 0.34401003292763732
+2 proton 0 0 0 0 0 -1 2.807493675141191 0 1.272646671957969
+3 proton 0 0 0 0 0 -1 1.7600282818421957 0 0.81449300325720386
+4 proton 0 0 0 0 0 -1 1.0110727048314228 0 0.22227042999182839
+SUM 2000 2714725241424875725
+BITS 12541919177293669966
+CASE LW Spline
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type LW -> 0
+/gps/hist/type arb -> 0
+/gps/hist/point 1 2 -> 0
+/gps/hist/point 2 5 -> 0
+/gps/hist/point 4 3 -> 0
+/gps/hist/point 7 1.5 -> 0
+/gps/hist/point 10 1 -> 0
+/gps/hist/inter Spline -> 0
+0 proton 0 0 0 0 0 -1 3.9291956272144644 0 5.992627848594549
+1 proton 0 0 0 0 0 -1 3.385246779931478 0 4.278914111347528
+2 proton 0 0 0 0 0 -1 4.3276397180946873 0 349.35232085324418
+3 proton 0 0 0 0 0 -1 6.9658545695550202 0 2300.5311224547972
+4 proton 0 0 0 0 0 -1 8.4019543343584004 0 -18116491.60594622
+SUM 2000 9584061983600908834
+BITS 1070734192000512596
+CASE Arb with biasAlpha Spline
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ene/type Arb -> 0
+/gps/hist/type arb -> 0
+/gps/hist/point 1 2 -> 0
+/gps/hist/point 2 5 -> 0
+/gps/hist/point 4 3 -> 0
+/gps/hist/point 7 1.5 -> 0
+/gps/hist/point 10 1 -> 0
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 10 MeV -> 0
+/gps/ene/biasAlpha -1 -> 0
+/gps/hist/inter Spline -> 0
+0 proton 0 0 0 0 0 -1 1.3836653584219041 0 0.45478906589928381
+1 proton 0 0 0 0 0 -1 5.1564829388681508 0 1.3026132992033528
+2 proton 0 0 0 0 0 -1 5.4834921434109924 0 1.2916982893801041
+3 proton 0 0 0 0 0 -1 8.2627189822987557 0 1.1114532173102727
+4 proton 0 0 0 0 0 -1 1.4250968836347575 0 0.48688379533646692
+SUM 2000 16912329242704639223
+BITS 17782445876726251300
+CASE Lin with the weights of a spectrum, and without them again
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/hist/type arb -> 0
+/gps/hist/point 1 2 -> 0
+/gps/hist/point 2 5 -> 0
+/gps/hist/point 4 3 -> 0
+/gps/hist/inter Lin -> 0
+/gps/ene/type Lin -> 0
+/gps/ene/intercept 1 -> 0
+/gps/ene/applyEneWeight true -> 0
+0 proton 0 0 0 0 0 -1 2.2851086797251545 0 4.7148913202748455
+1 proton 0 0 0 0 0 -1 3.4880362459795911 0 3.5119637540204089
+2 proton 0 0 0 0 0 -1 3.5393275247769322 0 3.4606724752230678
+3 proton 0 0 0 0 0 -1 3.5895619932346601 0 3.4104380067653399
+4 proton 0 0 0 0 0 -1 1.4687020137006437 0 3.406106041101931
+SUM 2000 7733777437016791913
+BITS 9791809776604558187
+CASE without them
+/gps/ene/min 1 MeV -> 0
+/gps/ene/max 4 MeV -> 0
+/gps/ene/applyEneWeight false -> 0
+0 proton 0 0 0 0 0 -1 2.3408859468220697 0 1
+1 proton 0 0 0 0 0 -1 2.6879305788386842 0 1
+2 proton 0 0 0 0 0 -1 3.629491449032916 0 1
+3 proton 0 0 0 0 0 -1 3.5822641600760012 0 1
+4 proton 0 0 0 0 0 -1 2.4095950752764228 0 1
+SUM 2000 3703160205967481436
+BITS 5885936286968581158
+CASE sources drawn evenly
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/source/flatsampling true -> 0
+/gps/energy 1 MeV -> 0
+/gps/source/add 3 -> 0
+/gps/particle gamma -> 0
+/gps/source/add 0.5 -> 0
+/gps/particle e- -> 0
+0 proton 0 0 0 0 0 -1 1 0 0.66666666666666663
+1 proton 0 0 0 0 0 -1 1 0 0.66666666666666663
+2 gamma 0 0 0 0 0 -1 1 0 2
+3 proton 0 0 0 0 0 -1 1 0 0.66666666666666663
+4 proton 0 0 0 0 0 -1 1 0 0.66666666666666663
+SUM 2000 11096674577636074365
+BITS 8215298000534195685
+CASE sources drawn evenly, said last
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/source/flatsampling false -> 0
+/gps/source/add 3 -> 0
+/gps/particle gamma -> 0
+/gps/source/add 0.5 -> 0
+/gps/particle e- -> 0
+/gps/source/flatsampling true -> 0
+0 gamma 0 0 0 0 0 -1 1 0 1
+1 e- 0 0 0 0 0 -1 1 0 1
+2 proton 0 0 0 0 0 -1 1 0 1
+3 e- 0 0 0 0 0 -1 1 0 1
+4 e- 0 0 0 0 0 -1 1 0 1
+SUM 2000 17249972829720636211
+BITS 2693492122363142181
+CASE and an intensity after it
+/gps/source/set 0 -> 0
+/gps/source/intensity 2 -> 0
+0 proton 0 0 0 0 0 -1 1 0 1.0909090909090908
+1 proton 0 0 0 0 0 -1 1 0 1.0909090909090908
+2 e- 0 0 0 0 0 -1 1 0 0.27272727272727271
+3 proton 0 0 0 0 0 -1 1 0 1.0909090909090908
+4 proton 0 0 0 0 0 -1 1 0 1.0909090909090908
+SUM 2000 1699931578235323831
+BITS 9040930067353258327
+CASE all of them at once, with those weights
+/gps/source/multiplevertex true -> 0
+0 proton 0 0 0 0 0 -1 1 0 1.0909090909090908
+0 gamma 0 0 0 0 0 -1 1 0 1.6363636363636362
+0 e- 0 0 0 0 0 -1 1 0 0.27272727272727271
+1 proton 0 0 0 0 0 -1 1 0 1.0909090909090908
+1 gamma 0 0 0 0 0 -1 1 0 1.6363636363636362
+SUM 6000 14939135673278858229
+BITS 8805833556104616229
+CASE by intensity again
+/gps/source/multiplevertex false -> 0
+/gps/source/flatsampling false -> 0
+/gps/source/intensity 2 -> 0
+0 proton 0 0 0 0 0 -1 1 0 1
+1 gamma 0 0 0 0 0 -1 1 0 1
+2 gamma 0 0 0 0 0 -1 1 0 1
+3 gamma 0 0 0 0 0 -1 1 0 1
+4 e- 0 0 0 0 0 -1 1 0 1
+SUM 2000 4191567602937452963
+BITS 2693492122363142181
+CASE refusals
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/pos/type Sphere -> 500
+/gps/pos/shape Cube -> 500
+/gps/number 0 -> 399
+/gps/number 2.5 -> 400
+/gps/number	5 -> 100
+/gps/number  5 -> 0
+/gps/number 1  -> 0
+/gps/direction 0 0 0 -> 399
+/gps/direction 0 0 -> 402
+/gps/ene/mono 5 cm -> 501
+/gps/ene/min -> 400
+/gps/ene/mono -> 400
+/gps/hist/point -1 2 -> 399
+/gps/hist/type nothing -> 500
+/gps/particle foo -> 500
+/gps/ion 6 12 -> 1
+/gps/source/add 0 -> 399
+/gps/source/add -> 400
+/gps/source/delete 0 -> 399
+/gps/ang/type wide -> 500
+/gps/ang/rot1 0 0 0 -> 399
+/gps/pos/rot2 0 0 0 -> 399
+/gps/energy ten MeV -> 0
+/gps/verbose 3 -> 399
+/gps/polarization 0 0 0 -> 0
+/gps/polarization 2 0 0 -> 399
+/gps/ene/biasAlpha -> 400
+/gps/source/flatsampling 7 -> 400
+/gps/hist/reset nothing -> 500
+/gps/ene/applyEneWeight true -> 1
+0 proton 0 0 0 0 0 -1 0 0 1
+1 proton 0 0 0 0 0 -1 0 0 1
+2 proton 0 0 0 0 0 -1 0 0 1
+3 proton 0 0 0 0 0 -1 0 0 1
+4 proton 0 0 0 0 0 -1 0 0 1
+SUM 2000 3392609167395187749
+BITS 16919988439830404901
+CASE ions
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/particle ion -> 0
+/gps/ion 26 56 26 -> 0
+/gps/ion 2 -> 401
+/gps/ion 0 5 -> 1
+/gps/energy 1 GeV -> 0
+0 Fe56 0 0 0 0 0 -1 1000 0 1
+1 Fe56 0 0 0 0 0 -1 1000 0 1
+2 Fe56 0 0 0 0 0 -1 1000 0 1
+3 Fe56 0 0 0 0 0 -1 1000 0 1
+4 Fe56 0 0 0 0 0 -1 1000 0 1
+SUM 2000 14375175970455834917
+BITS 17963042959771046949
+CASE an ion's ground level
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/particle ion -> 0
+/gps/ionLvl 8 16 8 0 -> 0
+/gps/energy 1 GeV -> 0
+0 O16 0 0 0 0 0 -1 1000 0 1
+1 O16 0 0 0 0 0 -1 1000 0 1
+2 O16 0 0 0 0 0 -1 1000 0 1
+3 O16 0 0 0 0 0 -1 1000 0 1
+4 O16 0 0 0 0 0 -1 1000 0 1
+SUM 2000 7595997862340309701
+BITS 17963042959771046949
+CASE angles left to their defaults
+/gps/source/clear -> 0
+/gps/source/add 1 -> 0
+/gps/particle proton -> 0
+/gps/ang/type iso -> 0
+/gps/ang/maxtheta 0.3 -> 0
+/gps/ang/maxphi 0.3 -> 0
+/gps/ang/maxtheta -> 0
+/gps/ang/maxphi -> 0
+0 proton 0 0 0 0.3534377019914472 0.0032401187106472374 -0.93545245333033678 1 0 1
+1 proton 0 0 0 0.39954731071325189 -0.86938832296731294 0.29073336648876635 1 0 1
+2 proton 0 0 0 0.54536756428298439 0.23186432941681093 -0.80548938700155304 1 0 1
+3 proton 0 0 0 0.22987982276479299 -0.40295426745826834 -0.88587985947463421 1 0 1
+4 proton 0 0 0 0.38664006520915412 -0.71801831632491775 -0.5787565614288892 1 0 1
+SUM 2000 324589027218718615
+BITS 11787999335640737880
+DRAW G4RandGauss
+ 0.45913597941398621 0.1149507611989975 0.17811085283756256 0.27805259823799133 1.0027012825012207
+BITS 12226608415096999467
+DRAW G4RandGauss 5 2
+ 8.4506905078887939 3.4345555305480957 5.3641033172607422 5.8627257347106934 7.3521983623504639
+BITS 16111087227305429074
+DRAW RandGauss
+ 0.67370519697457187 0.25645089639980795 -0.84713629319212091 -0.45064084578313718 1.2068088663368741
+BITS 3374381886528357931
+DRAW RandGauss 5 2 after a new seed
+ 3.3845290452247485 5.2513383710296564 6.3478210701653497 3.6615742669780298 6.4162377478738719
+BITS 1355820824351289656
+DRAW RandFlat 3
+ 2.8376117962508176 0.22763932489106675 1.9853081396586014 0.80053248998704485 2.1310213158095976
+BITS 8545845719935766868
+DRAW RandFlat 3 7
+ 6.7420331247119858 6.8679363829431068 3.6435105110917738 5.2100658185630131 6.2765254712125973
+BITS 1162701076189544394
+DRAW shootInt 10
+ 9 4 5 8 2
+BITS 17474213663981815644
+DRAW shootInt 10 20
+ 19 13 13 11 13
+BITS 11058140389197340522
+DRAW G4UniformRand
+ 0.88523054178194271 0.58810000664363893 0.32006863417569809 0.34390373072550984 0.89662128543046415
+BITS 5272638375249187118
+DRAW RandExponential
+ 1.7953724371496018 0.032481981761644123 0.15840438357331982 0.89184572386024541 0.050190401404295822
+BITS 3118644522829568502
+DRAW RandExponential 7
+ 5.6379329072033375 7.3892763816695446 2.6126778050178889 2.1982398761791027 12.003368146481691
+BITS 14695076247291063588
+DRAW G4RandomDirection
+ 0.69659211977828928 0.69715484533949201 -0.16951265522803416 -0.96362437309916882 -0.13212081473307971
+BITS 4569584572285343049
+DRAW G4RandomDirection 0.8
+ 0.063439247279786878 0.014797579833814483 0.99787599106083114 0.3983402366456314 0.0030882880960049074
+BITS 6422651123113836052

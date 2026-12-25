@@ -103,9 +103,9 @@ class Generator : public G4VUserPrimaryGeneratorAction {
   void GeneratePrimaries(G4Event* ev) override {
     make(ev);
     for (int v = 0; v < ev->GetNumberOfPrimaryVertex(); ++v) {
-      const G4PrimaryVertex& x = ev->GetPrimaryVertex(v);
+      const G4PrimaryVertex& x = *ev->GetPrimaryVertex(v);
       for (int p = 0; p < x.GetNumberOfParticle(); ++p) {
-        const G4PrimaryParticle& q = x.GetPrimary(p);
+        const G4PrimaryParticle& q = *x.GetPrimary(p);
         const G4ThreeVector a = x.GetPosition(), d = q.GetMomentumDirection();
         given.push_back({{a.x(), a.y(), a.z()}, {d.x(), d.y(), d.z()}, q.GetKineticEnergy(), 0});
         event_of.push_back(ev->GetEventID());
