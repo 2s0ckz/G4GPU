@@ -24889,6 +24889,18 @@ comparison will be 0.065 to 0.07%. Expected: 0 in each; what the stored rows had
 chance. A row is closed below 2.5 sigma; the four together by their chi-square and their mean, which is allowed here because they
 share nothing. No piece is left out; one that crashes is named and run again with its seed.
 
+**The result, Dec 25 (the port with the program of gate ba89): all four closed.** Dose in microGy per million photons; no piece crashed, none is left out.
+
+| | port, 16 million | Geant4 11.1.1, 16 million | port against it | |
+|---|--:|--:|--:|--:|
+| 1 GeV, water | 1.098782 +- 0.000525 | 1.097889 +- 0.000525 | +0.081 +- 0.068% | 1.2 sigma |
+| 1 GeV, bone | 1.202159 +- 0.000535 | 1.201916 +- 0.000535 | +0.020 +- 0.063% | 0.3 |
+| 10 GeV, water | 1.443019 +- 0.000727 | 1.441942 +- 0.000727 | +0.075 +- 0.071% | 1.0 |
+| 10 GeV, bone | 1.672306 +- 0.000798 | 1.672962 +- 0.000799 | -0.039 +- 0.068% | -0.6 |
+
+Chi-square 3.0 for 4, mean +0.033 +- 0.034%. Within each pair the port's two seeds agree (0.0 to 0.7 sigma). The stored sweep's +0.23% at 1 GeV and +0.30% at 10 GeV do not
+come back.
+
 ### V977: the neutron's two faults of 11.1.1 are repaired by default, by the user's word; `G4GPU_NEUTRONS=11.1.1` brings the release back (P62)
 
 QBBC of 11.0 to 11.3 has one process for the neutron, `G4NeutronGeneralProcess`, and it has two faults (V219, V958). **1.** Its tables begin at 1 keV and a slower
