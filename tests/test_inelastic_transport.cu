@@ -1600,7 +1600,8 @@ int main() {
         const bool ok = c.ftfp ? had::run_arm_ftfp<real_t>(proj, tgt, slot, pool.view, 0, dx, rng,
                                                            out)
                                : had::run_arm_bertini<real_t>(proj, tgt, slot, pws, lt,
-                                                              pool.view.fermi, rng, out);
+                                                              pool.view.fermi, rng, out,
+                                                              nullptr);  // no window: one generator throughout
         if (!ok) {
           ++refused;
           continue;
