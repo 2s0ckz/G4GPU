@@ -133,7 +133,7 @@ Commands that are neither in the last table nor the program's own are refused by
 | call | what it does | test |
 |---|---|---|
 | `G4PSEnergyDeposit` | MeV | test_surface |
-| `G4PSDoseDeposit` | Gy: the energy over the mass of its volumes. Over several volumes that is one dose; Geant4 keeps each copy number apart | test_surface |
+| `G4PSDoseDeposit` | its total is in Gy: the energy over the mass of its volumes, less what daughters and higher layers take away; for a `G4VoxelGrid` the sum over its cells (V1217). Over several volumes that is one dose; the maps of the events keep each copy number apart, as in Geant4 | test_surface, test_scored_mass |
 | `G4PSEnergyDeposit3D` | MeV a cell of a `G4VoxelGrid` | test_voxel_scoring |
 | `G4PSTrackLength`, `G4PSCellFlux`, `G4PSNofStep`, `kFlatSurfaceFlux` | refused | test_surface |
 | several scorers of one detector, several detectors of one volume (`G4MultiSensitiveDetector`), one detector on several volumes | work | test_surface |

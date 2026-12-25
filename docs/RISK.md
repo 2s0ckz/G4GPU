@@ -27188,3 +27188,21 @@ the reactions than `BeamOn`: run manager, macros, `g4dose`, the viewer and the b
 - An engine without nuclear reactions builds no pools for a hadron beam.
 
 `tests/test_beam_pools.cu` (extras) has the way back: protons, a short run of photons, a long one, one wider than the hadrons' batch, protons, against an engine that never had pools.
+
+### V1217: the mass of a dose scorer still had the daughters that sit in the corners of its volume, and a voxel grid had one density for all cells (P64, 2026-12-25)
+
+`G4RunManager::ScoredMass` is what the total of a `G4PSDoseDeposit` is divided by, here and in the projects of the builder and in the viewer. Found by the time that a dose scorer in 80 replicas took.
+
+- **A daughter in a corner was not seen.** Whether a volume of a higher layer takes something away was asked with spheres of `solid_half_extent`, which bounds each coordinate and not the distance
+  (its own comment says so). A water box of 20 cm with a lead box of 4 cm in each corner had 8 kg of water instead of 7.488: **6.8% too much mass, the dose 6.4% too small.** Now two volumes are apart if
+  the boxes around their solids have a gap or touch, in the directions of either solid.
+- **The cells of a `G4VoxelGrid` counted with the density of the volume's own material**, and cells that are not in the scene counted too. A grid of air, water and bone in equal parts in a volume
+  of water: 5.2% too much. A phantom of a real density map can be further off. The cells are added up now.
+- **A box that a class of a grid goes through** (a class with a layer of its own, V1132 did not look at that) kept its whole mass: 15% in the test.
+- **The time**: cells side by side counted as neighbours, so n replicas took n samplings of 200,000 points with n volumes each: 35.5 s for 100, by that about an hour for 1000. Now 1000 take 0.04 s.
+
+Not concerned: a volume with nothing in it, example B1 (the same number to the last digit), any scorer of energy, the cells of `G4PSEnergyDeposit3D`. Concerned: `G4PSDoseDeposit` of the two kinds above, since the
+beginning of the function. The sampled masses with daughters that were seen are the same numbers as before.
+
+`tests/test_scored_mass.cu` (host): 10 set-ups against masses that are known without sampling, `G4LogicalVolume::GetMass` for the daughters. The code before fails 5 of the 9 that were there then. Each of the 8 rules taken out
+once: each fails.
