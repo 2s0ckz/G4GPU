@@ -26322,6 +26322,27 @@ own key, and the sums of an event differ by the order of adding, as before (2.8e
 
 Written before a build: V1015 alone 16 to 17 s for that beam, with this 11.9 to 12.6 s.
 
+**All of proof 2 on fb83510** (the width held at 243, V1015 and V1017 not in it), both loops of one program, event loop in s, not a timing: other work was on the host. Doses event by event: 14 of 14 beams equal, the worst event 6.1e-15 off.
+
+| beam | events | old | seats | flat Binary rounds, old | seats |
+|---|---|---|---|---|---|
+| gamma 1 GeV, lead | 20,000 | 0.95 | 0.89 | | |
+| e- 1 GeV, lead | 20,000 | 1.02 | 0.89 | | |
+| mu- 1 GeV, bone | 100,000 | 0.40 | 0.54 | | |
+| p 1 GeV, lead | 20,000 | 13.4 | 39.9 | 196 | 2,480 |
+| n 1 GeV, lead | 20,000 | 15.9 | 69.2 | 227 | 3,347 |
+| pi- 100 MeV, water | 100,000 | 12.5 | 42.0 | 682 | 6,744 |
+| antiproton 150 MeV, water | 50,000 | 12.7 | 38.9 | 645 | 6,185 |
+| antiproton 300 MeV, lead | 20,000 | 20.8 | 62.0 | 396 | 3,298 |
+| alpha 1 GeV/n, bone | 10,000 | 4.7 | 9.4 | 189 | 1,121 |
+| C12 1 GeV/n, bone | 5,000 | 5.5 | 10.9 | 233 | 1,400 |
+| K+ 3 MeV, bone | 200,000 | 20.5 | 34.3 | 227 | 2,518 |
+| K- 300 MeV, lead | 20,000 | 25.4 | 40.6 | 154 | 1,325 |
+| pi+ 10 GeV, bone | 20,000 | 4.3 | 6.8 | 195 | 874 |
+| Fe56 1 GeV/n, bone | 2,000 | 20.0 | 27.3 | 860 | 2,357 |
+
+The more of a beam's time goes into Binary and light-ion reactions, the more the seats lose; without reactions they are level or faster.
+
 ### V1183: the rounds of a slow kaon are played by all threads, the lowest that succeeds counts; and a K+ or K0 that no cascade can change ends at once (P61)
 
 The cure of V1182, in two parts.
