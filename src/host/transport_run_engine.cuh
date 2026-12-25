@@ -2959,6 +2959,20 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       if (hadrons && d_queue_ != nullptr && interaction_pool_.ok) {
         e.hadronic = [&](const had::PendingInteraction<real_t>* items, int n, TrackBuffer<real_t> out,
                          const had::HadronicWiring<real_t>& w, const EmitterBooks& b) {
+#ifdef G4GPU_SEATS_SABOTAGE
+          // The hybrid's reactions once ran with a scene that had not got the run's key, nor whose event is in a slot. The two tests that must see it:
+          // proof 2's beam with two seeds of its own (32), and its second run of one program, which begins later in the stream (33).
+          const RunKey key = scene_.run_key;
+          const auto from = scene_.event_base;
+          const int lose = seat_env("G4GPU_SEATS_LOSE", 0);
+          if (lose == 32) { scene_.run_key = RunKey{}; }
+          if (lose == 33) { scene_.event_base = 0; }
+          drain_interactions(items, n, out, w, b);
+          scene_.run_key = key;
+          scene_.event_base = from;
+          if (lose == 32 || lose == 33) { std::printf("planted: loss %d, 1\n", lose); }
+          return;
+#endif
           drain_interactions(items, n, out, w, b);
         };
       }
