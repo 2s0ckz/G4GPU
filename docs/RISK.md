@@ -26388,6 +26388,52 @@ own key, and the sums of an event differ by the order of adding, as before (2.8e
 
 Written before a build: V1015 alone 16 to 17 s for that beam, with this 11.9 to 12.6 s.
 
+**All of proof 2 on fb83510** (the width held at 243, V1015 and V1017 not in it), both loops of one program, event loop in s, not a timing: other work was on the host. Doses event by event: 14 of 14 beams equal, the worst event 6.1e-15 off.
+
+| beam | events | old | seats | flat Binary rounds, old | seats |
+|---|---|---|---|---|---|
+| gamma 1 GeV, lead | 20,000 | 0.95 | 0.89 | | |
+| e- 1 GeV, lead | 20,000 | 1.02 | 0.89 | | |
+| mu- 1 GeV, bone | 100,000 | 0.40 | 0.54 | | |
+| p 1 GeV, lead | 20,000 | 13.4 | 39.9 | 196 | 2,480 |
+| n 1 GeV, lead | 20,000 | 15.9 | 69.2 | 227 | 3,347 |
+| pi- 100 MeV, water | 100,000 | 12.5 | 42.0 | 682 | 6,744 |
+| antiproton 150 MeV, water | 50,000 | 12.7 | 38.9 | 645 | 6,185 |
+| antiproton 300 MeV, lead | 20,000 | 20.8 | 62.0 | 396 | 3,298 |
+| alpha 1 GeV/n, bone | 10,000 | 4.7 | 9.4 | 189 | 1,121 |
+| C12 1 GeV/n, bone | 5,000 | 5.5 | 10.9 | 233 | 1,400 |
+| K+ 3 MeV, bone | 200,000 | 20.5 | 34.3 | 227 | 2,518 |
+| K- 300 MeV, lead | 20,000 | 25.4 | 40.6 | 154 | 1,325 |
+| pi+ 10 GeV, bone | 20,000 | 4.3 | 6.8 | 195 | 874 |
+| Fe56 1 GeV/n, bone | 2,000 | 20.0 | 27.3 | 860 | 2,357 |
+
+The more of a beam's time goes into Binary and light-ion reactions, the more the seats lose; without reactions they are level or faster.
+
+### V1018: what a round of Binary reactions waits for - one slow lane; in water the pions near threshold that miss, in lead the cascades that leave the flat path (P49, 2026-12-24, measured, nothing changed)
+
+Old loop, fb83510, Titan V, one run a beam, `G4GPU_FLAT_PROFILE=1` and a row a round written by a private copy of the flat Binary unit (host code only; the doses are the committed program's).
+
+| beam | loop ms | Binary | of it set-up | stragglers | thread path |
+|---|--:|--:|--:|--:|--:|
+| p 1 GeV, lead, 20,000 | 8,278 | 6,961 | 327 | 0 | 6,351 |
+| n 1 GeV, lead, 20,000 | 14,382 | 12,657 | 413 | 356 | 11,489 |
+| antiproton 300 MeV, lead, 20,000 | 19,800 | 13,852 | 1,287 | 1,174 | 10,867 |
+| pi- 100 MeV, water, 100,000 | 11,090 | 6,786 | 3,840 | 1,852 | 0 |
+| antiproton 150 MeV, water, 50,000 | 10,067 | 6,683 | 3,450 | 2,109 | 0 |
+
+"Thread path" is the span less the flat rounds; about 150 ms of it is the one build of the tables at the first drain.
+
+- **A launch waits for its slowest lane.** Median of a set-up launch for pi- in water: 11.7 ms with 4 to 15 lanes, 13.2 ms with more than 4,096. The step kernels do fall with the lanes
+  (0.24 ms with 1 to 3, 3.1 ms with more than 4,096), and hold 0.45 s of the 6.6 s.
+- **Water and bone: impact points that miss.** `stage_nucleus` tries up to 200 a nucleus, one after another. For a pi- of 1 MeV on O16 nearly every set-up tries all of them, the median reaction builds
+  10 nuclei and one in ten passes the bound of 64 (3,000 calls on the host). The stragglers are the same pions: 95% of their time is set-ups.
+- **Lead: `BinaryPolicy::kN` is 64,** and `stage_model` hands every heavier target to the thread path: each of the 5,980 reactions of the proton beam on lead ran there. Of the sweep's six materials only lead
+  has such targets; of others Cu65, half of zinc and everything from gallium on.
+- **A larger record alone would not end that wait.** On the host, p 1 GeV on Pb208: 2.0 ms before the de-excitation, 2.4 ms in it; at p99 7.3 and 12.8 ms. 92% of the de-excitation is the widths of its up to 68
+  channels, which make no draw; the slowest channel of each step is 10%. A cascade on Pb208 needs up to 299 tracks and 388 collisions at 1 GeV (352 and 585 at 3 GeV), and 29% pass 64 steps (longest 215; 252 at 3 GeV).
+
+The times on the host are one CPU thread's and say how the work divides, not what the card takes. How many drains a run has decides what the seats lose by this (V1017).
+
 ### V1183: the rounds of a slow kaon are played by all threads, the lowest that succeeds counts; and a K+ or K0 that no cascade can change ends at once (P61)
 
 The cure of V1182, in two parts.
