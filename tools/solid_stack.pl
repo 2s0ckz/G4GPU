@@ -4,7 +4,7 @@
 #
 # ptxas cannot add the frames of the distance routines up, for they call themselves, and says nothing about it. So it is done here: every function's frame out of
 # the object (cuobjdump -elf), who calls whom out of its PTX, and the dearest way down through 0 to 4 nested booleans. One level down is a step from
-# boolean_dist to an operand's distance, or from inside_local to an operand. Any other function that comes to call itself is refused, not guessed at.
+# boolean_dist to an operand's distance, from inside_local to an operand, or from boolean_safety to an operand or its side. Any other function that comes to call itself is refused, not guessed at.
 #
 # An object that does not name the routines is passed over. Six objects at a time. One line for each kernel that walks solids; exit code 1 if one needs more
 # than is reserved or if nothing could be read. Needs cuobjdump, and the PTX in the object.
@@ -25,7 +25,9 @@ sub look {
     $n =~ s/^\$.*\$(?=_)//;  # $kernel$function: a copy that belongs to one kernel
     $frame{$n} = $v if $v > ($frame{$n} // -1);
   }
-  open my $p, '-|', "cuobjdump --dump-ptx \"$obj\"" or die "cuobjdump: $!\n";
+  my $p; my $ptx = $obj;  # a cubin has no PTX in it: then of the .ptx beside it, to look at one unit alone
+  if ($ptx =~ s/\.cubin$/.ptx/) { open $p, "<", $ptx or die "$ptx: $!\n" }
+  else { open $p, "-|", "cuobjdump --dump-ptx \"$obj\"" or die "cuobjdump: $!\n" }
   while (<$p>) {
     if (/^\s*(?:\.visible |\.weak |\.globl )*\.(func|entry)\b(.*)/) {
       my ($k, $r) = ($1, $2); $r =~ s/^\s*\(.*?\)\s*//;
@@ -42,15 +44,16 @@ sub look {
   my (%need, %on, %seen, $deepest, $walks);
   $walks = sub {
     my ($x) = @_; return $seen{$x} if exists $seen{$x}; $seen{$x} = 0;
-    return $seen{$x} = ($x =~ /geom12boolean_dist|geom12inside_local/ || grep { $walks->($_) } keys %{$calls{$x} || {}}) ? 1 : 0;
+    return $seen{$x} = ($x =~ /geom12boolean_dist|geom12inside_local|geom14boolean_safety/ || grep { $walks->($_) } keys %{$calls{$x} || {}}) ? 1 : 0;
   };
   $deepest = sub {
     my ($x, $left) = @_; return $need{"$x $left"} if exists $need{"$x $left"};
     die "FAIL $obj: $x calls itself on a way that tools/solid_stack.pl does not know\n" if $on{"$x $left"}; $on{"$x $left"} = 1;
     my $most = 0;
     for my $y (keys %{$calls{$x} || {}}) {
-      my $down = ($x =~ /geom12boolean_dist/ && $y !~ /geom12inside_local/) || ($x =~ /geom12inside_local/ && $y =~ /geom\d+inside/);
-      next if $left == 0 && ($down || $y =~ /geom12boolean_dist/);
+      my $down = ($x =~ /geom12boolean_dist/ && $y !~ /geom12inside_local/) || ($x =~ /geom12inside_local/ && $y =~ /geom\d+inside/)
+        || ($x =~ /geom14boolean_safety/ && $y =~ /geom14boolean_safety|geom13operand_holds/);
+      next if $left == 0 && ($down || $y =~ /geom12boolean_dist|geom14boolean_safety/);
       my $n = $deepest->($y, $left - ($down ? 1 : 0)); $most = $n if $n > $most;
     }
     $on{"$x $left"} = 0; return $need{"$x $left"} = $most + ($frame{$x} // 0);
