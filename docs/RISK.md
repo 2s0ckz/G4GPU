@@ -26374,6 +26374,10 @@ V1015 lets a reaction ask for its places when it knows how many, but the host st
 Now the host learns it: for each kind the products made so far in the run over the places thought possible, and it holds one and a half times that share, everything before the first round. It decides only how many start. If they make
 more than expected, some find no place and are made again (V1015), so no digit can depend on it.
 
+The same run twice gives the same reactions and may hold other places. No clock enters in a run of its own (BeamOn), but the queue is in the order in which the card's threads filed, and
+if a round cannot take all that wait, that order says which come first. In the hybrid the host's threads take a part of the queue too. The products do not depend on any of it: each reaction has its
+own key, and the sums of an event differ by the order of adding, as before (2.8e-15 here).
+
 Written before a build: V1015 alone 16 to 17 s for that beam, with this 11.9 to 12.6 s.
 
 ### V1183: the rounds of a slow kaon are played by all threads, the lowest that succeeds counts; and a K+ or K0 that no cascade can change ends at once (P61)
@@ -26455,6 +26459,21 @@ on the rate of 6 MeV photons alone.
 With `__noinline__` on `stop_run` there is one trap a unit; the muons take 438 CPU seconds (frame 6,080 bytes, spills 120/168; before V1123 6,032 and 124/172), the neutrals' frames are 8,592 and
 3,040 bytes. No draw changes: the branch is taken only where the run ends. Looked for and not to blame: the deposits' table (hybrid/scoring/event_table.cuh), whose search is inlined in several
 places too. Open: whether the kernels compiled with the copies also stepped slower.
+
+### V1196: on the card a reaction drew its random numbers without the run's seed, and by the slot of its event (found by P60's reading, P61, 2026-12-24, repaired)
+
+Found because a run with ten threads was not equal to itself: of 115 events of 1,000 protons of 150 MeV 16 to 22 agreed, on one thread all. Photons and electrons always agreed. The run of the
+seats works with a copy of the scene, and only the copy had the run's key and the list that says whose event is in a slot (V935). The drain of the reactions (`InteractionDrain`) kept a
+reference to the engine's own scene, which has neither under `Serve`. `run_emextra_drain` had the right one, and the standalone has one scene only. So a reaction's stream was named by (slot, track key, step).
+
+What that did. WITHIN a run nothing that a dose can show: the track's key has the event's number in it, so two reactions share a stream only if two keys of 32 bits, the slot and the step agree; none
+of 58,000 did, and for N reactions in E slots it is fewer than N^2 / 2^33 / E. BETWEEN runs of different seeds, or two BeamOn of one program: a primary's key does not have the seed, so the reaction of the same
+track at the same step in the same slot had the same numbers.
+
+Now whoever calls the drain gives it the scene: the table its own, BeamOn's loop its own. There is no second one to go stale. A table without the list of the events' numbers refuses to run a reaction.
+`hybrid/tests/repeats.sh` could not see it: photons of 1.25 MeV, reactions on the threads. With the repair 115 of 115 events are equal with ten threads, in every slice within 1e-6 MeV.
+
+In the standalone's line (P49) the same, and one thing apart: there the table refuses only where it was asked for live counts, since a window of BeamOn has no such list and needs none: a slot is the event's own place.
 
 ### V1076: a neutron that an elastic scattering stops decays in Geant4; the port killed it. Whole steps of neutrons, pi0, eta and the neutral strange hadrons are Geant4's (P52)
 

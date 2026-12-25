@@ -57,8 +57,9 @@ struct SeatEngine {
   int flat_lanes[2] = {0, 0};  ///< reactions that run side by side on the flat path: Binary, light-ion; 0: they run on the pool's slots
   std::vector<int> nucleons;   ///< by material: no nucleus in it has more
   /// Runs `n` hadronic reactions, their products appended to the buffer. The engine's own drain, which knows
-  /// which of its pools and which path (flat or a thread a reaction) serves each model.
-  std::function<void(const had::PendingInteraction<real_t>*, int, TrackBuffer<real_t>,
+  /// which of its pools and which path (flat or a thread a reaction) serves each model. The scene is the table's: another one knows neither the run's
+  /// seed nor whose event is in a slot, and the reactions drew without both (docs/RISK.md V1196).
+  std::function<void(const Scene<real_t>&, const had::PendingInteraction<real_t>*, int, TrackBuffer<real_t>,
                      const had::HadronicWiring<real_t>&, const EmitterBooks&)>
       hadronic;
   /// Asked after a launch of photo- or lepto-nuclear reactions: did the driver have to raise the stack for it (V1181)?
@@ -1594,8 +1595,12 @@ class SeatTable final : public seats::Table {
         broken_ = "a hadronic reaction was filed and the engine lent no way to run it";
         return false;
       }
+      if (d_live_ != nullptr && e_.scene.event_number == nullptr) {  // in a window of BeamOn a slot is the event's own place
+        broken_ = "a reaction was to be run without the list that says whose event is in a slot (docs/RISK.md V1196)";
+        return false;
+      }
       upload(wiring.queue.items, items, n);
-      e_.hadronic(wiring.queue.items, n, out, wiring, e_.books);
+      e_.hadronic(e_.scene, wiring.queue.items, n, out, wiring, e_.books);
       G4GPU_CUDA_CHECK(cudaGetLastError());
       return true;
     }
