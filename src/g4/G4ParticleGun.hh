@@ -14,8 +14,12 @@
 #include <utility>
 #include <vector>
 #include "core/particle.cuh"
-#include "core/track_buffer.cuh"      // ion_za_of: the nuclide's encoding on a track
-#include "data/nuclei_mass_ame12.hh"  // G4NucleiProperties::GetNuclearMass, an ion's mass
+#include "Randomize.hh"
+#include "g4/G4Event.hh"
+#include "g4/G4Exception.hh"
+#include "g4/G4IonTable.hh"
+#include "g4/G4ParticleDefinition.hh"
+#include "g4/G4ParticleMomentum.hh"
 #include "g4/G4Refusal.hh"
 #include "g4/G4SystemOfUnits.hh"
 #include "g4/G4ThreeVector.hh"
@@ -23,205 +27,20 @@
 #include "g4/G4VPrimaryGenerator.hh"
 #include "physics/source.cuh"
 
-/// A particle definition. Thin: the transport only needs mass, charge and species.
-///
-/// A REAL NUCLEUS IS A DEFINITION OF ITS OWN (P30), as `G4IonTable::CreateIon` makes one per
-/// (Z, A): the species is `kGenericIon` - the one the transport steps every nucleus heavier than
-/// an alpha as - and the definition adds the nuclide, which is what the species cannot say.
-/// Its mass is `G4IonTable::GetNucleusMass(Z, A)`, i.e. G4NucleiProperties::GetNuclearMass
-/// (`data::get_nuclear_mass`, every level P24 transcribed), and its PDG charge Z - CreateIon's
-/// `charge = G4double(Z)*eplus`. Built only by G4IonTable::GetIon below.
-class G4ParticleDefinition {
- public:
-  G4ParticleDefinition(const G4String& name, g4gpu::ParticleType type)
-      : name_(name), type_(type) {}
-  G4ParticleDefinition(const G4String& name, G4int z, G4int a)
-      : name_(name), type_(g4gpu::ParticleType::kGenericIon), z_(z), a_(a),
-        ion_za_(g4gpu::ion_za_of(z, a)) {}
-  const G4String& GetParticleName() const { return name_; }
-  g4gpu::ParticleType GetType() const { return type_; }
-  G4double GetPDGMass() const {
-    if (ion_za_ != 0) { return g4gpu::data::get_nuclear_mass(a_, z_) * MeV; }
-    return g4gpu::particle_def<G4double>(type_).mass * MeV;
-  }
-  G4double GetPDGCharge() const {
-    if (ion_za_ != 0) { return static_cast<G4double>(z_); }
-    return g4gpu::particle_def<G4double>(type_).charge;
-  }
-  /// G4ParticleDefinition::GetAtomicNumber/GetAtomicMass: Z and A for a nucleus made by
-  /// G4IonTable, zero for everything else (the port's light nuclei - d, t, He3, alpha - are
-  /// species of their own and carry them in their ParticleType, not here).
-  G4int GetAtomicNumber() const { return z_; }
-  G4int GetAtomicMass() const { return a_; }
-  /// The nuclide as `TrackState::ion_za` encodes it, for the run manager to put on the primary
-  /// record (`g4gpu::Primary::ion_za`). Zero for every definition that is not a real nucleus.
-  unsigned short GetIonZA() const { return ion_za_; }
-
- private:
-  G4String name_;
-  g4gpu::ParticleType type_;
-  G4int z_ = 0;
-  G4int a_ = 0;
-  unsigned short ion_za_ = 0;
-};
-
-class G4ParticleTable {
- public:
-  static G4ParticleTable* GetParticleTable() {
-    static G4ParticleTable inst;
-    return &inst;
-  }
-
-  G4int entries() const { return static_cast<G4int>(defs_.size()); }
-  const G4String& GetParticleName(G4int i) const { return defs_[i]->GetParticleName(); }
-  G4ParticleDefinition* FindParticle(const G4String& name) {
-    for (auto& p : defs_) {
-      if (p->GetParticleName() == name) { return p.get(); }
-    }
-    std::printf("\nFATAL: unknown particle \"%s\".\n  Known: ", name.c_str());
-    for (auto& p : defs_) { std::printf("%s ", p->GetParticleName().c_str()); }
-    std::printf("\n");
-    std::exit(2);
-  }
-
- private:
-  /// Every ParticleType, under Geant4's own name for it.
-  ///
-  /// Built by walking the enum rather than by a hand-written list of `add` calls, and
-  /// g4gpu::particle_name is where the names live. There were three name tables before - this
-  /// one, a `type_of` helper in each of six tests, and the prose in
-  /// G4RunManager::CheckSpecies - and this one was the shortest: it stopped at GenericIon, so
-  /// `/gun/particle neutron` reported "unknown particle" alongside a list that was the set of
-  /// names somebody had typed rather than the set of species the port has.
-  ///
-  /// Being in this table means the name RESOLVES, not that the species is transported. A gun
-  /// set to a species with no kernel is refused by G4RunManager::CheckSpecies, which can then
-  /// say what is missing for that species - which is a better answer than "unknown particle"
-  /// for a particle Geant4 knows perfectly well.
-  G4ParticleTable() {
-    using g4gpu::ParticleType;
-    for (int t = 0; t < static_cast<int>(ParticleType::kNumTypes); ++t) {
-      const ParticleType pt = static_cast<ParticleType>(t);
-      defs_.emplace_back(new G4ParticleDefinition(g4gpu::particle_name(pt), pt));
-    }
-  }
-  std::vector<std::unique_ptr<G4ParticleDefinition>> defs_;
-};
-
-/// G4IonTable, for the one thing a gun asks of it: the definition of a nucleus (Z, A).
-///
-/// `GetIon(Z, A, E)` is 11.1.1's `G4IonTable::GetIon(Z, A, E, flb, J)` for what this port
-/// transports - a ground state:
-///
-///   - `(A<1) || (Z<=0) || (E<0.0) || (A>999)` returns nullptr, Geant4's own test (G4IonTable.cc
-///     :642), and the messenger then prints Geant4's own "Ion with Z=.. A=..is not defined";
-///   - Z <= 2 and one of (1,1) (1,2) (1,3) (2,4) (2,3) is `GetLightIon` - the proton, deuteron,
-///     triton, alpha or He3 definition, a species of its own here as there;
-///   - everything else is a definition named `GetIonName(Z, A, 0)` - "C12", "Fe56" - created
-///     once and kept, as CreateIon does.
-///
-/// AND IT REFUSES BY NAME what the port cannot carry, where Geant4 would make a particle
-/// (`RefusalReason` says which, and GetIon returns nullptr for it):
-///
-///   - an EXCITATION ENERGY: E > 0 makes an excited ion, `C12[4438.900]`, and the transport
-///     steps ground states only - a track has no excitation field and no isomer decay;
-///   - a (Z, A) whose nuclear mass G4NucleiProperties sets to zero (Z > A): Geant4 warns
-///     "Wrong values for A = .. and Z = .." and builds an ion of mass zero, which this transport
-///     would step at beta 1 (`step_hadron`'s `kIonWithoutNuclide`);
-///   - Z >= 128 or A >= 512, past `ion_za_of`'s encoding (`TrackState::ion_za`). AME2012 stops
-///     at Z 110, A 273 and the theoretical table at Z 136, A 339; Geant4 goes to A 999 on the
-///     formula, which no B1 or AstroRad beam is.
-///
-/// A (Z, A) past AME2012 with a positive mass is NOT refused: since P24 (docs/RISK.md V238)
-/// `data::get_nuclear_mass` is all four of GetNuclearMass's levels and gives the mass Geant4
-/// gives, and a secondary of that nuclide is already transported on it.
-class G4IonTable {
- public:
-  static G4IonTable* GetIonTable() {
-    static G4IonTable inst;
-    return &inst;
-  }
-
-  /// Why `GetIon(Z, A, E)` returns nullptr when Geant4 would have made a particle, or nullptr
-  /// when it would not refuse. Geant4's own illegal-argument test is not a refusal of this
-  /// port's and returns nullptr here too - the messenger reports that one in Geant4's words.
-  static const char* RefusalReason(G4int z, G4int a, G4double e) {
-    if ((a < 1) || (z <= 0) || (e < 0.0) || (a > 999)) { return nullptr; }
-    if (e > 0.0) {
-      return "an excited ion (E > 0): the transport steps ground states only - a track carries "
-             "no excitation energy and no isomer level";
-    }
-    if (!g4gpu::data::nuclear_mass_known(a, z)) {
-      return "G4NucleiProperties::GetNuclearMass(A, Z) is zero for it (Z > A), and a nucleus "
-             "of mass zero would be stepped at beta 1";
-    }
-    if (g4gpu::ion_za_of(z, a) == 0) {
-      return "Z >= 128 or A >= 512 is past TrackState::ion_za's encoding";
-    }
-    return nullptr;
-  }
-
-  G4ParticleDefinition* GetIon(G4int z, G4int a, G4double e = 0.0) {
-    if ((a < 1) || (z <= 0) || (e < 0.0) || (a > 999)) { return nullptr; }
-    if (RefusalReason(z, a, e) != nullptr) { return nullptr; }
-    // GetLightIon: the five light nuclei are particles of their own, in Geant4 and here.
-    const g4gpu::ParticleType light = g4gpu::particle_type_of_nucleus(z, a);
-    if (light != g4gpu::ParticleType::kGenericIon) {
-      return G4ParticleTable::GetParticleTable()->FindParticle(g4gpu::particle_name(light));
-    }
-    const unsigned short za = g4gpu::ion_za_of(z, a);
-    for (auto& d : ions_) {
-      if (d->GetIonZA() == za) { return d.get(); }
-    }
-    ions_.emplace_back(new G4ParticleDefinition(GetIonName(z, a), z, a));
-    return ions_.back().get();
-  }
-
-  /// G4IonTable::GetIonName(Z, A, lvl = 0): the element's symbol and the mass number, or
-  /// "E<Z>-<A>" past the 118 elements G4IonTable names (G4IonTable.cc:1229).
-  static G4String GetIonName(G4int z, G4int a) {
-    // G4IonTable::elementName, 11.1.1, in order.
-    static const char* const kElementName[118] = {
-        "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne", "Na", "Mg", "Al", "Si",
-        "P",  "S",  "Cl", "Ar", "K",  "Ca", "Sc", "Ti", "V",  "Cr", "Mn", "Fe", "Co", "Ni",
-        "Cu", "Zn", "Ga", "Ge", "As", "Se", "Br", "Kr", "Rb", "Sr", "Y",  "Zr", "Nb", "Mo",
-        "Tc", "Ru", "Rh", "Pd", "Ag", "Cd", "In", "Sn", "Sb", "Te", "I",  "Xe", "Cs", "Ba",
-        "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb",
-        "Lu", "Hf", "Ta", "W",  "Re", "Os", "Ir", "Pt", "Au", "Hg", "Tl", "Pb", "Bi", "Po",
-        "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu", "Am", "Cm", "Bk", "Cf",
-        "Es", "Fm", "Md", "No", "Lr", "Rf", "Db", "Sg", "Bh", "Hs", "Mt", "Ds", "Rg", "Cn",
-        "Nh", "Fl", "Mc", "Lv", "Ts", "Og"};
-    G4String name;
-    if (z > 0 && z <= 118) {
-      name = kElementName[z - 1];
-    } else if (z > 118) {
-      name = "E" + std::to_string(z) + "-";
-    } else {
-      return "?";
-    }
-    return name + std::to_string(a);
-  }
-
- private:
-  std::vector<std::unique_ptr<G4ParticleDefinition>> ions_;
-};
-
-/// Declared here so the gun can take one; defined with the rest of the event API in
-/// G4UserActions.hh, which includes this header.
-class G4Event;
-
 class G4ParticleGun : public G4VPrimaryGenerator {
  public:
-  /// Geant4's gun starts along +x with 1 GeV (its messenger's constructor sets both), and with a geantino, which nothing here transports:
-  /// a gun without a particle is refused in the run.
+  /// Geant4's gun starts along +x with 1 GeV (its messenger's constructor sets both), and with a geantino, which nothing here transports: a gun that is
+  /// given no particle is refused in the run.
   explicit G4ParticleGun(G4int n_particle = 1) : n_particle_(n_particle) {
     src_.dir = g4gpu::Vec3<G4double>{1, 0, 0};
     src_.energy = 1 * GeV / MeV;
+    SetParticleDefinition(G4ParticleTable::GetParticleTable()->FindParticle("geantino"));
   }
   explicit G4ParticleGun(G4ParticleDefinition* d, G4int n_particle = 1) : G4ParticleGun(n_particle) { SetParticleDefinition(d); }
 
   // ------------------------------------------------------------ Geant4's setters
   void SetParticleDefinition(G4ParticleDefinition* d) {
+    if (d == nullptr) { G4Exception("G4ParticleGun::SetParticleDefinition()", "Event0101", FatalException, "Null pointer is given."); }  // as in Geant4
     src_.particle = d->GetType();
     particle_name_ = d->GetParticleName();
     definition_ = d;
@@ -321,7 +140,7 @@ class G4ParticleGun : public G4VPrimaryGenerator {
   G4int GetNumberOfParticles() const { return n_particle_; }
   const G4String& GetParticleName() const { return particle_name_; }
   /// The getters a RunAction uses to print the run conditions.
-  const G4ParticleDefinition* GetParticleDefinition() const { return definition_; }
+  G4ParticleDefinition* GetParticleDefinition() const { return definition_; }
   G4double GetParticleEnergy() const { return src_.energy * MeV; }
   G4ThreeVector GetParticlePosition() const {
     return G4ThreeVector(src_.pos.x * mm, src_.pos.y * mm, src_.pos.z * mm);
@@ -415,7 +234,7 @@ class G4ParticleGun : public G4VPrimaryGenerator {
  private:
   g4gpu::Source<G4double> src_{};
   G4int n_particle_ = 1;
-  G4String particle_name_ = "gamma";
+  G4String particle_name_;
   G4ParticleDefinition* definition_ = nullptr;
   void SetEnergyOfMomentum() {
     const G4double m = definition_ != nullptr ? definition_->GetPDGMass() : 0;
@@ -501,4 +320,64 @@ inline G4bool G4ParticleGun::SetEnergySpectrumFromCSV(const G4String& path) {
   if (Spectra().running) { Spectra().read[path] = s; }
   use(s);
   return true;
+}
+
+/// Samples the gun's configuration and adds the vertex. See the declaration.
+///
+/// The RNG is Geant4's - G4UniformRand, so a run is reproducible through /random/setSeeds and
+/// a user's own G4RandGauss draws interleave with these in one stream, which is what "the same
+/// stream" means to somebody debugging a generator.
+///
+/// `sample_primary` is the same __host__ __device__ function the seeding kernel used to call,
+/// so the distribution for a given configuration is unchanged; only where it is evaluated has
+/// moved.
+inline void G4ParticleGun::GeneratePrimaryVertex(G4Event* event) {
+  if (event == nullptr) { return; }
+
+  // An adapter with the interface sample_primary expects. It draws from Geant4's engine, so
+  // the numbers come from wherever /random/setSeeds put them.
+  //
+  // `uniform()` is marked __host__ __device__ so that instantiating the __host__ __device__
+  // sample_primary with it does not warn (nvcc 20014, "calling a __host__ function from a
+  // __host__ __device__ function"). The device branch is unreachable and says so: nothing
+  // instantiates this on the device, because primaries are generated on the host - that is the
+  // whole point of the architecture. Suppressing the warning at the call site instead would
+  // silence it for every other call too, including one that really was on the device.
+  struct HostRng {
+    __host__ __device__ G4double uniform() {
+#ifdef __CUDA_ARCH__
+      // Unreachable: see above. Returning a constant rather than calling the host engine keeps
+      // the device path compilable without pretending to be a generator.
+      return G4double(0.5);
+#else
+      return G4UniformRand();
+#endif
+    }
+  } rng;
+
+  g4gpu::Vec3<G4double> pos, dir;
+  G4double ekin = 0;
+  if (spectrum_ != nullptr) { src_.spectrum = {spectrum_->energy.data(), spectrum_->cdf.data(), static_cast<int>(spectrum_->energy.size())}; }
+  g4gpu::sample_primary(src_, rng, pos, dir, ekin);
+
+  // Built in place in the event rather than on the stack and copied: see
+  // G4Event::NewPrimaryVertex for what that is worth and why it is measured in the README.
+  G4PrimaryVertex& vertex = event->NewPrimaryVertex(G4ThreeVector(pos.x, pos.y, pos.z), time_);
+  if (n_particle_ < 1) { return; }  // Geant4's loop makes none either
+  vertex.SetPrimary(G4PrimaryParticle(definition_, G4ThreeVector(dir.x, dir.y, dir.z), ekin));
+
+  // G4ParticleGun(n), SetNumberOfParticles(n), /gun/number n: Geant4's loop puts n particles on the one vertex. Its gun has one direction and
+  // one energy; where this gun has a distribution, each particle draws its own, as those of G4SingleParticleSource do (/gps/number).
+  for (G4int i = 1; i < n_particle_; ++i) {
+    g4gpu::Vec3<G4double> at;
+    g4gpu::sample_primary(src_, rng, at, dir, ekin);
+    if (src_.angular == g4gpu::AngularShape::kInward) {
+      // The draw belongs to the inward normal of another point of the shell. The mirror that takes that point to the vertex takes the
+      // direction with it: the angle to the normal stays, and the azimuth is uniform before and after.
+      const g4gpu::Vec3<G4double> w = pos - at;
+      const G4double ww = dot(w, w);
+      if (ww > 0) { dir = dir - (2 * dot(w, dir) / ww) * w; }
+    }
+    vertex.SetPrimary(G4PrimaryParticle(definition_, G4ThreeVector(dir.x, dir.y, dir.z), ekin));
+  }
 }

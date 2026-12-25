@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(g4_particles)
+find_package(Geant4 REQUIRED)
+include(${Geant4_USE_FILE})
+add_executable(g4_particles g4_particles.cc)
+target_link_libraries(g4_particles ${Geant4_LIBRARIES})

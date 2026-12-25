@@ -10,12 +10,12 @@ namespace g4gpu::host {
 template <typename R, typename H>
 void TransportEngine<R, H>::Upload(const g4::FlatScene&, int, int) { std::abort(); }
 template <typename R, typename H>
-RunStats TransportEngine<R, H>::BeamOn(int, const Primary<R>*, unsigned long long, std::vector<double>&, std::vector<double>&, vis::TrajectoryBuffer, EventSink*,
+RunStats TransportEngine<R, H>::BeamOn(int, PrimaryFeed<R>&, unsigned long long, std::vector<double>&, std::vector<double>&, vis::TrajectoryBuffer, EventSink*,
                                        long long) { std::abort(); }
 template <typename R, typename H>
 void TransportEngine<R, H>::Free() { std::abort(); }
 template void TransportEngine<double, G4StepHook>::Free();
 template void TransportEngine<double, G4StepHook>::Upload(const g4::FlatScene&, int, int);
-template RunStats TransportEngine<double, G4StepHook>::BeamOn(int, const Primary<double>*, unsigned long long, std::vector<double>&, std::vector<double>&,
+template RunStats TransportEngine<double, G4StepHook>::BeamOn(int, PrimaryFeed<double>&, unsigned long long, std::vector<double>&, std::vector<double>&,
                                                               vis::TrajectoryBuffer, EventSink*, long long);
 }  // namespace g4gpu::host

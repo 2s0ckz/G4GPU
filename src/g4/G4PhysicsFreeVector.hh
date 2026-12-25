@@ -25,6 +25,20 @@ class G4PhysicsFreeVector {
   G4double operator[](std::size_t i) const { return data_[i]; }
   G4double Energy(std::size_t i) const { return bin_[i]; }
   G4double GetLowEdgeEnergy(std::size_t i) const { return bin_[i]; }
+  /// Straight between the points, the end values outside.
+  G4double Value(G4double e) const {
+    if (data_.empty()) { return 0; }
+    if (e <= bin_.front()) { return data_.front(); }
+    if (e >= bin_.back()) { return data_.back(); }
+    const std::size_t i = std::lower_bound(bin_.begin(), bin_.end(), e) - bin_.begin() - 1;
+    const G4double b = (e - bin_[i]) / (bin_[i + 1] - bin_[i]);
+    return data_[i] + b * (data_[i + 1] - data_[i]);
+  }
+  std::size_t FindBin(G4double e) const {
+    if (e <= bin_[1]) { return 0; }
+    if (e >= bin_.back()) { return bin_.size() - 1; }
+    return std::lower_bound(bin_.begin(), bin_.end(), e) - bin_.begin() - 1;
+  }
   G4double GetMinEnergy() const { return bin_.empty() ? 0 : bin_.front(); }
   G4double GetMaxEnergy() const { return bin_.empty() ? 0 : bin_.back(); }
 
