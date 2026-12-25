@@ -330,7 +330,20 @@ struct Cell {
 
 }  // namespace
 
+/// The reference table of section 3a.
+static std::string xs_table() {
+  const char* dir = std::getenv("G4GPU_ORACLE");
+  return std::string(dir ? dir : "ref/oracle") + "/had_particlexs.csv";
+}
+
 int main() {
+  // A missing file is not a wrong result, so it is said first and alone.
+  if (FILE* f = std::fopen(xs_table().c_str(), "r")) {
+    std::fclose(f);
+  } else {
+    std::printf("NOT RUN: no file %s (G4GPU_ORACLE names its folder)\n", xs_table().c_str());
+    return 1;
+  }
   std::printf("== P15: the inelastic interaction and the at-rest capture, end to end ==\n\n");
   section_sizes();
   section_paging();
@@ -500,10 +513,7 @@ int main() {
     struct Row { std::string ds, part; int z; double e, xs; };
     std::vector<Row> rows;
     {
-      FILE* f = std::fopen((std::string(std::getenv("G4GPU_ORACLE")
-                                            ? std::getenv("G4GPU_ORACLE")
-                                            : "ref/oracle")
-                            + "/had_particlexs.csv").c_str(), "r");
+      FILE* f = std::fopen(xs_table().c_str(), "r");
       if (f == nullptr) {
         fail("cannot open had_particlexs.csv - run ref/oracle/run.bat tables first");
       } else {
