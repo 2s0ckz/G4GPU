@@ -16,7 +16,7 @@ the compile run did not look into, and one random engine.
 | C | a physics list of its own made of constructors, particle constructors | 112 | 1 | host only, as long as the constructors are QBBC's |
 | P | process classes, 69 of them registering processes one by one | 98 | 0 | host only for a fixed set of processes; free combinations are not possible with today's units |
 | L | `FTFP_BERT`, its constructors, or the list factory | 94 | 1 | physics: Bertini up to 6 GeV with FTFP above, Geant4's elastic; much of it is ported for QBBC |
-| H | hits and own detectors (42 with an own `G4VHit`, 42 read scorers event by event) | 84 | 0 | the second half host only; own hits need S |
+| H | hits and own detectors (42 with an own `G4VHit`, 42 read scorers event by event) | 84 | 0 | the second half is there since V1216; own hits need S |
 | Q | `G4EmCalculator`, `G4LossTableManager`, cross sections asked on the host | 57 | 0 | mostly host only, from the tables that exist |
 | X | navigator, transportation manager, some solids and helpers | 54 | 1 | host only, except own solids |
 | F | fields (20 of the 50 only `G4GlobalMagFieldMessenger`, whose field is zero by default) | 50 | 0 | card: curved steps; host only for a zero field |

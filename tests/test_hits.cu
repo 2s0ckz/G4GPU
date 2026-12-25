@@ -221,7 +221,14 @@ void refuse(const std::string& what) {
   m.SetUserInitialization(new QBBC(0));
   m.SetUserAction(new Gun);
   m.SetUserAction(new Reads(what));
+  if (what == "card") { g4gpu::g4::AskMemory() = [] { return g4gpu::g4::FreeMemory{4 * 6 * 8 * 1024 - 1, 0}; }; }
+  if (what == "computer") { g4gpu::g4::AskMemory() = [] { return g4gpu::g4::FreeMemory{0, 4 * 6 * 8 * 1024 - 1}; }; }
+  if (what == "batch") {
+    g4gpu::g4::AskMemory() = [] { return g4gpu::g4::FreeMemory{4 * 6 * 8 * 1024, 4 * 6 * 8 * 1500}; };
+    m.SetBatchSize(1000000);
+  }
   m.Initialize();
+  std::printf("a batch of %d events, %d slots\n", m.GetBatchSize(), g_slots);
   std::fflush(stdout);
   m.BeamOn(1);
 }
@@ -239,6 +246,8 @@ int again(const std::string& self, const std::string& arguments, std::string* sa
 }  // namespace
 
 int main(int argc, char** argv) {
+  // No context on a card: this test belongs to the host.
+  g4gpu::g4::AskMemory() = [] { return g4gpu::g4::FreeMemory{0, g4gpu::g4::FreeOfComputer()}; };
   hits::out = [](const char* l) { std::printf("%% %s\n", l); std::fflush(stdout); };
   if (argc > 2 && std::strcmp(argv[1], "-refuse") == 0) { refuse(argv[2]); return 0; }
   if (argc > 2 && std::strcmp(argv[1], "-program") == 0) {
@@ -309,7 +318,8 @@ int main(int argc, char** argv) {
       {"filter", "its Accept is asked about whole events", true}, {"cells", "are kept for the run and not for each event", true}, {"deep", "its depth is 3, and \"slab\" has only 2 volumes above it", true},
       {"mother", "the MOTHER's number", true}, {"twice", "two scorers have this name", true}, {"none", "G4HCofThisEvent::GetHC(-1)", true}, {"pointer", "a key that is not in the map", false},
       {"own", "a scorer class of the user's own (\"s\")", false}, {"new", "a scorer class of the user's own (\"s\")", false},
-      {"newfilter", "a scorer class of the user's own (\"s\")", false}};
+      {"newfilter", "a scorer class of the user's own (\"s\")", false},
+      {"card", "that are free on the card", false}, {"computer", "that are free in the computer", false}};
   for (const auto& r : refusals) {
     std::string said;
     const int code = again(argv[0], std::string("-refuse ") + r.what, &said);
@@ -324,7 +334,11 @@ int main(int argc, char** argv) {
     delete a;
     if (b.entries() != 1 || *b[4] != 3 || b.GetName() != "a" || b.GetSDname() != "det") { fail("the copy of a map"); }
   }
+  const std::size_t now = g4gpu::g4::FreeOfComputer();
+  std::printf("free: %.1f GB in the computer\n", double(now) / 1073741824.);
+  if (now < (std::size_t(100) << 20) || now > (std::size_t(1) << 45)) { fail("the free memory of the computer"); }
   std::string said;
+  if (again(argv[0], "-refuse batch", &said) != 0 || said.find("a batch of 1500 events, 6 slots") == std::string::npos) { fail("the batch does not keep to the memory: " + said); }
   if (again(argv[0], "-refuse nothing", &said) != 0) { fail("a program that may read was refused: " + said); }
   std::printf(g_fails == 0 ? "test_hits: OK\n" : "test_hits: %d FAILED\n", g_fails);
   return g_fails == 0 ? 0 : 1;

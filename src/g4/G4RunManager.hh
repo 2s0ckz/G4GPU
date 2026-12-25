@@ -46,6 +46,7 @@
 #include "g4/G4Step.hh"
 #include "g4/G4ScoredMass.hh"
 #include "g4/G4ScorerMaps.hh"
+#include "g4/G4ScorerRoom.hh"
 #include "g4/G4UserActions.hh"
 #include "g4/G4VModularPhysicsList.hh"
 #include "g4/Randomize.hh"  // the constructor seeds the host engine from seed_ too
@@ -794,7 +795,13 @@ inline void G4RunManager::Initialize() {
   if (again) { engine_->Free(); }
   // The number of before was made for the memory of before, unless it was asked for.
   if (!again || batch_ != batch_chosen_) { batch_asked_ = batch_; }
+  const long long most = split_ ? g4gpu::g4::MostEvents(slot_pv_.size(), g4gpu::g4::AskMemory()()) : 0;  // may end the program
   engine_->Upload(scene_, batch_asked_);
+  if (split_ && engine_->ChosenBatch() > most) {
+    std::printf("batch: %lld events and not %d, so that the sums of %zu slots keep to a quarter of the computer's free memory\n", most, engine_->ChosenBatch(), slot_pv_.size());
+    engine_->Free();
+    engine_->Upload(scene_, static_cast<int>(most));
+  }
   // The engine has counted its slots; from here on the list is the user's scorers alone, in the order of their declaration.
   const_cast<std::vector<G4VPrimitiveScorer*>&>(G4SDManager::GetSDMpointer()->Scorers()).resize(from_.size());
   batch_ = batch_chosen_ = engine_->ChosenBatch();

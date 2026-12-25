@@ -6,6 +6,8 @@
 # The tests run in this tree: oracles that are missing here or newer in the main checkout are copied from it first (400 MB), so a
 # recorder's new table has to be there as well before others can use it (cp ref/oracle/x.csv <main>/ref/oracle/).
 #
+# No card is shown to a test: device 0 may be the one that somebody works at (P64, 2026-12-25).
+#
 # What it cannot see: errors in the device half of a function (`#ifdef __CUDA_ARCH__`) - see -nvcc -, anything of TESTS_GPU, and the two of
 # TESTS that launch a kernel, test_decay and test_rng_layout: build_one_test.bat builds those, under the compile lock.
 #
@@ -78,7 +80,7 @@ one() {
   rm -f "$HT_OUT/$t.exe"; cmd //c "$o\\$t.bat" > "$HT_OUT/$t.build.log" 2>&1
   if [ ! -e "$HT_OUT/$t.exe" ]; then echo "$t BUILD" >> "$HT_RES"; echo "$t does not build: $(grep -m1 -a error "$HT_OUT/$t.build.log" | cut -c1-200)"; return; fi
   rm -f "$HT_OUT/$t.obj"
-  "$HT_OUT/$t.exe" > "$HT_OUT/$t.log" 2>&1; rc=$?
+  CUDA_VISIBLE_DEVICES=-1 "$HT_OUT/$t.exe" > "$HT_OUT/$t.log" 2>&1; rc=$?
   echo "$t $rc" >> "$HT_RES"
   [ $rc = 0 ] || echo "$t exit $rc: $(grep -m1 -a FAIL "$HT_OUT/$t.log" | cut -c1-200)"
 }

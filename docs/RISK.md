@@ -27222,12 +27222,28 @@ once: each fails.
 scorer and `G4StatAnalysis` are there. The keys of the maps are Geant4's: the copy number at the scorer's depth.
 
 - **How**: in a program that includes `G4THitsMap.hh`, each copy number of a scored volume gets a slot of its own, on the host, when the geometry is made flat. The kernels are unchanged; they add up per slot as before.
-  A program without that header has the slots that it had. More slots cost memory of the card (a number per slot and event of a batch) and perhaps time: neither is measured.
+  A program without that header has the slots that it had, and asks for nothing (test_scored_mass, whose 1000 replicas have one).
+- **What the slots cost, on paper**: 8 bytes for each slot and event of a batch on the card, and as much in the computer. The engine takes 1024 events or more. The time is not measured: each event's
+  sums are cleared, copied and gone through on the host, 80 kB an event for 10,000 copies.
+
+  | copies | the volumes (224 bytes each) | the sums of 1024 events | |
+  |--:|--:|--:|---|
+  | 1 | 224 bytes | 8 kB | 15 MB with the 1,849,280 events of a usual batch |
+  | 10,000 | 2.2 MB | 82 MB | 81.9 kB an event against 1.9 kB for its tracks: the engine takes a smaller batch, 39,000 events where 3 GB are left for them |
+  | 100,000 | 22 MB | 0.82 GB | the most that one parameterised volume or replica may have |
+  | 7,000,000 | 1.6 GB | 57 GB | refused |
+
+- **Refused before the run** (`G4ScorerRoom.hh`): the sums of 1024 events are more than a quarter of what is free on the card or in the computer; 360,000 slots with 11 GB free. The message has the numbers and
+  what to do. Without it Windows would page the card's memory and the run would crawl. A quarter is a choice: the tracks and the reactions need the rest. A batch whose sums are more than a quarter of the
+  computer's free memory is made smaller. **A phantom of 7 million cells is not concerned**: it is one `G4VoxelGrid` with one slot, and its cells are summed over the run.
 - **Refused at `GetHC`**: a scorer with `Accept`; `G4PSEnergyDeposit3D`, whose numbers by event do not exist; a depth beyond the world; the dose of a voxel grid; the dose of a parameterised volume at a depth
   above 0, where Geant4 takes the solid by the mother's number; two scorers of one name; an id that nobody has. **Refused at the run**: a scorer class of the program's own, one with `IsFiltered` too
   if it is made by Geant4's constructor. Such a class compiled before and showed the energy.
 - **Different from 11.1.1**: a copied `G4THitsMap` has numbers of its own (there two maps delete the same ones). `GetFOM` of `G4StatAnalysis` has the time of the processor, not of the card.
 
 **Proof:** `ref/hits`, one program for both sides, with 11.1.1's own navigator, scorers and `G4SDManager`: seven set-ups with rings, replicas, parameterised volumes, daughters, depths, units, weights and several primaries, and
-the calls of the maps: 2,127 lines, 0 differ (`test_hits`). `test_small` has `G4StatAnalysis` with 137 lines more. 22 rules taken out one by one, each fails (for the copy of a map the test program dies at the double delete). **In test_hits a stub that walks straight lines through the
+the calls of the maps: 2,127 lines, 0 differ (`test_hits`). `test_small` has `G4StatAnalysis` with 137 lines more. 26 rules taken out one by one, each fails (for the copy of a map the test program dies at the double delete). **In test_hits a stub that walks straight lines through the
 geometry stands for the engine**: the way from the kernels' slots to the maps has not run on a card.
+
+**Geant4's examples that compile unchanged** (9c25f6bf, now): run classes 116, 141 of 251; detectors 116, 122 of 328; main programs 11, 11 of 208; whole programs 1, 1 of 197. Nothing that compiled stopped. Most
+whole programs stop at a physics list of their own or at `FTFP_BERT`.

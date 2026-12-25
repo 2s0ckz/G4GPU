@@ -23,7 +23,13 @@
 
 namespace g4gpu::host {
 template <typename R, typename H>
-void TransportEngine<R, H>::Upload(const g4::FlatScene&, int, int) { batch_ = 1000; }
+void TransportEngine<R, H>::Upload(const g4::FlatScene& s, int, int) {
+  batch_ = 1000;
+  // This program does not include G4THitsMap.hh: its scorer has one slot, whatever the number of copies (V1216).
+  for (const auto& v : s.volumes) {
+    if (v.score_index > 0 || !s.scored_copies.empty()) { std::printf("FAILED: a program that reads no maps has slots for its copies\n"); std::exit(1); }
+  }
+}
 template <typename R, typename H>
 RunStats TransportEngine<R, H>::BeamOn(int, PrimaryFeed<R>&, unsigned long long, std::vector<double>&, std::vector<double>&, vis::TrajectoryBuffer, EventSink*, long long) { return {}; }
 template <typename R, typename H>
