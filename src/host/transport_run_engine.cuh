@@ -21,6 +21,7 @@
 #include "host/neutron_repair.cuh"
 #include "host/score_room.hh"
 #include "host/seat_run.cuh"
+#include "host/solid_stack.hh"
 #include "host/track_place.cuh"
 #include "host/run_notices.cuh"
 
@@ -650,7 +651,7 @@ std::size_t TransportEngine<real_t, StepHook>::InteractionStackBytes(std::size_t
     if (w > want) { want = w; need = rounds; stack_kernel_ = name; }
   }
   if (frame != nullptr) { *frame = need; }
-  return std::max(want, stepping_stack_bytes());
+  return std::max(want, with_solids(stepping_stack_bytes()));
 }
 
 /// THE KERNELS' OWN CODE IS DEVICE MEMORY, and CUDA loads each at its first use (lazy loading, the default since
@@ -892,7 +893,27 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     // not of the interaction kernels', which ptxas sizes exactly and which this driver simply
     // raises the limit for at launch if nothing else has. Both measured, with two probes of
     // thirty lines each, in docs/RISK.md V196.
-    G4GPU_CUDA_CHECK(cudaDeviceSetLimit(cudaLimitStackSize, stepping_stack_bytes()));
+    {
+      // Before anything is shared out: the free memory read below is then what the stack has left, and the batch follows it.
+      const int levels = boolean_levels(scene.pool.solids);
+      stack_for_scene() = solid_stack_bytes(levels);
+      const std::size_t want = with_solids(stepping_stack_bytes());
+      if (levels > 0) {
+        const cudaDeviceProp& p = host::select_device().prop;
+        const std::size_t threads = static_cast<std::size_t>(p.multiProcessorCount) * static_cast<std::size_t>(p.maxThreadsPerMultiProcessor);
+        std::size_t have = 0;
+        host::PagingRequest r;
+        r.what = "the device stack for the scene's nested boolean solids";
+        G4GPU_CUDA_CHECK(cudaDeviceGetLimit(&have, cudaLimitStackSize));
+        G4GPU_CUDA_CHECK(cudaMemGetInfo(&r.free_bytes, &r.total_bytes));
+        r.asked = want > have ? (want - have) * threads : 0;
+        r.card = p.name;
+        std::printf("solids: booleans up to %d deep take %zu B of stack for each of the card's %zu threads, %.2f GB in place of %.2f (docs/RISK.md V1262)\n",
+                    levels, want, threads, static_cast<double>(want * threads) / 1073741824.0, static_cast<double>(std::size_t(16384) * threads) / 1073741824.0);
+        host::refuse_if_paging(r);
+      }
+    }
+    G4GPU_CUDA_CHECK(cudaDeviceSetLimit(cudaLimitStackSize, with_solids(stepping_stack_bytes())));
     stack_raised_ = false;  // the limit is down again: the next reaction raises it
     flat_stack_reserved_() = false;
 
@@ -1759,7 +1780,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
           run_emextra_drain<real_t, had::InteractionBucket::kLeptoNuclear, StepHook>));
       emx_frame_photo_ = fa_photo.localSizeBytes;
       emx_frame_lepto_ = fa_lepto.localSizeBytes;
-      const std::size_t limit = stepping_stack_bytes();
+      const std::size_t limit = with_solids(stepping_stack_bytes());
       std::printf("photo-/lepto-nuclear queue: %d entries = %.1f MB; drain frames %zu B "
                   "(photonNuclear) and %zu B (lepto-nuclear) against the %zu B stack%s\n",
                   emx_queue_capacity_, double(e_bytes) / 1048576.0, emx_frame_photo_,
@@ -2164,7 +2185,7 @@ void TransportEngine<real_t, StepHook>::LendSeats(SeatEngine<real_t, StepHook>* 
   e->arena_bytes = 2 * arena_half_;
   e->threads = threads_;
   e->stack_holds = [this] {
-    stack_must_hold_(stack_raised_ ? stack_reserved_ : stepping_stack_bytes(), "the stepping kernels",
+    stack_must_hold_(stack_raised_ ? stack_reserved_ : with_solids(stepping_stack_bytes()), "the stepping kernels",
                      "a kernel of the photo- and lepto-nuclear reactions");
   };
 }
@@ -3817,7 +3838,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
             prof.launch();
           }
           G4GPU_CUDA_CHECK(cudaGetLastError());
-          stack_must_hold_(stack_raised_ ? stack_reserved_ : stepping_stack_bytes(), "the stepping kernels",
+          stack_must_hold_(stack_raised_ ? stack_reserved_ : with_solids(stepping_stack_bytes()), "the stepping kernels",
                            "a kernel of the photo- and lepto-nuclear reactions");
         }
 
@@ -4335,7 +4356,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       if (!stack_raised_) {
         std::size_t lim = 0;
         G4GPU_CUDA_CHECK(cudaDeviceGetLimit(&lim, cudaLimitStackSize));
-        if (lim > stepping_stack_bytes()) {
+        if (lim > with_solids(stepping_stack_bytes())) {
           std::printf("STACK: the driver raised the device stack to %zu B at a photo-/lepto-"
                       "nuclear drain launch (frames %zu and %zu B) - docs/RISK.md V196, V210.\n",
                       lim, emx_frame_photo_, emx_frame_lepto_);

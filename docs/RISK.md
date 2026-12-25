@@ -27530,3 +27530,76 @@ Found while looking for V1260's relatives, by 20,000 rays at each of 32 solids a
 
 3 to 12 sides over the full circle agree in every ray, as do a sphere and a torus with every cut, polycones and polyhedra with steps, and a polycone of 200 sections alone and taken out of a box.
 **Refused by name now**, also as an operand. The repair is small (the faces over the part, 18 candidates) and belongs into the next kernels: it changes the stack of all of them.
+
+### V1262: two booleans in a chain could end a run with an illegal memory access: the stack did not know the scene's solids (P61, 2026-12-25)
+
+The way to a boolean (`boolean_dist`, `dist_any`, `generic_dist`, `next_crossing`) calls itself for the operands. ptxas cannot add such frames up, and for such a kernel the driver raises nothing (V196).
+The engine reserved 16,384 bytes a thread, whatever the scene. On the Titan V, kernels of ccbbb488, a plate with holes cut out one after the other, 200,000 primaries:
+
+| deep | photons 6 MeV | e- 20 MeV | neutrons 50 MeV | others |
+|--:|---|---|---|---|
+| 1 | runs | runs | runs | p 150, mu- 200, pi- 200, alpha 600 MeV run |
+| 2 | runs | runs | illegal memory access | |
+| 3 | illegal memory access | illegal memory access | illegal memory access | |
+| 5 | illegal memory access | | illegal memory access | p 100 MeV: illegal memory access |
+
+With 65,536 bytes by hand (`G4GPU_STACK_BYTES`) 5, 6, 8 and 12 booleans ended without an error and with **no energy in the plate at all**, V1260's fault. Those are refused since.
+
+**The rule:** `Upload` counts the deepest nest in the scene's pool and reserves 12,288 + 4,096 bytes for each level, before any memory is shared out, so the batch follows what is left. No boolean and one boolean
+keep 16,384; two take 20,480, three 24,576 and four 28,672, on the Titan V 4.4 GB instead of 2.5. The run says so in a line. A card that has not got it refuses the scene by name. When a reaction raises the
+stack, the larger of the two holds. The next `Upload` counts anew. `G4GPU_STACK_BYTES` can only give more.
+
+**Where the numbers come from:** the finished kernels' own frames, added up along the calls in their PTX (`tools/solid_stack.pl`, which build_all runs on its own objects). The dearest kernels need 14,512 bytes for
+one level, 17,920 for two (neutral), 21,656 and 26,216 (leptons). That agrees with the table: each case that needs more than 16,384 failed and none of the others did. Who walks solids: all stepping kernels, and
+`seed_from_primaries` (5,760 at most). The reactions' units do not.
+
+**Proof:** `test_deep_booleans` (extras): one shape written 0 to 4 booleans deep, with turned and shifted operands in a turned mother, photons, electrons and neutrons, 15 runs in one program in an order that makes the stack
+go up, down and be raised by reactions in between. All 15 ended, with the reserve that this text says. Without the rule the program ends at its second run. **Its doses do not agree yet:** electrons 14.142
+MeV without a boolean and 14.36 to 14.42 with. That is V1263, and how it was found.
+
+### V1263: electrons lost their sideways displacement in and beside every solid that is not a box, a trapezoid, a plain cone, an orb or a mesh (P61, 2026-12-25)
+
+In every version before the next one. `geometry/safety.cuh` had the distance to the nearest face for box, trapezoid, full cone and mesh. A solid of another kind got the largest sphere about its
+own origin that fits into it, from outside the smallest around it, or 0: booleans, polycone, polyhedra, trap, tet, voxel grid, anything with a hole or a cut. The file said that a smaller number costs only time.
+**It is physics:** `G4VMultipleScattering::AlongStepDoIt` shifts a track by the displacement of multiple scattering only as far as the safety after the step allows, and the port does the same
+(`msc_displace`). At 0 there is no displacement. The safety before the step also decides on Urban's step limit and whether there is a displacement at all.
+
+`compute_safety` takes the smallest number over all volumes that outrank the one the track is in. So **one solid without a bound spoiled other volumes too**: its mother, and each volume of the same
+layer placed before it, however far away it stood. A plain box too.
+
+**Shown step by step** (`ref/settings/lepton_steps.cc solids`, `test_lepton_steps`): 19,608 steps of e- and e+ of 1 to 100 MeV of the running 11.1.1, 26 solids of bone, each in a box of water, replayed in
+`step_lepton` with the same random numbers. All other recordings had boxes only, which is why nothing had shown it. Before the repair:
+
+| | steps | not Geant4's |
+|---|--:|--:|
+| all solids in one world, as a user has them | 19,590 | 17,864 |
+| the same steps, each solid alone in the world (`STEPS_ALONE=1`) | 19,590 | 11,800 |
+| alone: in and beside box, cone, trd, orb, mesh | 3,811 | 0 |
+| the plain box, with the others in the world | 769 | 724 |
+
+18 steps are left out: Geant4 enters a volume for a step of no length where scattering at a round face turns the track back, and the port does not.
+
+**What it was worth in dose**, kernels of ccbbb488, 1,000,000 primaries, against 100,000 of 11.1.1; e- of 20 MeV along the axis, water in vacuum, 50 mm of water 5 mm behind it:
+
+| | in the solid, MeV | 11.1.1 | | behind it | 11.1.1 | |
+|---|--:|--:|--:|--:|--:|--:|
+| box 80 x 80 x 100 mm | 17.284 | 17.279 +- 0.010 | 0.0% | 0.931 | 0.928 +- 0.007 | +0.3% |
+| the same box, a small polycone 200 mm beside it | 17.673 | 17.279 +- 0.010 | +2.3% | 0.656 | 0.928 +- 0.007 | -29% |
+| the same as a grid of 2 mm cells, one total | 17.673 | 17.323 +- 0.010 | +2.0% | 0.651 | 0.887 +- 0.006 | -27% |
+| the same grid, 5 mm | 17.673 | 17.388 +- 0.010 | +1.6% | 0.651 | 0.841 +- 0.006 | -23% |
+| cylinder, radius 50 mm, 100 long | 17.822 | 17.793 +- 0.009 | +0.2% | 0.526 | 0.545 +- 0.005 | -3% |
+| rod, radius 5 mm, 100 long | 8.837 | 7.225 +- 0.009 | +22% | 8.719 | 9.767 +- 0.010 | -11% |
+| tube 10 to 50 mm | 16.025 | 15.625 +- 0.019 | +2.6% | 1.670 | 1.965 +- 0.011 | -15% |
+| shell 20 to 50 mm | 15.325 | 15.038 +- 0.010 | +1.9% | 2.989 | 3.211 +- 0.009 | -7% |
+| polycone, the cylinder again | 18.043 | 17.793 +- 0.009 | +1.4% | 0.394 | 0.545 +- 0.005 | -28% |
+| parallelepiped | 18.228 | 18.061 +- 0.009 | +0.9% | 0.284 | 0.366 +- 0.003 | -23% |
+| ellipsoid | 12.991 | 12.794 +- 0.018 | +1.5% | 4.508 | 4.649 +- 0.014 | -3% |
+| torus | 6.514 | 6.491 +- 0.009 | +0.4% | 10.152 | 10.155 +- 0.009 | 0.0% |
+| three quarters of a cylinder | 12.477 | 12.448 +- 0.025 | +0.2% | 3.784 | 3.802 +- 0.015 | -0.5% |
+| orb, flat cylinder (radius 100, 20 long), cone, trapezoid | | | within 0.1% | | | within 0.4% |
+| plate with 1 hole, 1 boolean | 16.920 | 16.463 +- 0.014 | +2.8% | | | |
+| plate with 4 holes, 4 booleans | 16.577 | 16.072 +- 0.016 | +3.1% | | | |
+
+**A phantom whose cells are scored one by one** (`G4PSEnergyDeposit3D`) was nearly right, because its steps end at each cell: 2 mm cells 17.318 against 17.309 +- 0.006, 5 mm cells 17.395 against 17.382 +- 0.006, and
+no slice of 10 mm more than 0.5% off. Photons of 6 MeV: no difference in any of five solids (0.3%), but the plate with 4 holes read 0.8699 instead of 0.8612 +- 0.0025 (+1.0%, 3.4 sigma). Sideways, a pencil beam through 100 mm of a cylinder, 70 mm off its axis: mu- 100 MeV 1.955 mm instead of 2.092,
+p 150 MeV 2.583 instead of 2.631.

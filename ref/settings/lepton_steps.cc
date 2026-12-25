@@ -11,6 +11,7 @@
 // only if it is shorter than the distance to the next interaction (V1070). Single steps cannot show that, so the tests ask for
 // it apart. With "keep" or "keep_metals" the lengths are left as Geant4 keeps them, with the energy its majorant was taken at (V1065);
 // test_lepton_steps does not read that file.
+// "solids": solids of every kind, one by one in water, and only the steps in or beside them (step_solids.hh, V1263).
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
@@ -51,7 +52,33 @@
 #include "G4VUserDetectorConstruction.hh"
 #include "G4VUserPrimaryGeneratorAction.hh"
 #include "Randomize.hh"
+#include "G4Cons.hh"
+#include "G4Ellipsoid.hh"
+#include "G4EllipticalTube.hh"
+#include "G4IntersectionSolid.hh"
+#include "G4Orb.hh"
+#include "G4Para.hh"
+#include "G4PhysicalConstants.hh"
+#include "G4Polycone.hh"
+#include "G4Polyhedra.hh"
+#include "G4RotationMatrix.hh"
+#include "G4Sphere.hh"
+#include "G4SubtractionSolid.hh"
+#include "G4SystemOfUnits.hh"
+#include "G4ThreeVector.hh"
+#include "G4Torus.hh"
+#include "G4Trd.hh"
+#include "G4TessellatedSolid.hh"
+#include "G4TriangularFacet.hh"
+#include "G4Tubs.hh"
+#include "G4Trap.hh"
+#include "G4Tet.hh"
+#include "G4Hype.hh"
+#include "G4Paraboloid.hh"
+#include "G4EllipticalCone.hh"
+#include "G4UnionSolid.hh"
 #include "repair2531.hh"
+#include "step_solids.hh"
 #define private public
 #define protected public
 #include "G4VMscModel.hh"
@@ -114,7 +141,7 @@ struct Processes {
   G4VEmProcess *annihil = nullptr, *coul = nullptr;
 };
 Processes g_proc[2];  // e-, e+
-bool g_ready = false, g_keep = false;
+bool g_ready = false, g_keep = false, g_solids = false;
 int index_of(const G4Track& t) {
   if (!g_ready) { return -1; }
   const int c = t.GetDefinition()->GetPDGEncoding();
@@ -218,6 +245,22 @@ class Block : public G4VUserDetectorConstruction {
   }
 };
 
+/// "solids": bone in water, the boxes of water in air.
+class Solids : public G4VUserDetectorConstruction {
+  G4VPhysicalVolume* Construct() override {
+    auto* nist = G4NistManager::Instance();
+    auto* w = new G4LogicalVolume(new G4Box("w", 12000, 1000, 1000), nist->FindOrBuildMaterial("G4_AIR"), "w");
+    auto* top = new G4PVPlacement(nullptr, G4ThreeVector(), w, "w", nullptr, false, 0);
+    const auto all = step_solids::make();
+    for (std::size_t i = 0; i < all.size(); ++i) {
+      auto* a = new G4LogicalVolume(new G4Box("a", step_solids::kHalf, step_solids::kHalf, step_solids::kHalf), nist->FindOrBuildMaterial(g_names[0]), "a");
+      new G4PVPlacement(nullptr, G4ThreeVector(step_solids::kApart * static_cast<double>(i), 0, 0), a, "a", w, false, 0);
+      new G4PVPlacement(nullptr, G4ThreeVector(), new G4LogicalVolume(all[i], nist->FindOrBuildMaterial(g_names[1]), "s"), "s", a, false, 0);
+    }
+    return top;
+  }
+};
+
 struct Beam { const char* particle; double energy; int events; double z; double cosine; double x = 0.3; bool hurry = false; };
 /// The rows that are open, and electrons of a photon's energies near the face, some of them on their way out.
 /// CoulombScat of a lepton comes once in some 500 m: in the last four every fourth step of more than 100 MeV gets a number of its
@@ -243,6 +286,8 @@ const Beam kMetalBeams[] = {{"e-", 14, 60, -1, 1}, {"e+", 14, 60, -1, 1}, {"e-",
 const Beam kColdBeams[] = {{"e-", 0.0009, 1500, 1, 0.5}, {"e+", 0.0009, 1500, 1, 0.5}, {"e-", 0.00005, 500, 1, 0.5}, {"e+", 0.00005, 500, 1, 0.5},
                            {"e-", 0.0009, 1500, 99.999999, 1}, {"e+", 0.0009, 1500, 99.999999, 1}, {"e-", 0.0009, 1000, -5, 1}, {"e+", 0.0009, 1000, -0.01, 1},
                            {"e-", 0.0011, 2000, 1, 0.5}, {"e+", 0.0011, 2000, 1, 0.5}, {"e-", 0.002, 300, -5, 1}, {"e+", 0.002, 300, 129.999999, 1}};
+/// Into each solid from the front and from within, off its middle; x is counted from there.
+const Beam kSolidBeams[] = {{"e-", 20, 6, -70, 1, 31}, {"e-", 6, 12, 5, 0.6, 36}, {"e+", 3, 12, -8, -0.5, 33}, {"e-", 1, 18, 2, 0.2, 38}, {"e-", 100, 3, -60, 0.9, -45}};
 const Beam* g_beam = nullptr;
 
 class Gun : public G4VUserPrimaryGeneratorAction {
@@ -282,7 +327,7 @@ class Stepping : public G4UserSteppingAction {
     if (i < 0) { return; }
     const G4StepPoint &a = *s->GetPreStepPoint(), &b = *s->GetPostStepPoint();
     const auto* by = b.GetProcessDefinedStep();
-    if (a.GetKineticEnergy() > 0 && by != nullptr && g_event_lines < kLinesPerEvent) {
+    if (a.GetKineticEnergy() > 0 && by != nullptr && g_event_lines < kLinesPerEvent && !(g_solids && a.GetMaterial()->GetName() == "G4_AIR")) {
       ++g_event_lines;
       const G4ThreeVector p = a.GetPosition(), u = a.GetMomentumDirection(), q = b.GetPosition(), v = b.GetMomentumDirection();
       std::fprintf(g_out, "%llu,%s,%s,%.17g,%d,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g", static_cast<unsigned long long>(g_tape.step),
@@ -323,9 +368,10 @@ int main(int argc, char** argv) {
   const std::string mode = argc > 2 ? argv[2] : "";
   const bool metals = mode == "metals" || mode == "keep_metals";
   if (metals) { g_names = kMetals; }
-  run.SetUserInitialization(new Block);
+  g_solids = mode == "solids";
+  if (g_solids) { run.SetUserInitialization(new Solids); } else { run.SetUserInitialization(new Block); }
   run.SetUserInitialization(make_qbbc(argc > 2 && std::string(argv[2]) == "repair"));
-  g_keep = mode == "keep" || mode == "keep_metals" || mode == "cold";
+  g_keep = mode == "keep" || mode == "keep_metals" || mode == "cold" || g_solids;
   run.SetUserAction(new Gun);
   run.SetUserAction(new Tracking);
   run.SetUserAction(new Stepping);
@@ -382,6 +428,10 @@ int main(int argc, char** argv) {
   std::vector<Beam> beams(std::begin(kBeams), std::end(kBeams));
   if (metals) { beams.assign(std::begin(kMetalBeams), std::end(kMetalBeams)); }
   if (mode == "cold") { beams.assign(std::begin(kColdBeams), std::end(kColdBeams)); }
+  if (g_solids) {
+    beams.clear();
+    for (std::size_t i = 0; i < step_solids::make().size(); ++i) { for (Beam b : kSolidBeams) { b.x += step_solids::kApart * static_cast<double>(i); beams.push_back(b); } }
+  }
   for (const Beam& b : beams) {
     g_beam = &b;
     run.BeamOn(b.events);
