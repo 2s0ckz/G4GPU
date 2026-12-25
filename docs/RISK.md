@@ -27644,7 +27644,7 @@ and Urban starts anew there as at a face. 134 of 1,090 lepton steps and 14 of 28
 3.5 sigma. A gate sees the fault there without a word about safeties: with the kernels before the repair nine of the ten fail, the rod by +22.2% (171 sigma), the box beside the polycone by +2.3% and -29%,
 the grids by +2.0% and +1.6%, and -27% and -23% behind them. The tenth, in the cylinder, is 0.2% off.
 
-### V1244: every cell of a phantom has walls, and Geant4's default for a phantom is wrong for electrons (P52, 2026-12-25)
+### V1244: every cell of a phantom has walls but for photons, and Geant4's default for a phantom is wrong for electrons (P52, 2026-12-25)
 
 **The port.** A `G4VoxelGrid` whose cells were not scored one by one crossed equal cells in one step (`step_to_boundary`). With V1270 the safety became that of the cell a point is in. So a long step had its sideways
 displacement (`G4VMultipleScattering::AlongStepDoIt`) cut to what is left of its last cell. The recording of V1243 did not show it: its phantom was scored by cell, and it was called covered here. Host, `step_lepton`,
@@ -27657,12 +27657,25 @@ e- of 20 MeV on 80 x 80 x 100 mm of water and 50 mm of water behind, photons not
 | cells of 5 mm, long steps | 17.334 +- 0.031 | 0.566 +- 0.016 | 34.1 |
 | cells of 2 mm, a step ends at each wall | 17.095 +- 0.033 | 0.726 +- 0.019 | 133.4 |
 
-Now a step ends at each wall in every grid, whoever scores it, which is Geant4 with `SetSkipEqualMaterials(false)`. `score_per_voxel` is a matter of the scores alone. `test_lepton_steps` and `test_hadron_steps`
-replay the recording with the phantom in both forms, and `test_voxels` counts the steps of rays in equal cells. Without the change the second form fails in 102 of 1,208 lepton steps and 33 of 461 others in the phantom, and `test_voxels` in three checks. **What it costs:** more steps where nobody scores by cell. In Geant4, water in cells of
-2 mm, steps an event in the grid, long steps against walls: photon of 6 MeV, 2.0 against 56 of photons and 8.5 against 11.2 of charged particles; e- of 20 MeV, 6.3 against 77 and 84 against 137. The time on the card is not measured.
+Now the step of a charged particle or a neutron ends at each wall in every grid, whoever scores it, which is Geant4 with `SetSkipEqualMaterials(false)`. `test_lepton_steps` and `test_hadron_steps`
+replay the recording with the phantom in both forms, and `test_voxels` counts the steps of rays in equal cells. Without the change the second form fails in 102 of 1,208 lepton steps and 33 of 461 others in
+the phantom, and `test_voxels` in three checks.
+
+*A photon still crosses equal cells in one step* where nobody scores them by cell. It has no safety, no displacement and no loss on the way, and its length is drawn again at each step, so the place of the next
+interaction has the same distribution. `test_gamma_steps` sends 20,000 photons of 30 keV to 30 MeV through the phantom of water and bone in both ways, with the same numbers of interaction lengths:
+34,268 interactions and exits, the same process, energy, direction and products, the places within 9e-11 mm; 77,804 steps against 105,630. If the photon stops at each wall, or passes one to another material, the test fails.
+
+*A neutron does not*, though it has no safety either: its time cut of 10 us is looked at where a step begins, so where it dies depends on the steps (2 mm in 1 us at 2,200 m/s); and with 11.1.1's own
+order of counting (`G4GPU_NEUTRONS=11.1.1`, V219) the last step before another material is charged with that material's cross section. `test_neutral_steps` has one along a row of cells.
+
+**What it costs.** A phantom that is scored by cell costs what it did. Without such a scorer there are more steps: in Geant4, water in cells of 2 mm, steps an event in the grid, long steps against walls, 8.5 against 11.2 of
+charged particles for a photon of 6 MeV and 84 against 137 for e- of 20 MeV. Photons would have had 56 in place of 2.0 and 77 in place of 6.3. The time on the card is not measured.
+
+**Not done:** a photon in a grid that is scored by cell stops at every wall. For a scorer of energy or dose alone that is not needed: a photon deposits at the end of its step only, so the deposit belongs to
+the cell of that end. The kernels take the cell of the beginning. With the cell of the end the long step would be exact there as well, and photons on a CT would save most of their steps, by the numbers above.
 
 **Geant4.** Its default, `SkipEqualMaterials` true, has a fault of the same kind, in 11.1.1 and in 11.5.0. After a step through several cells the navigator still has the cell the step began in when multiple scattering asks
-for the safety at the end (`G4Navigator::ComputeSafety`), and a point outside a box has `DistanceToOut` 0: no displacement at all. The same beam, everything transported, 40,000 events, MeV in / behind:
+for the safety at the end (`G4Navigator::ComputeSafety`), and a point outside a box has `DistanceToOut` 0: no displacement unless the step ends in its own cell. The same beam, everything transported, 40,000 events, MeV in / behind:
 
 | | 11.1.1 | 11.5.0 |
 |---|--:|--:|
@@ -27671,8 +27684,9 @@ for the safety at the end (`G4Navigator::ComputeSafety`), and a point outside a 
 | regular structure, `SetSkipEqualMaterials(false)` | 17.324 +- 0.016 / 0.874 +- 0.010 | 17.319 +- 0.016 / 0.895 +- 0.010 |
 | **regular structure, the default** | **17.661 +- 0.015 / 0.638 +- 0.008** | **17.684 +- 0.015 / 0.660 +- 0.008** |
 
-*Cause shown* with `/process/msc/LateralDisplacement false`, 11.1.1: the box then gives the default's numbers, 17.675 +- 0.015 / 0.657 +- 0.008, and the default does not change, 17.652 +- 0.015 / 0.654 +- 0.008. With walls
-nothing changes either (17.321 +- 0.016 / 0.911 +- 0.010): in steps of 2 mm at most the displacement does little.
+*Cause shown* with `/process/msc/LateralDisplacement false`, 11.1.1, two runs of 40,000 events each: the box then gives the default's numbers, 17.675 / 0.657 and 17.642 / 0.658 (+- 0.015 / 0.008). The default itself
+moves by little, to 17.652 / 0.654 and 17.625 / 0.682, against 17.661 / 0.638, 17.655 / 0.645 and 17.671 / 0.647 with the displacement; behind the grid that is +0.025 +- 0.007, 3.3 sigma: steps that end in the cell they
+began in still have one. With walls nothing is seen (17.321 / 0.911 and 17.321 / 0.912): in steps of 2 mm at most the displacement does little.
 
 Other beams, 11.1.1, default against walls: photons of 6 MeV 0.9137 +- 0.0041 against 0.9090 +- 0.0041 in and 0.4532 +- 0.0029 against 0.4560 +- 0.0029 behind; protons of 150 MeV 66.76 +- 0.11 against 66.65 +- 0.12 and
 53.05 +- 0.16 against 52.56 +- 0.16. Nothing is seen there with these errors. In layers of water and bone the default has 17.925 +- 0.014 against 17.770 +- 0.015 in and 0.343 +- 0.006 against 0.377 +- 0.006 behind.

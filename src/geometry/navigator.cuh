@@ -36,8 +36,8 @@ struct Volume {
   /// Which scorer this volume feeds, or -1 for none. A list of scored volumes would have to
   /// be searched once per step; a field on the volume the track is already reading is free.
   int score_index = -1;
-  /// Score each cell separately rather than the volume as a whole. Only meaningful for a kVoxelGrid, and a matter of the scores alone: since V1244 a step ends at
-  /// every cell's wall in any grid, so its deposit belongs to exactly one cell.
+  /// Score each cell separately rather than the volume as a whole. Only meaningful for a kVoxelGrid. Every step then ends at the wall of its cell, a photon's too, and
+  /// its deposit belongs to exactly one cell; the other particles' steps end there in any grid (step_to_boundary).
   bool score_per_voxel = false;
 
   /// PER-CLASS LAYERS: whether this volume's layer varies from point to point, and over what
@@ -275,10 +275,11 @@ template <typename real_t> __host__ __device__ constexpr real_t kPushDistance() 
 ///
 /// @param[out] next_volume  volume entered, or kOutsideWorld when @p vol was left or several were entered, in which
 ///                          case the caller resolves the new volume with resolve_after_step
+/// @param every_wall         in a voxel grid the step also ends at a wall between equal cells. False for a photon alone, see below
 template <typename real_t>
 __host__ __device__ inline real_t step_to_boundary(const Geometry<real_t>& g, int vol,
                                                    const Vec3<real_t>& p, const Vec3<real_t>& dir,
-                                                   int& next_volume) {
+                                                   int& next_volume, bool every_wall = true) {
   const Volume<real_t>& v = g.volumes[vol];
   real_t best = dist_out(g.store, v.solid, to_local(v.xform, p), dir_to_local(v.xform, dir));
   next_volume = kOutsideWorld;
@@ -320,14 +321,18 @@ __host__ __device__ inline real_t step_to_boundary(const Geometry<real_t>& g, in
 
   // Inside a voxel grid a step also ends at the wall of its cell, whatever is behind it: for Geant4 a cell is a volume (G4PVParameterised, G4RegularNavigation with
   // SetSkipEqualMaterials(false), as its DICOM example has it), and compute_safety gives the distance to that wall. Equal neighbours were crossed in one step until V1244 where
-  // nobody scored by cell. Nothing is wrong with that for a photon. For a charged particle multiple scattering cuts the sideways displacement of the whole step by the
+  // nobody scored by cell. For a charged particle multiple scattering cuts the sideways displacement of the whole step by the
   // safety at its end, which was that of the last cell: 2% too much energy in water of 2 mm cells and 30% too little behind it. The volume does not change, so
   // next_volume stays as it is and the caller re-reads the material at the new point.
+  //
+  // A photon still crosses equal cells in one step: it has no safety, no displacement and no loss on the way, and its interaction length is drawn again at every step, so
+  // the place of its next interaction has the same distribution. A neutron does not: its time cut of 10 us is looked at where a step begins, and with the length left counted as
+  // 11.1.1 counts it (NeutronGeneralOrder) the last step before another material is charged with that material's cross section. Both need Geant4's steps.
   if (v.solid.type == SolidType::kVoxelGrid) {
     const VoxelGrid<real_t> grid = voxel_grid_of(v.solid);
     int changed_to = -1;
     const real_t t = voxel_step(g.voxels, grid, to_local(v.xform, p),
-                                dir_to_local(v.xform, dir), changed_to, true);
+                                dir_to_local(v.xform, dir), changed_to, every_wall || v.score_per_voxel);
     if (t < best) {
       best = t;
       next_volume = vol;  // still this volume, in a different cell

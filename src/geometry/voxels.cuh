@@ -6,7 +6,7 @@
 // lookup rather than a search.
 //
 // The grid is entered and left like a box. Inside it, a step ends at the next *cell* boundary,
-// as in Geant4 (docs/RISK.md V1244). The traversal is a 3D DDA: the classic Amanatides-Woo formulation, one
+// as in Geant4; a photon's where the material changes, if nobody scores the cells (docs/RISK.md V1244). The traversal is a 3D DDA: the classic Amanatides-Woo formulation, one
 // division per axis at entry and one comparison plus one addition per cell after that.
 //
 // Cell materials live in a separate device array indexed as x + nx*(y + ny*z), the same order
@@ -293,11 +293,11 @@ struct VoxelWalk {
 /// Returns kInfinity if the material never changes before the ray leaves the grid; the caller
 /// then uses the box exit distance, which it has anyway.
 ///
-/// With @p every_cell set, the walk stops at the first cell boundary instead. The navigator always
-/// sets it since V1244 (step_to_boundary has why). A deposit then belongs to one cell too: a step
+/// With @p every_cell set, the walk stops at the first cell boundary instead. The navigator sets it
+/// since V1244 for all but photons (step_to_boundary has why). A deposit then belongs to one cell too: a step
 /// that crossed forty identical cells would have to be split between them after the fact, by
 /// length, which is not how the energy was laid down. Geant4 has the same boundary at every cell.
-/// Without it a step would need the distance to the next other cell as its safety.
+/// A charged particle without it would need the distance to the next other cell as its safety.
 ///
 /// @param q,d  in the grid's own frame
 /// @param[out] out_material  material after the crossing, or -1 if the grid is left

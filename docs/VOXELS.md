@@ -171,15 +171,18 @@ which is the back-reference the flattened scene does not carry.
 frame. It returns the distance to the next **cell boundary**, whatever is behind it, as Geant4 does
 with `SetSkipEqualMaterials(false)`.
 
-Until V1244 (docs/RISK.md) a run of equal cells was crossed in one step unless the volume was scored
-per voxel. That is exact for a photon, but not for a charged particle: multiple scattering moves the
+A photon is the exception: where nobody scores the cells one by one, it crosses a run of equal ones in
+one step. That is exact, because nothing happens to it on the way.
+
+Until V1244 (docs/RISK.md) all particles did so. For a charged particle it is wrong: multiple scattering moves the
 end of a step sideways by no more than the safety there, which is the distance to the wall of the
 point's own cell. A long step lost most of its displacement: 2% too much energy in water of 2 mm
 cells, 30% too little behind it. Geant4's own default (`SkipEqualMaterials` true) has a fault of the
 same kind.
 
 A deposit therefore belongs to one cell. `Volume::score_per_voxel`, set by the flattener for a
-`G4PSEnergyDeposit3D`, says only whether the cells are scored.
+`G4PSEnergyDeposit3D`, says whether the cells are scored; a
+photon then stops at each wall too.
 
 ## What is not implemented
 

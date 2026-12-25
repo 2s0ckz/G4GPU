@@ -405,7 +405,7 @@ __host__ __device__ inline bool step_gamma(const Scene<real_t>& s, TrackState<re
 
   int next_volume = geom::kOutsideWorld;
   const real_t d_boundary =
-      geom::step_to_boundary(s.geometry, p.volume, p.pos, p.dir, next_volume);
+      geom::step_to_boundary(s.geometry, p.volume, p.pos, p.dir, next_volume, false);  // equal cells of a phantom in one step
 
   // ---- `photonNuclear`: the fifth term of `G4GammaGeneralProcess`'s total (P19), and in zone 2
   //      table 9's share of it (P21).
