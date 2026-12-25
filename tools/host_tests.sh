@@ -35,6 +35,7 @@ cat > "$HT_OUT/shim.h" <<'H'
 #ifndef __global__
 #define __global__
 #endif
+#define __launch_bounds__(...)
 template <typename T, typename V> inline T atomicAdd(T* p, V v) { const T o = *p; *p = T(*p + v); return o; }
 // The books of the seats' kernels (track_buffer.cuh) stand in a header that most tests read; no host test calls them. A warp of one lane.
 inline unsigned int __ballot_sync(unsigned int, bool p) { return p ? 1u : 0u; }
