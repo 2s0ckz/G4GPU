@@ -27786,6 +27786,9 @@ absorptions and 84,668 scatterings; in 2,141 calls the lanes worked out the widt
 of these cascades had such a pair that mattered. So the test makes one: four nucleons at the same depth before a proton and before a pi+, in
 three lanes and three rows. The whole list must be that of the thread path's loop, entry by entry, and with the lanes read backwards it is not.
 
+Built with the 11.5.0 physics and the tree geometry (`G4GPU_G4_PHYSICS=1150`, `G4GPU_TREE_GEOMETRY`) the test gives the same counts and passes: no
+file of the cascade reads that switch, so this shows that the unit builds there, not that a difference between the versions is right.
+
 **Not proven:** the warp itself, that is the lanes at the same time instead of one after another, and the hand-over in the engine.
 
 **The compile** (sm_70, form `whole`): 17 minutes and 6.6 GB of ptxas, with one to three others beside it for its second half; 14 kernels, none
