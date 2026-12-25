@@ -47,6 +47,8 @@ rem other run's file. RANDOM twice, because one is 15 bits.
 set RUNID=%RANDOM%%RANDOM%
 set MODE=%1
 if "%MODE%"=="" set MODE=all
+rem A whole run is a release's: every test runs, also one that passed with the same program before. G4GPU_TESTS_ALL=0 lets those out (tools\build_tests.ps1).
+if "%MODE%"=="all" if not defined G4GPU_TESTS_ALL set G4GPU_TESTS_ALL=1
 
 set SRC=%~dp0src
 set NV=nvcc -std=c++17 -O2 -I "%SRC%"
