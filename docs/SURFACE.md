@@ -98,7 +98,7 @@ Commands that are neither in the last table nor the program's own are refused by
 | a scorer in a volume with copies | one sum over all copies; `GetCopyNumber` of a touchable is refused there | - |
 | `G4ThreeVector`, `G4RotationMatrix`, `G4Transform3D`, `G4Translate3D`, `G4RotateX3D` and their kin | CLHEP's numbers to the last digit | test_geometry_api |
 | a field manager, a detector or `G4UserLimits` as an argument of `G4LogicalVolume` | refused unless null | - |
-| a `G4Trap` whose side faces are no planes | **accepted here, refused by Geant4** (GeomSolids0002, more than 1e-6 mm off): a face is the plane through three of its corners | - |
+| a `G4Trap` whose side faces are no planes | refused as in Geant4 (GeomSolids0002, more than 1e-6 mm off); the builder leaves it out and says why (V1211) | test_geometry_api |
 | `G4PVPlacement(..., pMany, copy, pSurfChk)` | `pMany` is not used in Geant4 either; `pSurfChk` only looks for overlaps there, here the builder does it | - |
 | `G4LogicalVolume::GetMass(forced, propagate)` | works, with the daughters and their copies; of rings along rho Geant4 takes the given solid for each, and so does this | test_own_materials, test_geometry_api |
 | `SetVisAttributes`, `G4Colour`, the vis manager | no effect on a result | - |

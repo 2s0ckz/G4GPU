@@ -26284,7 +26284,7 @@ Both were made to hit the fault with the whole beam; they say how large it can b
 **Our own results are not touched.** B1 and the sweep, the depth-dose phantom, the neutron slab, voxel phantoms and the scenes of the tests are boxes, or curved solids that lie free: 0 lost and 0 wrong in ba89 too,
 with 200,000 rays each (the depth-dose phantom with 40 plates of 5 mm). The project that the builder writes in its selftest loses one of 200,000 rays at a sphere. What a user has built was not looked at.
 
-**Open:** the doses after it, and the price in time. A G4Trap whose side faces are no planes is refused by 11.1.1 (GeomSolids0002) and accepted here.
+**Open:** the doses after it, and the price in time. A G4Trap whose side faces are no planes was accepted (V1211).
 
 ### V1208: G4Random::setTheSeed did not reach the card, and before the run manager it was lost: every job of such a program was the same run (P64)
 
@@ -26345,3 +26345,14 @@ any more**: the volumes would not see it. It was there and did nothing to a scor
 **Proof:** `test_weights` (host): what the engine is handed. `test_voxel_scoring` (card, with the extras): 2,000 protons of 200 MeV with another weight for each event, every recorded step has the weight of its
 primary, and each cell is the sum of its steps times it; 200,000 protons with weight 1/2 leave half of what they leave with weight 1 in every cell. **Open until the layout build:** neither has run on the card,
 and the price is not measured.
+
+### V1211: a G4Trap with side faces that are no planes was transported as another volume; Geant4 refuses it (P64)
+
+Our trapezoid is six planes, each through three corners of a face. If the fourth corner is not in that plane, the volume is not the one of the program, without a word. 11.1.1 ends such a program in the
+constructor (`G4Trap::MakePlanes`, GeomSolids0002) if a corner is more than 1e-6 mm off, and so do we now, with its words and its number; `SetAllParameters` too. One of our own tests had such a trapezoid
+(`test_step_replay`).
+
+In the builder a volume like that is left out, and the terminal says why and which lengths have to go together. A project saved with one loses the volume; Geant4 would not have run it.
+
+**Proof:** `test_geometry_api`, part 5: 800 trapezoids of 11.1.1, planes, others, and some with one corner 1e-9 to 1e-3 mm off: 478 refused, 322 not, the same ones with the same six digits. With a
+tolerance twice as large 14 lines differ, without the check in the constructor 239.

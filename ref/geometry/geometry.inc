@@ -27,6 +27,35 @@ inline std::string str(const char* what, const G4Transform3D& r) {
   return str(what, {r.xx(), r.xy(), r.xz(), r.dx(), r.yx(), r.yy(), r.yz(), r.dy(), r.zx(), r.zy(), r.zz(), r.dz()});
 }
 
+/// Trapezoids whose side faces are planes or not: what the constructor says, up to the dump of the solid. It asks the handler, which lets the program go on.
+struct Hears : G4VExceptionHandler {
+  std::string all;
+  G4bool Notify(const char* origin, const char* code, G4ExceptionSeverity severity, const char* what) override {
+    const std::string s = what;
+    all += std::string(" | ") + origin + " " + code + " " + std::to_string(static_cast<int>(severity)) + " " + s.substr(0, s.find('\n')) + s.substr(s.find("\nDisc"), s.find(" mm") - s.find("\nDisc"));
+    // The four corners are equally far off the plane through their centre, two on either side: which of them is the furthest, and so the sign, is the last bit's.
+    for (std::size_t a; (a = all.find(": -")) != std::string::npos;) { all.erase(a + 2, 1); }
+    for (char& c : all) { c = c == '\n' ? ' ' : c; }
+    return false;
+  }
+};
+inline void traps(const Print& print) {
+  Draw u{99};
+  Hears hears;
+  for (int i = 0; i < 400; ++i) {
+    const double dz = u(1, 90), theta = u(0, 1), phi = u(0, 6.3), dy1 = u(1, 50), dx1 = u(10, 50), dy2 = u(1, 50), dx3 = u(10, 50), slope = u(-0.15, 0.15), alpha = u(-0.9, 0.9);
+    // By turns: planes; one length 1e-3 to 1e-9 mm off, on both sides of the tolerance; another angle; four free lengths.
+    const double off = i % 4 == 1 ? std::pow(10., u(-9, -3)) : 0, dx2 = i % 4 == 3 ? u(10, 50) : dx1 + slope * dy1, dx4 = dx3 + slope * dy2 + off;
+    const double alpha2 = i % 4 == 2 ? alpha + u(-0.1, 0.1) : alpha;
+    hears.all.clear();
+    G4Trap t("t" + std::to_string(i), dz, theta, phi, dy1, dx1, dx2, alpha, dy2, dx3, dx4, alpha2);
+    print("trap " + std::to_string(i) + hears.all);
+    hears.all.clear();
+    t.SetAllParameters(dz, theta, phi, dy2, dx3, dx4, alpha2, dy1, dx1, dx2, alpha);
+    print("the other way up" + hears.all);
+  }
+}
+
 inline void vectors(const Print& print, bool with_angles) {
   Draw u{12345};
   std::vector<G4ThreeVector> some = {{0, 0, 0}, {0, 0, 1}, {0, 0, -2}, {1, 0, 0}, {-3, 0, 0}, {0, 4, 0}, {1, 1, 0}, {1e-9, 1e9, 3}};

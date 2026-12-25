@@ -291,7 +291,7 @@ struct Recorded {
     grid->ClassLayers() = {1, 4, 6};
     own(grid);
     G4VSolid* const all[] = {box, own(new G4Trd("trd", 20, 40, 30, 15, 40)), own(new G4Para("para", 25, 25, 30, 20 * deg, 15 * deg, 30 * deg)),
-                             own(new G4Trap("trap", 35, 30, 20, 30, 25, 15, 25)),
+                             own(new G4Trap("trap", 35, 30, 20, 32, 25, 15, 25)),
                              own(new G4Tet("tet", {-35, -30, -30}, {35, -25, -30}, {0, 40, -30}, {0, 0, 40})), pipe,
                              own(new G4Cons("cons", 5, 20, 15, 40, 40, 0, 300 * deg)), own(new G4Orb("orb", 38)),
                              own(new G4Sphere("sphere", 15, 40, 0, 270 * deg, 20 * deg, 120 * deg)),

@@ -1,4 +1,4 @@
-// The reference of tests/test_geometry_api.cu: Geant4 11.1.1's own answers. g4_geometry <0..4>: the vectors, then a geometry each.
+// The reference of tests/test_geometry_api.cu: Geant4 11.1.1's own answers. g4_geometry <0..5>: the vectors, then a geometry each, then trapezoids.
 #include "G4Box.hh"
 #include "G4GeometryManager.hh"
 #include "G4LogicalVolume.hh"
@@ -13,8 +13,10 @@
 #include "G4SystemOfUnits.hh"
 #include "G4ThreeVector.hh"
 #include "G4Transform3D.hh"
+#include "G4Trap.hh"
 #include "G4Trd.hh"
 #include "G4Tubs.hh"
+#include "G4VExceptionHandler.hh"
 #include "G4VPVParameterisation.hh"
 #include "geometry.inc"
 
@@ -22,6 +24,7 @@ int main(int argc, char** argv) {
   const int which = argc > 1 ? std::atoi(argv[1]) : 0;
   const auto print = [](const std::string& s) { std::printf("= %s\n", s.c_str()); };
   if (which == 0) { geometry_case::vectors(print, true); return 0; }
+  if (which == 5) { geometry_case::traps(print); return 0; }
   std::vector<G4LogicalVolume*> looked_at;
   G4VPhysicalVolume* const world = geometry_case::build(which - 1, looked_at);
   geometry_case::masses(looked_at, print);
