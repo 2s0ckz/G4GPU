@@ -24765,6 +24765,30 @@ passes within three standard deviations; the mean of the three is quoted, and if
 The three together -0.13 +- 0.78%, the new events alone -0.64 +- 0.81%. All pass, inside the 4% too. P52 counted captures apart from this: 400,000 neutrons of 1 MeV in 1.4 m of water on the
 host, 34,062 captures against 33,903 +- 184 from 1/v and the time flown; the class as released gives 74 of 60,000 where 5,601 are expected.
 
+**The slab** (`ref/neutron_slab`, front of 10 cm, six layers of tissue behind; the three slow energies with the tables from 1e-10 eV, the others from 1e-5 eV): the 18 rows are inside, each sum of the six within 2.3 sigma, chi2 of the seven volumes
+above 0.029. Step by step in volumes and decades: elastic chi2 454 of 416, inelastic 96 of 119, captures 214 of 203; the lowest p of a row 0.0097.
+
+**100 MeV lies on one side.** Six layers behind water +1.93 +- 0.85%, lead +1.29 +- 0.68%, bone +1.95 +- 0.85%: together +1.65 +- 0.45%, 3.7 sigma, though each passes. A cause is at hand: above 20 MeV the class has ten nodes a decade, and
+between 60 and 115 MeV a straight line between them gives water, bone and air 0.9 to 1.2% too much inelastic and 0.4 to 0.9% too much elastic. What decides, written before the runs: (a) 3 million more events a row in
+Geant4 (lead 0.9), 1.2 million of the port (lead 0.6), and the same of a port whose upper tables have 100 nodes a decade, built for this question alone; (b) the fine one against Geant4 within three sigma in
+each row and in the three together; (c) the coarse minus the fine is then the class's table. If the fine one stays off by more than three, something else is wrong in the step at 100 MeV.
+
+**It is the table.** Energy in the six layers, port against Geant4's separate processes, first events in the sum:
+
+| front of 10 cm | Geant4 | as released, ten nodes a decade | 100 nodes a decade |
+|---|--:|--:|--:|
+| water | 3.3 M | +1.53 +- 0.31% | -0.42 +- 0.34% |
+| bone | 3.3 M | +2.15 +- 0.32% | +0.01 +- 0.35% |
+| lead | 1.2 M | +1.21 +- 0.37% | -0.16 +- 0.43% |
+| together | | **+1.67 +- 0.19%, 8.7 sigma** | **-0.20 +- 0.21%, 0.9 sigma** |
+
+The front itself: together +1.08 +- 0.14% as released, -0.01 +- 0.15% with the fine table. And Geant4 against itself, plain 11.1.1, 1 M neutrons of 100 MeV each in one block of 20 cm of water, where no order at a boundary plays a part: general process 17.136(29) MeV, with its
+tables from 1e-5 eV 17.137(29), separate processes 16.862(29): +1.6 +- 0.24%, 6.8 sigma. At 100 MeV the table gives water and bone 1.4% too large a total cross section (inelastic +1.8%), air 0.9%, lead -0.5% (inelastic +0.4%).
+The port keeps the released table; the fine one was a private build and is in no branch.
+
+**The switch with the unit of the longer tables.** `G4GPU_NEUTRONS=11.1.1` against a program of the library before (lib83): n 100 MeV 45.7474 nGy +- 445.904 pGy and 1,763,660 steps, n thermal 0 and 416,006 steps, p 1 GeV 194.174 nGy +- 933.399 pGy, the same
+to every digit. B1 thermal with the tables from 1e-10 eV, 20 M events a side: 0.07172(67) against 0.07217(67) fGy, -0.6 +- 1.3%.
+
 **The gate has one row that runs the default** (`examples/B1/neutron_default.mac`, `tools/check_neutrons.ps1`): 100 MeV neutrons in B1 without either variable, 200,000 events, against 2634.8 +- 7.5 pGy per 10,000 from 2 M events of the
 separate processes, limit 4 sigma, and the line `neutrons: repaired`. First run 2659.4 +- 23.8. The dose of the release, 4574.7, fails it by 43 sigma; so does a missing line.
 
@@ -25776,8 +25800,9 @@ hours, with nothing on the screen. The check of each architecture is there for t
 
 **The tests that hold a whole reaction** (test_blir_flat, test_bic_flat, test_tail_flat) kept the old way until gate ba89, where test_blir_flat's 20 MB of PTX had 3,300 CPU seconds of `ptxas`
 and 15.9 GB behind them and were not at their end, against 613 s for the whole compile in November; the engine's unit of the same code was made in 306 s that day. tools/build_tests.ps1
-gives them the units' form now, from a fixed list, and `unit_check.ps1` reads the finished program, whose empty second piece of code it had taken for a fault. **Not compiled yet when this was
-written**: the time, and that the 120,000 final states are those of the plain form (`G4GPU_FLAT_TEST_HASHES`), are to be shown.
+gives them the units' form now, from a fixed list, and `unit_check.ps1` reads the finished program, whose empty second piece of code it had taken for a fault. **Tried** by the lead beside the
+gate: the same 20 MB of PTX in some 200 s and 1.0 GB, the whole compile 492 s on a fully loaded machine, and the check finds no function with constants of its own. That its rows are V310's
+is for the gate to say; the comparison of the 120,000 final states with the plain form's (`G4GPU_FLAT_TEST_HASHES`) is open, since the plain form has no finished program of this source.
 
 ### V943: after a fault on the card the program never ended: it stood in the driver's clean-up, with the reason still in its buffer (P61)
 
