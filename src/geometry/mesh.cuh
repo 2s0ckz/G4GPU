@@ -17,7 +17,9 @@
 //            nearest-hit walk cannot say by itself, and without paying for a parity test. Zero
 //            means nobody filled it in, and a caller must fall back rather than guess.
 //   a        index of this mesh's BVH root node
-//   b        triangle count, for diagnostics
+//   b        what Geant4's DistanceToIn(p) goes by (safety.cuh, mesh_safety_in): 0 for the nearest
+//            facet, the triangle count for the bounding box, the same with a minus for the box that
+//            holds the solid and its origin
 //
 // Containment is a parity test: fire a ray from the point, count triangle crossings, odd means
 // inside. That is the part most likely to be wrong, and the reason is worth stating up front.
@@ -379,7 +381,8 @@ __host__ __device__ inline real_t bvh_box_dist2(const real_t* node, const Vec3<r
   return s;
 }
 
-/// Distance from @p q to the nearest triangle: the isotropic safety, exact.
+/// Distance from @p q to the nearest triangle, exact: G4TessellatedSolid::DistanceToOut(p). From outside
+/// Geant4 mostly has a cruder number, see mesh_safety_in.
 ///
 /// This is what makes a mesh volume as cheap to transport as an analytic one. Without it the
 /// safety has to be zero - a bounding box gives no lower bound on the distance to a surface

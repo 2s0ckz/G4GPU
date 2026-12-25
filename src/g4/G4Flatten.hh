@@ -192,9 +192,14 @@ inline FlatScene flatten(G4double range_cut_mm = 0.7 /*mm*/) {
   // A solid without a formula takes millions of samples, so each is asked once. Not a parameterised one, which has another size in each copy.
   std::map<const G4VSolid*, G4double> volume_of;
 
+  // Without an explicit layer a volume lies in its mother and beside its sisters, as Geant4 wants it. A layer may
+  // put a volume across any other, so with one of them in the scene no mother is told.
+  const bool tree = std::none_of(placements.begin(), placements.end(), [](const G4VPhysicalVolume* p) { return p->ExplicitLayer() >= 0; });
+
   // Emit one volume - one copy of @p p, with the solid and the material of that copy - returning its index.
-  auto emit = [&](G4VPhysicalVolume* p, G4VSolid* solid, const G4Material* material, const geom::Transform<G4double>& x, int layer) {
+  auto emit = [&](G4VPhysicalVolume* p, G4VSolid* solid, const G4Material* material, const geom::Transform<G4double>& x, int layer, int mother) {
     geom::Volume<G4double> v{};
+    v.mother = !tree ? geom::kNoMother : mother != geom::kNoMother ? mother : static_cast<int>(out.volumes.size());
     // A GRID HAS TO KNOW ITS OWN LAYER BEFORE IT IS BUILT, because Build writes one layer per
     // class and a class that named none gets the volume's. The solid does not otherwise know
     // where it was placed - this is the only point at which both facts are in hand.
@@ -277,9 +282,9 @@ inline FlatScene flatten(G4double range_cut_mm = 0.7 /*mm*/) {
   // Depth-first over the mother relation. Recursion depth is the depth of the detector
   // description, which is small; a cycle would be a construction error and is caught by the
   // depth guard rather than by hanging.
-  std::function<void(G4LogicalVolume*, const geom::Transform<G4double>&, int, int)> descend =
+  std::function<void(G4LogicalVolume*, const geom::Transform<G4double>&, int, int, int)> descend =
       [&](G4LogicalVolume* mother, const geom::Transform<G4double>& parent_x, int layer,
-          int depth) {
+          int depth, int index) {
         if (depth > 32) {
           std::printf("\nFATAL: volume hierarchy deeper than 32, or a cycle in it.\n");
           std::exit(2);
@@ -292,26 +297,26 @@ inline FlatScene flatten(G4double range_cut_mm = 0.7 /*mm*/) {
               x = compose(placement_transform(anchor), x);
             }
             const geom::Transform<G4double> world_x = compose(parent_x, x);
-            emit(p, solid, material, world_x, layer);
+            const int own = emit(p, solid, material, world_x, layer, index);
             above.push_back(p->GetCopyNo());
-            descend(p->GetLogicalVolume(), world_x, layer + 1, depth + 1);
+            descend(p->GetLogicalVolume(), world_x, layer + 1, depth + 1, own);
             above.pop_back();
           });
         }
       };
 
   const geom::Transform<G4double> world_x = placement_transform(world);
-  out.world = emit(world, world->GetLogicalVolume()->GetSolid(), world->GetLogicalVolume()->GetMaterial(), world_x, kWorldLayer);
+  out.world = emit(world, world->GetLogicalVolume()->GetSolid(), world->GetLogicalVolume()->GetMaterial(), world_x, kWorldLayer, geom::kNoMother);
   above = {world->GetCopyNo()};
-  descend(world->GetLogicalVolume(), world_x, kWorldLayer + 1, 0);
+  descend(world->GetLogicalVolume(), world_x, kWorldLayer + 1, 0, out.world);
 
   // Placements with an explicit layer sit directly in the world frame.
   for (G4VPhysicalVolume* p : placements) {
     if (p->ExplicitLayer() < 0) { continue; }
     const geom::Transform<G4double> x = placement_transform(p);
-    emit(p, p->GetLogicalVolume()->GetSolid(), p->GetLogicalVolume()->GetMaterial(), x, p->ExplicitLayer());
+    const int own = emit(p, p->GetLogicalVolume()->GetSolid(), p->GetLogicalVolume()->GetMaterial(), x, p->ExplicitLayer(), geom::kNoMother);
     above.push_back(p->GetCopyNo());
-    descend(p->GetLogicalVolume(), x, p->ExplicitLayer() + 1, 0);
+    descend(p->GetLogicalVolume(), x, p->ExplicitLayer() + 1, 0, own);
     above.pop_back();
   }
 
