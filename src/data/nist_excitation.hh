@@ -21,6 +21,7 @@
 // regenerated from the oracle, which is why the lookup lives here and not in there.
 #pragma once
 #include <cmath>
+#include <cstring>
 
 #include "data/nist_materials.hh"
 
@@ -71,6 +72,24 @@ inline double derive_mean_excitation_eV(int n, const int* zs, const double* w, A
   }
   if (den <= 0) { return 0.0; }
   return std::exp(num / den);
+}
+
+/// The mean excitation energy in eV that Geant4 has for a chemical formula (G4IonisParamMat::FindMeanExcitationEnergy, from ICRU report 37), or 0. A material gets it
+/// if it has the formula before its last component is added; a formula that comes later changes nothing.
+inline double formula_excitation_eV(const char* formula) {
+  struct Of { const char* formula; double eV; };
+  static constexpr Of kOf[54] = {
+      {"NH_3", 53.7}, {"C_4H_10", 48.3}, {"CO_2", 85.0}, {"C_2H_6", 45.4}, {"C_7H_16-Gas", 49.2}, {"C_6H_14-Gas", 49.1}, {"CH_4", 41.7}, {"NO", 87.8},
+      {"N_2O", 84.9}, {"C_8H_18-Gas", 49.5}, {"C_5H_12-Gas", 48.2}, {"C_3H_8", 47.1}, {"H_2O-Gas", 71.6}, {"C_3H_6O", 64.2}, {"C_6H_5NH_2", 66.2},
+      {"C_6H_6", 63.4}, {"C_4H_9OH", 59.9}, {"CCl_4", 166.3}, {"C_6H_5Cl", 89.1}, {"CHCl_3", 156.0}, {"C_6H_12", 56.4}, {"C_6H_4Cl_2", 106.5},
+      {"C_4Cl_2H_8O", 103.3}, {"C_2Cl_2H_4", 111.9}, {"(C_2H_5)_2O", 60.0}, {"C_2H_5OH", 62.9}, {"C_3H_5(OH)_3", 72.6}, {"C_7H_16", 54.4},
+      {"C_6H_14", 54.0}, {"CH_3OH", 67.6}, {"C_6H_5NO_2", 75.8}, {"C_5H_12", 53.6}, {"C_3H_7OH", 61.1}, {"C_5H_5N", 66.2}, {"C_8H_8", 64.0},
+      {"C_2Cl_4", 159.2}, {"C_7H_8", 62.5}, {"C_2Cl_3H", 148.1}, {"H_2O", 75.0}, {"C_8H_10", 61.8}, {"C_5H_5N_5", 71.4}, {"C_5H_5N_5O", 75.0},
+      {"(C_6H_11NO)-nylon", 63.9}, {"C_25H_52", 48.3}, {"(C_2H_4)-Polyethylene", 57.4}, {"(C_5H_8O_2)-Polymethil_Methacrylate", 74.0},
+      {"(C_8H_8)-Polystyrene", 68.7}, {"A-150-tissue", 65.1}, {"Al_2O_3", 145.2}, {"CaF_2", 166.0}, {"LiF", 94.0}, {"Photo_Emulsion", 331.0},
+      {"(C_2F_4)-Teflon", 99.1}, {"SiO_2", 139.2}};
+  for (const Of& f : kOf) { if (std::strcmp(formula, f.formula) == 0) { return f.eV; } }
+  return 0.0;
 }
 
 }  // namespace g4gpu::data

@@ -79,7 +79,13 @@ Commands that are neither in the last table nor the program's own are refused by
 
 | call | what it does | test |
 |---|---|---|
-| `G4NistManager::FindOrBuildMaterial`, `FindOrBuildElement` | work; an unknown name ends the program | the NIST tests |
+| `G4NistManager::FindOrBuildMaterial`, `FindOrBuildElement` by number or symbol, `FindOrBuildSimpleMaterial`, `ConstructNewMaterial` | work; an unknown name gives a null pointer and a line of text (V1212) | the NIST tests, test_own_materials |
+| `GetIonisation()->SetMeanExcitationEnergy` and the numbers of `G4IonisParamMat` | as in Geant4: C, x0 and x1 move with it (V1212) | test_own_materials |
+| `SetBirksConstant`, `SetMeanEnergyPerIonPair` | kept for the program; no process reads them, in Geant4 neither | test_own_materials |
+| `GetRadlen`, `GetNuclearInterLength`, `GetElementVector`, `GetFractionVector`, the tables of elements and materials and their text | the same numbers and text | test_own_materials |
+| `SetChemicalFormula` | the stopping powers go by it, and the mean excitation energy if it comes before the last component, as in Geant4 | test_bragg, test_own_materials |
+| `BuildMaterialWithNewDensity`, a `G4Material` with a base material | the first does not compile, the second is refused: add the other material with the fraction 1 | - |
+| a `G4Element` put together from `G4Isotope` | compiles; a run with it is refused, the reactions draw the natural isotopes | test_own_materials |
 | `G4Material(name, z, a, density)`, `AddElement` | work, with Geant4's density effect (V1134) | test_own_materials, test_surface |
 | `G4Element` with a molar mass of its own | works. Its nuclei stay the natural isotopes, as in Geant4 | test_own_materials |
 | `AddMaterial`, the same element twice | work | test_own_materials |
@@ -89,7 +95,7 @@ Commands that are neither in the last table nor the program's own are refused by
 | mass fractions that do not add up to 1 | scaled, with a note, as in Geant4 | test_surface |
 | an own material under a NIST name | refused: Geant4 would mix the two | test_surface |
 | the units and constants of `G4SystemOfUnits.hh`, `G4PhysicalConstants.hh` | the same numbers | test_own_materials |
-| `ncomponents` of a material | no effect: the list is as long as what was added | - |
+| `ncomponents` of a material | a run is refused if fewer or more were added | test_own_materials |
 | more than 32 materials in a scene | work, up to 32,767 (V1139). 256 take 6 s before the run, and 52 MB of the card | test_own_materials, test_cut_rows |
 | the solids of `G4Solids.hh`, the booleans, `G4TessellatedSolid` | work | the solids' tests, test_ray_exits |
 | `G4PVPlacement` in Geant4's four forms, with a matrix or a `G4Transform3D`, with the mother's logical volume or its placement | works; the matrix is the program's own and may be turned later | test_geometry_api |

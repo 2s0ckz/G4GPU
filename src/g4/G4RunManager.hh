@@ -850,6 +850,9 @@ inline void G4RunManager::CheckProgram() {
     const std::string name = "material \"" + m->GetName() + "\"";
     if (!m->Fault().empty()) {
       WillNotRun(name + ": " + m->Fault(), "Geant4 ends the program there.");
+    } else if (!m->NotHere().empty()) {
+      WillNotRun(name + ": " + m->NotHere(), "The electromagnetic part would be right, with the molar mass of the isotopes. An element with that mass, G4Element(name, "
+                 "symbol, Z, A), runs, and has natural nuclei, as in Geant4.");
     } else if (m->HasOwnComposition() && G4NistManager::Instance()->IsNistName(m->GetName())) {
       WillNotRun(name + " has a NIST name and is not from G4NistManager", "Geant4 would take the density effect and the stopping powers by that "
                  "name and the rest from its elements: give it a name of its own.");

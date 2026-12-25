@@ -26356,3 +26356,35 @@ In the builder a volume like that is left out, and the terminal says why and whi
 
 **Proof:** `test_geometry_api`, part 5: 800 trapezoids of 11.1.1, planes, others, and some with one corner 1e-9 to 1e-3 mm off: 478 refused, 322 not, the same ones with the same six digits. With a
 tolerance twice as large 14 lines differ, without the check in the constructor 239.
+
+### V1212: a program could make a material and ask nothing of it; `GetIonisation()->SetMeanExcitationEnergy`, which 19 of Geant4's examples call for water, did not compile (P64)
+
+Elements, isotopes, materials and `G4NistManager` have Geant4's calls now: the radiation and the nuclear interaction length, the vectors of elements, fractions and atoms, the tables of elements and
+materials and their text, `ConstructNewMaterial`, elements by symbol, and `G4IonisParamMat`. What they answer is read out of the record that the card gets.
+
+**The mean excitation energy goes Geant4's way.** The density effect is worked out with the energy of the composition, and moved by the logarithm when the program sets another one; working it out anew
+with the new energy, as this port did for its own `G4Material::SetMeanExcitationEnergy` and the builder's field, gives other x0 and x1: for water by its elements with 78 eV 0.2 and 2 instead of
+0.2533 and 2.0533. A chemical formula of ICRU 37's list brings its own energy if it is there before the last component, and not after.
+
+**A name that NIST does not have gives a null pointer**, as in Geant4, and no longer ends the program: messengers ask for names that a user types. A line says so. A volume without a material does not run.
+
+**Refused by name:** a material with a base material (Geant4 scales the base's tables, if both are in the geometry), and a run with an element that is put together from isotopes: the reactions here draw the
+natural ones. The number of components has to be the declared one. `GetAtomsVector`, the Sandia table, the property tables for light and `ComputeDensityEffectOnFly` are not there.
+
+**Proof:** `test_own_materials`, third part: 6,630 lines of 11.1.1, among them the text of all 309 NIST materials and of all elements and isotopes, are the same in every digit. Seven rules taken out one at a
+time: each fails. The records of the 309 NIST materials and of the 25 of the second part are those of before to the last bit, but for G4_GRAPHITE (V1213).
+
+### V1213: protons below 2 MeV and alphas below 8 MeV in G4_GRAPHITE had the stopping power of an element, up to 8% less than Geant4's (P64)
+
+In 11.1.1 a NIST material has a chemical formula, and that of G4_GRAPHITE is "Graphite", with which `G4PSTARStopping` and `G4ASTARStopping` give it the measured powers of porous graphite. The name alone is not in
+their list, and our NIST materials had no formula. So G4_GRAPHITE got the fit for carbon (Geant4's own numbers, MeV cm2/g):
+
+| proton | graphite in Geant4 | fit for carbon | |
+|---|---|---|---|
+| 0.01 MeV | 423.5 | 398.7 | -5.9% |
+| 0.1 MeV | 780.7 | 717.4 | -8.1% |
+| 1 MeV | 229.5 | 226.1 | -1.5% |
+| 1.9 MeV | 146.2 | 144.7 | -1.0% |
+
+These are the last 40 um of a proton's way in graphite; above 2 MeV the 1% of the step between the two models dies out with 1/E. The heavier ions go through the same two functions at the same energies per nucleon. The other 308 materials have the right row (compared by PSTAR and
+ASTAR at two energies each). G4_C and carbon of one's own are right as they are. **The versions up to V363 and the one after it have the fault**; with ICRU 90 switched on graphite is right in them too.
