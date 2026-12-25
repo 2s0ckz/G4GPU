@@ -2658,7 +2658,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
     // One drain of `n` queued entries at `items` into `out`: bin by model (histogram, host
     // prefix sum, scatter), then each bucket in chunks of the slot count - P15's drain, with
     // the queue as a parameter so the pending ring can be drained the same way.
-    auto drain_interactions = [&](const had::PendingInteraction<real_t>* items, int n,
+    auto drain_interactions = [&](const Scene<real_t>& scene, const had::PendingInteraction<real_t>* items, int n,
                                   TrackBuffer<real_t> out,
                                   const had::HadronicWiring<real_t>& wiring,
                                   const EmitterBooks& bk) {
@@ -2727,7 +2727,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       const int th_ = (kIth < width_) ? kIth : width_;                                       \
       const int blocks_ = chunked ? (n_this + kIth - 1) / kIth : width_ / th_;               \
       run_interaction<real_t, BUCKET><<<blocks_, chunked ? kIth : th_>>>(                    \
-          scene_, items, d_qidx_, n_this - lose_one("thread"), qoff.base[b_] + base, out, stride, \
+          scene, items, d_qidx_, n_this - lose_one("thread"), qoff.base[b_] + base, out, stride, \
           d_win_score, d_voxel_score_, wiring, interaction_pool_.d_pool, traj,               \
           d_status_warn_, sec_, bk, hook_);                                                  \
       ++interaction_chunks_;                                                                 \
@@ -2759,7 +2759,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       const int width_ = (nb[b_] < (W)) ? nb[b_] : (W);                                        \
       const int th_ = (kIth < width_) ? kIth : width_;                                         \
       run_interaction<real_t, BUCKET><<<width_ / th_, th_, 0, STRM>>>(                         \
-          scene_, items, d_qidx_, nb[b_], qoff.base[b_], out, stride, d_win_score,             \
+          scene, items, d_qidx_, nb[b_], qoff.base[b_], out, stride, d_win_score,             \
           d_voxel_score_, wiring, VIEW, traj, d_status_warn_, sec_, bk, hook_);                \
       ++interaction_chunks_;                                                                   \
       prof.launch();                                                                           \
@@ -2780,14 +2780,14 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
             if (nb[bb_] > 0) {
               prof.begin(LoopProfile::kIntBase + (bb_ - static_cast<int>(had::InteractionBucket::kFtfp)));
               const int ns_ = flat_binary_drain(
-                  flat_pool_(), scene_, items, d_qidx_, nb[bb_], qoff.base[bb_], out, stride,
+                  flat_pool_(), scene, items, d_qidx_, nb[bb_], qoff.base[bb_], out, stride,
                   d_win_score, d_voxel_score_, wiring, L.flat, L.n_flat, traj, d_status_warn_,
                   sec_, bk, hook_, flat_stats_());
               flat_done += nb[bb_] - ns_;
               if (ns_ > 0) {
                 const int w_ = (ns_ < L.n_flat) ? ns_ : L.n_flat;
                 run_interaction<real_t, had::InteractionBucket::kBinary><<<w_, 1>>>(
-                    scene_, items, flat_pool_().strag, ns_, 0, out, stride, d_win_score,
+                    scene, items, flat_pool_().strag, ns_, 0, out, stride, d_win_score,
                     d_voxel_score_, wiring, L.flat, traj, d_status_warn_, sec_, bk, hook_);
                 ++interaction_chunks_;
               }
@@ -2799,21 +2799,21 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
               prof.begin(LoopProfile::kIntBase + (bl_ - static_cast<int>(had::InteractionBucket::kFtfp)));
               if (flat_ion_pool_().ok()) {
                 const int ns_ = flat_ion_drain(
-                    flat_ion_pool_(), scene_, items, d_qidx_, nb[bl_], qoff.base[bl_], out,
+                    flat_ion_pool_(), scene, items, d_qidx_, nb[bl_], qoff.base[bl_], out,
                     stride, d_win_score, d_voxel_score_, wiring, L.flat, L.n_flat, traj,
                     d_status_warn_, sec_, bk, hook_, flat_ion_stats_());
                 flat_done += nb[bl_] - ns_;
                 if (ns_ > 0) {
                   const int w_ = (ns_ < L.n_flat) ? ns_ : L.n_flat;
                   run_interaction<real_t, had::InteractionBucket::kLightIon><<<w_, 1>>>(
-                      scene_, items, flat_ion_pool_().strag, ns_, 0, out, stride, d_win_score,
+                      scene, items, flat_ion_pool_().strag, ns_, 0, out, stride, d_win_score,
                       d_voxel_score_, wiring, L.flat, traj, d_status_warn_, sec_, bk, hook_);
                   ++interaction_chunks_;
                 }
               } else {
                 const int w_ = (nb[bl_] < L.n_flat) ? nb[bl_] : L.n_flat;
                 run_interaction<real_t, had::InteractionBucket::kLightIon><<<w_, 1>>>(
-                    scene_, items, d_qidx_, nb[bl_], qoff.base[bl_], out, stride, d_win_score,
+                    scene, items, d_qidx_, nb[bl_], qoff.base[bl_], out, stride, d_win_score,
                     d_voxel_score_, wiring, L.flat, traj, d_status_warn_, sec_, bk, hook_);
                 ++interaction_chunks_;
               }
@@ -2837,14 +2837,14 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
           // in the same drain, from `strag`, before anything else steps.
           prof.begin(LoopProfile::kIntBase + (bb_ - static_cast<int>(had::InteractionBucket::kFtfp)));
           const int ns_ = flat_binary_drain(
-              flat_pool_(), scene_, items, d_qidx_, nb[bb_], qoff.base[bb_], out, stride,
+              flat_pool_(), scene, items, d_qidx_, nb[bb_], qoff.base[bb_], out, stride,
               d_win_score, d_voxel_score_, wiring, interaction_pool_.d_pool,
               n_interaction_slots_, traj, d_status_warn_, sec_, bk, hook_, flat_stats_());
           flat_done += nb[bb_] - ns_;
           if (ns_ > 0) {
             const int w_ = (ns_ < n_interaction_slots_) ? ns_ : n_interaction_slots_;
             run_interaction<real_t, had::InteractionBucket::kBinary><<<w_, 1>>>(
-                scene_, items, flat_pool_().strag, ns_, 0, out, stride, d_win_score,
+                scene, items, flat_pool_().strag, ns_, 0, out, stride, d_win_score,
                 d_voxel_score_, wiring, interaction_pool_.d_pool, traj, d_status_warn_, sec_,
                 bk, hook_);
             ++interaction_chunks_;
@@ -2865,14 +2865,14 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
           // the thread path in the same drain.
           prof.begin(LoopProfile::kIntBase + (bl_ - static_cast<int>(had::InteractionBucket::kFtfp)));
           const int ns_ = flat_ion_drain(
-              flat_ion_pool_(), scene_, items, d_qidx_, nb[bl_], qoff.base[bl_], out, stride,
+              flat_ion_pool_(), scene, items, d_qidx_, nb[bl_], qoff.base[bl_], out, stride,
               d_win_score, d_voxel_score_, wiring, interaction_pool_.d_pool,
               n_interaction_slots_, traj, d_status_warn_, sec_, bk, hook_, flat_ion_stats_());
           flat_done += nb[bl_] - ns_;
           if (ns_ > 0) {
             const int w_ = (ns_ < n_interaction_slots_) ? ns_ : n_interaction_slots_;
             run_interaction<real_t, had::InteractionBucket::kLightIon><<<w_, 1>>>(
-                scene_, items, flat_ion_pool_().strag, ns_, 0, out, stride, d_win_score,
+                scene, items, flat_ion_pool_().strag, ns_, 0, out, stride, d_win_score,
                 d_voxel_score_, wiring, interaction_pool_.d_pool, traj, d_status_warn_, sec_,
                 bk, hook_);
             ++interaction_chunks_;
@@ -2893,7 +2893,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
         constexpr int bt_ = static_cast<int>(had::InteractionBucket::kBertini);
         if (nb[bt_] > 0) {
           prof.begin(LoopProfile::kIntBase + (bt_ - static_cast<int>(had::InteractionBucket::kFtfp)));
-          bertini_rounds_drain(scene_, items, out, stride, d_win_score, d_voxel_score_, wiring, interaction_pool_.d_pool,
+          bertini_rounds_drain(scene, items, out, stride, d_win_score, d_voxel_score_, wiring, interaction_pool_.d_pool,
                                n_interaction_slots_, traj, d_status_warn_, sec_, bk, hook_, bertini_rounds_stats_());
           prof.end(LoopProfile::kIntBase + (bt_ - static_cast<int>(had::InteractionBucket::kFtfp)), 0);
         }
@@ -2918,7 +2918,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
     auto drain_pending = [&](TrackBuffer<real_t> out, const had::HadronicWiring<real_t>& wiring,
                              const EmitterBooks& bk) {
       if (pending_n <= 0) { return; }
-      drain_interactions(d_pending, pending_n, out, wiring, bk);
+      drain_interactions(scene_, d_pending, pending_n, out, wiring, bk);
       ++deferred_drains;
       pending_n = 0;
     };
@@ -2957,23 +2957,20 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       LendSeats(&e, d_win_score, d_win_carried, stride);
       e.traj = traj;
       if (hadrons && d_queue_ != nullptr && interaction_pool_.ok) {
-        e.hadronic = [&](const had::PendingInteraction<real_t>* items, int n, TrackBuffer<real_t> out,
+        e.hadronic = [&](const Scene<real_t>& scene, const had::PendingInteraction<real_t>* items, int n, TrackBuffer<real_t> out,
                          const had::HadronicWiring<real_t>& w, const EmitterBooks& b) {
 #ifdef G4GPU_SEATS_SABOTAGE
           // The hybrid's reactions once ran with a scene that had not got the run's key, nor whose event is in a slot. The two tests that must see it:
           // proof 2's beam with two seeds of its own (32), and its second run of one program, which begins later in the stream (33).
-          const RunKey key = scene_.run_key;
-          const auto from = scene_.event_base;
+          Scene<real_t> without = scene;
           const int lose = seat_env("G4GPU_SEATS_LOSE", 0);
-          if (lose == 32) { scene_.run_key = RunKey{}; }
-          if (lose == 33) { scene_.event_base = 0; }
-          drain_interactions(items, n, out, w, b);
-          scene_.run_key = key;
-          scene_.event_base = from;
+          if (lose == 32) { without.run_key = RunKey{}; }
+          if (lose == 33) { without.event_base = 0; }
+          drain_interactions(without, items, n, out, w, b);
           if (lose == 32 || lose == 33) { std::printf("planted: loss %d, 1\n", lose); }
           return;
 #endif
-          drain_interactions(items, n, out, w, b);
+          drain_interactions(scene, items, n, out, w, b);
         };
       }
       run_clock.at(RunClock::kSetUp);
@@ -3607,7 +3604,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
             if (n_queued > max_queued_per_launch_) { max_queued_per_launch_ = n_queued; }
           }
           if (d_pending == nullptr) {
-            drain_interactions(d_queue_, n_queued, tracks_[nxt].view, had_wiring, books);
+            drain_interactions(scene_, d_queue_, n_queued, tracks_[nxt].view, had_wiring, books);
           } else {
             // P34 (V294): drain now when the ring and this iteration's entries make a chunk of
             // the card's width, when the oldest pending entry has waited `defer` iterations, or
@@ -3623,7 +3620,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
             const bool aged = pending_n > 0 && iteration - pending_from >= defer;
             if (wide || aged || !fits) {
               if (pending_n == 0) {
-                drain_interactions(d_queue_, n_queued, tracks_[nxt].view, had_wiring, books);
+                drain_interactions(scene_, d_queue_, n_queued, tracks_[nxt].view, had_wiring, books);
               } else if (fits) {
                 if (n_queued > 0) {
                   G4GPU_CUDA_CHECK(cudaMemcpyAsync(
@@ -3635,7 +3632,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
                 drain_pending(tracks_[nxt].view, had_wiring, books);
               } else {
                 drain_pending(tracks_[nxt].view, had_wiring, books);
-                drain_interactions(d_queue_, n_queued, tracks_[nxt].view, had_wiring, books);
+                drain_interactions(scene_, d_queue_, n_queued, tracks_[nxt].view, had_wiring, books);
               }
             } else if (n_queued > 0) {
               if (pending_n == 0) { pending_from = iteration; }
