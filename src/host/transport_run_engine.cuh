@@ -3035,7 +3035,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
         // nothing: it is a sum over the hadronic rows of a `kNumTrackSpecies` array on the host.
         //
         // NOT EVERY HADRON CAN QUEUE, and since P19 the difference is on the gamma gate's clock:
-        // a photo-nuclear reaction makes a neutron, and in `kStage1` - every gate's stage - a
+        // a photo-nuclear reaction makes a neutron, and in `kStage1` a
         // neutron has elastic scattering and capture and NO process that queues (`step_neutral`'s
         // `has_stage1_elastic` / `has_stage1_capture` have no inelastic sibling), and a pi0
         // decays in every stage. So neither holds this read-back open. Everything else that is
@@ -3111,18 +3111,10 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, const Primary<r
         // same reason `G4GPU_LIVE_PER_EVENT` and `G4GPU_ION_INELASTIC` exist: `examples/B1` is
         // Geant4's own B1 and has no UI command that reaches a setter.
         //
-        // AND UNTIL P15 THERE WAS NOTHING IN THIS REPOSITORY THAT SELECTED `kFinal` AT ALL.
-        // The default is `kStage1`, which for a neutron means `hadElastic` and `nCapture` as two
-        // separate processes and NO inelastic - see `step_neutral`'s `has_stage1_elastic` /
-        // `has_stage1_capture`, which have no inelastic sibling. So P15's neutron inelastic
-        // sub-process, the port's largest named hole from P8d, was wired and then reachable only
-        // from `tests/test_inelastic_transport.cu`, which sets the stage itself. A deliverable
-        // no production run can reach is not a deliverable. docs/RISK.md V194.
-        //
-        // The DEFAULT is deliberately left at `kStage1` here rather than flipped: every gate in
-        // this project was measured in it, and which stage ships is a decision about all of them
-        // and not about P15. What P15 owes is that the final stage can be selected and has been
-        // measured, which is what this variable and the sweep's use of it are.
+        // In `kStage1` a neutron has `hadElastic` and `nCapture` as two processes and NO inelastic (`step_neutral`), and a stopped pi-, K- or mu-
+        // decays: a partner for comparisons and not QBBC. The member of a bare engine starts in it, because the card tests that drive the engine
+        // were measured so. A program does not: G4RunManager asks for the final stage by default (docs/RISK.md V1126). Until then every program
+        // without a setting ran in stage 1, and until P15 nothing could ask for another (V194).
         had::HadronicStage stage = had_stage_;
         if (const char* env = std::getenv("G4GPU_HADRONIC_STAGE")) {
           if (env[0] == 'f') { stage = had::HadronicStage::kFinal; }
