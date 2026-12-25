@@ -334,6 +334,11 @@ class TransportEngine {
   /// (host/seats.hh). No BeamOn while the service lives. P49.
   std::shared_ptr<seats::Service> Serve(const seats::Config& config);
 
+  /// The flat pools of the Binary cascade and the light ions, for the beam that comes: built where one of these primaries gains by them, given back
+  /// where none does and @p run_events are many (docs/RISK.md V1126, V1215). Null: nobody knows the beam, and they are built. BeamOn asks it; every other way in
+  /// must, before its first reaction.
+  void PreparePools(const Primary<real_t>* primaries, int n, long long run_events = 0);
+
   /// What Upload actually chose. Only meaningful after Upload.
   int ChosenBatch() const { return batch_; }
 
@@ -585,6 +590,9 @@ class TransportEngine {
   }
 
   int batch_ = 0, threads_ = 128, n_volumes_ = 0, n_materials_ = 0, n_scorers_ = 1;
+  struct BeforePools { int batch = 0, slots = 0; long long places = 0; std::size_t kept_free = 0; };
+  BeforePools pools_from_;  ///< what the engine had before the flat pools, and what was kept free for their stack and code
+  bool pools_asked_ = false, pools_said_ = false, pools_refused_ = false;  ///< since Upload; that a beam has none was said; no room for them
   ProcessFlags processes_{};
   StepHook hook_{};
   int sec_capacity_ = 0;
@@ -816,6 +824,12 @@ class TransportEngine {
   /// not written down here; see the function for why that is the right number and the only one
   /// that cannot go stale when a model's frame grows.
   void RaiseStackForInteractions();
+  void flat_pools_in_(const char* beam);
+  void flat_pools_out_(const char* beam);
+  void free_track_arena_();
+  void make_track_arena_();
+  void rebuild_interaction_slots_(int n);
+  void say_no_pools_(int waiting);
   /// The stack a thread the interaction kernels need, read off them; `frame` takes the largest frame.
   std::size_t InteractionStackBytes(std::size_t* frame);
   /// Device bytes the raise will take, 0 once it is done.
