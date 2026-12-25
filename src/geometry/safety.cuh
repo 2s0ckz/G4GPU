@@ -540,18 +540,25 @@ __host__ __device__ inline real_t mesh_safety_in(const SolidStore<real_t>& st, c
 /// Inside the box of a voxel grid: the way to the nearest wall of the point's own cell. For Geant4 each
 /// cell is a volume, and in the regular navigation of a phantom the cell's box answers
 /// (G4RegularNavigation::ComputeSafety), also where the next cell has the same material.
+///
+/// Every step in a phantom asks this, so it divides once. Lengths are counted in 1/n of a millimetre, n the
+/// cells along the axis: a cell is then as wide as the whole grid. Single precision finds the nearest wall
+/// to within one, and where it was the other wall of the cell, the remainder says so.
 template <typename real_t>
 __host__ __device__ inline real_t grid_cell_safety(const real_t* p, const Vec3<real_t>& q) {
   const real_t c[3] = {q.x, q.y, q.z};
-  real_t s = kInfinity<real_t>();
+  real_t least = kInfinity<real_t>(), cells = real_t(1);
   for (int k = 0; k < 3; ++k) {
-    const real_t n = fmax(real_t(1), floor(p[3 + k] + real_t(0.5)));
-    const real_t width = real_t(2) * p[k] / n;
-    const real_t from = c[k] + p[k];
-    const real_t i = fmin(fmax(floor(from / width), real_t(0)), n - real_t(1));
-    s = fmin(s, fmin(from - i * width, (i + real_t(1)) * width - from));
+    const real_t from = c[k] + p[k], size = real_t(2) * p[k];
+    if (!(from > real_t(0) && from < size)) { return real_t(0); }
+    const int count = static_cast<int>(p[3 + k] + real_t(0.5));
+    const real_t n = static_cast<real_t>(count < 1 ? 1 : count);
+    const int wall = static_cast<int>(static_cast<float>(from) / static_cast<float>(size) * static_cast<float>(n) + 0.5f);
+    real_t d = fabs(from * n - static_cast<real_t>(wall) * size);
+    if (d > p[k]) { d = fabs(size - d); }
+    if (d * cells < least * n) { least = d; cells = n; }
   }
-  return fmax(real_t(0), s);
+  return least / cells;
 }
 
 /// Every solid that is not composed of others, from outside and from inside. Two functions of their own,
