@@ -25820,3 +25820,31 @@ an ntuple was made.
 **Rules removed once,** each with a failing test: edges that are added up instead of multiplied (seen only after the edges were printed in 17 digits), `log10`, the empty bins of `setX`, a set histogram that is active again,
 the number of the cycle in the name, the third axis of the ASCII output with the bins of the second, a column that returns to 0 after its row, a doubled column's name, the ntuple that comes back after `Reset()`, `_bis`, files
 that stay when empty, the directories' lock, `CloseFile` that ends the cycle, `OpenFile` twice, `setActivationToAll`.
+
+### V1205: a program's own G4Run works: GenerateRun, RecordEvent, Merge; GetNumberOfEvent counts, and `/run/beamOn 0` calls nobody (P64)
+
+`G4Run` had four members and no virtual one, so a program with a run class of its own did not compile: 72 headers of Geant4's examples have `GenerateRun`. Now it is Geant4's class, and its life is that of 11.1.1: made by
+`GenerateRun` when the run starts, numbered, asked in `RecordEvent` after each `EndOfEventAction` in the order of the events, left standing after the run and deleted when the next one starts or the manager goes.
+
+**This is Geant4's sequential run, and `Merge` is never called.** The multithreaded one gives each thread a run and adds them to the master's; here the events come back in one stream and one run sees all of
+them. So the object of `EndOfRunAction` has the sums that Geant4's has there in both of its modes, for a program that works in both. `Merge` does what 11.1.1's does if a program calls it.
+
+**What was different before,** found by the comparison:
+
+- `BeamOn(0)` called `BeginOfRunAction` and `EndOfRunAction`; Geant4 makes the tables and calls nobody, and there is no current run after it.
+- `GetNumberOfEvent()` had the number of events of the whole run from the start. It is 0 in `BeginOfRunAction` and grows with every event. An own `RecordEvent` that does not count leaves it at 0, as in Geant4.
+- `GetCurrentRun()` gave a run before the first one; it gives null.
+
+**One difference stays:** `GeneratePrimaries` is called for all events before the first of them is transported, so a generator that asks the run how many events are done gets 0.
+
+**Refused by name:** `G4Event::GetHCofThisEvent`, the way by which a `RecordEvent` reads its scorers event by event (17 of the 23 in the examples). There are no hits collections here; a scorer has its sum over the run, and a
+`G4UserSteppingAction` the energy of each event. `AbortRun` during a run (between runs it says 11.1.1's sentence), `KeepTheCurrentEvent`, `AbortCurrentEvent`, `GetHCtable`, `GetRandomNumberStatus`.
+
+**Beside it,** because the same sources asked for them: `G4StatDouble` (57 lines more in `test_small`; a number made into one has the scale 0 and the mean 0, as in 11.1.1), `G4Random::getTheSeed`,
+`showEngineStatus` (the host's generator is a 64-bit Mersenne twister under the name of CLHEP's, so it shows its next number and not 17 words of state), the run manager's getters for the user actions.
+
+**What it costs.** A run class of the program's own makes the engine hand over the events one by one, as an event action does. A plain `G4Run` does not (tested).
+
+**Proof** (`ref/run`, `tests/test_run.cu`): six programs, one source compiled against 11.1.1 and here, 243 lines agree: who is called when, the numbers of run and event, the state, what both managers give as the current
+event at every moment, when each object is deleted. Rules taken away once, each with a failing test: the run's number, the empty run, the count of a plain run, `GenerateRun`, the event manager's event during `RecordEvent`
+and the run manager's after it, the order of deletion, events only for who wants them (both ways), the events to be processed, `SetMaster`, `Merge`'s count, the preset of `GetPrintProgress`.

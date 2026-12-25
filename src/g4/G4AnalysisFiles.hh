@@ -19,8 +19,7 @@ using G4Analysis::Warn;
 
 [[noreturn]] inline void RefuseType(const G4String& type) {
   Refuse(("an analysis file of type " + type).c_str(),
-         "Only csv files are written here. Say SetDefaultFileType(\"csv\") or give the name the ending .csv; a program that asks for another type by SetDefaultFileType "
-         "needs only the line /analysis/setDefaultFileType csv in its macro.");
+         "Only csv files are written here. The line /analysis/setDefaultFileType csv in the macro is enough, unless the program itself names the file with another ending, as in OpenFile(\"run.root\"): that ending wins over the line, so take it off there or write .csv.");
 }
 
 /// The csv files under their names. A file that got no histogram and no row is deleted when the files are closed.

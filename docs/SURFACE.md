@@ -40,7 +40,13 @@ Commands that are neither in the last table nor the program's own are refused by
 | `G4VUserActionInitialization::BuildForMaster` | not called, as in a Geant4 program without threads | - |
 | `G4RunManagerFactory::CreateRunManager(type, ...)`, `/run/numberOfThreads` | no effect: there is one kind of run | - |
 | `SetVerboseLevel`, `SetPrintProgress`, `SetRandomNumberStore` | no effect: text and files only | - |
-| `G4Run`, `G4Accumulable`, `G4AccumulableManager` | work; `Merge` has nothing to merge | the B1 runs |
+| `G4Run`, `G4UserRunAction::GenerateRun`, `RecordEvent`, `Merge`, `isMaster`, `GetRunID`, `GetNonConstCurrentRun` | as in a sequential run of Geant4: one run object sees every event in order, after `EndOfEventAction`; `Merge` is never called (V1205) | test_run |
+| `BeamOn(0)` | makes the tables; no user action hears of it, as in Geant4 (V1205) | test_run |
+| `G4RunManager::GetCurrentEvent`, `G4EventManager::GetConstCurrentEvent` | as in Geant4, during the actions of an event. In `GeneratePrimaries` the run's `GetNumberOfEvent()` is still 0: all events are made before the first is transported | test_run |
+| `G4Event::GetHCofThisEvent`, `G4Run::GetHCtable`, `AbortRun` during a run, `KeepTheCurrentEvent`, `AbortCurrentEvent` | refuse (V1205) | test_run |
+| `G4StatDouble`, `G4Random::getTheSeed` | work, the same numbers (V1205) | test_small |
+| `G4Random::showEngineStatus` | says where the host's generator stands, which is not CLHEP's (V1205) | - |
+| `G4Accumulable`, `G4AccumulableManager` | work; `Merge` has nothing to merge | the B1 runs |
 | `G4AnalysisManager`, `G4CsvAnalysisManager`, `/analysis/` | work; the files are csv, and equal to those of 11.1.1. root, xml, hdf5 and plotting are refused at `OpenFile`: `/analysis/setDefaultFileType csv` (V1204) | test_analysis |
 | `CreateH1(name, title, edges)`, `/analysis/h2/setX`, `setY` | do nothing but warn, as in 11.1.1 (V1204) | test_analysis |
 

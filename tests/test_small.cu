@@ -18,6 +18,7 @@
 #include "g4/G4DataVector.hh"
 #include "g4/G4PhysListFactory.hh"
 #include "g4/G4PhysicalConstants.hh"
+#include "g4/G4StatDouble.hh"
 #include "g4/G4StateManager.hh"
 #include "g4/G4SystemOfUnits.hh"
 #include "g4/G4Threading.hh"
@@ -27,6 +28,7 @@
 #include "g4/G4VSensitiveDetector.hh"
 #include "g4/G4VStateDependent.hh"
 #include "g4/G4VTouchable.hh"
+#include "g4/Randomize.hh"
 #include "../ref/small/small.inc"
 
 int main(int argc, char**) {

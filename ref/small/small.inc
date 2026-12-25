@@ -316,6 +316,31 @@ void all(Print print) {
   print(("lists " + known + " " + std::to_string(lists.AvailablePhysLists().size()) + " " + std::to_string(lists.AvailablePhysListsEM().size())).c_str());
   G4DataVector numbers(2, 1.5);
   numbers.insertAt(1, 3.5);
+  // ---- G4StatDouble
+  {
+    G4StatDouble s, few;
+    for (int i = 1; i <= 12; ++i) { s.fill(0.1 * i * i, 1. / i); }
+    few += 3.25;
+    number("stat of one", few.mean() + 10 * few.rms());
+    few += 0.7;
+    const auto tell = [&](const char* n, G4StatDouble& a) {
+      number(n, a.n()); number(n, a.sum_w()); number(n, a.sum_w2()); number(n, a.sum_wx()); number(n, a.sum_wx2());
+      number(n, a.mean()); number(n, a.rms()); number(n, a.mean(20.)); number(n, a.rms(20., 40)); number(n, a.mean(0.)); number(n, a.rms(20., 1));
+    };
+    tell("stat with weights", s);
+    s += few;
+    tell("stat, two together", s);
+    s.scale(2.5);
+    s.scale(3.);
+    tell("stat, scaled", s);
+    s = 0.3;
+    tell("stat, of a number again", s);
+    G4StatDouble made(4.);
+    tell("stat, made of a number", made);
+  }
+  // ---- the seed of the engine
+  G4Random::setTheSeed(471123);
+  number("the seed", G4double(G4Random::getTheSeed()));
   number("data vector", numbers[0] + 10 * numbers[1] + 100 * numbers.size() + 1000 * numbers.contains(3.5) + 1e4 * numbers.contains(2.5));
 }
 }  // namespace small_classes

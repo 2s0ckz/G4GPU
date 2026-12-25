@@ -115,27 +115,71 @@ class G4VUserPrimaryGeneratorAction {
   virtual void GeneratePrimaries(G4Event* event) = 0;
 };
 
-/// A stand-in for G4Run, carrying what a RunAction normally reads off it.
+class G4HCtable;
+class G4DCtable;
+
+/// A run as Geant4 has it. A program derives its own, gives it in G4UserRunAction::GenerateRun, and adds up in RecordEvent.
+///
+/// RecordEvent is called once an event in the order of the events, after EndOfEventAction. The events come back from the card in one stream, so this is Geant4's sequential
+/// run: one G4Run object, which sees every event, and nobody calls Merge. (Its multithreaded one has a run a thread and one of the master, and merges them.)
 class G4Run {
  public:
-  G4int GetNumberOfEvent() const { return n_events; }
+  G4Run() = default;
+  virtual ~G4Run() { for (const G4Event* e : events_) { delete e; } }
+  G4Run(const G4Run&) = delete;
+  G4Run& operator=(const G4Run&) = delete;
 
-  G4int n_events = 0;
-  /// Energy deposited in each scorer, MeV, summed over the run; for a G4PSDoseDeposit too, whose own total is the dose.
+  /// An override has to count numberOfEvent itself, or call this one, as in Geant4.
+  virtual void RecordEvent(const G4Event*) { ++numberOfEvent; }
+  virtual void Merge(const G4Run* right) {
+    numberOfEvent += right->numberOfEvent;
+    events_.insert(events_.end(), right->events_.begin(), right->events_.end());
+  }
+  /// The run deletes the event at its end.
+  void StoreEvent(G4Event* evt) { events_.push_back(evt); }
+
+  G4int GetRunID() const { return runID; }
+  /// The events recorded so far: 0 in BeginOfRunAction, all of them in EndOfRunAction.
+  G4int GetNumberOfEvent() const { return numberOfEvent; }
+  G4int GetNumberOfEventToBeProcessed() const { return numberOfEventToBeProcessed; }
+  const std::vector<const G4Event*>* GetEventVector() const { return &events_; }
+  void SetRunID(G4int id) { runID = id; }
+  void SetNumberOfEventToBeProcessed(G4int n) { numberOfEventToBeProcessed = n; }
+  const G4HCtable* GetHCtable() const { g4gpu::g4::Refuse("G4Run::GetHCtable", "There are no hits collections; read a scorer's total in EndOfRunAction."); }
+  const G4DCtable* GetDCtable() const { g4gpu::g4::Refuse("G4Run::GetDCtable", "There are no digits here."); }
+  const G4String& GetRandomNumberStatus() const {
+    g4gpu::g4::Refuse("G4Run::GetRandomNumberStatus", "A run is repeated by its seeds and its place in the program: G4RunManager::GetRandomSeed, GetRandomStreamPosition.");
+  }
+
+  /// Of the port. Energy deposited in each scorer, MeV, summed over the run; for a G4PSDoseDeposit too, whose own total is the dose. There from EndOfRunAction on.
   std::vector<G4double> score_sum;
   /// Sum of squares over events, for the uncertainty.
   std::vector<G4double> score_sum_sq;
+
+ protected:
+  G4int runID = 0;
+  G4int numberOfEvent = 0;
+  G4int numberOfEventToBeProcessed = 0;
+
+ private:
+  std::vector<const G4Event*> events_;
 };
 
 class G4UserRunAction {
  public:
   virtual ~G4UserRunAction() = default;
+  /// The run that this program wants for its next BeamOn, or null for a plain G4Run. The run manager deletes it when the next one starts.
+  virtual G4Run* GenerateRun() { return nullptr; }
   virtual void BeginOfRunAction(const G4Run*) {}
   virtual void EndOfRunAction(const G4Run*) {}
 
-  /// True here always: there is one process, so it is both the master and the only worker.
+  virtual void SetMaster(G4bool val = true) { isMaster = val; }
+  /// True unless the program says otherwise: there is one process, as in Geant4's sequential run.
   /// An example that prints a different banner for each gets the master one.
-  G4bool IsMaster() const { return true; }
+  G4bool IsMaster() const { return isMaster; }
+
+ protected:
+  G4bool isMaster = true;
 };
 
 class G4UserEventAction {

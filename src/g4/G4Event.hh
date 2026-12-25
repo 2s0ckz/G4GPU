@@ -3,6 +3,8 @@
 #include "g4/G4PrimaryVertex.hh"
 #include "g4/G4Refusal.hh"
 
+class G4HCofThisEvent;
+
 /// One event, with the vertices that G4VUserPrimaryGeneratorAction::GeneratePrimaries makes for it. The run manager collects them and hands them to the card.
 ///
 /// One object serves all events of a run: Reset() is called between them.
@@ -32,6 +34,12 @@ class G4Event {
   G4PrimaryVertex* GetPrimaryVertex(G4int i = 0) const {
     if (id_only_) { NoVertices("G4Event::GetPrimaryVertex"); }
     return vertices_.At(i);
+  }
+
+  /// Refused: Geant4 collects here what each sensitive detector and scorer has of this event.
+  G4HCofThisEvent* GetHCofThisEvent() const {
+    g4gpu::g4::Refuse("G4Event::GetHCofThisEvent", "There are no hits collections of an event here. A scorer has its sum over the run in EndOfRunAction (GetTotal, GetTotalSq); "
+                      "for the energy of single events use a G4UserSteppingAction, as examples/B1 does.");
   }
 
   /// Empty again, with another number.

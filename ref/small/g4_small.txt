@@ -231,4 +231,61 @@ locked again 1
 timer 0
 timer, 0.3 s of work by the clock and by the processor 111
 lists 1111110000 23 12
+stat of one 3.25
+stat with weights 12
+stat with weights 3.1032106782106781
+stat with weights 1.5649766384209025
+stat with weights 7.7999999999999998
+stat with weights 60.840000000000003
+stat with weights 2.5135257669638809
+stat with weights 3.8073167646892605
+stat with weights 0.39000000000000001
+stat with weights 1.7216271373325875
+stat with weights 0
+stat with weights 0
+stat, two together 14
+stat, two together 5.1032106782106776
+stat, two together 3.5649766384209025
+stat, two together 11.75
+stat, two together 71.892499999999998
+stat, two together 2.302472059436877
+stat, two together 3.0760678055676745
+stat, two together 0.58750000000000002
+stat, two together 1.8255926329656518
+stat, two together 0
+stat, two together 0
+stat, scaled 14
+stat, scaled 5.1032106782106776
+stat, scaled 3.5649766384209025
+stat, scaled 11.75
+stat, scaled 71.892499999999998
+stat, scaled 17.268540445776576
+stat, scaled 23.070508541757558
+stat, scaled 4.40625
+stat, scaled 13.691944747242388
+stat, scaled 0
+stat, scaled 0
+stat, of a number again 1
+stat, of a number again 1
+stat, of a number again 1
+stat, of a number again 0.29999999999999999
+stat, of a number again 0.089999999999999997
+stat, of a number again 0.29999999999999999
+stat, of a number again 0
+stat, of a number again 0.014999999999999999
+stat, of a number again 0.066216428358945659
+stat, of a number again 0
+stat, of a number again 0
+stat, made of a number 1
+stat, made of a number 1
+stat, made of a number 1
+stat, made of a number 4
+stat, made of a number 16
+stat, made of a number 0
+stat, made of a number 0
+stat, made of a number 0
+stat, made of a number 0
+stat, made of a number 0
+stat, made of a number 0
+the seed 471123
 data vector 1336.5
