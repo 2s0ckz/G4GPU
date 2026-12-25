@@ -25645,3 +25645,18 @@ phys/p52_neutral_steps), among them the anti-triton of 176.23 MeV that left 0.95
 
 Both: nvcc's front end passes on the neutral and the antiproton unit, but it does not instantiate the kernels; not compiled for the card here. The emitters of
 test_neutron and test_neutron_general got the clock the decay sets.
+
+### V982: slow negative hyperons and antinuclei made delta rays that Geant4 does not make (P62)
+
+`G4hIonisation` gives its low-energy model the limit `eth = 2.0*MeV*mass/proton_mass_c2` (G4hIonisation.cc:138 in 11.1.1), and `G4VEnergyLossProcess::PostStepDoIt` compares it with
+the SCALED energy, `SelectModel(postStepScaledEnergy)`. For a particle that uses another's tables the mass therefore counts twice: sigma- keeps G4ICRU73QOModel up to 3.26 MeV and not
+2.55, xi- up to 3.97 (2.82), omega- 6.35 (3.56), the antideuteron 8.0 (4.0), the antitriton and anti-He3 17.9 (6.0). That model makes no delta ray below 5 keV times the mass ratio, and up to there
+that is more than the largest transfer: the step ends with an ionisation and nothing comes of it. `sample_hadron_delta` took the limit once and made a delta ray of some keV.
+
+Only where the production cut is under about 10 keV, as in air (0.99 keV); in water at 0.7 mm there is none of these delta rays either way. Rates and losses were right: they are the
+antiproton's, whose own limit is 2 MeV. Positive particles keep G4BraggModel as long, which samples as G4BetheBlochModel does at these energies.
+
+**Found** by the steps recorded for V1075 with 11.5.0: 2 steps of sigma- in air. Both versions have the same lines, so it is one repair for both.
+
+**Proof:** `sampling.exe em_sampling_scaled.csv scaled` asks the running 11.1.1 for 11,200 delta rays of eight such particles in air on both sides of these energies; for the six negative kinds 4,800 come
+back empty. `test_em_sampling` reads it as well: none differs. With the energy not scaled 2,400 do, all in the gaps named above.

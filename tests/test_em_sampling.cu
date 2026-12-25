@@ -2,7 +2,7 @@
 // V1063). ref/settings/em_sampling.cc asked every model that QBBC made for itself with the uniforms of `Tape` below; the port
 // gets the same ones and must choose the same element, draw as many, and return the same energies and directions.
 //
-//   test_em_sampling.exe [em_sampling.csv]
+//   test_em_sampling.exe [em_sampling.csv [em_sampling_scaled.csv]]
 //
 // What the port does around a sampler (which element, which model at which energy) is repeated here as step_lepton,
 // step_gamma and step_hadron do it, except that they draw a uniform for the element of a one-element material too.
@@ -123,7 +123,10 @@ int main(int argc, char** argv) {
   const std::map<std::string, ParticleType> types = {
       {"mu-", ParticleType::kMuonMinus},   {"mu+", ParticleType::kMuonPlus},       {"pi-", ParticleType::kPionMinus},
       {"pi+", ParticleType::kPionPlus},    {"kaon-", ParticleType::kKaonMinus},    {"proton", ParticleType::kProton},
-      {"alpha", ParticleType::kAlpha},     {"anti_proton", ParticleType::kAntiProton}};
+      {"alpha", ParticleType::kAlpha},     {"anti_proton", ParticleType::kAntiProton},
+      {"sigma-", ParticleType::kSigmaMinus}, {"sigma+", ParticleType::kSigmaPlus},   {"xi-", ParticleType::kXiMinus},
+      {"omega-", ParticleType::kOmegaMinus}, {"deuteron", ParticleType::kDeuteron},  {"anti_deuteron", ParticleType::kAntiDeuteron},
+      {"anti_triton", ParticleType::kAntiTriton}, {"anti_He3", ParticleType::kAntiHe3}};
   const Vec3<real_t> dir{0.6, 0, 0.8};
   const auto sample = [&](const std::string& process, const std::string& particle, int mat, double e, double cut, Tape& t) {
     State s;
@@ -207,12 +210,13 @@ int main(int argc, char** argv) {
     return s;
   };
 
-  std::ifstream f(argc > 1 ? argv[1] : "ref/oracle/em_sampling.csv");
-  std::string line;
-  std::getline(f, line);
   std::map<std::string, std::map<double, Row>> all;
   int printed = 0;
   const bool verbose = std::getenv("SAMPLING_ALL") != nullptr;
+  for (const char* path : {argc > 1 ? argv[1] : "ref/oracle/em_sampling.csv", argc > 2 ? argv[2] : "ref/oracle/em_sampling_scaled.csv"}) {
+  std::ifstream f(path);
+  std::string line;
+  std::getline(f, line);
   while (std::getline(f, line)) {
     char process[32], particle[32], material[64];
     double e, cut;
@@ -226,7 +230,7 @@ int main(int argc, char** argv) {
       continue;
     }
     const std::string m = material;
-    const int mat = m == "G4_WATER" ? data::kWater : m == "G4_Pb" ? lead : data::kBoneCompact;
+    const int mat = m == "G4_AIR" ? data::kAir : m == "G4_WATER" ? data::kWater : m == "G4_Pb" ? lead : data::kBoneCompact;
     Row& r = all[std::string(process) + " " + particle + " " + m][e];
     ++r.n;
     Tape t(event);
@@ -276,13 +280,15 @@ int main(int argc, char** argv) {
                   event, s.z, z, t.n, draws, s.n, n, de, dd, s.sec[0].e, g.sec[0].e);
     }
   }
-  long events = 0, differ = 0;
+  }
+  long events = 0, differ = 0, none = 0;  // none: an ionisation of the second file without a delta ray
   int cases = 0;
   for (const auto& p : all) {
     Row a;
     for (const auto& q : p.second) {
       const Row& r = q.second;
       const long bad = r.element + r.draws + r.wrong;
+      if (r.tries_g4 == 0) { none += r.n; }
       if (bad > 0) {
         std::printf("  %-34s %10.4g MeV: %3ld of %ld differ (element %ld, draws %ld, values %ld); mean %.6g, Geant4 %.6g; "
                     "uniforms %.2f, Geant4 %.2f\n", p.first.c_str(), q.first, bad, r.n, r.element, r.draws, r.wrong,
@@ -299,7 +305,8 @@ int main(int argc, char** argv) {
     differ += a.wrong;
     ++cases;
   }
-  const bool ok = differ == 0 && cases == 22 * 3 && events > 100000;
-  std::printf("%s: %d models and materials, %ld events, %ld not Geant4's\n", ok ? "PASS" : "FAIL", cases, events, differ);
+  const bool ok = differ == 0 && cases == 22 * 3 + 8 && events > 100000 && none >= 2000;
+  std::printf("%s: %d models and materials, %ld events, %ld of them without a delta ray, %ld not Geant4's\n", ok ? "PASS" : "FAIL", cases,
+              events, none, differ);
   return ok ? 0 : 1;
 }

@@ -84,13 +84,13 @@ rem   msc_steps      wentzel_steps.csv, _repaired.csv        V1056  tests\test_w
 rem   loss_tables    loss_tables.csv, _repaired.csv          V1057  tests\test_loss_tables.cu
 rem                  hadron_losses.csv                       V1058  tests\test_run_notices.cu
 rem                  lambda_between.csv                      V1061  tests\test_lepton_lambda.cu, tests\test_hadron_lambda.cu
-rem   em_sampling    em_sampling.csv                         V1063  tests\test_em_sampling.cu
+rem   em_sampling    em_sampling.csv and _scaled.csv         V1063, V982  tests\test_em_sampling.cu
 rem   lepton_steps   lepton_steps.csv, _metals.csv           V1064, V1071  tests\test_lepton_steps.cu
 rem   gamma_steps    gamma_steps.csv, _metals.csv            V1064, V1071  tests\test_gamma_steps.cu
 rem   hadron_steps   hadron_steps_kept.csv, hadron_steps_metals.csv        V1066, V1071  tests\test_hadron_steps.cu
 rem   neutron_repaired  neutron_repaired_tables.csv, neutron_repaired_mats.csv, neutron_separate_xs.csv   V977  tests\test_neutrons_repaired.cu
 rem   dump_em        em1110_scatter.csv and seven more       V1060  tests\test_wentzel_sampling.cu (P62's program)
-for %%P in ("settings settings_11.1.1.txt" "settings settings_11.1.1_repaired.txt repair" "msc_steps wentzel_steps.csv" "msc_steps wentzel_steps_repaired.csv repair" "loss_tables loss_tables.csv" "loss_tables loss_tables_repaired.csv repair" "loss_tables hadron_losses.csv share" "loss_tables lambda_between.csv lambda" "em_sampling em_sampling.csv" "lepton_steps lepton_steps.csv" "lepton_steps lepton_steps_metals.csv metals" "gamma_steps gamma_steps.csv" "gamma_steps gamma_steps_metals.csv metals" "hadron_steps hadron_steps_kept.csv" "hadron_steps hadron_steps_metals.csv metals" "neutron_repaired ." "neutron_repaired . separate" "dump_em .") do (
+for %%P in ("settings settings_11.1.1.txt" "settings settings_11.1.1_repaired.txt repair" "msc_steps wentzel_steps.csv" "msc_steps wentzel_steps_repaired.csv repair" "loss_tables loss_tables.csv" "loss_tables loss_tables_repaired.csv repair" "loss_tables hadron_losses.csv share" "loss_tables lambda_between.csv lambda" "em_sampling em_sampling.csv" "em_sampling em_sampling_scaled.csv scaled" "lepton_steps lepton_steps.csv" "lepton_steps lepton_steps_metals.csv metals" "gamma_steps gamma_steps.csv" "gamma_steps gamma_steps_metals.csv metals" "hadron_steps hadron_steps_kept.csv" "hadron_steps hadron_steps_metals.csv metals" "neutron_repaired ." "neutron_repaired . separate" "dump_em .") do (
   call :record %%~P || exit /b 1
 )
 

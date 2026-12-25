@@ -2,6 +2,8 @@
 // V1063): the model of the process at that energy, asked with the uniforms of `Tape(event)`.
 //
 //   sampling.exe em_sampling.csv
+//   sampling.exe em_sampling_scaled.csv scaled     delta rays in air of particles that use another's tables, on both sides of the
+//     energies where the model can change, the steps without a delta ray too (docs/RISK.md V982)
 //     process,particle,material,energy_MeV,cut_MeV,event,Z,draws, then the primary after it (energy, direction), the energy left
 //     on the spot, the number of secondaries and the energy and direction of the first two
 //
@@ -128,9 +130,18 @@ int main(int argc, char** argv) {
   struct Case { const char* particle; std::vector<double> energies; };
   std::vector<double> rest = all;
   rest.insert(rest.begin(), 0.0);
-  const std::vector<Case> cases = {{"gamma", all}, {"e-", all}, {"e+", rest}, {"mu-", heavy}, {"mu+", heavy}, {"pi+", heavy},
+  std::vector<Case> cases = {{"gamma", all}, {"e-", all}, {"e+", rest}, {"mu-", heavy}, {"mu+", heavy}, {"pi+", heavy},
                                    {"pi-", heavy}, {"kaon-", heavy}, {"proton", heavy}, {"anti_proton", heavy},
                                    {"alpha", heavy}, {"C12", {12, 120, 600, 3600, 1.2e5}}};
+  const bool scaled = argc > 2 && std::string(argv[2]) == "scaled";
+  if (scaled) {
+    cases.clear();
+    for (const char* name : {"sigma-", "sigma+", "xi-", "omega-", "deuteron", "anti_deuteron", "anti_triton", "anti_He3"}) {
+      const double r = G4ParticleTable::GetParticleTable()->FindParticle(name)->GetPDGMass() / 938.272013;
+      cases.push_back({name, {r, 1.94 * r, 2.2 * r, 1.9 * r * r, 2.06 * r * r, 6 * r * r, 40 * r * r}});
+    }
+  }
+  const std::vector<const char*> materials = scaled ? std::vector<const char*>{"G4_AIR"} : std::vector<const char*>(kNames, kNames + 3);
   const auto* pct = G4ProductionCutsTable::GetProductionCutsTable();
   Tape tape;
   CLHEP::HepRandomEngine* saved = CLHEP::HepRandom::getTheEngine();
@@ -148,7 +159,7 @@ int main(int argc, char** argv) {
           || name == "hPairProd") {
         continue;
       }
-      for (const char* mn : kNames) {
+      for (const char* mn : materials) {
         const G4MaterialCutsCouple* c = nullptr;
         for (std::size_t k = 0; k < pct->GetTableSize(); ++k) {
           const auto* q = pct->GetMaterialCutsCouple(static_cast<G4int>(k));
@@ -188,7 +199,7 @@ int main(int argc, char** argv) {
             tape.start(event);
             model->SampleSecondaries(&out, c, track.GetDynamicParticle(), cut, DBL_MAX);
             CLHEP::HepRandom::setTheEngine(saved);
-            if (out.empty() && tape.n == 0) { continue; }  // below the threshold
+            if (out.empty() && tape.n == 0 && !scaled) { continue; }  // below the threshold
             double ef = 0;
             G4ThreeVector d;
             if (auto* l = dynamic_cast<G4ParticleChangeForLoss*>(change)) {

@@ -223,9 +223,7 @@ __host__ __device__ inline DeltaRay<real_t> sample_mu_bethe_bloch_delta(
 /// `formfact` from the ION (an O16, not G4GenericIon), and G4BraggIonModel's `SetParticle` does the
 /// same for its mass and `massRate` - while the model is chosen by the process the ion shares with
 /// G4GenericIon, at the SCALED energy. For every species with a definition of its own the two
-/// arguments are `particle_def(type)` and `hadron_ioni_model(type, pd, kinetic)`, which is
-/// exactly what `sample_hadron_delta` passes, so its uniforms and answers are the ones it drew
-/// before the split.
+/// arguments are what `sample_hadron_delta` passes.
 ///
 /// @param cut  the electron production threshold in MeV: transfers below it are already in the
 ///             continuous loss and must not be double-counted as a secondary here.
@@ -342,14 +340,20 @@ __host__ __device__ inline DeltaRay<real_t> sample_delta_for_definition(
 
 /// Samples the knock-on electron with whichever model applies at this energy, for a species
 /// that is its own definition (everything but a real nucleus: see `sample_ion_delta`).
+///
+/// The model is chosen at the SCALED energy, `SelectModel(postStepScaledEnergy)`, against a limit that carries the particle's
+/// own mass as well (`eth = 2.0*MeV*mass/proton_mass_c2`, G4hIonisation.cc:138). A species with a base particle therefore keeps
+/// its low-energy model up to 2 MeV times the SQUARE of its mass over the proton's: 3.26 MeV for sigma-, where the floor of
+/// G4ICRU73QOModel, 5 keV times that ratio, is above the largest transfer. The step is then an ionisation without a delta ray
+/// (docs/RISK.md V982). Its rate is the base particle's, whose limit is 2 MeV.
 template <typename real_t, typename Rng>
 __host__ __device__ inline DeltaRay<real_t> sample_hadron_delta(ParticleType type, real_t kinetic,
                                                                real_t cut,
                                                                const Vec3<real_t>& dir,
                                                                Rng& rng) {
   const ParticleDef<real_t> pd = particle_def<real_t>(type);
-  return sample_delta_for_definition<real_t>(pd, hadron_ioni_model(type, pd, kinetic), kinetic,
-                                             cut, dir, rng);
+  const real_t scaled = kinetic * hadron_mass_ratio<real_t>(type);
+  return sample_delta_for_definition<real_t>(pd, hadron_ioni_model(type, pd, scaled), kinetic, cut, dir, rng);
 }
 
 // ------------------------------------------------------------------ a real nucleus's delta rays
