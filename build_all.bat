@@ -1,3 +1,4 @@
+  call :solid_stack || exit /b 1
 @echo off
 rem The entry point for the PHYSICS: builds the transport engine, the dose drivers and example
 rem B1; builds and runs every physics, geometry, material and transport test; and checks the dose
@@ -89,7 +90,7 @@ rem Every jump table in the engine's finished code against the compiler's own li
 rem physics in silence, and no test need come by it. Without nvdisasm, or without perl, it was NOT run, and says so.
 where perl >nul 2>&1
 if errorlevel 1 (
-  echo jump tables: NOT RUN, there is no perl on this machine
+  echo jump tables and the stack of nested solids: NOT RUN, there is no perl on this machine
 ) else (
   call :jump_tables || exit /b 1
 )
@@ -161,6 +162,16 @@ for %%O in ("%~dp0out\transport_run*.obj") do set JT=!JT! "%%~fO"
 perl "%~dp0tools\jump_tables.pl" !JT!
 if errorlevel 1 (
   echo FATAL: a jump table in the engine's finished code is wrong or could not be read, see above. docs/RISK.md V942.
+  exit /b 1
+)
+exit /b 0
+
+:solid_stack
+rem What the finished kernels need of the device stack for booleans in booleans, against what host\solid_stack.hh reserves (docs/RISK.md V1262). Too little is an
+rem illegal memory access in a user's run, and only where the scene has such a solid.
+perl "%~dp0tools\solid_stack.pl" "%~dp0src\host\solid_stack.hh" !JT!
+if errorlevel 1 (
+  echo FATAL: a kernel needs more stack for nested solids than host\solid_stack.hh reserves, or could not be read, see above. docs/RISK.md V1262.
   exit /b 1
 )
 exit /b 0
