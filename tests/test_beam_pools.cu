@@ -5,7 +5,8 @@
 // counts differently, a second engine that starts without its memory, and a beam that is looked at only at its first event.
 //
 // The batch is the witness: it shrinks when the pools are built. On a card with no room for them the engine keeps the
-// thread path and says so; then the choices cannot be seen and the test says that instead of passing them.
+// thread path and the choices cannot be seen. That is only accepted with less free memory than kEnough: when nobody asked for the
+// pools at all, the test took it for a small card and passed (V1215).
 #include <cuda_runtime.h>
 
 #include <cmath>
@@ -105,6 +106,12 @@ struct Engine {
   }
 };
 
+std::size_t FreeBytes(std::size_t* total = nullptr) {
+  std::size_t f = 0, t = 0;
+  cudaMemGetInfo(&f, &t);
+  if (total != nullptr) { *total = t; }
+  return f;
+}
 Shot photon(int) { return {"gamma", 6.0}; }
 Shot proton(int) { return {"proton", 200.0}; }
 
@@ -114,6 +121,10 @@ int main() {
   std::printf("== several beams in one process ==\n\n");
   double ph[3], pr[3];
   int first = 0, second = 0;
+  // Asked before the first engine takes its part. With so much there is room (12 GB Titan V), and protons without pools are a fault. What the pools need at the least was not measured.
+  constexpr double kEnough = 10.0;  // GB
+  std::size_t total_bytes = 0;
+  const std::size_t free_bytes = FreeBytes(&total_bytes);
   bool room = true;
   {
     Engine e;
@@ -168,8 +179,14 @@ int main() {
       one = a.batch0 / 100 * 95;
       a.run(200000, soft);
       Check(a.shrunk(), "a short run of photons after protons leaves the pools");
+      const std::size_t beside = FreeBytes();
+      const int narrow = a.batch();
       back[0] = a.run(many, soft);
       Check(a.batch() > 0.95 * a.batch0, "a long one gives them back, and the tracks have their memory again");
+      // The stack stays raised, so the tracks may have what the pools had and not what was kept free for that stack. The primaries' array is longer, that is known.
+      const double lost = static_cast<double>(beside) - static_cast<double>(FreeBytes()) - sizeof(Primary<double>) * static_cast<double>(a.batch() - narrow);
+      std::printf("  free memory beside the pools %.0f MB, after the way back %.0f MB less than that, without the longer list of primaries\n", beside / 1e6, lost / 1e6);
+      Check(lost < 50e6, "the tracks leave free what was free beside the pools");
       // Wider than a batch beside the pools: what was made for that batch would be written past its end.
       back[1] = a.run(one, soft);
       again = a.run(20000, proton);
@@ -185,7 +202,11 @@ int main() {
     Check(kept[0] > 0 && std::fabs(back[0] / kept[0] - 1) < 1e-10 && std::fabs(back[1] / kept[1] - 1) < 1e-10, "the same dose as in an engine that never had pools");
     Check(again == pr[0], "protons after it as before it");
   }
-  if (!room) { std::printf("  NOT CHECKED: this card has no room for the pools, so which beam gets them cannot be seen\n"); }
+  if (!room) {
+    const double free_gb = free_bytes / 1e9;
+    std::printf("  NOT CHECKED: no pools for protons of 200 MeV; %.1f GB of %.1f were free, and %.1f are enough. Which beam gets them cannot be seen\n", free_gb, total_bytes / 1e9, kEnough);
+    Check(free_gb < kEnough, "not checked for want of room");
+  }
   std::printf("\n%s (%d failures)\n", g_fails == 0 ? "PASSED" : "FAILED", g_fails);
   return g_fails == 0 ? 0 : 1;
 }
