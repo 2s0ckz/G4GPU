@@ -177,7 +177,10 @@ int main(int argc, char** argv) {
     }
   }
   auto* rm = new G4RunManager;
-  if (!scenes::Install("B1", rm)) { return 1; }
+  if (!scenes::Install("B1", rm)) {
+    std::printf("the scene B1 is not in this program: link src/scenes/scene_b1.cu\n");
+    return 1;
+  }
   rm->Initialize();
   auto& engine = rm->GetEngine();
   const auto& volumes = rm->GetScene().volumes;

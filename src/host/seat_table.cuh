@@ -487,6 +487,16 @@ class SeatTable final : public seats::Table {
   /// The redo: each step with its own number of seats. `books` is off, since the first attempt has booked what
   /// is not a track, and so is the trajectory.
   void step_wide(const seats::WideItem* w, int n) override {
+#ifdef G4GPU_SEATS_SABOTAGE
+    const std::uint64_t before = lose_host_ == 30 ? neutrinos() : 0;
+    take_wide(w, n);
+    if (lose_host_ == 30) { planted(static_cast<ll>(neutrinos() - before)); }
+  }
+#else
+    take_wide(w, n);
+  }
+#endif
+  void take_wide(const seats::WideItem* w, int n) {
     int at = 0, seat = 0;
     h_wide_list_.assign(static_cast<std::size_t>(2 * n + kNumTrackSpecies + 1), 0);
     int* list = h_wide_list_.data();
@@ -1358,7 +1368,7 @@ class SeatTable final : public seats::Table {
   /// For a step done again: its first attempt booked what the emitter books. What it scores it scores now.
   EmitterBooks redo_books() const {
 #ifdef G4GPU_SEATS_SABOTAGE
-    if (lose_ == 30) { return e_.books; }  // a neutrino of such a step is booked twice: tests/test_seat_scores.cu
+    if (lose_host_ == 30) { return e_.books; }  // a neutrino of such a step is booked twice: tests/test_seat_scores.cu
 #endif
     EmitterBooks b;
     b.refuse_strange = e_.books.refuse_strange;
@@ -1421,6 +1431,13 @@ class SeatTable final : public seats::Table {
   }
   void close_flow(const FlowHead& head) {
     const SeatSpan used = used_after(span(), head);
+#ifdef G4GPU_SEATS_SABOTAGE
+    if (lose_host_ == 29) {
+      FlowSpan whole = span();
+      whole.forget = false;
+      planted(used.from - used_after(whole, head).from);
+    }
+#endif
     low_ = used.from;
     top_ = used.to;
     flow_.on = false;
@@ -1543,7 +1560,7 @@ class SeatTable final : public seats::Table {
     if (!back_.empty()) { G4GPU_CUDA_CHECK(cudaMemcpy(back_.data(), d_back_, sizeof(int) * back_.size(), cudaMemcpyDeviceToHost)); }
     std::sort(back_.begin(), back_.end());
 #ifdef G4GPU_SEATS_SABOTAGE
-    if (lose_host_ == 31 && !back_.empty()) { back_.pop_back(), lose_host_ = 0; }
+    if (lose_host_ == 31 && !back_.empty()) { back_.pop_back(), lose_host_ = 0, planted(1); }
 #endif
     const bool twice = std::adjacent_find(back_.begin(), back_.end()) != back_.end();
     if (twice || b.made + static_cast<int>(back_.size()) != n || (!back_.empty() && (back_.front() < 0 || back_.back() >= n))) {
@@ -1648,6 +1665,9 @@ class SeatTable final : public seats::Table {
   /// what is missing, and then no loss could show: the ledger closed over 2,700,000 steps never taken.
   /// `filed`: entries the last launch left in the reaction queues.
   void tally(ll filed) {
+#ifdef G4GPU_SEATS_SABOTAGE
+    planted(static_cast<ll>(h_.books.lost - seen_.lost));
+#endif
     const StepCounts d = counts_between(seen_, h_.books);
     seen_ = h_.books;
     const ll used = top_ - low_ - h_.n_free, due = seated_ + d.born - d.ended - d.filed;
@@ -1702,8 +1722,15 @@ class SeatTable final : public seats::Table {
   // build without G4GPU_SEATS_SABOTAGE there is nothing here.
 #ifdef G4GPU_SEATS_SABOTAGE
   int lose_ = seat_env("G4GPU_SEATS_LOSE", 0), lose_at_ = seat_env("G4GPU_SEATS_LOSE_AT", 3), lose_host_ = 0;
+  const int asked_to_lose_ = lose_;
+  /// Says that the loss happened, and how often. "Nobody noticed" and "nothing was lost" look the same otherwise: loss 30 was
+  /// taken back at the third scan, before any kaon had decayed, and its test ended with "all passed" (docs/RISK.md V1016).
+  void planted(ll n) {
+    if (n > 0) { std::printf("\nplanted: loss %d, %lld\n", asked_to_lose_, n); }
+  }
   void empty_seat(int seat) {
     lose_host_ = 0;
+    planted(1);
     G4GPU_CUDA_CHECK(cudaMemset(table_.view.species + seat, 0xff, sizeof(int)));
   }
   void sabotage() {
@@ -1729,6 +1756,7 @@ class SeatTable final : public seats::Table {
       if (!q.empty()) {
         q.pop_back();
         lose_host_ = 0;
+        planted(1);
         return;
       }
     }
@@ -1889,6 +1917,7 @@ class SeatTable final : public seats::Table {
 #ifdef G4GPU_SEATS_SABOTAGE
     take_states(n, lose_host_ != 21, d_host_list_, true);
     if (lose_host_ == 20) { h_states_.pop_back(); }
+    if (lose_host_ == 20 || lose_host_ == 21) { planted(1); }
 #else
     take_states(n, true, d_host_list_, true);
 #endif

@@ -110,6 +110,15 @@ int main(int argc, char** argv) {
     if (!name.empty()) { _putenv_s(name.c_str(), further.c_str() + eq + 1); }
     std::string said;
     int code = Run(c.run, &said);
+    if (said.find("ledger") == std::string::npos && said.find("FATAL") == std::string::npos) {
+      // It never came as far as a run. That says nothing about any case, so none is counted.
+      std::printf("%s\ntest_seat_ledger: STOPPED at case %d, its program printed no ledger (exit %d)\n", said.c_str(), at, code);
+      return 2;
+    }
+    // How often it was planted, from the run's own lines. A loss that never happened proves nothing, whatever the run said.
+    long long times = 0;
+    const std::string mark = "planted: loss " + std::to_string(c.lose) + ", ";
+    for (std::size_t p = said.find(mark); p != std::string::npos; p = said.find(mark, p + 1)) { times += std::atoll(said.c_str() + p + mark.size()); }
     // The same run with nothing lost. A stop says nothing about the loss if the run fails without it too.
     bool sound = true;
     if (c.lose != 0) {
@@ -124,9 +133,10 @@ int main(int argc, char** argv) {
     if (!name.empty()) { _putenv_s(name.c_str(), ""); }
     const std::size_t found = said.find(c.says);
     const bool good = c.lose == 0 ? (code == 0 && said.find("all passed") != std::string::npos)
-                                  : (sound && code != 0 && found != std::string::npos);
+                                  : (times > 0 && sound && code != 0 && found != std::string::npos);
     std::string text = found == std::string::npos ? "exit " + std::to_string(code)
                                                   : said.substr(found, said.find('\n', found) - found);
+    if (c.lose != 0) { text += times > 0 ? " | planted " + std::to_string(times) + " times" : " | NEVER PLANTED: this run shows nothing"; }
     std::printf("%s %2d lost: %s: %s%s\n", good ? "ok  " : "FAIL", at, c.what, text.c_str(),
                 c.lose == 0 ? "" : (sound ? " | without the loss: passes" : " | WITHOUT THE LOSS IT FAILS TOO"));
     std::fflush(stdout);

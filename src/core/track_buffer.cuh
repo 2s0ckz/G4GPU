@@ -630,6 +630,7 @@ inline constexpr int kFlowChildren = 4;
 struct StepBooks {
   int fault = 0;  ///< cannot happen: a step that filed a reaction and was short of seats
   int lose = 0;
+  unsigned long long lost = 0;  ///< tracks or counts that did go wrong for `lose`: a loss that nobody finds must have been planted
   unsigned long long read_ended = 0, alive_filed = 0, back_born = 0;  ///< the first count in the low half
 };
 enum class Fate : int { kNone = 0, kEnded, kAlive, kFiled, kGivenBack };
@@ -640,7 +641,9 @@ struct StepEnd {
 #ifdef G4GPU_SEATS_SABOTAGE
 /// True once, for the first step that comes by after the table has asked for this loss (tests/test_seat_ledger.cu).
 __device__ inline bool lose_now(StepBooks* b, int what) {
-  return b != nullptr && b->lose == what && atomicCAS(&b->lose, what, 0) == what;
+  if (b == nullptr || b->lose != what || atomicCAS(&b->lose, what, 0) != what) { return false; }
+  atomicAdd(&b->lost, 1ull);
+  return true;
 }
 /// A track booked as ended with its energy left: the counts agree, so only an energy balance can tell.
 __device__ inline bool ends_wrongly(StepBooks* b, bool goes_on) { return goes_on && lose_now(b, 6); }
@@ -662,12 +665,11 @@ __device__ inline void book_steps(StepBooks* b, bool read, const StepEnd& e) {
   }
   if ((threadIdx.x & 31) != 0) { return; }
 #ifdef G4GPU_SEATS_SABOTAGE
-  if (b->lose == 10) { n_read = 0; }
-  if (b->lose == 11) { ended = 0; }
-  if (b->lose == 12) { alive = 0; }
-  if (b->lose == 13) { filed = 0; }
-  if (b->lose == 14) { back = 0; }
-  if (b->lose == 15) { born = 0; }
+  unsigned long long* const term[] = {&n_read, &ended, &alive, &filed, &back, &born};
+  if (b->lose >= 10 && b->lose <= 15 && *term[b->lose - 10] != 0) {
+    atomicAdd(&b->lost, *term[b->lose - 10]);
+    *term[b->lose - 10] = 0;
+  }
 #endif
   if (n_read != 0) { atomicAdd(&b->read_ended, n_read | (ended << 32)); }
   if ((alive | filed) != 0) { atomicAdd(&b->alive_filed, alive | (filed << 32)); }

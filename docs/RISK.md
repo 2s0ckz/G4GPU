@@ -26272,6 +26272,16 @@ What the table (`SeatTable::react`) checks after each round: made + sent back = 
 All kinds ask now (P61): the slots, the lanes of the flat paths, and the photo- and leptonuclear drain. The proof is the fifth way of `test_seat_scores`: a buffer of 2,048 places and rounds so large that most reactions
 find none, against the two-copy loop, with at least 100 of them made twice. NOTHING OF THIS HAS RUN ON A CARD.
 
+### V1016: a planted loss that never happened looked like one that nobody noticed (P49, 2026-12-24, test only)
+
+Proof 1 on the merged tree: 33 of the 34 cases of `test_seat_ledger -nuclear` as they must be, and case "a neutrino, booked twice" ended with "all passed". The loss was armed for the first two scans only: the code that
+arms the losses sets the asked number to 0 at the third, and this one alone looked at that number, long before the first kaon decayed. Now every loss says when it happens ("planted: loss 30, 41"), counted where it
+acts, in the kernels too (`StepBooks::lost`); the test's line has the sum, and a case whose loss never happened fails as "NEVER PLANTED". The other 25 did happen in that run: each stopped there, and
+the same command without the loss passed.
+
+The first start of the proof tested nothing at all: the programs had been linked without the scene and ended without a word, and that counted as 34 failures. Now a child that prints no ledger stops the
+test at once, and the programs say what they lack.
+
 ### V1183: the rounds of a slow kaon are played by all threads, the lowest that succeeds counts; and a K+ or K0 that no cascade can change ends at once (P61)
 
 The cure of V1182, in two parts.

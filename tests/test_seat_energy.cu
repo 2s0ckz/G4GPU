@@ -59,7 +59,10 @@ int main(int argc, char** argv) {
   for (const char* v : {"G4GPU_PHOTON_NUCLEAR", "G4GPU_ELECTRO_NUCLEAR", "G4GPU_MUON_NUCLEAR"}) { Set(v, "0"); }
   Set("G4GPU_SCHED", "seats");
   auto* rm = new G4RunManager;
-  if (!scenes::Install("B1", rm)) { return 1; }  // its gun and its cut; the geometry is replaced below
+  if (!scenes::Install("B1", rm)) {
+    std::printf("the scene B1 is not in this program: link src/scenes/scene_b1.cu\n");
+    return 1;
+  }  // its gun and its cut; the geometry is replaced below
   rm->SetUserInitialization(new Block);
   rm->Initialize();
   auto& engine = rm->GetEngine();
