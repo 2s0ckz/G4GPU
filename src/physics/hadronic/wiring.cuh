@@ -585,8 +585,8 @@ __host__ __device__ inline const char* hadronic_refusal_name(HadronicRefusal r) 
       return "a GenericIon track with no (Z, A), or one Geant4 gives no mass (Z > A) - killed "
              "with its energy deposited";
     case HadronicRefusal::kIonDeltaRay:
-      return "an ion's delta-ray channel (G4ionIonisation above ~147 MeV/u) - counted PER STEP, "
-             "not per interaction";
+      return "an ion's delta ray without a known ground state (retired by V985: Geant4's default, "
+             "spin 0; structurally zero)";
     case HadronicRefusal::kLightIonCascade:
       return "WHY: G4BinaryLightIonReaction's cascade arm - G4BinaryCascade::Propagate "
              "refused inside Interact (since P20: a null Decay(), a capacity, a species or an "

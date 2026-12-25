@@ -290,6 +290,8 @@ const Beam kColdBeams[] = {
     {"ion", 0.005, 600, -1e-5, 1, 0.3, 6, 12, 1e-6}, {"mu-", 0.0009, 60, 1, 0.5}, {"mu+", 0.0009, 60, 99.999999, 1}, {"pi+", 0.0009, 60, 1, 0.5},
     {"pi-", 0.0009, 60, 1, 0.5}, {"pi-", 0.0015, 1500, -1e-5, 1, 0.3, 0, 0, 1e-6}, {"kaon+", 0.0009, 60, 1, 0.5}, {"kaon-", 0.0009, 60, 1, 0.5},
     {"kaon-", 0.002, 600, -1e-5, 1, 0.3, 0, 0, 1e-6}, {"anti_proton", 0.0009, 60, 1, 0.5}};
+// Nuclei without a ground state in G4ENSDFSTATE, to which G4IonTable::CreateIon gives spin 0 (docs/RISK.md V985).
+const Beam kBareBeams[] = {{"ion", 4000, 60, 1, 0.5, 0.3, 1, 4}, {"ion", 3000, 60, 1, 0.5, 0.3, 3, 10}, {"ion", 9000, 60, 1, 0.5, 0.3, 6, 19}, {"ion", 25000, 60, 99, -0.5, 0.3, 8, 25}};
 const Beam* g_beam = &kBeams[0];
 
 class Gun : public G4VUserPrimaryGeneratorAction {
@@ -420,6 +422,7 @@ int main(int argc, char** argv) {
   if (strange) { beams.assign(std::begin(kStrangeBeams), std::end(kStrangeBeams)); }
   if (slow) { beams.assign(std::begin(kSlowBeams), std::end(kSlowBeams)); }
   if (mode == "cold") { beams.assign(std::begin(kColdBeams), std::end(kColdBeams)); }
+  if (mode == "bare") { beams.assign(std::begin(kBareBeams), std::end(kBareBeams)); }
   for (const Beam& b : beams) {
     g_beam = &b;
     g_kind.clear();

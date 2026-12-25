@@ -1761,18 +1761,12 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // reads from G4ENSDFSTATE (`em::sample_ion_delta`, below). The window opens at about
     // 147 MeV per nucleon in water's 350 keV cut, far lower in air's 990 eV.
     //
-    // REFUSED BY NAME WHERE G4ENSDFSTATE HAS NO GROUND-STATE ROW (`!h.spin_known`). Geant4's
-    // CreateIon then keeps J = 0 and mu = 0 and samples on those; this port counts the step
-    // instead of leaning on that default, with the window tested on the ion's own definition as
-    // before P26b. The count is per STEP, as `hadronic_refusal_name` says. docs/RISK.md V260.
+    // Where G4ENSDFSTATE has no ground-state row CreateIon keeps J = 0 and mu = 0, and so does
+    // `ion_ground_state`: the same two calls. Until docs/RISK.md V985 such an ion made no delta ray.
     real_t delta_xs = real_t(0);
     if (h.is_real_ion()) {
-      if (h.spin_known) {
-        delta_xs = em_int ? hlt->ioni_pre(mm, h, ioni_row, mat, p.ekin, p.mfp_ioni())
-                          : em::ion_delta_xs(mm, h, p.ekin, cut, real_t(1e30));
-      } else if (em::hadron_max_secondary_energy(pd, p.ekin) > cut) {
-        had::book_refusal<real_t>(had.books, had::HadronicRefusal::kIonDeltaRay, p.ekin);
-      }
+      delta_xs = em_int ? hlt->ioni_pre(mm, h, ioni_row, mat, p.ekin, p.mfp_ioni())
+                        : em::ion_delta_xs(mm, h, p.ekin, cut, real_t(1e30));
     } else {
       delta_xs = em_int ? hlt->ioni_pre(mm, h, ioni_row, mat, p.ekin, p.mfp_ioni())
                         : em::hadron_delta_xs(mm, type, p.ekin, cut, real_t(1e30));
@@ -2398,7 +2392,6 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
               delta_xs, hlt->ioni_post(mm, h, ioni_row, mat, p.ekin, ekin_pre_step), rng);
     }
     if (emits_delta && p.ekin > real_t(0) && delta_accepted) {
-      // A real ion reaches here only with `h.spin_known` (its rate is zero otherwise).
       const auto d = h.is_real_ion() ? em::sample_ion_delta<real_t>(h, p.ekin, cut, p.dir, rng)
                                      : em::sample_hadron_delta<real_t>(type, p.ekin, cut, p.dir,
                                                                        rng);
