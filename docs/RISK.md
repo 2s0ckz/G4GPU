@@ -27688,8 +27688,12 @@ for the safety at the end (`G4Navigator::ComputeSafety`), and a point outside a 
 moves by little, to 17.652 / 0.654 and 17.625 / 0.682, against 17.661 / 0.638, 17.655 / 0.645 and 17.671 / 0.647 with the displacement; behind the grid that is +0.025 +- 0.007, 3.3 sigma: steps that end in the cell they
 began in still have one. With walls nothing is seen (17.321 / 0.911 and 17.321 / 0.912): in steps of 2 mm at most the displacement does little.
 
-Other beams, 11.1.1, default against walls: photons of 6 MeV 0.9137 +- 0.0041 against 0.9090 +- 0.0041 in and 0.4532 +- 0.0029 against 0.4560 +- 0.0029 behind; protons of 150 MeV 66.76 +- 0.11 against 66.65 +- 0.12 and
-53.05 +- 0.16 against 52.56 +- 0.16. Nothing is seen there with these errors. In layers of water and bone the default has 17.925 +- 0.014 against 17.770 +- 0.015 in and 0.343 +- 0.006 against 0.377 +- 0.006 behind.
+Other beams, 11.1.1, default against walls: photons of 6 MeV 0.9137 +- 0.0041 against 0.9090 +- 0.0041 in and 0.4532 +- 0.0029 against 0.4560 +- 0.0029 behind, no difference with these errors. In layers of water and
+bone e- of 20 MeV have 17.925 +- 0.014 against 17.770 +- 0.015 in and 0.343 +- 0.006 against 0.377 +- 0.006 behind.
+
+*Protons of 150 MeV* depend on the length of the step in Geant4 itself, 11.1.1, 200,000 events, MeV in / behind (+- 0.026 / 0.036): box 66.779 / 52.963, the default 66.767 / 52.893, walls 66.445 / 52.516, no regular
+structure 66.428 / 52.534. So in cells of 2 mm a proton leaves 0.5% less than in a box, however the cells are described. The path in the grid (95.10 mm) and the reactions (0.092 a proton) are the same; it is the primary's own
+deposit that is 0.39 MeV of 61.25 less. Why was not looked for further. The port has the same steps as Geant4 in such cells (V1243), so with the walls its protons in a grid with one total move by that much, away from the box's number.
 
 **A NaN in the scores of 11.1.1's default** is Geant4's as well. The kernel adds `G4ScoreSplittingProcess` by itself for a regular structure, and `G4EnergySplitter` divides 0 by 0 for a step without a deposit: 911,569 hits
 of 40,000 events came to a detector on the cells with a deposit that is no number. 11.5.0 gives none (scoring's History, 2024-10-10, "Safeguard for 0 energy deposited in G4EnergySplitter").
