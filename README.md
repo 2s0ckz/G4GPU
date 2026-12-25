@@ -124,9 +124,25 @@ daughters near its corners it is too small, 6% in our test. It concerns `G4PSDos
   then leaves out part or all of the sideways displacement of multiple scattering. Muons, pions, protons and ions have it too (5,838 of 30,211 steps differ), mostly in how far a narrow beam spreads. By the code it holds for voxel phantoms as well. There is no message.
   One `G4Polycone`, `G4Polyhedra`, `G4Trap`, `G4Tet`, boolean or voxel phantom also spoils the volume it stands in and, by the code, volumes of the same mother placed before it, **even boxes and however far away**: 465 of 490 steps in a plain box
   were wrong because of a boolean 5 m from it.
-  The size in dose is known for booleans only so far: 20 MeV electrons in water left 3.0% too much in a plate with 4 holes drilled one after the other (16.58 against 16.09 +- 0.03 MeV a primary in Geant4 11.1.1), and 1.7% too much
-  in a plate with 6 slots of which each pair is one `G4UnionSolid`. The same shapes made of plain boxes agree with Geant4 within 0.03 MeV. Photons of 6 MeV point the same way by 1 to 4%. Cylinders, spheres and phantoms are being
-  measured, and the numbers will stand here. **Until then, use this version for electrons and photons only in geometries made of the four solids above.**
+  The size in dose, 20 MeV electrons on the axis of a water solid, against Geant4 11.1.1 (energy left in the solid, and in 50 mm of water behind it; errors 0.1 to 0.5% inside, up to 1% behind):
+
+  | solid | inside | behind |
+  |---|--:|--:|
+  | box | 0.0% | +0.3% |
+  | `G4Orb`, radius 50 mm | 0.0% | +0.4% |
+  | cylinder, radius 100 mm, length 20 mm | 0.0% | 0.0% |
+  | cylinder, radius 50 mm, length 100 mm | +0.2% | -3.4% |
+  | cylinder, radius 20 mm, length 100 mm | **+7.1%** | -3.1% |
+  | thin rod, radius 5 mm, length 100 mm | **+22%** | **-11%** |
+  | tube, radius 10 to 50 mm | +2.6% | -15% |
+  | hollow sphere, radius 20 to 50 mm | +1.9% | -6.9% |
+  | the 50 mm cylinder as `G4Polycone` | +1.4% | -28% |
+  | the box as a voxel grid of 2 mm cells | **+2.0%** | **-27%** |
+  | plate with 4 holes, booleans | +3.0% | not measured |
+
+  Photons of 6 MeV: no difference seen inside a tube, a polycone, a sphere and the voxel grid (each within 0.3%, which is the error); two shapes made of booleans read 1 to 4% high, at 2 to 3 standard deviations. A narrow beam spreads too
+  little in a cylinder: muons of 100 MeV 6.5%, protons of 150 MeV about 2% after 100 mm of water. Neutrons, and protons' total energy, showed no difference.
+  **Until the next version, use this one for electrons and positrons only in geometries made of the four solids above.** A solid made of plain boxes instead of booleans agrees with Geant4.
 - *Boolean solids built from each other* (`G4SubtractionSolid`, `G4UnionSolid`, `G4IntersectionSolid`), for example a plate with holes subtracted one after the other. The run ends with "an illegal memory access":
   with neutrons from 2 in a chain on, with photons and electrons from 3 on; other particles are being tested. **Do not get round it with `G4GPU_STACK_BYTES`:** from 5 on, the solid is then not there for the particles, and the dose is wrong without a message (a plate with 5 holes got no dose at all
   from 6 MeV photons). Place the holes as daughter volumes of the plate.
