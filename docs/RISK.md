@@ -27596,6 +27596,6 @@ layer placed before it, however far away it stood. A plain box too.
 | plate with 1 hole, 1 boolean | 16.920 | 16.463 +- 0.014 | +2.8% | | | |
 | plate with 4 holes, 4 booleans | 16.577 | 16.072 +- 0.016 | +3.1% | | | |
 
-**A phantom whose cells are scored one by one** (`G4PSEnergyDeposit3D`) was nearly right, because its steps end at each cell: 2 mm cells 17.318 against 17.309 +- 0.006, 5 mm cells 17.395 against 17.382 +- 0.006, and
+**A phantom whose cells are scored one by one** (`G4PSEnergyDeposit3D`) was nearly right, because its steps end at each cell: 2 mm cells 17.318 against 17.309 +- 0.007, 5 mm cells 17.395 against 17.382 +- 0.007, and
 no slice of 10 mm more than 0.5% off. Photons of 6 MeV: no difference in any of five solids (0.3%), but the plate with 4 holes read 0.8699 instead of 0.8612 +- 0.0025 (+1.0%, 3.4 sigma). Sideways, a pencil beam through 100 mm of a cylinder, 70 mm off its axis: mu- 100 MeV 1.955 mm instead of 2.092,
 p 150 MeV 2.583 instead of 2.631.

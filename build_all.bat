@@ -1,4 +1,3 @@
-  call :solid_stack || exit /b 1
 @echo off
 rem The entry point for the PHYSICS: builds the transport engine, the dose drivers and example
 rem B1; builds and runs every physics, geometry, material and transport test; and checks the dose
@@ -93,6 +92,7 @@ if errorlevel 1 (
   echo jump tables and the stack of nested solids: NOT RUN, there is no perl on this machine
 ) else (
   call :jump_tables || exit /b 1
+  call :solid_stack || exit /b 1
 )
 
 echo --- example B1 (Geant4-shaped API) ---
