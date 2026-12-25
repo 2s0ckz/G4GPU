@@ -81,6 +81,7 @@ struct FlatPool {
   // continued on (the light-ion reaction with its factory on), `n_big` of them, in `bytes`.
   void* big = nullptr;
   int n_big = 0;
+  void* side = nullptr;         ///< the heavy unit's arrays, a lane's own (`flatk::FlatSide`)
   bool ok() const { return records != nullptr && lanes > 0; }
 };
 

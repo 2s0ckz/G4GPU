@@ -38,6 +38,7 @@
 
 #include "core/rng.cuh"
 #include "physics/hadronic/bic/binary_cascade.cuh"
+#include "physics/hadronic/bic/flat/collision_search.cuh"
 #include "physics/hadronic/bic/flat/impact_points.cuh"
 #include "physics/hadronic/npool/nucleus_factory.cuh"
 
@@ -273,19 +274,39 @@ __host__ __device__ inline void flat_schedule_absorption(BicCascadeState& st,
 
 /// `G4BinaryCascade::FindCollisions` - `find_collisions` with the absorption's lists above.
 /// The decay (the one draw) and the scattering are the thread path's functions.
-template <int N, int P, typename Prop, typename Rng>
+template <int N, int P, typename Prop, typename Rng, typename Search = SearchAlone>
 __host__ __device__ inline void flat_find_collisions(BicCascadeState& st,
                                                      imr::CollisionList& colls,
                                                      const int* indices, int n,
                                                      const FlatEnv& env, const Prop& propagator,
                                                      Rng& rng, FlatScratch<N, P>& scratch,
-                                                     CascadeRefusal& ref) {
+                                                     CascadeRefusal& ref, const Search& search = Search{}) {
   const CascadeSpecies sp = flat_species();
   for (int k = 0; k < n; ++k) {
     KineticDecayRefusal dref;
     imr::AbsorptionRefusal aref;
     imr::ScatterRefusal sref;
     schedule_decay(st, colls, indices[k], rng, dref);
+    if constexpr (Search::kCrew) {
+      SearchTask t;
+      t.pool = st.lists.pool;
+      t.n_pool = st.lists.n_pool;
+      t.track = indices[k];
+      t.buffers = env.buffers;
+      t.absorb = env.perturb != 2;
+      t.absorb_time = search.absorb_time;
+      t.scatter_time = search.scatter_time;
+      t.partner = search.partner;
+      static_assert(P <= kSearchLanes * kSearchRows, "a lane's answers are bits of one word");
+      search.run(t);
+      if (add_found(st, colls, t, *search.crew)) {
+        if (dref.unknown_species) {
+          ref.unknown_species = true;
+          ref.refused_pdg = dref.refused_pdg;
+        }
+        continue;
+      }
+    }
     if (env.perturb != 2) {
       flat_schedule_absorption(st, colls, indices[k], propagator, scratch, aref);
     }
@@ -880,13 +901,13 @@ __host__ __device__ inline TimeStepReport flat_after_transport(FlatCascade<N, P,
 
 /// `ApplyCollision` with `Propagate`'s closure around it: the collision, and `FindCollisions`
 /// for what it made.
-template <int N, int P, int C>
+template <int N, int P, int C, typename Search = SearchAlone>
 __host__ __device__ inline bool flat_apply(FlatCascade<N, P, C>& c, int ci, const FlatEnv& env,
-                                           FlatScratch<N, P>& scr) {
+                                           FlatScratch<N, P>& scr, const Search& search = Search{}) {
   const CascadeSpecies sp = flat_species();
   CascadeRefusal ref;
   auto find = [&](const int* idx, int n) {
-    flat_find_collisions(c.st, c.colls, idx, n, env, c.prop, c.rng, scr, ref);
+    flat_find_collisions(c.st, c.colls, idx, n, env, c.prop, c.rng, scr, ref, search);
   };
   const bool ok = apply_collision(c.st, c.colls, ci, env.channels, env.n_channels,
                                   *env.buffers, sp, c.prop, c.nucleus.density,
@@ -896,9 +917,9 @@ __host__ __device__ inline bool flat_apply(FlatCascade<N, P, C>& c, int ci, cons
 }
 
 /// POST: the rest of the iteration, by mode.
-template <int N, int P, int C>
+template <int N, int P, int C, typename Search = SearchAlone>
 __host__ __device__ inline void stage_post(FlatCascade<N, P, C>& c, const FlatEnv& env,
-                                           FlatScratch<N, P>& scr) {
+                                           FlatScratch<N, P>& scr, const Search& search = Search{}) {
   if (!c.stepping) { return; }
   c.stepping = false;
   ++c.steps;
@@ -911,7 +932,7 @@ __host__ __device__ inline void stage_post(FlatCascade<N, P, C>& c, const FlatEn
       if (c.colls.next_collision() != next) { next = -1; }
     }
     if (next >= 0) {
-      if (flat_apply(c, next, env, scr)) {
+      if (flat_apply(c, next, env, scr, search)) {
         c.have_products = true;
       } else if (c.stage != kStThread) {
         c.colls.remove(next);
@@ -930,7 +951,7 @@ __host__ __device__ inline void stage_post(FlatCascade<N, P, C>& c, const FlatEn
         if (c.colls.next_collision() != next) { next = -1; }
       }
       if (next >= 0) {
-        if (!flat_apply(c, next, env, scr) && c.stage != kStThread) { c.colls.remove(next); }
+        if (!flat_apply(c, next, env, scr, search) && c.stage != kStThread) { c.colls.remove(next); }
       }
     }
     if (c.stage == kStThread) { return; }
@@ -969,7 +990,7 @@ __host__ __device__ inline void stage_post(FlatCascade<N, P, C>& c, const FlatEn
         }
         const CascadeSpecies sp = flat_species();
         CascadeRefusal ref;
-        flat_find_collisions(st, c.colls, secondaries, n_sec, env, c.prop, c.rng, scr, ref);
+        flat_find_collisions(st, c.colls, secondaries, n_sec, env, c.prop, c.rng, scr, ref, search);
         if (ref.any()) { return flat_hand_off(c, ref.capacity ? kHandCapacity : kHandRefused); }
         c.out_steps = 0;
         ++c.out_resets;
@@ -1162,13 +1183,23 @@ struct TailFallback {
   }
 };
 
-template <int N, int P, int C>
+/// Who works out the widths of the de-excitation: the lane itself, or a warp (deex::WidthCrew, docs/RISK.md V1025).
+struct WidthsAlone {
+  static constexpr bool kCrew = false;
+};
+struct WidthsByWarp {
+  static constexpr bool kCrew = true;
+  deex::WidthCrew* crew;
+};
+
+template <int N, int P, int C, typename Widths = WidthsAlone>
 __host__ __device__ inline bool stage_tail(FlatCascade<N, P, C>& c, const CascadeWorkspace& ws,
                                            DecayTrack* decay_list, int decay_capacity,
                                            const data::LevelTable& lt,
                                            const deex::FermiPool& fpool,
                                            const preco::PrecoWorkspace& pws,
-                                           const TailFallback* fb = nullptr, int grow = 0) {
+                                           const TailFallback* fb = nullptr, int grow = 0,
+                                           [[maybe_unused]] const Widths& widths = Widths{}) {
   BicCascadeState& st = c.st;
   CascadeRefusal ref;
   // P42 (docs/RISK.md V331): the generator where the tail found it, so that a tail whose final
@@ -1194,8 +1225,15 @@ __host__ __device__ inline bool stage_tail(FlatCascade<N, P, C>& c, const Cascad
     if (frag.a > 1) {
       bool overflow = false;
       const Philox<double> rng_before = c.rng;
-      n_preco = bic_deexcite_fragment(frag, ws.preco_products, ws.preco_capacity, lt, fpool,
-                                      pws, c.rng, status, overflow);
+      if constexpr (Widths::kCrew) {
+        deex::CrewRng<Philox<double>> rng(c.rng, widths.crew);
+        n_preco = bic_deexcite_fragment(frag, ws.preco_products, ws.preco_capacity, lt, fpool,
+                                        pws, rng, status, overflow);
+        c.rng = rng;
+      } else {
+        n_preco = bic_deexcite_fragment(frag, ws.preco_products, ws.preco_capacity, lt, fpool,
+                                        pws, c.rng, status, overflow);
+      }
       // P41: the compact workspace bound - the same call again, from the same generator
       // position, on a slot-sized workspace (the continuation; see above).
       if (fb != nullptr && tail_capacity_refused(status)) {
@@ -1207,8 +1245,15 @@ __host__ __device__ inline bool stage_tail(FlatCascade<N, P, C>& c, const Cascad
         c.rng = rng_before;
         overflow = false;
         status = preco::PrecoStatus{};
-        n_preco = bic_deexcite_fragment(frag, ws.preco_products, ws.preco_capacity, lt, fpool,
-                                        fb->big[k], c.rng, status, overflow);
+        if constexpr (Widths::kCrew) {
+          deex::CrewRng<Philox<double>> rng(c.rng, widths.crew);
+          n_preco = bic_deexcite_fragment(frag, ws.preco_products, ws.preco_capacity, lt, fpool,
+                                          fb->big[k], rng, status, overflow);
+          c.rng = rng;
+        } else {
+          n_preco = bic_deexcite_fragment(frag, ws.preco_products, ws.preco_capacity, lt, fpool,
+                                          fb->big[k], c.rng, status, overflow);
+        }
         fb->release(k);
       }
       if (overflow) {
@@ -1351,13 +1396,14 @@ __host__ __device__ inline bool stage_tail(FlatCascade<N, P, C>& c, const Cascad
 /// on the tail slot, into `result`: the A == 1 arm is `apply_yourself_h1` itself; the PreCompound
 /// arm is `apply_yourself`'s six lines around `preco::deexcite`, the packing included. Returns
 /// false when the record was handed back (a refusal the thread path books).
-template <int N, int P, int C>
+template <int N, int P, int C, typename Widths = WidthsAlone>
 __host__ __device__ inline bool flat_tail_precompound(FlatCascade<N, P, C>& c,
                                                       const data::LevelTable& lt,
                                                       const deex::FermiPool& fpool,
                                                       const preco::PrecoWorkspace& pws,
                                                       BicFinalState& result,
-                                                      const TailFallback* fb = nullptr);
+                                                      const TailFallback* fb = nullptr,
+                                                      const Widths& widths = Widths{});
 
 template <int N, int P, int C>
 __host__ __device__ inline bool flat_tail_direct(FlatCascade<N, P, C>& c, BicStorage& store,
@@ -1388,13 +1434,14 @@ __host__ __device__ inline bool flat_tail_direct(FlatCascade<N, P, C>& c, BicSto
 /// no `BicStorage` - only the de-excitation workspace - so the wide tail pool runs it on an entry
 /// (docs/RISK.md V326); `flat_tail_direct` calls it for the slot's tail. `result` is cleared by
 /// the caller.
-template <int N, int P, int C>
+template <int N, int P, int C, typename Widths>
 __host__ __device__ inline bool flat_tail_precompound(FlatCascade<N, P, C>& c,
                                                       const data::LevelTable& lt,
                                                       const deex::FermiPool& fpool,
                                                       const preco::PrecoWorkspace& pws,
                                                       BicFinalState& result,
-                                                      const TailFallback* fb) {
+                                                      const TailFallback* fb,
+                                                      [[maybe_unused]] const Widths& widths) {
   preco::Excitons ex;
   bool preco_refused = false;
   const deex::Fragment frag = preco::apply_yourself_initial_fragment(
@@ -1404,7 +1451,14 @@ __host__ __device__ inline bool flat_tail_precompound(FlatCascade<N, P, C>& c,
     return false;
   }
   const Philox<double> rng_before = c.rng;
-  preco::PrecoStatus status = preco::deexcite(frag, ex, lt, fpool, pws, c.rng);
+  preco::PrecoStatus status;
+  if constexpr (Widths::kCrew) {
+    deex::CrewRng<Philox<double>> rng(c.rng, widths.crew);
+    status = preco::deexcite(frag, ex, lt, fpool, pws, rng);
+    c.rng = rng;
+  } else {
+    status = preco::deexcite(frag, ex, lt, fpool, pws, c.rng);
+  }
   const preco::PrecoWorkspace* used = &pws;
   int borrowed = -1;
   if (fb != nullptr && tail_capacity_refused(status)) {
@@ -1416,7 +1470,13 @@ __host__ __device__ inline bool flat_tail_precompound(FlatCascade<N, P, C>& c,
     }
     c.rng = rng_before;
     used = &fb->big[borrowed];
-    status = preco::deexcite(frag, ex, lt, fpool, *used, c.rng);
+    if constexpr (Widths::kCrew) {
+      deex::CrewRng<Philox<double>> rng(c.rng, widths.crew);
+      status = preco::deexcite(frag, ex, lt, fpool, *used, rng);
+      c.rng = rng;
+    } else {
+      status = preco::deexcite(frag, ex, lt, fpool, *used, c.rng);
+    }
   }
   result.status = physics::hadronic::HadFinalStateStatus::kStopAndKill;
   for (int i = 0; i < status.n_products; ++i) {

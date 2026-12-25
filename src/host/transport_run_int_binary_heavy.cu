@@ -1,0 +1,92 @@
+// The Binary cascade's heavy unit (docs/RISK.md V1018, V1025): `G4BinaryCascade::ApplyYourself` as data for the nuclei the flat unit
+// has no room for, from gallium on. The kernels and the loop are host/flat_drain_kernels.cuh's, the physics is
+// physics/hadronic/bic/flat/cascade_flat.cuh's, both the flat unit's own.
+//
+// WHY A UNIT OF ITS OWN. The flat unit keeps 16,384 cascades of up to 64 nucleons; as many of 240 would need 5 GB, and one record size
+// for both would make water and bone pay for lead. A target of lead had one thread for its whole cascade until now.
+//
+// WHAT COMES HERE. The list of what the flat unit handed back, whole: it hands a heavy target back in `stage_model`, before the model's
+// first draw. An entry is run from its key like everything handed back. What is not for this unit it hands on, by the entry alone.
+//
+// EVERY NUMBER IS THE THREAD PATH'S: no factory (its requests end at A = 64), so a nucleus is sampled from the cascade's own generator
+// as `run_interaction<kBinary>` samples it, and whatever this unit hands on is an exact rerun.
+#define G4GPU_ENGINE_KERNELS_ONLY
+#include "host/flat_drain_kernels.cuh"
+
+namespace g4gpu::host {
+
+namespace {
+
+/// 240 nucleons hold every natural nuclide. A cascade on Pb-208 had up to 299 tracks and 388 collisions at 1 GeV, 352 and 585 at 3 GeV
+/// (measured on the host, V1018); a longer one is handed to the thread path.
+struct HeavyPolicy {
+  static constexpr int kN = 240;
+  static constexpr int kP = 384;
+  static constexpr int kC = 2304;
+  static_assert(kP <= 512, "a move item keeps the track in 9 bits");
+  static constexpr int kItemsPerLane = 8;
+  static constexpr int kNucleiPerTry = 1;
+  [[maybe_unused]] static constexpr bool kPointCrew = true;
+  [[maybe_unused]] static constexpr bool kHeavy = true;
+  static constexpr int kLightNucleons = 64;  ///< what the flat unit takes (its `kN`)
+  using Rec = bic::flat::FlatCascade<kN, kP, kC>;
+  static constexpr had::InelasticModel kModel = had::InelasticModel::kBinary;
+  __device__ static Rec& core(Rec& r) { return r; }
+  __device__ static void start(Rec& r, int e, const physics::hadronic::HadProjectile<double>& p,
+                               const Philox<double>& rng) {
+    bic::flat::flat_start(r, e, p.pdg, p.kin_energy, 0, 0, rng);
+  }
+  __device__ static void model(Rec& r) {
+    if (r.ta <= kLightNucleons) { return bic::flat::flat_hand_off(r, bic::flat::kHandRefused); }
+    bic::flat::stage_model(r);
+  }
+  __device__ static void request(Rec&, const npool::FactoryLists&) {}
+  template <typename Points = bic::flat::OneByOne>
+  __device__ static void nucleus(Rec& r, const bic::flat::FlatEnv& env, bic::Nucleus3DScratch& nsc,
+                                 bic::flat::FlatScratch<kN, kP>& scr, const Points& points = Points{}) {
+    bic::flat::stage_nucleus(r, env, nsc, scr, points);
+  }
+  __device__ static bool pack(Rec& r, had::InteractionSlot<double>& s, const had::InteractionPool<double>& pool,
+                              const data::LevelTable&, const preco::PrecoWorkspace& pws) {
+    const bic::BicStorage store = had::bic_storage_of<double>(s, pool, pws);
+    if (!bic::flat::flat_pack_nucleon(r, store.cascade, s.bic_fs)) { return false; }
+    had::copy_final_state<double>(s.bic_fs, s.fs);
+    return true;
+  }
+
+  /// The flat unit's tail entries: the workspace that binds is continued on a slot-sized one (`bf::TailFallback`).
+  using TailCaps = deex::flat::BinaryTailCaps;
+  using Tail = deex::flat::TailEntry<TailCaps, bic::BicFinalState>;
+  static constexpr int kTailWidth = 1024;
+  static constexpr int kTailEmitWidth = 128;
+  static constexpr int kTailPoolMin = kTailWidth;
+  static constexpr int kTailPoolBlock = 1;
+  __device__ static int tail_bin(const Rec& c) { return deex::flat::tail_cost_bin(c); }
+  __device__ static bool pack_entry(Rec& r, Tail& t, const had::InteractionPool<double>&, const data::LevelTable&,
+                                    const preco::PrecoWorkspace&, const bic::flat::TailFallback*) {
+    return bic::flat::flat_pack_nucleon(r, deex::flat::tail_cascade_view(t), t.model_fs);
+  }
+};
+
+}  // namespace
+
+std::size_t flat_heavy_lane_bytes() { return flatk::lane_bytes<HeavyPolicy>(); }
+
+FlatPool flat_heavy_pool_build(int lanes, int k_steps, int strag_capacity) {
+  return flatk::pool_build<HeavyPolicy>(lanes, k_steps, strag_capacity);
+}
+
+void flat_heavy_pool_free(FlatPool& p) { flatk::pool_free(p); }
+
+std::size_t flat_heavy_stack_bytes(const char** kernel) { return flatk::largest_stack<HeavyPolicy>(kernel); }
+
+int flat_heavy_drain(FlatPool& pool, const Scene<double>& scene, const had::PendingInteraction<double>* items, const int* idx, int n,
+                     int base, TrackBuffer<double> out, int batch, double* score, double* voxel_score,
+                     const had::HadronicWiring<double>& had, const had::InteractionPool<double>* pool_ptr, int n_tail_slots,
+                     vis::TrajectoryBuffer traj, int* status_warn, SecondaryArena sec, EmitterBooks books, StepTap<double> hook,
+                     FlatStats& stats) {
+  return flatk::drain<HeavyPolicy>(pool, scene, items, idx, n, base, out, batch, score, voxel_score, had, pool_ptr, n_tail_slots, traj,
+                                   status_warn, sec, books, hook, stats);
+}
+
+}  // namespace g4gpu::host
