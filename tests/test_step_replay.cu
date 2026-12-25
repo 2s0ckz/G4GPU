@@ -78,10 +78,16 @@ template <typename T, typename V> inline T atomicMax(T* p, V v) { const T o = *p
 template <typename T, typename V> inline T atomicMin(T* p, V v) { const T o = *p; if (T(v) < o) { *p = T(v); } return o; }
 template <typename T, typename V> inline T atomicExch(T* p, V v) { const T o = *p; *p = T(v); return o; }
 template <typename T, typename V> inline T atomicCAS(T* p, V c, V v) { const T o = *p; if (o == T(c)) { *p = T(v); } return o; }
+// Votes of a warp. Only the seats' books take them (track_buffer.cuh, book_steps), and this test launches without: a host that runs one thread after the
+// other has no warp to ask, so whoever comes here gets no answer instead of a wrong one.
+[[noreturn]] inline void no_warp(const char* what) { std::printf("FAIL: %s on the host, which has no warps\n", what); std::exit(2); }
+inline unsigned int __ballot_sync(unsigned int, bool) { no_warp("__ballot_sync"); }
+inline bool __any_sync(unsigned int, bool) { no_warp("__any_sync"); }
+inline int __popc(unsigned int x) { int n = 0; for (; x != 0; x &= x - 1) { ++n; } return n; }
 #define G4GPU_DEFINES_LAYOUT
 namespace g4gpu {  // core/stop.cuh has these for nvcc only; nothing here calls CUDA
 inline void exit_if_stopped(cudaError_t) {}
-[[noreturn]] inline void exit_after_cuda_error(int code) { std::exit(code); }
+template <typename... Why> [[noreturn]] inline void exit_after_cuda_error(int code, Why...) { std::exit(code); }
 }
 #endif
 
