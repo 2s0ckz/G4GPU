@@ -110,6 +110,12 @@ commit f7a4888 this was not so: seeds that differ only in their low bits ran the
 another order, and the second number was ignored. A single run and its error bar were not affected;
 an average over such seeds was, because its error bar came out too small (RISK V363, V1122).
 
+**Known fault: the dose in Gy of voxel phantoms and of volumes with daughters**, in this version and all before it; found on 2026-12-25, repaired in a coming version.
+The deposited energy is right, but it is divided by a wrong mass. For a voxel phantom with several materials the dose is wrong by the mean density of its cells over
+the density of the volume's own material: **several hundred times too large if that was left as air**, which is what an imported phantom starts with. For a volume with
+daughters near its corners it is too small, 6% in our test. It concerns `G4PSDoseDeposit`, the builder and its generated projects, and the viewer. Energies in MeV and the
+`.dose` files (MeV per cell) are right: divide them by the mass yourself. A phantom whose cells all have the volume's own material is right too.
+
 **Known fault: seeds given in the program's code**, in this version and before; repaired in the next. `G4Random::setTheSeed(n)` before the run manager is
 made is lost: every job gives the same run, whatever its seed. After it, the seed reaches only the beam's random numbers and not the showers, so the jobs
 are not independent. Give the seed with `/random/setSeeds` in the macro, or with `G4RunManager::SetRandomSeed`: both are right.
