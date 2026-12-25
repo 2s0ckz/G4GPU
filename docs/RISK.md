@@ -27228,7 +27228,7 @@ box. Six rules taken out one at a time, each with a failing test: the copy, the 
 
 B1 itself did not build from Geant4's folder before: `class G4VPhysicalVolume;` in its headers clashed with our other name for `G4PVPlacement`. What the other 196 ask for: docs/EXAMPLES_PLAN.md.
 
-### V1215: the flat pools are asked for in one place, `PreparePools`; a long photon run after hadrons gives them back; compiled, NOT YET RUN ON A CARD (P64, 2026-12-25)
+### V1215: the flat pools are asked for in one place, `PreparePools`; a long photon run after hadrons gives them back (P64, 2026-12-25)
 
 V1126 put the choice of the pools into `BeamOn`. The hybrid's engine has no beam and goes in by `Serve`: it had none and nothing said so (V1230, P61). In the standalone there is no other way to
 the reactions than `BeamOn`: run manager, macros, `g4dose`, the viewer and the builder's projects all come through it (read, not run).
@@ -27244,7 +27244,12 @@ the reactions than `BeamOn`: run manager, macros, `g4dose`, the viewer and the b
 - **A card without room** was asked again at every run, with the track arena torn down each time. Now once an Upload.
 - An engine without nuclear reactions builds no pools for a hadron beam.
 
-`tests/test_beam_pools.cu` (extras) has the way back: protons, a short run of photons, a long one, one wider than the hadrons' batch, protons, against an engine that never had pools.
+`tests/test_beam_pools.cu` (extras) has the way back: protons, a short run of photons, a long one, one wider than the hadrons' batch, protons, against an engine that never had pools. On the Titan V with the layout's
+library the doses are the same in all printed digits. After the way back the batch is 2,056,536 events, 1,340,176 beside the pools and 2,142,144 before them.
+
+Four rules taken out one by one on the card: without a new array of primaries CUDA refuses the copy, and without the way back the test fails by its name. **Two were not noticed at first.** An engine that nobody asks for the
+pools passed for a card without room; that is only accepted now with less than 10 GB free, which is known to be enough on the Titan V (what the pools need at the least was not measured). And with the stack counted as
+not raised the tracks took 527 of the 591 MB that were free beside the pools, without any harm in that run; the test asks for the free memory now.
 
 ### V1217: the mass of a dose scorer still had the daughters that sit in the corners of its volume, and a voxel grid had one density for all cells (P64, 2026-12-25)
 
