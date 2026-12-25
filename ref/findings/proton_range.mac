@@ -1,5 +1,5 @@
 # Geant4 11.1.1 to 11.5.0: the depth of a proton does not depend on the length of its steps any more (no. 27 of docs/G4_FINDINGS.md). Before /run/initialize, and never
-# the second line without the first.
+# the second line without the first. In 11.1.1 this holds for positive particles only: negative ones need 11.1.2 or later (problem 2531).
 /process/em/binsPerDecade 50
 /process/eLoss/linLossLimit 1e-6
 /process/em/printParameters

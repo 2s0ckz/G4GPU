@@ -158,6 +158,35 @@ with delta rays and no reactions; add that to the table for the whole error. It 
 *Alphas and ions* have the same tables, and `G4ionIonisation` sets a `linLossLimit` of its own, 0.02 (:85), so (b) counts for more. One alpha of 150 MeV/u goes 0.62 mm too deep with 2 mm steps, one C12 of 290 MeV/u 0.55.
 Beams: alphas +0.466(14) mm in 2 mm cells. C12 -0.012(10) mm, no shift, because delta rays cut its steps in the box to 1.4 mm already; both are too deep. With steps of 0.2 mm the box itself ends 0.230(13) mm less deep.
 
+*The other charged particles* read the same code. One particle, everything but the mean loss off, mm deeper than the integral with steps of 2 mm, as they come and with 50 points and `linLossLimit` 1e-6:
+
+| | 11.1.1 as it comes | 11.1.1, both lines | 11.5.0 as it comes | 11.5.0, both lines |
+|---|--:|--:|--:|--:|
+| pi+ 100 MeV, 275 mm | 0.640 | 0.001 | 0.640 | 0.001 |
+| K+ 200 MeV, 400 mm | 1.178 | 0.002 | 1.178 | 0.002 |
+| deuteron 200 MeV, 155 mm | 0.787 | 0.001 | 0.787 | 0.001 |
+| triton 300 MeV, 233 mm | 1.160 | 0.001 | 1.160 | 0.001 |
+| mu- 100 MeV, 312 mm | **43.249** | 2.238 | 0.600 | 0.001 |
+| pi- 100 MeV, 275 mm | **58.135** | 2.197 | 0.632 | 0.001 |
+| antiproton 150 MeV, 159 mm | **206.530** | 1.472 | 0.892 | 0.001 |
+
+The large numbers are another fault, Geant4's problem 2531 (the range table of negative particles, repaired in 11.1.2), which makes R(E) and E(R) of 11.1.1 differ much more. With steps of 1 mm the antiproton gains
+what it loses and leaves the water. *For mu-, pi-, K- and antiprotons the two lines are therefore no cure in 11.1.1*: with steps of 0.2 mm they make mu- of 100 MeV worse, 24.6 mm for 14.9. 50 points without the second
+line leave 0.79 mm for mu- with steps of 2 mm and 0.18 with 0.2 mm. From 11.1.2 on (11.5.0 run) both lines hold for both signs.
+
+*Which depth is right?* PSTAR's CSDA ranges (NISTIR 5330, table 1; those of 150 and 230 MeV from a copy at University College London, whose other values are the report's) are made with a mean excitation energy of
+75 eV for water; Geant4's G4_WATER has 78. With 75 eV set the integral of Geant4's dE/dx is PSTAR's to 0.04%; mm:
+
+| | PSTAR | integral, 75 eV | integral, 78 eV |
+|---|--:|--:|--:|
+| 70 MeV | 40.80 | 40.800 | 41.007 |
+| 100 MeV | 77.18 | 77.165 | 77.550 |
+| 150 MeV | 157.7 | 157.710 | 158.476 |
+| 200 MeV | 259.6 | 259.507 | 260.743 |
+| 230 MeV | 329.5 | 329.376 | 330.929 |
+
+So the integral is the right side of the comparison and the steps are not. PSTAR is a calculation too: it does not say which excitation energy is right, and those 3 eV move the range by as much as the steps do.
+
 *Electrons* do not have it: E(R(E)) - E is 0.04 keV at most from 0.1 to 100 MeV, and the path moves by 0.005 mm at most.
 
 *What a user can do*, without a change of code. **Not the second line without the first: with the 7 points it makes the fault far worse, 10 mm in steps of 1 mm at 230 MeV.** `ref/findings/proton_range.mac`, before
@@ -169,6 +198,7 @@ Beams: alphas +0.466(14) mm in 2 mm cells. C12 -0.012(10) mm, no shift, because 
 /process/em/printParameters
 ```
 
+For 11.1.1 this holds for positive particles only (see above).
 The third prints what was taken: "Number of bins per decade of a table 50" and "Linear loss limit 1e-06". If one of the two is not there, do not run. The depth is then right to 0.021 mm for steps down to 0.2 mm, and
 beams in 2 mm cells and in the box agree: +0.036(20) mm at 150 MeV and -0.021(41) at 230 MeV, three seeds. The 80% depth in 2 mm cells then lies 0.96 mm and 1.41 mm less deep than with the settings as they come. It does not cure alphas and ions, which keep the 0.02 of `G4ionIonisation` and with it (b). For option 4 the second line alone leaves 0.15 mm with steps of 1 mm and
 0.74 mm with 0.2 mm at 230 MeV; both lines give the same 0.021 mm. What the 50 points cost in time has not been measured.
@@ -181,8 +211,7 @@ beams in 2 mm cells and in the box agree: +0.036(20) mm at 150 MeV and -0.021(41
 vacuum and in thin gases R - s is R in double precision (docs/RISK.md V84). Then the step length does not matter any more: 0.000 mm between steps of 2, 0.2 and 0.02 mm when two Newton steps on R(E) give the inverse.
 What remains is the same for all steps, 0.02 mm at 230 MeV from the quadrature that makes the range table, and 0.07 mm from the 7 points of dE/dx itself. A table made once does as well if it is fine enough, each point the
 exact inverse: 203 points per decade are within 0.001 mm of Newton's, 105 within 0.013, 49 only within 0.27 at steps of 0.02 mm. A step then costs what it costs now, one look-up of the energy from a longer table, and
-more steps make it; that is an estimate, not measured. Straggling is laid around the mean loss as before; only that mean moves, by up to 41 keV a step. Protons and ions, and by the same code muons and other hadrons (not
-calculated), stop less deep; electrons do not move. For ions the 0.02 has to go too.
+more steps make it; that is an estimate, not measured. Straggling is laid around the mean loss as before; only that mean moves, by up to 41 keV a step. Protons and ions, and by the same code muons and other hadrons, stop less deep; electrons do not move. For ions the 0.02 has to go too.
 
 The port has the same tables and rule, the 0.02 of the ions included. Worked out from its own tables the paths of protons and alphas are Geant4's to 0.001 mm (host).
 
