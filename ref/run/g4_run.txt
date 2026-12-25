@@ -1,5 +1,6 @@
 program 0
 type 0, progress -1
+threads 1
 run -1 1, event -1 -1
 BeamOn(4)
 GenerateRun; state 3; run -1 1, event -1 -1; master 1 1
@@ -62,6 +63,7 @@ the manager goes
 done
 program 1
 type 0, progress -1
+threads 1
 run -1 1, event -1 -1
 BeamOn(4)
 GenerateRun; state 3; run -1 1, event -1 -1; master 1 1
@@ -116,6 +118,7 @@ the manager goes
 done
 program 2
 type 0, progress -1
+threads 1
 run -1 1, event -1 -1
 BeamOn(4)
 GenerateRun; state 3; run -1 1, event -1 -1; master 1 1
@@ -153,6 +156,7 @@ the manager goes
 done
 program 3
 type 0, progress -1
+threads 1
 run -1 1, event -1 -1
 BeamOn(4)
 GenerateRun; state 3; run -1 1, event -1 -1; master 1 1
@@ -193,6 +197,7 @@ the manager goes
 done
 program 4
 type 0, progress -1
+threads 1
 run -1 1, event -1 -1
 BeamOn(4)
 BeginOfEventAction 0; run 0 1, event 0 0
@@ -220,6 +225,7 @@ the manager goes
 done
 program 5
 type 0, progress -1
+threads 1
 run -1 1, event -1 -1
 BeamOn(4)
 GenerateRun; state 3; run -1 1, event -1 -1; master 1 1

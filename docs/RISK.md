@@ -26306,6 +26306,18 @@ does, as before. **A program that never seeds has the digits of before.**
 **Proof:** `tests/test_seed_calls.cu`, host only, with an engine that notes the key, the position and the first primary; 22 checks over all these orders. Taken out one at a time, each with a failing test:
 the seed before the manager, the seed taken before the run, newer and not other, the way to the second manager, a program's own engine, the second number, the start of the streams, the manager's own seed.
 
+**A seed in `GeneratePrimaries` of every event, in 11.1.1 itself** (`ref/seeds`, 400 photons of 6 MeV into 20 cm of water, two runs one after the other, the energy of each event; the serial manager,
+one and four worker threads, four tasks: all alike):
+
+| the program's seed | events of the first run | the second run |
+|---|---|---|
+| none | independent | another sample: none of the 173 doses comes again |
+| the same one in every event | **one event 400 times**, dose for dose | the same again |
+| one by the event's number | independent | **the first run again**, 165 of 165 doses to the last digit |
+
+So in Geant4 a program that seeds in every event gains nothing from a second run, whatever the number of threads, and with one seed for all it has one shower. Here the streams of a run have one seed, that of
+the first event, and its events are independent in both cases; a second run with the same seeds is the first one again, as there.
+
 ### V1206: a detector with replicas, parameterised volumes or a G4Transform3D did not compile (P64)
 
 `G4PVPlacement` was the only volume, with one of Geant4's four constructors, and `G4VPhysicalVolume` another name for it; `G4ThreeVector` had a third of CLHEP's members. Now there are `G4VPhysicalVolume`

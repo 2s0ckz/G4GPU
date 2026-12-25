@@ -38,7 +38,8 @@ Commands that are neither in the last table nor the program's own are refused by
 | `G4UserSteppingAction` | one aggregated step an event for each scored volume, not single steps (`G4Step.hh`); refuses without a scored volume. Single steps: `G4VUserDeviceSteppingAction` | test_surface, test_step_hook |
 | `G4UserEventAction`, `G4Event` | number of the event. An event of several primaries is one event. Its vertices are there in `GeneratePrimaries` only, and refuse later | test_gun_run, test_surface |
 | `G4VUserActionInitialization::BuildForMaster` | not called, as in a Geant4 program without threads | - |
-| `G4RunManagerFactory::CreateRunManager(type, ...)`, `/run/numberOfThreads` | no effect: there is one kind of run | - |
+| `G4RunManagerFactory::CreateRunManager(type, ...)`, `SetNumberOfThreads`, `/run/numberOfThreads` | no effect: there is one kind of run, and one thread calls the program's classes | test_run |
+| `GetNumberOfThreads` | 1, as Geant4's serial manager | test_run |
 | `SetVerboseLevel`, `SetPrintProgress`, `SetRandomNumberStore` | no effect: text and files only | - |
 | `G4Run`, `G4UserRunAction::GenerateRun`, `RecordEvent`, `Merge`, `isMaster`, `GetRunID`, `GetNonConstCurrentRun` | as in a sequential run of Geant4: one run object sees every event in order, after `EndOfEventAction`; `Merge` is never called (V1205) | test_run |
 | `BeamOn(0)` | makes the tables; no user action hears of it, as in Geant4 (V1205) | test_run |

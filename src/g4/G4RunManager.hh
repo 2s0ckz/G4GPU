@@ -275,6 +275,10 @@ class G4RunManager {
     rebuild_ = true;
   }
   void PhysicsHasBeenModified() { rebuild_ = true; }
+  /// As Geant4's serial manager, and G4Threading says the same: one thread calls the program's classes, however many tracks the card has in flight. A program that
+  /// shares its events or its arrays among so many threads is right with 1; with the number it asked for it would wait for workers that are not there.
+  void SetNumberOfThreads(G4int) {}
+  G4int GetNumberOfThreads() const { return 1; }
   /// What draws the scene hears that it is another one.
   void SetSceneListener(std::function<void()> f) { scene_listener_ = std::move(f); }
 
