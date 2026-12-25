@@ -95,6 +95,7 @@ struct Tree {
     return 1 + static_cast<long long>(1000.0 * static_cast<double>(node[static_cast<std::size_t>(i)].mev));
   }
 };
+inline long long g_passed_over = 0;  ///< reactions made in a round behind one that found no place
 inline const Tree* g_tree = nullptr;  ///< set by a test before its runs, null for made-up showers
 
 inline StepResult StepTree(const Tree& tree, long long e, u64 key, std::uint32_t step) {
@@ -455,19 +456,25 @@ class ToyTable : public Table {
     ll done = 0;
     *seconds = 1e-6 * static_cast<double>(n) + first_round_seconds;
     first_round_seconds = 0;
-    while (done < n && !queue_.empty()) {
+    // As on the card (docs/RISK.md V1015): who finds no place stays, and a smaller one behind it may still find some. So a large one can be
+    // passed over again and again, and it is only the room for the largest, which a round begins with, that brings it through.
+    std::vector<Entry> back;
+    for (ll i = 0; i < n && !queue_.empty(); ++i) {
       const Entry e = queue_.back();
+      queue_.pop_back();
       std::vector<Track> out;
       products(e, &out);
       if (static_cast<ll>(out.size()) > staging_room()) {
         ++books.queue[static_cast<int>(w)].redone;
-        break;
+        back.push_back(e);
+        continue;
       }
-      queue_.pop_back();
       book_reaction(e, out);
       for (const Track& t : out) { stage(e.event, t); }
       ++done;
+      g_passed_over += back.empty() ? 0 : 1;
     }
+    queue_.insert(queue_.end(), back.rbegin(), back.rend());
     flying_ = unseen_ = false;
     Check(done > 0 || staging_room() < tune_.max_device_products, "no reaction fits an empty buffer");
     return done;

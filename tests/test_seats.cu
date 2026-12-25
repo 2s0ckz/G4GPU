@@ -1941,6 +1941,8 @@ int main(int argc, char** argv) {
   }
   PrimaryKeys(false);
   Rules_();
+  std::printf("  %lld reactions were made behind one that found no place\n", toy::g_passed_over);
+  Check(toy::g_passed_over > 100, "rounds pass over a reaction without a place");
   std::printf("test_seats: %s\n", g_fails == 0 ? "all passed" : "FAILED");
   return g_fails == 0 ? 0 : 1;
 }
