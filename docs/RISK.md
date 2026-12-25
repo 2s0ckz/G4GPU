@@ -26376,6 +26376,17 @@ that is not one of its own"); without that check their dose would have gone to a
 protons and neutrons in every run before the repair and passes after it: protons, 72,271 Binary reactions, all on the card, energy
 leaving -0.6 sigma, energy left 0.0 sigma; neutrons, 137,733, -0.5 and +0.5 sigma.
 
+### V1195: the end of a random stream was written into a kernel at every draw, and ptxas no longer finished a muon (P61, 2026-12-24, repaired)
+
+V1123 replaced `rng_stream_ended`, a function marked noinline, by `stop_run` (core/stop.cuh), which was not marked. Every draw then had its own store, fence and trap: 274 traps in the PTX of
+positive muons, 195 in that of neutrals, 30 in photons', where there had been 7, 0 and 2. ptxas had not finished the muons of the tree library after 1,821 CPU seconds; the kernels of the neutron and
+of the pi0 held 9,328 bytes of stack a thread each, instead of 8,544 and 3,056. The PTX is 1% longer, so nothing but the compile showed it. V1123 was accepted
+on the rate of 6 MeV photons alone.
+
+With `__noinline__` on `stop_run` there is one trap a unit; the muons take 438 CPU seconds (frame 6,080 bytes, spills 120/168; before V1123 6,032 and 124/172), the neutrals' frames are 8,592 and
+3,040 bytes. No draw changes: the branch is taken only where the run ends. Looked for and not to blame: the deposits' table (hybrid/scoring/event_table.cuh), whose search is inlined in several
+places too. Open: whether the kernels compiled with the copies also stepped slower.
+
 ### V1076: a neutron that an elastic scattering stops decays in Geant4; the port killed it. Whole steps of neutrons, pi0, eta and the neutral strange hadrons are Geant4's (P52)
 
 **The fault.** An elastic scattering leaves the neutron the difference of two total energies, `e - m`, so less than some 6e-8 eV is 0 to
