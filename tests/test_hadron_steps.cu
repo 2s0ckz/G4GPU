@@ -386,6 +386,9 @@ double mass_of(ParticleType t, const TrackState<real_t>& p) {
   return t == ParticleType::kGenericIon ? em::ion_particle_def<real_t>(ion_z_of(p.ion_za), ion_a_of(p.ion_za)).mass : particle_def<real_t>(t).mass;
 }
 
+/// The steps of hadron_steps_solids.csv that are left out, one by one: another one is a failure. They have no length and lie within Geant4's tolerance of a face.
+const std::vector<std::string> kLeftOut = {"5973"};
+
 int replay(const std::string& path, bool metals, bool strange = false, bool slow = false) {
   const bool cold = path.find("cold") != std::string::npos;  // below 1 keV (V1078)
   const bool bare = path.find("bare") != std::string::npos;  // nuclei to which Geant4 has no ground state (V985)
@@ -397,6 +400,7 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
   SolidScene other;
   if (solids) { other.build(); }
   int turned_back = 0;
+  std::vector<std::string> left_out;  // steps of the solids that are not compared
   auto blocks = std::make_unique<step_blocks::Blocks>();
   if (!blocks->build(metals)) { std::printf("FAIL: the materials\n"); return 1; }
   const data::Material<real_t>* mats = solids ? other.flat.materials.m : blocks->table.m;
@@ -465,7 +469,7 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
     p.ekin = e;
     p.volume = solids ? other.volume_of(f[4], p.pos, p.dir, v(43)) : blocks->volume_of(f[4], v(7));
     if (p.volume < 0) {
-      if (p.volume == -1) { ++turned_back; last.step = 0; continue; }
+      if (p.volume == -1) { ++turned_back; left_out.push_back(f[0]); last.step = 0; continue; }
       std::printf("FAIL: step %s begins in another material than %s\n", f[0].c_str(), f[4].c_str());
       return 1;
     }
@@ -568,7 +572,7 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
     // The rejection is the first number after the step; an interaction that happened drew more, or made something.
     // A track within Geant4's tolerance of a face, 5e-10 mm away from it, crosses it there in a step of length 0, with all its energy; here
     // over the 1e-9 mm that it is.
-    if (g4 == "boundary" && v(43) == 0 && r.process == ProcessId::fTransportation && r.true_length <= 1e-8) { ++on_tolerance; continue; }
+    if (g4 == "boundary" && v(43) == 0 && r.process == ProcessId::fTransportation && r.true_length <= 1e-8) { ++on_tolerance; if (solids) { left_out.push_back(f[0]); } continue; }
     const std::string mine = name_of(r.process, is_muon(type));
     const int n_post = std::atoi(f[55].c_str()), n_sec = std::atoi(f[57].c_str());
     const bool model = g4 == "inelastic" || g4 == "muonNuclear";
@@ -696,7 +700,7 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
   if (turned_back > 0) { std::printf("left out: %d steps of no length after a turn at a face\n", turned_back); }
   if (on_tolerance > 0) { std::printf("left out: %d steps of length 0 across a face within Geant4's tolerance\n", on_tolerance); }
   std::printf("begun below 1 keV: %d, and %d of them crossed a face; left there by an elastic scattering: %d\n", low, low_crossed, low_left);
-  const bool ok = on_tolerance < (cold ? 100 : 20) && (!cold || (low > 500 && low_crossed > 50 && low_left > 50)) && (!bare || without_state_ionised > 30) && zeros == 0 && gamma && all && turned_back < 20 && steps > (slow ? 1000 : solids ? 8000 : strange ? 4000 : 10000) && wrong == 0 && stale < 500 && (!slow || undecayed >= 20);
+  const bool ok = on_tolerance < (cold ? 100 : 20) && (!cold || (low > 500 && low_crossed > 50 && low_left > 50)) && (!bare || without_state_ionised > 30) && zeros == 0 && gamma && all && same_exceptions(solids, left_out, kLeftOut) && steps > (slow ? 1000 : solids ? 8000 : strange ? 4000 : 10000) && wrong == 0 && stale < 500 && (!slow || undecayed >= 20);
   if (bare) { std::printf("steps of nuclei without a ground state in G4ENSDFSTATE: %d, ended by a delta ray %d\n", without_state, without_state_ionised); }
   std::printf("%s: %d steps, %d not Geant4's\n", ok ? "PASS" : "FAIL", steps, wrong);
   return ok ? 0 : 1;

@@ -27574,11 +27574,15 @@ In a solid the safety itself is compared as well: Geant4's to 1e-9 mm.
 By place, before the repair: in the plain box 490 of 490 and 126 of 260, in the ball with its neighbour 395 of 396 and 106 of 260, in the phantom 1,188 of 1,208 and 187 of 461.
 Fewer steps of the heavier particles depend on the safety.
 
-Left out, and counted by the test: 22 steps of e- and one of the others, in which Geant4 enters a volume for a step of no length because scattering at a face turned the track back; the port asks for the
-volume after the turn. Once, at an edge of the tetrahedron, the port needs one more step of no length than Geant4. Along a slanting face the two geometries' tolerances (1e-9 mm) grow to
+Left out, and named in the tests one by one (`kLeftOut`; another step is a failure): 22 steps of e- in which Geant4 enters a volume for a step of no length because scattering at a face turned the track
+back, where the port asks for the volume after the turn; one step of no length of the others, within Geant4's tolerance of a face; and of step 21548 the energies kept, because at an edge of the tetrahedron the
+port needs one more step of no length than Geant4. Along a slanting face the two geometries' tolerances (1e-9 mm) grow to
 1e-7 mm of path, so a step that ends at a face may differ by 3e-7 mm here, with the deposit and the angle that go with it.
 
 **The phantom is recorded with `SetSkipEqualMaterials(false)`.** By default Geant4 passes the walls between cells of equal material within one step
 (`G4RegularNavigation::ComputeStepSkippingEqualMaterials`); if a process then ends the step behind such a wall, the step still counts as ended by geometry, the process acts in a next step of no length,
 and Urban starts anew there as at a face. 134 of 1,090 lepton steps and 14 of 280 others in the phantom differ for that alone. A `G4VoxelGrid` scored by cell has every wall and one that is not scored has none
 between equal materials, as two of Geant4's own ways to describe the same thing. **What the default does to a dose is not measured here.**
+
+**In dose**, `test_solid_dose` (extras): e- of 20 MeV on the rod, the cylinder, the box with a polycone elsewhere and the two grids of V1263's table, in the solid and behind it, ten numbers against 11.1.1 within
+3.5 sigma. A gate sees the fault there without a word about safeties: the rod has 22% too much with the kernels before the repair.

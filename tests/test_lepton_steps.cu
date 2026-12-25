@@ -176,6 +176,11 @@ const char* name_of(ProcessId p) {
 struct Tally { int n = 0, bad = 0; double worst = 0; int shown = 0; };
 
 /// One recording: the first file, or with @p metals the second.
+/// The steps of lepton_steps_solids.csv that are left out, one by one: another one is a failure. Steps of no length in a volume that Geant4 enters after a turn
+/// at a face and the port does not; and 21548, an edge of the tetrahedron, of which only the energies kept are not compared.
+const std::vector<std::string> kLeftOut = {"2866", "3015", "3186", "5062", "5543", "5704", "11362", "11468", "16773", "18820", "18822", "19321", "21417", "21548",
+                                           "21596", "21702", "21810", "21891", "21902", "22123", "22173", "22696", "26428"};
+
 int replay(const std::string& path, bool metals) {
   const bool solids = path.find("solids") != std::string::npos;  // docs/RISK.md V1263
   SolidScene other;
@@ -231,6 +236,7 @@ int replay(const std::string& path, bool metals) {
   const auto rests = step_ends::read_rests();
   std::map<std::string, Tally> tally;
   int steps = 0, wrong = 0, beyond = 0, turned = 0, kept_wrong = 0, carried = 0, elsewhere = 0;
+  std::vector<std::string> left_out;  // steps of the solids that are not compared, or not in full
   struct { unsigned long long step = 0; std::string who; real_t kept[4] = {}; int volume = 0; } last;
   while (std::getline(in, line)) {
     std::vector<std::string> f;
@@ -248,7 +254,7 @@ int replay(const std::string& path, bool metals) {
     p.ekin = e;
     p.volume = solids ? other.volume_of(f[2], p.pos, p.dir, v(29)) : blocks->volume_of(f[2], v(5));
     if (p.volume < 0) {
-      if (p.volume == -1) { ++turned; continue; }
+      if (p.volume == -1) { ++turned; if (solids) { left_out.push_back(f[0]); } continue; }
       std::printf("FAIL: step %s begins in another material than %s\n", f[0].c_str(), f[2].c_str());
       return 1;
     }
@@ -267,7 +273,7 @@ int replay(const std::string& path, bool metals) {
       const bool next = std::strtoull(f[0].c_str(), nullptr, 10) == last.step + 1 && f[1] == last.who;
       // At an edge, within the tolerance of both, the two can be in different volumes for a step of no length: then the port has more to do before it is here.
       const bool here = !solids || last.volume == p.volume;
-      elsewhere += next && !here;
+      if (next && !here) { ++elsewhere; left_out.push_back(f[0]); }
       if (next && here) {
 
         for (int i = 0; i < 4; ++i) {
@@ -402,7 +408,7 @@ int replay(const std::string& path, bool metals) {
   }
   if (carried > 0) { std::printf("%d energies of a majorant carried into a step\n", carried); }
   if (cold) { std::printf("begun below 1 keV: %d, and %d of them crossed a face\n", low, low_crossed); }
-  const bool ok = (!cold || (low > 1000 && low_crossed > 50)) && steps > (cold || solids ? 5000 : 10000) && wrong == 0 && kept_wrong == 0 && beyond < 20 && turned < 60 && elsewhere < 10;
+  const bool ok = (!cold || (low > 1000 && low_crossed > 50)) && steps > (cold || solids ? 5000 : 10000) && wrong == 0 && kept_wrong == 0 && beyond < 20 && turned < 60 && same_exceptions(solids, left_out, kLeftOut);
   if (beyond > 0) { std::printf("left out: %d steps with a displacement that the reach of Geant4's safety decides\n", beyond); }
   if (elsewhere > 0) { std::printf("left out: %d times the energies kept, the port being in another volume at an edge\n", elsewhere); }
   if (turned > 0) { std::printf("left out: %d steps of no length in a volume that the port's track does not enter\n", turned); }

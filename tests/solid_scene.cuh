@@ -87,3 +87,12 @@ struct SolidScene {
     return (inside_a_solid(v) ? "in " : "beside ") + name[static_cast<std::size_t>(std::floor(x / step_solids::kApart + 0.5))];
   }
 };
+
+/// Whether the steps a test left out are the ones it names, in order. Another list is printed.
+inline bool same_exceptions(bool solids, const std::vector<std::string>& got, const std::vector<std::string>& want) {
+  if (!solids || got == want) { return true; }
+  std::printf("FAIL: left out are other steps than the test names:");
+  for (const std::string& s : got) { std::printf(" \"%s\",", s.c_str()); }
+  std::printf("\n");
+  return false;
+}
