@@ -26365,6 +26365,17 @@ the same command without the loss passed.
 The first start of the proof tested nothing at all: the programs had been linked without the scene and ended without a word, and that counted as 34 failures. Now a child that prints no ledger stops the
 test at once, and the programs say what they lack.
 
+### V1017: the seats held the most products that a reaction can have, and ran a proton of 1 GeV in lead at a third of the old loop's speed (P49, 2026-12-24, cure not run yet)
+
+Proof 2's first beam, 20,000 protons of 1 GeV in lead on the Titan V: doses equal to 2.8e-15, and 39.9 s in the event loop against 13.4 s. The other loops of the beam are alike (3,043,272 steps, 23,606 Binary
+reactions in both); the flat path needed 16,570 launches in place of 1,474. The tested build (fb83510) holds 1,024 places for each reaction and so starts 243 at a time, on a path made for 16,384.
+
+V1015 lets a reaction ask for its places when it knows how many, but the host still counted on every nucleon of the target set free, 235 places for this beam: 1,060 a round. It makes 9.
+Now the host learns it: for each kind the products made so far in the run over the places thought possible, and it holds one and a half times that share, everything before the first round. It decides only how many start. If they make
+more than expected, some find no place and are made again (V1015), so no digit can depend on it.
+
+Written before a build: V1015 alone 16 to 17 s for that beam, with this 11.9 to 12.6 s.
+
 ### V1183: the rounds of a slow kaon are played by all threads, the lowest that succeeds counts; and a K+ or K0 that no cascade can change ends at once (P61)
 
 The cure of V1182, in two parts.
