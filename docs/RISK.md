@@ -27311,3 +27311,14 @@ different on purpose, and 17 members that it cannot ask for, all of objects of t
 The interaction units are out of line now (V1020) and take 1 GB where they took 13 to 30. The largest is strange_charged with 8.1 GB. The peak is that of all processes of the unit together.
 
 **On the card:** the 10,240 photon steps of the replay that faulted run through, and test_beam_pools passes. The PTX of all 31 units is what it was before the repair.
+test_step_replay: 20 kernels, 204,800 steps, none happens otherwise than on the host; that holds the leptons' and the hadrons' tables too.
+
+Dose in B1's trapezoid against the release before (ba90), same seeds, one run's statistics in brackets:
+
+| beam | water | bone |
+|---|--:|--:|
+| photons 10 MeV, 8M | +0.0007% (0.13) | +0.0007% (0.10) |
+| e- 100 MeV, 4M | +0.004% (0.05) | -0.002% (0.05) |
+| mu- 100 MeV, 4M | +0.008% (0.04) | -0.017% (0.04) |
+| p 300 MeV, 3.2M | -0.087% (0.06) | -0.022% (0.06) |
+| C12 300 MeV/n, 0.4M | -0.049% (0.28) | -0.013% (0.27) |
