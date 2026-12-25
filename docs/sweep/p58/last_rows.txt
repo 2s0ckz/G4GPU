@@ -1,4 +1,4 @@
-The other rows on ba89 (engine ff638c6, md5 732e0778), written on 2026-12-25 at 09:20, before the first run. Port with G4GPU_LOSS_TABLES=11.1.1 and
+The other rows on ba89 (engine ff638c6, md5 732e0778), written on 2026-12-25 at 09:10, before the first run. Port with G4GPU_LOSS_TABLES=11.1.1 and
 G4GPU_NEUTRONS=11.1.1 against the sweep's stored rows of plain Geant4 11.1.1 (docs/sweep/p27/rerun, uranium: docs/sweep/p27/runs_p43.csv, the largest box run).
 Port seeds are new, factors 200 to 235 times 16777216, one for each run (last_rows_list.txt), no run left out: a run without a dose is named and repeated with its seed.
   n 10 and 30 MeV in bone, K+ 100 MeV in water and bone, e- 0.1, 1 and 10 MeV in uranium: gun 1 um before the face
