@@ -121,8 +121,8 @@ daughters near its corners it is too small, 6% in our test. It concerns `G4PSDos
 
 - *Electrons and positrons, and photons through the electrons they make:* only `G4Box`, `G4Trd`, `G4Orb` and the full `G4Cons` without a hole were found right in a comparison with 13,261 single steps of Geant4 11.1.1. In the other solids tested (`G4Tubs` full,
   hollow or cut, hollow spheres, `G4Polycone`, `G4Polyhedra`, `G4Torus`, `G4Para`, ellipsoids, elliptical tubes, all booleans) most steps differ: the engine takes the nearest surface to be closer than it is, often at distance 0, and
-  then leaves out part or all of the sideways displacement of multiple scattering. By the code this holds for voxel phantoms as well, and for the sideways spread of other charged particles. There is no message.
-  One `G4Polycone`, `G4Polyhedra`, boolean or voxel phantom also spoils the volume it stands in and, by the code, volumes of the same mother placed before it, **even boxes and however far away**: 465 of 490 steps in a plain box
+  then leaves out part or all of the sideways displacement of multiple scattering. Muons, pions, protons and ions have it too (5,838 of 30,211 steps differ), mostly in how far a narrow beam spreads. By the code it holds for voxel phantoms as well. There is no message.
+  One `G4Polycone`, `G4Polyhedra`, `G4Trap`, `G4Tet`, boolean or voxel phantom also spoils the volume it stands in and, by the code, volumes of the same mother placed before it, **even boxes and however far away**: 465 of 490 steps in a plain box
   were wrong because of a boolean 5 m from it.
   The size in dose is known for booleans only so far: 20 MeV electrons in water left 3.0% too much in a plate with 4 holes drilled one after the other (16.58 against 16.09 +- 0.03 MeV a primary in Geant4 11.1.1), and 1.7% too much
   in a plate with 6 slots of which each pair is one `G4UnionSolid`. The same shapes made of plain boxes agree with Geant4 within 0.03 MeV. Photons of 6 MeV point the same way by 1 to 4%. Cylinders, spheres and phantoms are being
