@@ -567,6 +567,7 @@ class G4Polyhedra : public G4VSolid {
     }
   }
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
+    EndIfRefused();
     g4gpu::g4::Sol s =
         make(g4gpu::geom::SolidType::kPolyhedra, {sphi_, dphi_, static_cast<G4double>(sides_)});
     s.a = pool.add_aux(sec_.data(), static_cast<int>(sec_.size()));
@@ -579,6 +580,17 @@ class G4Polyhedra : public G4VSolid {
       e = std::max(e, std::sqrt(sec_[i] * sec_[i] + sec_[i + 2] * sec_[i + 2]));
     }
     return e / std::cos(3.14159265358979323846 / std::max(3, sides_));
+  }
+
+  /// Both kinds went through without a word until 25 December 2026, and were wrong: of the 13th face and those after it a particle saw nothing, with 17
+  /// sides nothing at all, and a segment had its faces where those of the full circle are (docs/RISK.md V1261, against 11.1.1's G4Polyhedra).
+  G4String Refusal() const override {
+    if (sides_ >= 3 && sides_ <= g4gpu::geom::kMaxCandidates && g4gpu::geom::phi_is_full(dphi_)) { return {}; }
+    char why[512];
+    std::snprintf(why, sizeof why, "a G4Polyhedra of %d sides over %g degrees, and the engine has them with 3 to %d sides over the full circle only (docs/RISK.md V1261).\n"
+                  "  For more sides, a G4Polycone of the same area is close; a segment can be put together of G4Trap pieces placed side by side.",
+                  sides_, dphi_ / deg, g4gpu::geom::kMaxCandidates);
+    return why;
   }
 
   G4String GetEntityType() const override { return "G4Polyhedra"; }
@@ -609,9 +621,35 @@ class G4BooleanSolid : public G4VSolid {
     return std::max(a_->Extent(), b_->Extent() + trans_.mag());
   }
   std::uint64_t Version() const override { return a_->Version() + b_->Version(); }
+  G4int BooleanLevels() const override { return 1 + std::max(a_->BooleanLevels(), b_->BooleanLevels()); }
+  G4int MostCrossings() const override { return a_->MostCrossings() + b_->MostCrossings(); }
+  G4String Refusal() const override {
+    using namespace g4gpu::geom;
+    char why[1024];
+    if (const G4int levels = BooleanLevels(); levels > kMaxBooleanDepth) {
+      std::snprintf(why, sizeof why,
+                    "%d boolean operations deep, and the engine follows %d. Deeper surfaces would not be there for a particle, without a word: a plate\n"
+                    "  with five holes subtracted one after the other let the whole beam pass (docs/RISK.md V1260). Place the holes as daughter volumes of\n"
+                    "  the plate, filled with what is around it. Or build a tree in place of the chain: unite the holes in pairs, the pairs in pairs, and\n"
+                    "  subtract that union once; %d levels hold %d holes.", levels, kMaxBooleanDepth, kMaxBooleanDepth, 1 << (kMaxBooleanDepth - 1));
+      return why;
+    }
+    for (const G4VSolid* s : {a_, b_}) {
+      if (const G4String of = s->Refusal(); !of.empty()) { return "its operand \"" + s->GetName() + "\": " + of; }
+    }
+    if (const G4int n = MostCrossings(); n > kMaxBooleanCrossings) {
+      std::snprintf(why, sizeof why,
+                    "a line can cross its operands up to %d times, and the engine follows %d crossings. What lies beyond would not be there for a\n"
+                    "  particle, without a word (docs/RISK.md V1260). A polycone has two for each of its sections, four if it is hollow: place it as a\n"
+                    "  daughter volume, or take fewer sections.", n, kMaxBooleanCrossings);
+      return why;
+    }
+    return {};
+  }
 
  protected:
   G4int BuildWith(g4gpu::geom::SolidType op, g4gpu::g4::SolidPool& pool) const {
+    EndIfRefused();
     const G4int ia = a_->Build(pool);
     const G4int ib = b_->Build(pool);
     // A mesh operand is refused here rather than produced wrong. The boolean engine decides
@@ -706,6 +744,7 @@ class G4IntersectionSolid : public G4BooleanSolid {
 /// MATLAB array both use, so an import is a copy rather than a transpose.
 class G4VoxelGrid : public G4VSolid {
  public:
+  G4int MostCrossings() const override { return 2; }  // a box, and its cells need not be copied to say so
   /// @param half_x,half_y,half_z  half extent of the whole grid
   /// @param nx,ny,nz              cell counts
   /// @param materials             nx*ny*nz device material indices, or null for uniform
