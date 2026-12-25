@@ -124,7 +124,7 @@ all have the volume's own material were right, and example B1 has not changed in
 **Electrons were wrong in and beside most solids in every version before this one** (repaired here, RISK V1263). Run a result again if its beam is electrons or positrons, or a narrow beam of other charged particles, and its
 geometry has a solid other than `G4Box`, `G4Trd`, `G4Orb` and a full `G4Cons` without a hole. The engine took the nearest surface to be closer than it is, often at distance 0, and then left out part or all of the sideways
 displacement of multiple scattering. A `G4Polycone`, `G4Polyhedra`, `G4Trap`, `G4Tet`, boolean or voxel phantom also spoiled the volume it stood in and volumes of the same mother placed before it, boxes too and however far away.
-Now every solid has Geant4's own distance, and 19,608 recorded steps of electrons and positrons in and beside 26 kinds of solids are compared one by one in every full test, with other charged particles in four of them; until
+Now every solid has Geant4's own distance, and 33,100 recorded steps of electrons, positrons, muons, hadrons and ions in and beside 26 kinds of solids and in a phantom are compared one by one in every full test; until
 2026-12-25 all such recordings were made in boxes, which is why this was not seen. What was wrong before:
 
 The size in dose, 20 MeV electrons on the axis of a water solid, against Geant4 11.1.1 (energy left in the solid, and in 50 mm of water behind it; errors 0.1 to 0.5% inside, up to 1% behind):
