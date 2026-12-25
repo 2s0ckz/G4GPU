@@ -27201,6 +27201,15 @@ the reactions than `BeamOn`: run manager, macros, `g4dose`, the viewer and the b
 - **A box that a class of a grid goes through** (a class with a layer of its own, V1132 did not look at that) kept its whole mass: 15% in the test.
 - **The time**: cells side by side counted as neighbours, so n replicas took n samplings of 200,000 points with n volumes each: 35.5 s for 100, by that about an hour for 1000. Now 1000 take 0.04 s.
 
+**What it did to a phantom in the builder.** The builder, the viewer and generated projects show the energy of any scorer in Gy by this mass. For a phantom with cells of its own materials that number was the right one times
+(mean density of the cells) / (density of the volume's own material). A phantom comes from a file with the world's material, air as a rule. Who then gave materials to the classes only saw a dose several hundred
+times too large (1 / 0.0012 = 830 for cells of water). Who first set the volume to soft tissue, as the panel suggests, and then the bones and the air saw it off by the mean density over that of tissue: too small
+with much air in the box. Right were the energies in MeV, the `.dose` file (energy by cell), and a phantom whose cells all have the volume's material. In every version since the first of 2026-09-05. These factors
+are reckoned from the formula; test_scored_mass has the formula with a grid in water (+5.2%) and with cells that are not in the scene (+200%). No run of a real CT.
+
+**What has to be compiled again:** none of the 31 engine units reads the two headers (their includes followed to the end). The viewer's object does. The archives of the hooks do not read them either, but
+build_hook_engine.bat compares with the newest header under src and builds them again.
+
 Not concerned: a volume with nothing in it, example B1 (the same number to the last digit), any scorer of energy, the cells of `G4PSEnergyDeposit3D`. Concerned: `G4PSDoseDeposit` of the two kinds above, since the
 beginning of the function. The sampled masses with daughters that were seen are the same numbers as before.
 
