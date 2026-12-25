@@ -1,11 +1,14 @@
 # check_test_lists.ps1 [-Root dir]: every tests\*.cu is built by build_all.bat or build_extras.bat, or stands below with the reason why not.
 #
-# A test that no list names is never compiled again, and nothing says so: six tests of the seats and test_rare_shower were in none. What counts is what the two files DO: a `set TESTS...=` line, or a compile
-# line with the file's own name. A comment does not count.
+# A test that no list names is never compiled again, and nothing says so: six tests of the seats and test_rare_shower were in none. What counts is what
+# the two files DO: a `set TESTS...=` line, or a compile line with the file's own name. A comment does not count.
 param([string]$Root = (Split-Path $PSScriptRoot -Parent))
 
 $notBuilt = @{
   'tool_reaction_tape' = 'no test: one side of ref/reaction, run by hand; tools\compare_reaction.pl joins the two (V1080)'
+  # THE HOLE: until the seats are the default no gate shows that their ledger can fail. Then it goes into build_extras.bat. Before that, by hand on every
+  # build whose engine changed, and before any change of the default.
+  'test_seat_ledger' = 'needs the units seats and gamma compiled a second time with -DG4GPU_SEATS_SABOTAGE; run by hand, NO GATE SHOWS THAT THE LEDGER CAN FAIL'
 }
 
 $bad = 0
@@ -44,4 +47,5 @@ foreach ($n in @($lists.Keys) + @($notBuilt.Keys) | Sort-Object -Unique) {
 if ($files.Count -lt 100) { Bad "only $($files.Count) files in $Root\tests: is that the right folder?" }
 if ($bad) { exit 1 }
 Write-Output "test lists: $($files.Count) files in tests, $($files.Count - $notBuilt.Count) in the build, $($notBuilt.Count) not, with the reason"
+foreach ($n in $notBuilt.Keys | Sort-Object) { Write-Output "  not built: ${n}: $($notBuilt[$n])" }
 exit 0

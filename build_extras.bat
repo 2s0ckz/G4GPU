@@ -78,7 +78,7 @@ rem has no path. test_voxel_materials needs one because what it checks - that a 
 rem transported as the material its class was assigned - was wrong for every phantom whose
 rem classes used a material no ordinary volume did, and the symptom was a gamma crossing 200 mm
 rem of tissue depositing nothing. See docs/RISK.md V20.
-set TESTS_SCENE=test_trajectory test_voxel_materials test_voxel_layers test_seed_spread test_seed_runs test_nonfinite test_beam_pools test_gun_run test_surface test_weighted_dose test_flush_dose
+set TESTS_SCENE=test_trajectory test_voxel_materials test_voxel_layers test_seed_spread test_seed_runs test_nonfinite test_beam_pools test_gun_run test_surface test_weighted_dose test_flush_dose test_seat_energy test_seat_scores test_seat_service test_rare_shower
 
 rem test_voxel_layers is here for the same reason: what it checks - that a voxel class on a
 rem layer of its own transports as the volume that WINS its cells - is a property of a run,
@@ -158,6 +158,10 @@ rem Six host-only tests at a time, the kernel-launching ones one at a time on th
 rem tail of any failing test's output printed - the loop this replaced ran them one by one into nul.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\build_tests.ps1" -Root "%~dp0." ^
   -Plain "%TESTS_HOST%" -Gpu "%TESTS_RUN_GPU%" -Mode run -Jobs 6 || exit /b 1
+rem Two of them can be told to spoil one number, and must then say so: a comparison that passes with it compares nothing (docs/RISK.md V1004, V1007).
+for %%T in (test_seat_scores test_seat_service) do (
+  call :must_fail %%T || exit /b 1
+)
 if "%MODE%"=="test" exit /b 0
 
 echo.
@@ -624,4 +628,20 @@ for /f "usebackq delims=" %%N in (`cuobjdump -res-usage "%~dp0out\%~1.obj" ^| fi
   echo        translation unit again. See docs/RISK.md V65.
   exit /b 1
 )
+exit /b 0
+
+:must_fail
+rem %1 a test, run with -wrong. A crash and a message before the comparison are no proof, so the code and its last line are asked for.
+"%~dp0tests\%1.exe" -wrong > "%TEMP%\g4gpu_%RUNID%_wrong.txt" 2>&1
+if not "%ERRORLEVEL%"=="1" (
+  echo FATAL: %1 -wrong did not end with code 1, its comparison sees nothing or it crashed.
+  type "%TEMP%\g4gpu_%RUNID%_wrong.txt"
+  exit /b 1
+)
+findstr /C:"%1: FAILED" "%TEMP%\g4gpu_%RUNID%_wrong.txt" >nul || (
+  echo FATAL: %1 -wrong ended before its comparison.
+  type "%TEMP%\g4gpu_%RUNID%_wrong.txt"
+  exit /b 1
+)
+echo   %1 fails with one number spoiled, as it must
 exit /b 0
