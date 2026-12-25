@@ -143,7 +143,8 @@ daughters near its corners it is too small, 6% in our test. It concerns `G4PSDos
   | plate with 1 hole, with 4 holes, booleans | +2.8%, +3.0% | not measured |
 
   Torus, `G4Para`, ellipsoid and three quarters of a cylinder: +0.2 to +1.5% inside. **A voxel phantom scored cell by cell is nearly right**, because every step ends at the border of a cell: none of ten slices of 10 mm was more than 0.5% off,
-  in water, with 6 and 20 MeV electrons. Phantoms of several materials have not been measured.
+  in water, with 6 and 20 MeV electrons. Phantoms of several materials have not been measured. All rows of grids are against Geant4 with `SetSkipEqualMaterials(false)`; a comparison with its default, which passes over cells of the
+  same material in one step, is still open.
 
   Photons of 6 MeV: no difference seen inside a tube, a polycone, a sphere and the voxel grid (each within 0.3%, which is the error); the plate with 4 holes reads 1.0 +- 0.3% high. A narrow beam spreads too
   little in a cylinder: muons of 100 MeV 6.5%, protons of 150 MeV about 2% after 100 mm of water. Neutrons, and protons' total energy, showed no difference.
