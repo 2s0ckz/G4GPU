@@ -55,7 +55,7 @@ int main(int argc, char** argv) {
   data::HostTable<em::UrbanTable<real_t>> urban(n_mats);
   data::HostTable<em::WentzelLeptonTable<real_t>> wv(n_mats);
   data::HostTable<em::LeptonLambdaTables<real_t>> lt(n_mats);
-  int zs[data::kMaxMaterials * data::kMaxElements], nz = 0;
+  int zs[data::kNumMaterials * data::kMaxElements], nz = 0;
   for (int j = 0; j < n_mats; ++j) { for (int i = 0; i < mats[j].n_elements; ++i) { zs[nz++] = static_cast<int>(mats[j].z[i] + 0.5); } }
   if (!data::load_sb_tables<real_t>(host::default_sb_dir(), zs, nz, *sb) || !host::make_element_selectors<real_t>(mats, n_mats, *elements)
       || !em::build_lepton_lambda_tables<real_t>(mats, n_mats, *sb, *lt)) { std::printf("FAIL: no Geant4 data\n"); return 1; }
