@@ -67,14 +67,15 @@ option 0 that is here is one of the choices, so such a list could run with that 
 | a modular list of its own | 81 |
 | a `G4VUserPhysicsList` of its own | 27 |
 | `FTFP_BERT` by name | 53 |
-| the list factory: the name comes from a command, an argument or `PHYSLIST`, `FTFP_BERT` by default (monopole and py8decayer have others or none) | 13 |
+| the list factory: the name comes from a command, an argument or `PHYSLIST`, mostly `FTFP_BERT` by default (py8decayer names none, CaTS was not read further) | 13 |
 | `QGSP_BERT` 4, `QBBC` 4, `QGSP_BIC_HP` 3, `Shielding` 2, `QGS_BIC` 1, `QGSP_BIC` 1 | 15 |
 | none found (read-out programs, visualisation, own processes) | 8 |
 
 What the 81 modular lists name most (one list may offer several by a command): `G4DecayPhysics` 38, EM option 3 32, option 0 31, option 4 30, Livermore 25, Penelope 24, DNA 22, options 1 and 2 21 each, `G4RadioactiveDecayPhysics` 15,
 `G4HadronElasticPhysics` 13.
 
-**Lists alone open few whole programs**: by the headers they read, 1 now, 6 with the reference lists by name (B4a, AnaEx01, AnaEx03, movies, ICRP145), 11 when a program may have its own list as well. Upper limits; not compiled.
+**Lists alone open few whole programs**: by the headers they read, 1 now, 6 with the reference lists by name (B4a, AnaEx01, AnaEx03, movies, ICRP145), 11 when a program may have its own list as well. Upper limits, not compiled as a whole;
+ICRP145's main program stopped at `G4VisManager::Initialise` in the trial below.
 
 **For the main programs alone** (the file with `main` and the headers it reads) the lists are most of it. Compiled in a scratch copy where the names of the lists, and then three small names, exist without any physics behind them:
 
@@ -89,4 +90,4 @@ What the 81 modular lists name most (one list may offer several by a command): `
 | all of these | 86 |
 
 **Without the lists the three open one program (lArCal).** They are small only as names: a main program that compiles is not a program that runs. A stacking action goes on being refused at `SetUserAction`, and a stepping printout has no
-steps to print. Next after them, by their headers alone: `G4StepLimiterPhysics` 4 (B2a, B2b, B5 are examples), `G4TScoreNtupleWriter` 3 (B3a, B3b, B4d), GDML 3. Not small: `G4ParticleHPManager` 8 (the HP neutron), biasing 7, DNA chemistry 6.
+steps to print. Next after them, by their headers alone: `G4StepLimiterPhysics` 4 (B2a, B2b, field02, field03; B5 needs a field too), `G4TScoreNtupleWriter` 3 (B3a, B3b, B4d), GDML 3. Not small: `G4ParticleHPManager` 8 (the HP neutron), biasing 7, DNA chemistry 6.
