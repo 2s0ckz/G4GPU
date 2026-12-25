@@ -26434,6 +26434,45 @@ Old loop, fb83510, Titan V, one run a beam, `G4GPU_FLAT_PROFILE=1` and a row a r
 
 The times on the host are one CPU thread's and say how the work divides, not what the card takes. How many drains a run has decides what the seats lose by this (V1017).
 
+### V1019: a pion that misses holds up a whole launch; the impact points are now tested 32 at a time, and no digit moves (P49, 2026-12-25)
+
+V1018's cure for water, bone and aluminium. `stage_nucleus` throws the primary at its nucleus until one throw collides, 200 times at most. After a throw that missed, the other lanes of the cascade's warp test the next
+throws, and the misses before the first that collides are skipped (bic/flat/impact_points.cuh). The set-up and the stragglers' launch run a warp a cascade.
+
+**Why the digits stay.** The primary is a nucleon or a charged pion, which `schedule_decay` does not draw for, so a miss draws the point on the sphere and nothing else. Lane 0 draws the next points in the loop's order
+from a copy of the cascade's generator, and moves the generator past exactly the misses that are skipped. The throw that collides, and the last of the 200, are always thrown by the loop itself, with the code of before.
+So everything a set-up leaves in the record is written by that code. A trial that is wrong the one way costs time; wrong the other way it would skip a collision, and the test below looks for that.
+
+**What a trial may touch.** It reads the target list and the primary's record as the loop's last throw left them (the nucleus does not change between throws), and the shared channel tables, which are built before the
+first drain. It writes its own lane's variables and its own entry of `PointCrew::collides`. The impact point is handed over in the block's shared memory: the position in the record is the last throw's. The field and the
+time step are not needed before a cascade has begun.
+
+**Warp code.** The protocol is V301's: lanes 1 to 31 wait at a `__syncwarp` until lane 0 has a call for them or dismisses them; nothing points into lane 0's frame. Used of NVIDIA's guide (C/C++ Language Extensions,
+`__syncwarp`): it orders the memory of the lanes in its mask, and every lane of the mask must come to one with the same mask. No vote and no shuffle: the answers lie in shared memory between two `__syncwarp`.
+
+**Test.** `test_bic_points` (host, 42 s): two records side by side, 15 beams from H-2 to Pb-208, 23,600 calls, 152,000 set-ups; after every set-up and every stage up to the tail the same tries, collisions, tracks and
+generator. Among them set-ups without a collision in 200 throws, with one at the first, and with the first one on the last lane of a warp's call and on the first lane of the next. Planted: the second collision counts
+(300 of 300 calls differ), a throw too many is skipped (300), a warp's odd lanes look at another cascade (291).
+
+`test_bic_flat` (card): 16,000 calls of eight beams, a warp at a time against one by one: 0 differ in the final state, the throws or the draws after a set-up. The same three faults change 13,936, 13,936 and about
+7,700 of them.
+
+**In the engine**, the old loop, the same build with and without it, one run each, other programs compiling beside them (so the times are provisional), flat rounds and loop in seconds:
+
+| beam | events | flat rounds | loop | loop predicted |
+|---|---|---|---|---|
+| pi- 100 MeV, water | 100,000 | 6.47 -> 1.76 | 11.2 -> 6.3 | 6.2 |
+| antiproton 150 MeV, water | 50,000 | 6.34 -> 1.91 | 9.9 -> 5.5 | 5.3 |
+| proton 1 GeV, bone | 20,000 | 0.53 -> 0.29 | 1.60 -> 1.34 | 1.6 |
+| antiproton 300 MeV, lead | 20,000 | 2.81 -> 0.91 | 19.3 -> 17.4 | 17.7 |
+| pi+ 40 MeV, water | 50,000 | 1.63 -> 0.45 | 2.35 -> 1.20 | |
+| pi- 35 MeV, water | 50,000 | 1.89 -> 0.51 | 4.73 -> 3.23 | |
+
+It was to fail if pi- in water stayed above 3.3 s of rounds. Event by event no dose differs by more than 2.2e-15 of itself, and the same events have one; the comparison moved on by one event fails.
+
+**What these runs do not show.** A nucleon below 45 MeV goes to PreCompound and is never thrown at the nucleus, so the neutrons of 20 and 40 MeV that were run too say nothing about this change; `test_bic_points` has
+neutrons and protons of 60 MeV and more. The build of these runs had no flat pools for pions of 20 MeV (V1008 gives them); that beam is left for the build of this line.
+
 ### V1183: the rounds of a slow kaon are played by all threads, the lowest that succeeds counts; and a K+ or K0 that no cascade can change ends at once (P61)
 
 The cure of V1182, in two parts.

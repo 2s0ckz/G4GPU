@@ -18,6 +18,7 @@ struct BinaryPolicy {
   static constexpr int kC = 256;
   static constexpr int kItemsPerLane = 3;
   static constexpr int kNucleiPerTry = 1;  ///< P39: the target
+  [[maybe_unused]] static constexpr bool kPointCrew = true;  ///< the impact points a warp at a time (V1019)
   using Rec = bic::flat::FlatCascade<kN, kP, kC>;
   static constexpr had::InelasticModel kModel = had::InelasticModel::kBinary;
   __device__ static Rec& core(Rec& r) { return r; }
@@ -30,10 +31,12 @@ struct BinaryPolicy {
   __device__ static void request(Rec& r, const npool::FactoryLists& lists) {
     bic::flat::flat_request_target(r, lists);
   }
+  template <typename Points = bic::flat::OneByOne>
   __device__ static void nucleus(Rec& r, const bic::flat::FlatEnv& env,
                                  bic::Nucleus3DScratch& nsc,
-                                 bic::flat::FlatScratch<kN, kP>& scr) {
-    bic::flat::stage_nucleus(r, env, nsc, scr);
+                                 bic::flat::FlatScratch<kN, kP>& scr,
+                                 const Points& points = Points{}) {
+    bic::flat::stage_nucleus(r, env, nsc, scr, points);
   }
   /// `apply_yourself`'s packing into `bic_fs`, then `run_arm_binary`'s `copy_final_state`.
   __device__ static bool pack(Rec& r, had::InteractionSlot<double>& s,

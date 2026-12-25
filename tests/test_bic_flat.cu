@@ -113,11 +113,17 @@ struct Out {
   int a_sum = 0;
   int handed = 0;        ///< the flat path handed it back (answered by the thread path)
   uint64_t hash = 0;
+  uint64_t setups = 0;   ///< every set-up's throws and the generator's place after it
 };
 
 /// P42: the last `run_flat`'s reactions continued on a larger record, and handed back from one.
 int g_grown = -1;
 int g_grow_handed = 0;
+/// `run_flat`'s impact points, a warp at a time or one by one, and the crew's planted error.
+int g_crew = 1;
+int g_crew_fault = 0;
+/// The straggler bound of `run_flat`: far past V307's longest cascade (149 steps), so that no real call is one.
+int g_k_steps = 4096;
 
 __host__ __device__ inline void mix(uint64_t& h, uint64_t v) {
   h ^= v + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2);
@@ -181,6 +187,11 @@ struct Args {
   int grow;
   Big* big;
   int n_big;
+  /// The Binary set-up's impact points (docs/RISK.md V1019): `crew` tests them a warp at a time, as
+  /// the transport does; `fault` plants an error in the crew (`CrewFault`).
+  int crew;
+  int fault;
+  int k_steps;
 };
 
 __device__ bf::FlatEnv env_of(const Args& a) {
@@ -190,7 +201,7 @@ __device__ bf::FlatEnv env_of(const Args& a) {
   e.buffers = a.buffers;
   // A bound far past V307's longest cascade (149 steps), so no real call is a straggler, and a
   // perturbed one that never ends (a secondary that never moves never leaves) is handed back.
-  e.k_steps = 4096;
+  e.k_steps = a.k_steps;
   e.perturb = a.perturb;
   e.solo = a.solo;
   e.grow = a.grow;
@@ -234,9 +245,17 @@ __global__ void k_request(Args a, npool::FactoryLists lists) {
 #endif
   if (!c.nuc_ready) { atomicAdd(&a.ctr[4], 1); }
 }
-__global__ void k_setup(Args a) {
-  const int lane = blockIdx.x * blockDim.x + threadIdx.x;
-  if (lane >= a.lanes) { return; }
+/// What the call has thrown and drawn so far, for the comparison with and without the crew.
+__device__ void note_setup(const Args& a, int lane, const Core& c) {
+  uint64_t h = a.out[a.job_of[lane]].setups;
+  mix(h, static_cast<uint64_t>(c.inner_tries));
+  mix(h, c.rng.blocks());
+  Philox<real_t> next = c.rng;
+  mix(h, bits(next.uniform()));
+  a.out[a.job_of[lane]].setups = h;
+}
+template <typename Points>
+__device__ __forceinline__ void setup_lane(const Args& a, int lane, const Points& points) {
   Core& c = core(a.rec[lane]);
   if (c.stage == bf::kStModel) {
 #ifdef G4GPU_TEST_BLIR_FLAT
@@ -260,9 +279,62 @@ __global__ void k_setup(Args a) {
 #ifdef G4GPU_TEST_BLIR_FLAT
   bf::stage_ion_nucleus(a.rec[lane], env_of(a), nsc, scr);
 #else
-  bf::stage_nucleus(c, env_of(a), nsc, scr);
+  bf::stage_nucleus(c, env_of(a), nsc, scr, points);
 #endif
+  note_setup(a, lane, c);
 }
+__global__ void k_setup(Args a) {
+  const int lane = blockIdx.x * blockDim.x + threadIdx.x;
+  if (lane < a.lanes) { setup_lane(a, lane, bf::OneByOne{}); }
+}
+#ifndef G4GPU_TEST_BLIR_FLAT
+/// A crew that errs on request: the second collision counts, a throw too many is skipped, or its odd
+/// lanes look at another record's nucleus.
+enum CrewFault : int { kNoFault = 0, kSecondHit, kOneTooMany, kTwoCascades };
+struct TestCrew : bf::WarpPoints {
+  int fault;
+  const Rec* other;
+  __device__ int first(const bf::PointTrial& t, int n) const {
+    const int k = bf::WarpPoints::first(t, n);
+    if (k == n || fault == kNoFault || fault == kTwoCascades) { return k; }
+    if (fault == kOneTooMany) { return k + 1; }
+    for (int j = k + 1; j < n; ++j) {
+      if (crew->collides[j]) { return j; }
+    }
+    return n;
+  }
+  __device__ void serve(int lane) const {
+    if (fault != kTwoCascades || lane % 2 == 0) { return bf::WarpPoints::serve(lane); }
+    for (;;) {
+      meet();
+      if (crew->n == 0) { return; }
+      bf::PointTrial t = crew->trial;
+      t.pool = other->pool;
+      share(lane, t);
+      meet();
+    }
+  }
+};
+template <typename Work>
+__device__ __forceinline__ void with_crew(const Args& a, int lane, bf::PointCrew* shared, Work&& work) {
+  if (lane >= a.lanes) { return; }
+  TestCrew crew;
+  crew.crew = shared;
+  crew.fault = a.fault;
+  crew.other = &a.rec[(lane + 1) % a.lanes];
+  if (threadIdx.x == 0) {
+    work(crew);
+    crew.dismiss();
+  } else {
+    crew.serve(threadIdx.x);
+  }
+}
+__global__ void k_setup_crew(Args a) {
+  __shared__ bf::PointCrew shared;
+  const int lane = blockIdx.x;
+  with_crew(a, lane, &shared, [&](const TestCrew& crew) { setup_lane(a, lane, crew); });
+}
+#endif
 __global__ void k_pre(Args a) {
   const int lane = blockIdx.x * blockDim.x + threadIdx.x;
   if (lane >= a.lanes) { return; }
@@ -318,9 +390,8 @@ __global__ void k_finish(Args a) {
   else if (c.stage == bf::kStFinishB) { bf::stage_finish_b(c); }
 }
 // P39 (docs/RISK.md V321): a straggler finished on its own lane, as the transport's `flat_solo`.
-__global__ void k_solo(Args a) {
-  const int lane = blockIdx.x * blockDim.x + threadIdx.x;
-  if (lane >= a.lanes) { return; }
+template <typename Points>
+__device__ __forceinline__ void solo_lane(const Args& a, int lane, const Points& points) {
   Core& c = core(a.rec[lane]);
   if (!c.solo) { return; }
   if (c.stage == bf::kStFree || c.stage == bf::kStTail) {
@@ -348,10 +419,24 @@ __global__ void k_solo(Args a) {
     if (c.stage == bf::kStNucleus) { bf::stage_ion_nucleus(a.rec[lane], env, nsc, scr); }
 #else
     if (c.stage == bf::kStModel) { bf::stage_model(c); }
-    if (c.stage == bf::kStNucleus) { bf::stage_nucleus(c, env, nsc, scr); }
+    if (c.stage == bf::kStNucleus) {
+      bf::stage_nucleus(c, env, nsc, scr, points);
+      note_setup(a, lane, c);
+    }
 #endif
   });
 }
+__global__ void k_solo(Args a) {
+  const int lane = blockIdx.x * blockDim.x + threadIdx.x;
+  if (lane < a.lanes) { solo_lane(a, lane, bf::OneByOne{}); }
+}
+#ifndef G4GPU_TEST_BLIR_FLAT
+__global__ void k_solo_crew(Args a) {
+  __shared__ bf::PointCrew shared;
+  const int lane = blockIdx.x;
+  with_crew(a, lane, &shared, [&](const TestCrew& crew) { solo_lane(a, lane, crew); });
+}
+#endif
 #ifdef G4GPU_TEST_BLIR_FLAT
 // P42 (docs/RISK.md V331): a record that would outgrow itself, continued on a larger one - the
 // transport's `flat_grow`: the state copied (`ion_grow_copy`), the stages on one thread
@@ -548,6 +633,9 @@ std::vector<Out> run_flat(const std::vector<Job>& jobs, const had::InteractionPo
   a.lanes = lanes;
   a.n = n;
   a.perturb = perturb;
+  a.crew = kIon ? 0 : g_crew;
+  a.fault = g_crew_fault;
+  a.k_steps = g_k_steps;
   a.item_capacity = lanes * kPool;
   a.pool = po.d_pool;
   a.lt = dev_lt;
@@ -613,13 +701,27 @@ std::vector<Out> run_flat(const std::vector<Job>& jobs, const had::InteractionPo
       npool::nucleus_factory_list_kernel<64><<<lists.cap, 64>>>(lists.req64, lists.count + 1,
                                                                lists.cap);
     }
-    k_setup<<<bl, th>>>(a);
+#ifndef G4GPU_TEST_BLIR_FLAT
+    if (a.crew) {
+      k_setup_crew<<<lanes, bf::kPointLanes>>>(a);
+    } else
+#endif
+    {
+      k_setup<<<bl, th>>>(a);
+    }
     cudaMemsetAsync(a.ctr + 1, 0, sizeof(int));
     k_pre<<<bl, th>>>(a);
     k_move<<<(lanes * 4 + 127) / 128, 128>>>(a);
     k_post<<<bl, th>>>(a);
     k_finish<<<bl, th>>>(a);
-    if (factory_on) { k_solo<<<bl, th>>>(a); }
+#ifndef G4GPU_TEST_BLIR_FLAT
+    if (factory_on && a.crew) {
+      k_solo_crew<<<lanes, bf::kPointLanes>>>(a);
+    } else
+#endif
+    if (factory_on) {
+      k_solo<<<bl, th>>>(a);
+    }
     cudaMemsetAsync(a.ctr + 2, 0, sizeof(int));
     k_tail<<<bl, th>>>(a, po.n_slots);
 #ifdef G4GPU_TEST_BLIR_FLAT
@@ -1108,6 +1210,55 @@ int main(int argc, char** argv) {
   std::printf("  flat at %d lanes: %d of %d final states differ from %d lanes\n",
               lanes / 2 + 7, differ, n, lanes);
   check(differ == 0, "the flat path's answer does not depend on its width");
+
+  // The impact points a warp at a time against one by one (docs/RISK.md V1019), on calls that miss much and calls
+  // that miss little, with the transport's straggler bound: every call's final state, throws and draws the same.
+  if (!kIon) {
+    struct M { int pdg; double e; int z, a; };
+    const M ms_[] = {{-211, 1, 8, 16},   {-211, 20, 8, 16}, {211, 20, 6, 12},   {-211, 100, 8, 16},
+                     {2212, 60, 8, 16},  {2112, 60, 13, 27}, {2212, 1000, 20, 40}, {211, 300, 26, 56}};
+    std::vector<Job> few;
+    for (const M& m : ms_) {
+      for (int k = 0; k < 2000; ++k) {
+        Job j = jobs[0];
+        j.pdg = m.pdg;
+        j.ekin = m.e;
+        j.tz = m.z;
+        j.ta = m.a;
+        j.key = static_cast<uint32_t>(70000001u + 100003u * few.size());
+        few.push_back(j);
+      }
+    }
+    g_k_steps = 64;
+    const auto unlike = [&](const std::vector<Out>& x, const std::vector<Out>& y) {
+      int d = 0;
+      for (std::size_t i = 0; i < x.size(); ++i) {
+        d += (x[i].hash != y[i].hash || x[i].status != y[i].status || x[i].handed != y[i].handed ||
+              x[i].setups != y[i].setups) ? 1 : 0;
+      }
+      return d;
+    };
+    float t1 = 0.f, t32 = 0.f, tf = 0.f;
+    int r = 0;
+    g_crew = 0;
+    const std::vector<Out> one_by_one = run_flat(few, pown, lown.view, lanes, 0, t1, r);
+    g_crew = 1;
+    const std::vector<Out> crewed = run_flat(few, pown, lown.view, lanes, 0, t32, r);
+    const int d = unlike(one_by_one, crewed);
+    std::printf("  impact points: %zu calls one by one in %.1f ms, a warp at a time in %.1f ms; %d differ\n",
+                few.size(), t1, t32, d);
+    check(d == 0, "with the crew every call, its throws and its draws are the serial ones");
+    const char* names[4] = {"", "the second collision counts", "a throw too many is skipped",
+                            "a warp's odd lanes look at another cascade"};
+    for (int f = 1; f <= 3; ++f) {
+      g_crew_fault = f;
+      const int df = unlike(one_by_one, run_flat(few, pown, lown.view, lanes, 0, tf, r));
+      g_crew_fault = 0;
+      std::printf("  planted: %s - %d calls differ\n", names[f], df);
+      check(df > 0, "the comparison sees the crew's planted error");
+    }
+    g_k_steps = 4096;
+  }
 
   // The thread path, on the host. TWICE: once on the flat campaign's own keys - the hand-backs'
   // answers, and the pairing that says how close the two paths are cascade by cascade - and once

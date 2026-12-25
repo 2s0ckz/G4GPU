@@ -38,6 +38,7 @@
 
 #include "core/rng.cuh"
 #include "physics/hadronic/bic/binary_cascade.cuh"
+#include "physics/hadronic/bic/flat/impact_points.cuh"
 #include "physics/hadronic/npool/nucleus_factory.cuh"
 
 namespace g4gpu::bic::flat {
@@ -542,9 +543,12 @@ __host__ __device__ inline bool flat_prologue(FlatCascade<N, P, C>& c, CascadeTr
   return true;
 }
 
-template <int N, int P, int C>
+// `Points` says who tests the throws after one that missed: `OneByOne` nobody, a crew its lanes
+// (impact_points.cuh). The record that comes out is the same, to the bit.
+template <int N, int P, int C, typename Points = OneByOne>
 __host__ __device__ inline void stage_nucleus(FlatCascade<N, P, C>& c, const FlatEnv& env,
-                                              Nucleus3DScratch& nsc, FlatScratch<N, P>& scr) {
+                                              Nucleus3DScratch& nsc, FlatScratch<N, P>& scr,
+                                              const Points& points = Points{}) {
   // An outer-loop turn is a nucleus and up to 200 impact points: it counts on the straggler
   // clock like a time step, because V307's slowest cascades are the ones that turn it most.
   if (++c.steps > env.k_steps) { return flat_straggle(c, env); }
@@ -584,6 +588,18 @@ __host__ __device__ inline void stage_nucleus(FlatCascade<N, P, C>& c, const Fla
     ++c.inner_tries;
     // `Entries() == 0` is `Propagate`'s NULL: the impact parameter missed.
     have = (c.colls.size() != 0);
+    if constexpr (Points::kWidth > 0) {
+      // A species that decays would draw in `schedule_decay`, and one the target list does not end
+      // with is not where the trial looks for it: those go on one throw at a time.
+      const int at = c.st.lists.n_pool - 1;
+      if (!have && !kinetic_decay_is_short_lived(c.pdg) && c.pool[at].list == kListSecondary) {
+        const PointTrial t{c.pool, c.st.lists.n_pool, at, env.buffers};
+        const int skipped = skip_misses(points, t, 1.1 * radius, initial4.v,
+                                        collision_loop_max_count - 1, c.rng);
+        c.inner_tries += skipped;
+        collision_loop_max_count -= skipped;
+      }
+    }
   } while (!have && --collision_loop_max_count > 0);
   c.have = have;
   if (!have) {

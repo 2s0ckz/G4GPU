@@ -213,13 +213,30 @@ __global__ void flat_claim(FlatArgs<Pol> a, Scene<double> scene,
   c.ta = tgt.a;
 }
 
+/// Does the policy's set-up take a crew for its impact points (`Pol::kPointCrew`)?
+template <class P, class = void>
+struct HasPointCrew : std::false_type {};
+template <class P>
+struct HasPointCrew<P, std::enable_if_t<P::kPointCrew>> : std::true_type {};
+
+/// `Pol::nucleus`, with whoever tests its impact points.
+template <class Pol, class Points>
+__device__ __forceinline__ void flat_nucleus(typename Pol::Rec& r, const bf::FlatEnv& env,
+                                             bic::Nucleus3DScratch& nsc,
+                                             bf::FlatScratch<Pol::kN, Pol::kP>& scr,
+                                             const Points& points) {
+  if constexpr (Points::kWidth > 0) {
+    Pol::nucleus(r, env, nsc, scr, points);
+  } else {
+    Pol::nucleus(r, env, nsc, scr);
+  }
+}
+
 // ---- setup
-template <class Pol>
-__global__ void flat_setup(FlatArgs<Pol> a, const had::InteractionPool<double>* pool_ptr,
-                           int n_list) {
-  const int k_ = blockIdx.x * blockDim.x + threadIdx.x;
-  if (k_ >= n_list) { return; }
-  const int lane = a.setup_list[k_];
+template <class Pol, class Points>
+__device__ __forceinline__ void flat_setup_lane(FlatArgs<Pol> a,
+                                                const had::InteractionPool<double>* pool_ptr,
+                                                int lane, const Points& points) {
   typename Pol::Rec& r = a.rec[lane];
   bf::FlatCascade<Pol::kN, Pol::kP, Pol::kC>& c = Pol::core(r);
   if (c.stage == bf::kStModel) { Pol::model(r); }
@@ -243,8 +260,31 @@ __global__ void flat_setup(FlatArgs<Pol> a, const had::InteractionPool<double>* 
   nsc.flat_block = flat_block;
   nsc.capacity = Pol::kN;
   bf::FlatScratch<Pol::kN, Pol::kP> scr;
-  Pol::nucleus(r, flat_env(a, *pool_ptr), nsc, scr);
+  flat_nucleus<Pol>(r, flat_env(a, *pool_ptr), nsc, scr, points);
   atomicAdd(&a.ctr[kFcNuclei], (c.steps - steps_before) * Pol::kNucleiPerTry);
+}
+template <class Pol>
+__global__ void flat_setup(FlatArgs<Pol> a, const had::InteractionPool<double>* pool_ptr,
+                           int n_list) {
+  const int k_ = blockIdx.x * blockDim.x + threadIdx.x;
+  if (k_ >= n_list) { return; }
+  flat_setup_lane<Pol>(a, pool_ptr, a.setup_list[k_], bf::OneByOne{});
+}
+/// A warp a cascade (blocks of `bf::kPointLanes`): lane 0 is `flat_setup`'s lane, the others test
+/// the impact points that may miss (bic/flat/impact_points.cuh, docs/RISK.md V1019).
+template <class Pol>
+__global__ void flat_setup_crew(FlatArgs<Pol> a, const had::InteractionPool<double>* pool_ptr,
+                                int n_list) {
+  __shared__ bf::PointCrew crew;
+  const int k_ = blockIdx.x;
+  if (k_ >= n_list) { return; }
+  const bf::WarpPoints points{&crew};
+  if (threadIdx.x == 0) {
+    flat_setup_lane<Pol>(a, pool_ptr, a.setup_list[k_], points);
+    points.dismiss();
+  } else {
+    points.serve(threadIdx.x);
+  }
 }
 
 // ---- P39: the set-up's requests to the nucleus factory (docs/RISK.md V321). Over the same
@@ -267,12 +307,10 @@ __global__ void flat_request(FlatArgs<Pol> a, int n_list, npool::FactoryLists li
 
 // ---- P39: a straggler finished on its own lane (cascade_flat.cuh's `flat_run_solo`), the
 // bound lifted - one thread a straggler, launched when the drain has nothing else.
-template <class Pol>
-__global__ void flat_solo(FlatArgs<Pol> a, const had::InteractionPool<double>* pool_ptr,
-                          int n_list) {
-  const int k_ = blockIdx.x * blockDim.x + threadIdx.x;
-  if (k_ >= n_list) { return; }
-  const int lane = a.solo_list[k_];
+template <class Pol, class Points>
+__device__ __forceinline__ void flat_solo_lane(FlatArgs<Pol> a,
+                                               const had::InteractionPool<double>* pool_ptr,
+                                               int lane, const Points& points) {
   typename Pol::Rec& r = a.rec[lane];
   bf::FlatCascade<Pol::kN, Pol::kP, Pol::kC>& c = Pol::core(r);
   bf::FlatEnv env = flat_env(a, *pool_ptr);
@@ -292,8 +330,30 @@ __global__ void flat_solo(FlatArgs<Pol> a, const had::InteractionPool<double>* p
   atomicAdd(&a.ctr[kFcSolo], 1);
   bf::flat_run_solo(c, env, scr, [&] {
     if (c.stage == bf::kStModel) { Pol::model(r); }
-    if (c.stage == bf::kStNucleus) { Pol::nucleus(r, env, nsc, scr); }
+    if (c.stage == bf::kStNucleus) { flat_nucleus<Pol>(r, env, nsc, scr, points); }
   });
+}
+template <class Pol>
+__global__ void flat_solo(FlatArgs<Pol> a, const had::InteractionPool<double>* pool_ptr,
+                          int n_list) {
+  const int k_ = blockIdx.x * blockDim.x + threadIdx.x;
+  if (k_ >= n_list) { return; }
+  flat_solo_lane<Pol>(a, pool_ptr, a.solo_list[k_], bf::OneByOne{});
+}
+/// With a warp a straggler, as `flat_setup_crew`: nearly all of a straggler's time is misses.
+template <class Pol>
+__global__ void flat_solo_crew(FlatArgs<Pol> a, const had::InteractionPool<double>* pool_ptr,
+                               int n_list) {
+  __shared__ bf::PointCrew crew;
+  const int k_ = blockIdx.x;
+  if (k_ >= n_list) { return; }
+  const bf::WarpPoints points{&crew};
+  if (threadIdx.x == 0) {
+    flat_solo_lane<Pol>(a, pool_ptr, a.solo_list[k_], points);
+    points.dismiss();
+  } else {
+    points.serve(threadIdx.x);
+  }
 }
 
 // ---- pre
@@ -932,8 +992,13 @@ inline std::size_t largest_stack(const char** kernel) {
   };
   ask(flat_claim<Pol>, "flat_claim");
   ask(flat_request<Pol>, "flat_request");
-  ask(flat_setup<Pol>, "flat_setup");
-  ask(flat_solo<Pol>, "flat_solo");
+  if constexpr (HasPointCrew<Pol>::value) {
+    ask(flat_setup_crew<Pol>, "flat_setup_crew");
+    ask(flat_solo_crew<Pol>, "flat_solo_crew");
+  } else {
+    ask(flat_setup<Pol>, "flat_setup");
+    ask(flat_solo<Pol>, "flat_solo");
+  }
   ask(flat_pre<Pol>, "flat_pre");
   ask(flat_move<Pol>, "flat_move");
   ask(flat_post<Pol>, "flat_post");
@@ -1407,7 +1472,11 @@ FlatPool& fp, const Scene<double>& scene, const had::PendingInteraction<double>*
     }
     tick(3);
     if (run_setup) {
-      flat_setup<Pol><<<(n_setup + sb - 1) / sb, sb>>>(a, pool_ptr, n_setup);
+      if constexpr (HasPointCrew<Pol>::value) {
+        flat_setup_crew<Pol><<<n_setup, bf::kPointLanes>>>(a, pool_ptr, n_setup);
+      } else {
+        flat_setup<Pol><<<(n_setup + sb - 1) / sb, sb>>>(a, pool_ptr, n_setup);
+      }
       ++stats.launches;
       ++clk.setup_launches;
       clk.setup_lanes += n_setup;
@@ -1497,8 +1566,12 @@ FlatPool& fp, const Scene<double>& scene, const had::PendingInteraction<double>*
     // or the drain's next set-up) with their flag cleared.
     const int n_solo = h[kFcSoloN];
     if (n_solo > 0 && idle && n_tail == 0 && n_pool == 0 && h[kFcNext] >= n) {
-      const int b = block_for(n_solo);
-      flat_solo<Pol><<<(n_solo + b - 1) / b, b>>>(a, pool_ptr, n_solo);
+      if constexpr (HasPointCrew<Pol>::value) {
+        flat_solo_crew<Pol><<<n_solo, bf::kPointLanes>>>(a, pool_ptr, n_solo);
+      } else {
+        const int b = block_for(n_solo);
+        flat_solo<Pol><<<(n_solo + b - 1) / b, b>>>(a, pool_ptr, n_solo);
+      }
       ++stats.launches;
       clk.solo_launches += 1;
     }
