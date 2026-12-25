@@ -8,6 +8,9 @@
 #
 # No card is shown to a test: device 0 may be the one that somebody works at (P64, 2026-12-25).
 #
+# test_surface is a test of build_extras.bat, with the engine and a card; its part without them (-host) runs here too, on tests/no_engine.cuh in the place of the
+# engine's library. Only the extras of a gate ran it before, and there it stopped one (ba90).
+#
 # What it cannot see: errors in the device half of a function (`#ifdef __CUDA_ARCH__`) - see -nvcc -, anything of TESTS_GPU, and the two of
 # TESTS that launch a kernel, test_decay and test_rng_layout: build_one_test.bat builds those, under the compile lock.
 #
@@ -77,19 +80,20 @@ one() {
   fi
   # As in tools\build_tests.ps1, src alone: with src\g4 beside it a test that named "G4Event.hh" passed here and would have stopped the build. The others have src\g4 there too.
   local g4=; [ -n "$k" ] || g4="/I\"$w\\src\\g4\" "
+  local part=; [ $t = test_surface ] && { part=-host; g4="$g4/FI\"$w\\tests\\no_engine.cuh\" "; }
   { echo "@echo off"; echo "set VSCMD_SKIP_SENDTELEMETRY=1"; echo "call \"$w\\setupenv.bat\" >nul"
     echo "cl /nologo /std:c++17 /O2 /EHsc /bigobj /TP /FI\"$o\\shim.h\" /I\"$w\\src\" $g4/I\"%CUDA_PATH%\\include\" /Fo\"$o\\$t.obj\" /Fe\"$o\\$t.exe\" \"$w\\tests\\$t.cu\" /link /LIBPATH:\"%CUDA_PATH%\\lib\\x64\" cudart_static.lib"; } | sed 's/$/\r/' > "$HT_OUT/$t.bat"
   rm -f "$HT_OUT/$t.exe"; cmd //c "$o\\$t.bat" > "$HT_OUT/$t.build.log" 2>&1
   if [ ! -e "$HT_OUT/$t.exe" ]; then echo "$t BUILD" >> "$HT_RES"; echo "$t does not build: $(grep -m1 -a error "$HT_OUT/$t.build.log" | cut -c1-200)"; return; fi
   rm -f "$HT_OUT/$t.obj"
-  CUDA_VISIBLE_DEVICES=-1 "$HT_OUT/$t.exe" > "$HT_OUT/$t.log" 2>&1; rc=$?
+  CUDA_VISIBLE_DEVICES=-1 "$HT_OUT/$t.exe" $part > "$HT_OUT/$t.log" 2>&1; rc=$?
   echo "$t $rc" >> "$HT_RES"
   [ $rc = 0 ] || echo "$t exit $rc: $(grep -m1 -a FAIL "$HT_OUT/$t.log" | cut -c1-200)"
 }
 export -f one
 export HT_CARD=$(tr -d '\r' < build_all.bat | sed -n 's/^set TESTS_GPU=//p')
 export HT_PLAIN=$(tr -d '\r' < build_all.bat | sed -n 's/^set TESTS=\(test_.*\)/\1/p' | tr '\n' ' ')$(tr -d '\r' < build_extras.bat | sed -n 's/^set TESTS=\(test_.*\)/\1/p' | tr '\n' ' ')
-L=$*; [ -n "$L" ] || L=$(tr -d '\r' < build_all.bat | sed -n 's/^set TESTS=\(test_.*\)/\1/p' | tr ' ' '\n' | grep '^test_' | grep -vx "$([ -n "$HT_NVCC" ] || echo 'test_decay\|test_rng_layout')")
+L=$*; [ -n "$L" ] || L="$(tr -d '\r' < build_all.bat | sed -n 's/^set TESTS=\(test_.*\)/\1/p' | tr ' ' '\n' | grep '^test_' | grep -vx "$([ -n "$HT_NVCC" ] || echo 'test_decay\|test_rng_layout')") test_surface"
 printf '%s\n' $L | xargs -P "$J" -I{} bash -c 'one {}'
 n=$(printf '%s\n' $L | wc -l); p=$(grep -c ' 0$' "$HT_RES")
 echo "$p of $n tests $([ -n "$HT_NVCC" ] && echo compile with nvcc || echo pass) ($(git log -1 --format=%h)$(git diff --quiet HEAD -- src tests || echo ' with changes'))"
