@@ -26012,8 +26012,8 @@ names (the first one only is counted):
 `ReinitializeGeometry` did not exist, `Initialize()` a second time built a second world beside the first, a scorer added later scored nothing without a word, and a cut set later was refused.
 Now `BeamOn` compares volumes, scorers, detectors and cut with those the tables were made from; if one differs, it makes tables and scene anew. `/run/reinitializeGeometry`, `/run/geometryModified`,
 `/run/physicsModified` and `/run/setCut` between runs work, a second `Initialize()` without a change does nothing, and an open viewer window draws the new scene.
-What is not seen without `GeometryHasBeenModified()`: a cell of a `G4VoxelGrid` changed in place. Refused: another geometry after a grid whose classes have layers, since the engine would
-free three arrays twice (the cure is one line in it, for the next build of all units).
+What is not seen without `GeometryHasBeenModified()`: a cell of a `G4VoxelGrid` changed in place. Another geometry after a grid whose classes have layers was refused, since the engine
+freed three arrays twice; since V1210 it forgets their addresses, and `test_surface -rerun` has three such changes (written for the layout build, not run on a card yet).
 
 **A macro** ends at the first command that fails, with Geant4's code (100, 200, 399, 400, 501 ... , also through a macro in a macro), and is read by the rules of `G4UIbatch`: a line goes on after `\` or `_`,
 `#` ends it only at the beginning of a word, `exit` ends the macro. A file that cannot be opened is code 400 and stops the macro that asked for it, as in Geant4.

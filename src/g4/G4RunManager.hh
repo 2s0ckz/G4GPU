@@ -671,11 +671,6 @@ inline void G4RunManager::Initialize() {
     std::exit(2);
   }
   if (initialised_ && !Changed()) { return; }
-  // The engine frees what it holds and takes the next scene. It keeps the addresses of the arrays for cells with a layer of their class, though, and would free
-  // them a second time.
-  if (initialised_ && (scene_.pool.any_class_layers || scene_.pool.any_class_absent)) {
-    g4gpu::g4::Refuse("another geometry after one with a G4VoxelGrid whose classes have layers", "Start the program anew for it.");
-  }
   G4StateManager::GetStateManager()->SetNewState(G4State_Init);
   const G4bool again = initialised_;
   if (!again) {

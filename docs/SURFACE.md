@@ -28,7 +28,7 @@ Commands that are neither in the last table nor the program's own are refused by
 |---|---|---|
 | `G4RunManager::Initialize`, `BeamOn(n)`, `SetUserInitialization`, `SetUserAction` (generator, run, event, stepping) | work. No physics list means QBBC (Geant4 refuses) | test_surface, test_gun_run |
 | `SetUserInitialization` and `SetProcesses` after `Initialize` | refuse | test_surface |
-| a second `Initialize`, `ReinitializeGeometry`, `GeometryHasBeenModified`, `PhysicsHasBeenModified` | as in Geant4; a volume, scorer, detector or cut that differs is seen without them (V1138). Refuses after a `G4VoxelGrid` whose classes have layers | test_rerun, test_surface |
+| a second `Initialize`, `ReinitializeGeometry`, `GeometryHasBeenModified`, `PhysicsHasBeenModified` | as in Geant4; a volume, scorer, detector or cut that differs is seen without them (V1138). | test_rerun, test_surface |
 | `G4GeometryManager`, `G4SolidStore`, `G4LogicalVolumeStore::Clean`, `G4PhysicalVolumeStore::Clean` | work; the volumes are not deleted, and `OpenGeometry` has nothing to open | test_rerun |
 | `G4Exception`, `G4VExceptionHandler` | as in Geant4; `RunMustBeAborted` and `EventMustBeAborted` during a run end the program | test_rerun |
 | `G4UnitDefinition`, `G4BestUnit` | Geant4's table of units; one that does not exist ends the program | test_ui_commands |
