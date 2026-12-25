@@ -27148,6 +27148,18 @@ elements at 300 K and half an atmosphere has 2.725 mg/cm3 (for N8O2), 2.926 by t
 **Proof:** `test_geometry_api`, part 6 (15 lines), `test_own_materials` (6,706 lines now), both against 11.1.1 in every digit; `test_rerun`: a run after `DefineWorldVolume(Construct())`, and one with a world that has no
 box. Six rules taken out one at a time, each with a failing test: the copy, the detector of the constructor, null, what the new world does not hold, the base material's refusal, the gas's density.
 
+**How far the G4 layer carries now** (V1203 to V1214), sources of 11.1.1's examples that the host compiler takes unchanged. Every count reads the examples from Geant4's own folder, and nothing that compiled at
+983d1a02 stopped compiling. Compiling is all it says: what a program asks for at run time may still be refused.
+
+| | before this package | 983d1a02 | 9c25f6bf |
+|---|--:|--:|--:|
+| detectors (328) | 13 | 13 | 116 |
+| run classes, every file that names `G4Run` or `G4UserRunAction` (251) | 31 | 84 | 116 |
+| main programs (208) | not counted | 3 | 11 |
+| whole programs (197) | none: B1 stops | 0 | 1, basic B1 |
+
+B1 itself did not build from Geant4's folder before: `class G4VPhysicalVolume;` in its headers clashed with our other name for `G4PVPlacement`. What the other 196 ask for: docs/EXAMPLES_PLAN.md.
+
 ### V1215: the flat pools are asked for in one place, `PreparePools`; a long photon run after hadrons gives them back; compiled, NOT YET RUN ON A CARD (P64, 2026-12-25)
 
 V1126 put the choice of the pools into `BeamOn`. The hybrid's engine has no beam and goes in by `Serve`: it had none and nothing said so (V1230, P61). In the standalone there is no other way to
@@ -27159,6 +27171,8 @@ the reactions than `BeamOn`: run manager, macros, `g4dose`, the viewer and the b
 - **The way back.** Pools of an earlier beam stayed until the next Upload, and photons beside them run 5% slower (V1126). A run of more than ten batches gives them back: arena, pools and extra slots go, and the
   tracks take what they had before, less the stack and the code of these kernels where a reaction has loaded them. Never wider than Upload's batch, which the scores are made for. The primaries' array is made
   by the first run, so after hadrons it is as short as their batch: it is made again. A shorter run keeps the pools and says so: the exchange costs 0.4 s each way by V1126's measurement of the building.
+- **A known price, no rule for it**: the pools cost their 0.4 s in every engine that builds them, however short the run. Reckoned from V1126's ratios, not measured: a run pays for them if it would take more than
+  about 0.8 s without them with protons of 200 MeV, and 1.5 s with protons of 1 GeV. A shorter one is slower by up to 0.4 s, once an engine.
 - **A card without room** was asked again at every run, with the track arena torn down each time. Now once an Upload.
 - An engine without nuclear reactions builds no pools for a hadron beam.
 
