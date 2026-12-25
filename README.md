@@ -121,12 +121,12 @@ right, but it was divided by a wrong mass:
 It concerned `G4PSDoseDeposit`, the builder and its generated projects, and the viewer: compile your project again. Energies in MeV, the `.dose` files (MeV per cell) and phantoms whose cells
 all have the volume's own material were right, and example B1 has not changed in any digit.
 
-**Chains of boolean solids, and some G4Polyhedra, were wrong in every version before this one, without any message.** Now such a solid is refused by name before the run (RISK V1260 to V1262). Run such a
-result again if its geometry has one of these:
+**Chains of boolean solids, and some G4Polyhedra, were wrong in every version before this one.** What is beyond the limits is refused by name before the run now (RISK V1260 to V1262). Run a result
+again if its geometry has one of these:
 
-- *Boolean solids nested more than 4 deep:* `G4SubtractionSolid`, `G4UnionSolid` and `G4IntersectionSolid` may be built from each other four times in a chain. From the fifth on, some surfaces were missing for the
-  particles: they flew past the solid or entered it too late. The common case is a plate or collimator with 5 or more holes subtracted one after the other. Place the holes as daughter volumes of the plate, or
-  unite them in pairs, the pairs in pairs, and subtract that one union: 8 holes need 4 levels. Runs with a chain of 4 could also stop with an illegal memory access; the memory for it is reserved now.
+- *Boolean solids nested deep:* `G4SubtractionSolid`, `G4UnionSolid` and `G4IntersectionSolid` built from each other, for example a plate with holes subtracted one after the other. From 3 in a chain on, the run ended with
+  "an illegal memory access"; the memory for it is reserved now, and 4 in a chain run. From 5 on the solid was not there for the particles, which showed as a wrong dose only if `G4GPU_STACK_BYTES` had been raised: a
+  plate with 5 holes got no dose at all from 6 MeV photons. Place the holes as daughter volumes of the plate, or unite them in pairs, the pairs in pairs, and subtract that one union: 8 holes need 4 levels.
 - *`G4Polyhedra`:* with 13 to 16 sides 1 to 4% of the paths were wrong, with 17 or more the solid was not there at all, and over a part of the circle it had another shape than in Geant4. 3 to 12 sides over the full circle
   were right and are what this version takes.
 
