@@ -227,4 +227,44 @@ inline void masses(const std::vector<G4LogicalVolume*>& lv, const Print& print) 
     print(t);
   }
 }
+/// How a volume looks and which detector it has: what is set and what is asked. A null pointer means that there is none.
+inline void looks(const Print& print) {
+  const auto say = [&print](const char* what, const G4VisAttributes* v) {
+    if (v == nullptr) { print(std::string(what) + " none"); return; }
+    char t[200];
+    const G4Colour& c = v->GetColour();
+    std::snprintf(t, sizeof t, "%s visible %d %d colour %g %g %g %g forced %d %d wide %g line %d edges %d parts %d", what, v->IsVisible(), v->IsDaughtersInvisible(), c.GetRed(), c.GetGreen(),
+                  c.GetBlue(), c.GetAlpha(), v->IsForceDrawingStyle(), int(v->GetForcedDrawingStyle()), v->GetLineWidth(), int(v->GetLineStyle()), v->IsForcedAuxEdgeVisible(),
+                  v->GetForcedLineSegmentsPerCircle());
+    print(t);
+  };
+  auto* const lv = new G4LogicalVolume(new G4Box("seen", 1, 2, 3), matter(0), "seen");
+  say("at first", lv->GetVisAttributes());
+  G4VisAttributes given(G4Colour::Brown());
+  lv->SetVisAttributes(given);
+  given.SetVisibility(false); given.SetColour(G4Colour::Red());
+  say("a copy", lv->GetVisAttributes());
+  G4VisAttributes mine(G4Color(0.1, 0.2, 0.3, 0.4));
+  lv->SetVisAttributes(&mine);
+  mine.SetForceSolid(); mine.SetLineWidth(2); mine.SetLineStyle(G4VisAttributes::dashed); mine.SetDaughtersInvisible();
+  say("changed afterwards", lv->GetVisAttributes());
+  mine.SetForceSolid(false); mine.SetForceAuxEdgeVisible(); mine.SetForceLineSegmentsPerCircle(24); mine.SetColour(1, 0, 0.5);
+  say("solid no more", lv->GetVisAttributes());
+  mine.SetForceWireframe(); mine.SetForceSolid(false); mine.SetColor(0, 1, 0, 0.5);
+  say("wires no more", lv->GetVisAttributes());
+  lv->SetVisAttributes(G4VisAttributes::GetInvisible());
+  say("invisible", lv->GetVisAttributes());
+  for (const char* name : {"brown", "Magenta", "GREY", "ochre"}) {
+    G4Colour c(0.5, 0.25, 0.125);
+    const bool known = G4Colour::GetColour(name, c);
+    const G4VisAttributes v(c);
+    say(known ? name : "unknown", &v);
+  }
+  auto* const a = new G4MultiFunctionalDetector("a");
+  auto* const b = new G4MultiFunctionalDetector("b");
+  const auto has = [&](const char* what) { print(std::string(what) + (lv->GetSensitiveDetector() == nullptr ? " none" : " " + lv->GetSensitiveDetector()->GetName())); };
+  has("detector"); lv->SetSensitiveDetector(a); has("detector"); lv->SetSensitiveDetector(b); has("another"); lv->SetSensitiveDetector(nullptr); has("taken away");
+  auto* const with = new G4LogicalVolume(new G4Box("with", 1, 2, 3), matter(0), "with", nullptr, a, nullptr, false);
+  print("in the constructor " + with->GetSensitiveDetector()->GetName() + " " + std::to_string(with->IsToOptimise()) + " " + std::to_string(lv->IsToOptimise()));
+}
 }  // namespace geometry_case

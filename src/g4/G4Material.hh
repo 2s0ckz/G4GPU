@@ -102,11 +102,16 @@ class G4Material {
     components_.reserve(static_cast<std::size_t>(std::max(ncomponents, 1)));
     Registry().push_back(this);
   }
-  /// Not here: Geant4 takes the tables of the base material times the ratio of the densities, if both are in the geometry, and other tables if not.
-  G4Material(const G4String& name, G4double density, const G4Material* base, G4State = kStateUndefined, G4double = 293.15 * kelvin, G4double = 1.0 * atmosphere)
-      : name_(name), density_(density) {
-    (void)base;
-    g4gpu::g4::Refuse(("a G4Material with a base material (\"" + name + "\")").c_str(), "Make it from the other one: new G4Material(name, density, 1), and AddMaterial(the other, 1.).");
+  /// Made, but no run takes it (NotHere): Geant4 has the tables of the base material times the ratio of the densities, if both are in the geometry, and other tables if not.
+  /// The base has to be complete.
+  G4Material(const G4String& name, G4double density, const G4Material* base, G4State state = kStateUndefined, G4double temp = 293.15 * kelvin, G4double pressure = 1.0 * atmosphere)
+      : name_(name), temperature_(temp), pressure_(pressure), declared_(1), base_(base) {
+    SetDensityAndState(density, state);
+    state_ = state;
+    while (base_->base_ != nullptr) { base_ = base_->base_; }
+    Registry().push_back(this);
+    formula_ = base_->GetChemicalFormula();
+    AddMaterial(base_, 1.);
   }
   G4Material(const G4Material&) = delete;
   const G4Material& operator=(const G4Material&) = delete;
@@ -125,7 +130,7 @@ class G4Material {
   void AddElement(G4Element* el, G4int natoms) { AddElementByNumberOfAtoms(el, natoms); }
   /// @p fraction of this material's mass is @p mat, whose own composition goes in by mass, also where it was given by numbers of atoms:
   /// until V1135 those numbers were taken for masses, and water in lead got nine times its hydrogen.
-  void AddMaterial(G4Material* mat, G4double fraction) {
+  void AddMaterial(const G4Material* mat, G4double fraction) {
     if (!(fraction >= 0 && fraction <= 1)) { Wrong("AddMaterial was given a mass fraction of " + std::to_string(fraction)); }
     if (mat->components_.empty()) { Wrong("AddMaterial was given \"" + mat->name_ + "\", which has no elements yet"); }
     if (!mat->Fault().empty()) { Wrong("AddMaterial was given \"" + mat->name_ + "\": " + mat->Fault()); }
@@ -147,6 +152,7 @@ class G4Material {
   }
   /// What Geant4 has and the kernels have not, or empty.
   std::string NotHere() const {
+    if (base_ != nullptr) { return "it has the base material \"" + base_->GetName() + "\""; }
     for (const Component& c : components_) {
       if (c.element != nullptr && !c.element->GetNaturalAbundanceFlag()) {
         return "its element \"" + c.element->GetName() + "\" is made of isotopes, and the nuclear reactions here draw the natural ones";
@@ -195,9 +201,9 @@ class G4Material {
   /// Of a material of one element; Geant4 ends the program for another.
   G4double GetZ() const { return OnlyElement("G4Material::GetZ()", "GetZ()")->GetZ(); }
   G4double GetA() const { return OnlyElement("G4Material::GetA()", "GetA()")->GetA(); }
-  const G4Material* GetBaseMaterial() const { return nullptr; }
-  /// Null until the last component is in, as in Geant4.
-  G4IonisParamMat* GetIonisation() const { return added_ >= declared_ && !components_.empty() ? &ionisation_ : nullptr; }
+  const G4Material* GetBaseMaterial() const { return base_; }
+  /// Null until the last component is in, and that of the base material, as in Geant4.
+  G4IonisParamMat* GetIonisation() const { return base_ != nullptr ? base_->GetIonisation() : added_ >= declared_ && !components_.empty() ? &ionisation_ : nullptr; }
 
   /// This port's own short names, older than GetIonisation(). A Geant4 program has GetIonisation()->SetMeanExcitationEnergy.
   void SetMeanExcitationEnergy(G4double i) { ionisation_.SetMeanExcitationEnergy(i); }
@@ -244,7 +250,7 @@ class G4Material {
     flux << " Material: " << std::setw(8) << m->name_ << " " << m->formula_ << " " << "  density: " << std::setw(6) << std::setprecision(3)
          << G4BestUnit(m->density_, "Volumic Mass") << "  RadL: " << std::setw(7) << std::setprecision(3) << G4BestUnit(m->GetRadlen(), "Length")
          << "  Nucl.Int.Length: " << std::setw(7) << std::setprecision(3) << G4BestUnit(m->GetNuclearInterLength(), "Length") << "\n" << std::setw(30)
-         << "  Imean: " << std::setw(7) << std::setprecision(3) << G4BestUnit(m->ionisation_.GetMeanExcitationEnergy(), "Energy") << "  temperature: "
+         << "  Imean: " << std::setw(7) << std::setprecision(3) << G4BestUnit((m->base_ != nullptr ? m->base_ : m)->ionisation_.GetMeanExcitationEnergy(), "Energy") << "  temperature: "
          << std::setw(6) << std::setprecision(2) << m->temperature_ / kelvin << " K" << "  pressure: " << std::setw(6) << std::setprecision(2)
          << m->pressure_ / atmosphere << " atm" << "\n";
     for (std::size_t i = 0; i < m->components_.size(); ++i) {
@@ -336,6 +342,7 @@ class G4Material {
   std::vector<Component> components_;
   G4String formula_at_last_;  ///< when the composition was complete, and Geant4 worked out the energy
   G4int declared_ = 0, added_ = 0;
+  const G4Material* base_ = nullptr;
   const g4gpu::g4::nist::NistMaterial* nist_ = nullptr;
   mutable G4IonisParamMat ionisation_{this};
   mutable std::shared_ptr<const Derived> made_;

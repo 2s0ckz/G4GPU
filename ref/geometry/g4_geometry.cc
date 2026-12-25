@@ -2,6 +2,7 @@
 #include "G4Box.hh"
 #include "G4GeometryManager.hh"
 #include "G4LogicalVolume.hh"
+#include "G4MultiFunctionalDetector.hh"
 #include "G4Material.hh"
 #include "G4Navigator.hh"
 #include "G4Orb.hh"
@@ -18,12 +19,14 @@
 #include "G4Tubs.hh"
 #include "G4VExceptionHandler.hh"
 #include "G4VPVParameterisation.hh"
+#include "G4VisAttributes.hh"
 #include "geometry.inc"
 
 int main(int argc, char** argv) {
   const int which = argc > 1 ? std::atoi(argv[1]) : 0;
   const auto print = [](const std::string& s) { std::printf("= %s\n", s.c_str()); };
   if (which == 0) { geometry_case::vectors(print, true); return 0; }
+  if (which == 6) { geometry_case::looks(print); return 0; }
   if (which == 5) { geometry_case::traps(print); return 0; }
   std::vector<G4LogicalVolume*> looked_at;
   G4VPhysicalVolume* const world = geometry_case::build(which - 1, looked_at);

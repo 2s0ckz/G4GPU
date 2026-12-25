@@ -81,6 +81,36 @@ class G4NistManager {
     return Construct(name, elements, weights, density, state, temperature, pressure);
   }
 
+  /// Elements by symbol and their numbers of atoms, as an ideal gas of this temperature and pressure. The density is 11.1.1's, 6.9% under that of the ideal
+  /// gas: it takes the atomic masses in MeV and divides by Avogadro's number, which leaves 931.494 where 1000 belongs (docs/RISK.md V1214).
+  G4Material* ConstructNewIdealGasMaterial(const G4String& name, const std::vector<G4String>& elements, const std::vector<G4int>& atoms, G4bool /*isotopes*/ = true,
+                                           G4double temperature = NTP_Temperature, G4double pressure = CLHEP::STP_Pressure) {
+    G4double per_mole = 0;
+    for (std::size_t i = 0; i < elements.size(); ++i) {
+      if (const G4Element* e = G4Element::Nist(GetZ(elements[i]))) { per_mole += atoms[i] * GetAtomicMassAmu(e->GetZasInt()) * CLHEP::amu_c2; }
+    }
+    return Construct(name, elements, atoms, per_mole * pressure / (temperature * CLHEP::k_Boltzmann * CLHEP::Avogadro) * g / cm3, kStateGas, temperature, pressure);
+  }
+  /// The two that make a material with a base material: no run takes it (G4Material::NotHere).
+  G4Material* ConstructNewGasMaterial(const G4String& name, const G4String& of, G4double temperature, G4double pressure, G4bool /*isotopes*/ = true) {
+    const char* const who = "G4NistMaterialBuilder::ConstructNewGasMaterial:";
+    if (G4Material* m = Known(name)) {
+      G4cout << who << "  WARNING: the material <" << name << "> already exists." << G4endl << "      New material will NOT be built!" << G4endl;
+      return m;
+    }
+    const G4Material* const b = Known(of);
+    if (b == nullptr) { G4cout << who << "  WARNING: the Name <" << of << "> is NOT in the database: no new gas will be constructed." << G4endl; return nullptr; }
+    if (b->GetState() != kStateGas) { G4cout << who << "  WARNING:  <" << of << "> is NOT a gas -  no new gas will be constructed." << G4endl; return nullptr; }
+    return new G4Material(name, b->GetDensity() * pressure * b->GetTemperature() / (temperature * b->GetPressure()), b, kStateGas, temperature, pressure);
+  }
+  G4Material* BuildMaterialWithNewDensity(const G4String& name, const G4String& of, G4double density = 0, G4double temperature = NTP_Temperature,
+                                          G4double pressure = CLHEP::STP_Pressure) {
+    const G4Material* const b = Known(of);
+    if (Known(name) != nullptr || b == nullptr) { G4Exception("G4NistManager::BuildMaterialWithNewDensity()", b == nullptr ? "mat102" : "mat101", FatalException, "Wrong material name"); }
+    return density == 0 ? new G4Material(name, b->GetDensity(), b, b->GetState(), b->GetTemperature(), b->GetPressure())
+                        : new G4Material(name, density, b, b->GetState(), temperature, pressure);
+  }
+
   const std::vector<G4String>& GetNistMaterialNames() const {
     static const std::vector<G4String> names = [] {
       std::vector<G4String> v;
@@ -101,6 +131,7 @@ class G4NistManager {
   }
 
  private:
+  G4Material* Known(const G4String& name) { return IsNistName(name) ? FindOrBuildMaterial(name) : FindMaterial(name); }
   template <typename Amount>
   G4Material* Construct(const G4String& name, const std::vector<G4String>& elements, const std::vector<Amount>& amounts, G4double density, G4State state,
                         G4double temperature, G4double pressure) {

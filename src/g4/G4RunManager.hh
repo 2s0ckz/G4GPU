@@ -265,6 +265,15 @@ class G4RunManager {
   /// The geometry as it stands is taken again. For a change that this class cannot see: a cell of a G4VoxelGrid. What it sees by itself, without this call, is a
   /// volume, scorer or detector more or less, and another range cut.
   void GeometryHasBeenModified(G4bool prop = true) { (void)prop; rebuild_ = true; }
+  /// @p world is the one from the next run on, as DefineWorldVolume(Construct()) means it; what it does not hold is left out. ConstructSDandField() is not
+  /// called, in Geant4 neither: ReinitializeGeometry does that.
+  void DefineWorldVolume(G4VPhysicalVolume* world, G4bool topology_changed = true) {
+    (void)topology_changed;
+    if (world == nullptr) { g4gpu::g4::Refuse("G4RunManager::DefineWorldVolume(nullptr)", "There is no geometry without a world."); }
+    if (world != world_) { KeepWhatIsIn(world, G4VPhysicalVolume::Registry().size(), G4LogicalVolume::Registry().size()); }
+    world_ = world;
+    rebuild_ = true;
+  }
   void PhysicsHasBeenModified() { rebuild_ = true; }
   /// What draws the scene hears that it is another one.
   void SetSceneListener(std::function<void()> f) { scene_listener_ = std::move(f); }
@@ -516,6 +525,9 @@ class G4RunManager {
   void UndoSlots();
   /// Construct() once more, and what is left of the detector of before goes.
   void ConstructAgain();
+  /// Geant4 tracks in the world, whatever else the stores hold. Here the store is the scene, so those of its first @p placed and @p logical that are not in
+  /// @p world go.
+  static void KeepWhatIsIn(const G4VPhysicalVolume* world, std::size_t old_placed, std::size_t old_logical);
   /// All that the scene on the card was made of, as far as it can be changed from outside; see Changed().
   std::vector<std::uint64_t> SetUp() const;
   G4bool Changed() const { return rebuild_ || construct_again_ || set_up_ != SetUp(); }
@@ -734,6 +746,29 @@ inline void G4RunManager::ReinitializeGeometry(G4bool destroy_first, G4bool prop
   construct_again_ = true;
 }
 
+inline void G4RunManager::KeepWhatIsIn(const G4VPhysicalVolume* world, std::size_t old_placed, std::size_t old_logical) {
+  auto& placed = G4VPhysicalVolume::Registry();
+  auto& logical = G4LogicalVolume::Registry();
+  std::vector<const G4LogicalVolume*> in_world = {world->GetLogicalVolume()};
+  const auto holds = [&in_world](const G4LogicalVolume* lv) { return std::find(in_world.begin(), in_world.end(), lv) != in_world.end(); };
+  for (G4bool more = true; more;) {
+    more = false;
+    for (const G4VPhysicalVolume* p : placed) {
+      if (p->GetMotherLogical() != nullptr && holds(p->GetMotherLogical()) && !holds(p->GetLogicalVolume())) { in_world.push_back(p->GetLogicalVolume()); more = true; }
+    }
+  }
+  std::vector<G4VPhysicalVolume*> stay;
+  for (std::size_t i = 0; i < placed.size(); ++i) {
+    if (i >= old_placed || placed[i] == world || (placed[i]->GetMotherLogical() != nullptr && holds(placed[i]->GetMotherLogical()))) { stay.push_back(placed[i]); }
+  }
+  placed = stay;
+  std::vector<G4LogicalVolume*> stay_logical;
+  for (std::size_t i = 0; i < logical.size(); ++i) {
+    if (i >= old_logical || holds(logical[i])) { stay_logical.push_back(logical[i]); }
+  }
+  logical = stay_logical;
+}
+
 inline void G4RunManager::ConstructAgain() {
   auto& placed = G4VPhysicalVolume::Registry();
   auto& logical = G4LogicalVolume::Registry();
@@ -741,27 +776,7 @@ inline void G4RunManager::ConstructAgain() {
   G4VPhysicalVolume* const before = world_;
   world_ = detector_->Construct();
 
-  // Geant4 tracks in the world that Construct() returned, whatever else the stores hold. Here the store is the scene, so what the program left in it goes.
-  if (world_ != nullptr && world_ != before && placed.size() >= old_placed && logical.size() >= old_logical) {
-    std::vector<const G4LogicalVolume*> in_world = {world_->GetLogicalVolume()};
-    const auto holds = [&in_world](const G4LogicalVolume* lv) { return std::find(in_world.begin(), in_world.end(), lv) != in_world.end(); };
-    for (G4bool more = true; more;) {
-      more = false;
-      for (const G4VPhysicalVolume* p : placed) {
-        if (p->GetMotherLogical() != nullptr && holds(p->GetMotherLogical()) && !holds(p->GetLogicalVolume())) { in_world.push_back(p->GetLogicalVolume()); more = true; }
-      }
-    }
-    std::vector<G4VPhysicalVolume*> stay;
-    for (std::size_t i = 0; i < placed.size(); ++i) {
-      if (i >= old_placed || placed[i] == world_ || (placed[i]->GetMotherLogical() != nullptr && holds(placed[i]->GetMotherLogical()))) { stay.push_back(placed[i]); }
-    }
-    placed = stay;
-    std::vector<G4LogicalVolume*> stay_logical;
-    for (std::size_t i = 0; i < logical.size(); ++i) {
-      if (i >= old_logical || holds(logical[i])) { stay_logical.push_back(logical[i]); }
-    }
-    logical = stay_logical;
-  }
+  if (world_ != nullptr && world_ != before && placed.size() >= old_placed && logical.size() >= old_logical) { KeepWhatIsIn(world_, old_placed, old_logical); }
   detector_->ConstructSDandField();
 
   // A detector of the same name takes the place of the one of before, as G4SDManager has it, unless a volume still has that one.
@@ -851,7 +866,8 @@ inline void G4RunManager::CheckProgram() {
     if (!m->Fault().empty()) {
       WillNotRun(name + ": " + m->Fault(), "Geant4 ends the program there.");
     } else if (!m->NotHere().empty()) {
-      WillNotRun(name + ": " + m->NotHere(), "The electromagnetic part would be right, with the molar mass of the isotopes. An element with that mass, G4Element(name, "
+      WillNotRun(name + ": " + m->NotHere(), m->GetBaseMaterial() != nullptr ? "Geant4 scales the tables of the base material if that is in the geometry too. Make it from the other one instead: new G4Material(name, density, 1), and "
+                 "AddMaterial(the other, 1.), which has a density effect of its own." : "The electromagnetic part would be right, with the molar mass of the isotopes. An element with that mass, G4Element(name, "
                  "symbol, Z, A), runs, and has natural nuclei, as in Geant4.");
     } else if (m->HasOwnComposition() && G4NistManager::Instance()->IsNistName(m->GetName())) {
       WillNotRun(name + " has a NIST name and is not from G4NistManager", "Geant4 would take the density effect and the stopping powers by that "

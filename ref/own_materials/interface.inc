@@ -62,6 +62,16 @@ inline std::string what_it_says() {
   U->AddIsotope(new G4Isotope("U5", 92, 235, 235.01 * g / mole), 90. * perCent); U->AddIsotope(new G4Isotope("U8", 92, 238), 10. * perCent);
   os << *nist->FindOrBuildElement("H") << "\n" << nist->FindOrBuildElement("Fe") << "\n" << *U << "\n" << (nist->FindOrBuildElement("no such") == nullptr) << "\n";
   os << nist->FindOrBuildElement(8)->GetName() << " " << nist->FindOrBuildElement("O")->GetName() << " " << (nist->FindOrBuildElement(8) == nist->FindOrBuildElement("O")) << "\n";
+  // Air of one's own at 300 K, an ideal gas; then two with a base material, which can be made here and not run with.
+  nist->ConstructNewIdealGasMaterial("my air", {"N", "O"}, {8, 2}, true, 300. * kelvin, 0.5 * atmosphere);
+  nist->ConstructNewGasMaterial("thin argon", "G4_Ar", 250. * kelvin, 0.1 * atmosphere);
+  nist->BuildMaterialWithNewDensity("dense water", "G4_WATER", 1.1 * g / cm3);
+  nist->BuildMaterialWithNewDensity("its copy", "dense water");
+  os << (nist->ConstructNewGasMaterial("no gas", "G4_WATER", 250. * kelvin, 0.1 * atmosphere) != nullptr);
+  for (const char* name : {"my air", "thin argon", "dense water", "its copy"}) {
+    const G4Material* const b = G4Material::GetMaterial(name)->GetBaseMaterial();
+    os << name << ": " << (b != nullptr ? b->GetName() : "none") << "\n";
+  }
   for (const G4Material* q : *G4Material::GetMaterialTable()) {
     os << q->GetIndex() << " " << q->GetName() << " " << q->GetChemicalFormula() << " " << q->GetState();
     put(os, "", {q->GetDensity(), q->GetTemperature(), q->GetPressure(), q->GetRadlen(), q->GetNuclearInterLength(), q->GetElectronDensity(), q->GetTotNbOfAtomsPerVolume(),

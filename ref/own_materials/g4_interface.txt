@@ -39,6 +39,10 @@ again 1
          --->  Isotope:    U8   Z = 92   N = 238   A = 238.05 g/mole   abundance: 10.000 %
 1
 O Oxygen 0
+0my air: none
+thin argon: G4_Ar
+dense water: G4_WATER
+its copy: G4_WATER
 0 Water  1 6.24150907446e+18 293.15 632420906.97 360.924473925 753.560186289 3.34192051054e+20 1.00257615316e+20 3.34192051054e+20
   Hydrogen H 1 2 1 1 1.01 6.30392416521e+21 6.4008382953e-05 2.65487283723e-24 0.112097669256 6.68384102109e+19
   Oxygen O 1 3 1 8 16 9.98641451914e+22 0.00408472080985 7.75965578662e-23 0.887902330744 3.34192051054e+19
@@ -90,7 +94,20 @@ O Oxygen 0
   Fe Fe 1 4 1 26 55.845110798 3.4855776581e+23 0.0419733984916 6.70108497604e-22 0.2 2.80374875298e+18
   H H 1 2 1 1 1.00794075267 6.29107135428e+21 6.4008382953e-05 2.65487283723e-24 0.0783289344887 6.08389161935e+19
   O O 1 3 1 8 15.999390411 9.98603404361e+22 0.00408472080985 7.75965578662e-23 0.621671065511 3.04194580967e+19
-counts 16 11
+16 my air  3 1.70107309266e+16 300 316210453.485 136073.902765 312572.959092 8.20341464847e+17 1.13936314562e+17 8.20341464847e+17
+  N N 1 2 1 7 14.00676896 8.74233755677e+22 0.00312951293411 6.12264688697e-23 0.777867897125 9.11490516497e+16
+  O O 1 3 1 8 15.999390411 9.98603404361e+22 0.00408472080985 7.75965578662e-23 0.222132102875 2.27872629124e+16
+17 G4_Ar  3 1.03734504968e+16 293.15 632420906.97 117621.43672 719888.135209 4.50988359648e+17 2.50549088694e+16 4.50988359648e+17
+  Ar Ar 1 3 1 18 39.9476933511 2.49333890555e+23 0.0204360944767 3.3932877763e-22 1 2.50549088694e+16
+18 thin argon  3 1.21639080526e+15 250 63242090.697 1003082.35306 6139247.2728 5.28828950524e+16 2.93793861402e+15 5.28828950524e+16
+  Ar Ar 1 3 1 18 39.9476933511 2.49333890555e+23 0.0204360944767 3.3932877763e-22 1 2.93793861402e+15
+19 dense water H_2O 1 6.86565998191e+18 293.15 632420906.97 328.027067855 685.225358292 3.67707735235e+20 1.10312320571e+20 3.67707735235e+20
+  H H 1 2 1 1 1.00794075267 6.29107135428e+21 6.4008382953e-05 2.65487283723e-24 0.111898477841 7.3541547047e+19
+  O O 1 3 1 8 15.999390411 9.98603404361e+22 0.00408472080985 7.75965578662e-23 0.888101522159 3.67707735235e+19
+20 its copy H_2O 1 6.86565998191e+18 293.15 632420906.97 328.027067855 685.225358292 3.67707735235e+20 1.10312320571e+20 3.67707735235e+20
+  H H 1 2 1 1 1.00794075267 6.29107135428e+21 6.4008382953e-05 2.65487283723e-24 0.111898477841 7.3541547047e+19
+  O O 1 3 1 8 15.999390411 9.98603404361e+22 0.00408472080985 7.75965578662e-23 0.888101522159 3.67707735235e+19
+counts 21 11
 10010
 Water protons of 0.1 and 1.5 MeV 0 0, alphas of 0.1 and 3 MeV 0 0 MeV cm2/g
 WaterF protons of 0.1 and 1.5 MeV 814.5 195.5, alphas of 0.1 and 3 MeV 1131 1255 MeV cm2/g
@@ -108,6 +125,11 @@ Silicon protons of 0.1 and 1.5 MeV 0 0, alphas of 0.1 and 3 MeV 0 0 MeV cm2/g
 Acrylic protons of 0.1 and 1.5 MeV 0 0, alphas of 0.1 and 3 MeV 0 0 MeV cm2/g
 ByMass protons of 0.1 and 1.5 MeV 0 0, alphas of 0.1 and 3 MeV 0 0 MeV cm2/g
 Brew protons of 0.1 and 1.5 MeV 0 0, alphas of 0.1 and 3 MeV 0 0 MeV cm2/g
+my air protons of 0.1 and 1.5 MeV 0 0, alphas of 0.1 and 3 MeV 0 0 MeV cm2/g
+G4_Ar protons of 0.1 and 1.5 MeV 485.5 118.2, alphas of 0.1 and 3 MeV 614.8 729.8 MeV cm2/g
+thin argon protons of 0.1 and 1.5 MeV 0 0, alphas of 0.1 and 3 MeV 0 0 MeV cm2/g
+dense water protons of 0.1 and 1.5 MeV 814.5 195.5, alphas of 0.1 and 3 MeV 1131 1255 MeV cm2/g
+its copy protons of 0.1 and 1.5 MeV 814.5 195.5, alphas of 0.1 and 3 MeV 1131 1255 MeV cm2/g
 G4_H protons of 0.1 and 1.5 MeV 3487 489.7, alphas of 0.1 and 3 MeV 4058 3351 MeV cm2/g
 G4_Li protons of 0.1 and 1.5 MeV 0 0, alphas of 0.1 and 3 MeV 0 0 MeV cm2/g
 G4_Be protons of 0.1 and 1.5 MeV 629.6 163.6, alphas of 0.1 and 3 MeV 1239 1024 MeV cm2/g
@@ -124,7 +146,6 @@ G4_Si protons of 0.1 and 1.5 MeV 504.4 135.4, alphas of 0.1 and 3 MeV 899.1 842.
 G4_P protons of 0.1 and 1.5 MeV 0 0, alphas of 0.1 and 3 MeV 0 0 MeV cm2/g
 G4_S protons of 0.1 and 1.5 MeV 0 0, alphas of 0.1 and 3 MeV 0 0 MeV cm2/g
 G4_Cl protons of 0.1 and 1.5 MeV 0 0, alphas of 0.1 and 3 MeV 0 0 MeV cm2/g
-G4_Ar protons of 0.1 and 1.5 MeV 485.5 118.2, alphas of 0.1 and 3 MeV 614.8 729.8 MeV cm2/g
 G4_K protons of 0.1 and 1.5 MeV 0 0, alphas of 0.1 and 3 MeV 0 0 MeV cm2/g
 G4_Ca protons of 0.1 and 1.5 MeV 0 0, alphas of 0.1 and 3 MeV 0 0 MeV cm2/g
 G4_Sc protons of 0.1 and 1.5 MeV 0 0, alphas of 0.1 and 3 MeV 0 0 MeV cm2/g
@@ -412,7 +433,7 @@ G4_DNA_CYTOSINE protons of 0.1 and 1.5 MeV 0 0, alphas of 0.1 and 3 MeV 0 0 MeV 
 G4_DNA_THYMINE protons of 0.1 and 1.5 MeV 0 0, alphas of 0.1 and 3 MeV 0 0 MeV cm2/g
 G4_DNA_URACIL protons of 0.1 and 1.5 MeV 0 0, alphas of 0.1 and 3 MeV 0 0 MeV cm2/g
 
-***** Table : Nb of materials = 319 *****
+***** Table : Nb of materials = 323 *****
 
  Material:    Water    density:  1.000 g/cm3   RadL:  36.092 cm   Nucl.Int.Length:  75.356 cm 
                        Imean:  68.998 eV   temperature: 293.15 K  pressure:   1.00 atm
@@ -672,6 +693,71 @@ G4_DNA_URACIL protons of 0.1 and 1.5 MeV 0 0, alphas of 0.1 and 3 MeV 0 0 MeV cm
           ElmMassFraction:  62.17 %  ElmAbundance  30.53 % 
 
 
+ Material:   my air    density:  2.725 mg/cm3  RadL: 136.074 m    Nucl.Int.Length: 312.573 m  
+                       Imean:  84.726 eV   temperature: 300.00 K  pressure:   0.50 atm
+
+   --->  Element: N (N)   Z =  7.0   N =    14   A = 14.007 g/mole
+         --->  Isotope:   N14   Z =  7   N =  14   A =  14.00 g/mole   abundance: 99.632 %
+         --->  Isotope:   N15   Z =  7   N =  15   A =  15.00 g/mole   abundance:  0.368 %
+          ElmMassFraction:  77.79 %  ElmAbundance  80.00 % 
+
+   --->  Element: O (O)   Z =  8.0   N =    16   A = 15.999 g/mole
+         --->  Isotope:   O16   Z =  8   N =  16   A =  15.99 g/mole   abundance: 99.757 %
+         --->  Isotope:   O17   Z =  8   N =  17   A =  17.00 g/mole   abundance:  0.038 %
+         --->  Isotope:   O18   Z =  8   N =  18   A =  18.00 g/mole   abundance:  0.205 %
+          ElmMassFraction:  22.21 %  ElmAbundance  20.00 % 
+
+
+ Material:    G4_Ar    density:  1.662 mg/cm3  RadL: 117.621 m    Nucl.Int.Length: 719.888 m  
+                       Imean: 188.000 eV   temperature: 293.15 K  pressure:   1.00 atm
+
+   --->  Element: Ar (Ar)   Z = 18.0   N =    40   A = 39.948 g/mole
+         --->  Isotope:  Ar36   Z = 18   N =  36   A =  35.97 g/mole   abundance:  0.337 %
+         --->  Isotope:  Ar38   Z = 18   N =  38   A =  37.96 g/mole   abundance:  0.063 %
+         --->  Isotope:  Ar40   Z = 18   N =  40   A =  39.96 g/mole   abundance: 99.600 %
+          ElmMassFraction: 100.00 %  ElmAbundance 100.00 % 
+
+
+ Material: thin argon    density:  0.195 mg/cm3  RadL:   1.003 km   Nucl.Int.Length:   6.139 km 
+                       Imean: 188.000 eV   temperature: 250.00 K  pressure:   0.10 atm
+
+   --->  Element: Ar (Ar)   Z = 18.0   N =    40   A = 39.948 g/mole
+         --->  Isotope:  Ar36   Z = 18   N =  36   A =  35.97 g/mole   abundance:  0.337 %
+         --->  Isotope:  Ar38   Z = 18   N =  38   A =  37.96 g/mole   abundance:  0.063 %
+         --->  Isotope:  Ar40   Z = 18   N =  40   A =  39.96 g/mole   abundance: 99.600 %
+          ElmMassFraction: 100.00 %  ElmAbundance 100.00 % 
+
+
+ Material: dense water H_2O   density:  1.100 g/cm3   RadL:  32.803 cm   Nucl.Int.Length:  68.523 cm 
+                       Imean:  85.800 eV   temperature: 293.15 K  pressure:   1.00 atm
+
+   --->  Element: H (H)   Z =  1.0   N =     1   A =  1.008 g/mole
+         --->  Isotope:    H1   Z =  1   N =   1   A =   1.01 g/mole   abundance: 99.989 %
+         --->  Isotope:    H2   Z =  1   N =   2   A =   2.01 g/mole   abundance:  0.011 %
+          ElmMassFraction:  11.19 %  ElmAbundance  66.67 % 
+
+   --->  Element: O (O)   Z =  8.0   N =    16   A = 15.999 g/mole
+         --->  Isotope:   O16   Z =  8   N =  16   A =  15.99 g/mole   abundance: 99.757 %
+         --->  Isotope:   O17   Z =  8   N =  17   A =  17.00 g/mole   abundance:  0.038 %
+         --->  Isotope:   O18   Z =  8   N =  18   A =  18.00 g/mole   abundance:  0.205 %
+          ElmMassFraction:  88.81 %  ElmAbundance  33.33 % 
+
+
+ Material: its copy H_2O   density:  1.100 g/cm3   RadL:  32.803 cm   Nucl.Int.Length:  68.523 cm 
+                       Imean:  85.800 eV   temperature: 293.15 K  pressure:   1.00 atm
+
+   --->  Element: H (H)   Z =  1.0   N =     1   A =  1.008 g/mole
+         --->  Isotope:    H1   Z =  1   N =   1   A =   1.01 g/mole   abundance: 99.989 %
+         --->  Isotope:    H2   Z =  1   N =   2   A =   2.01 g/mole   abundance:  0.011 %
+          ElmMassFraction:  11.19 %  ElmAbundance  66.67 % 
+
+   --->  Element: O (O)   Z =  8.0   N =    16   A = 15.999 g/mole
+         --->  Isotope:   O16   Z =  8   N =  16   A =  15.99 g/mole   abundance: 99.757 %
+         --->  Isotope:   O17   Z =  8   N =  17   A =  17.00 g/mole   abundance:  0.038 %
+         --->  Isotope:   O18   Z =  8   N =  18   A =  18.00 g/mole   abundance:  0.205 %
+          ElmMassFraction:  88.81 %  ElmAbundance  33.33 % 
+
+
  Material:     G4_H    density:  0.084 mg/cm3  RadL:   7.528 km   Nucl.Int.Length:   4.179 km 
                        Imean:  19.200 eV   temperature: 293.15 K  pressure:   1.00 atm
 
@@ -814,16 +900,6 @@ G4_DNA_URACIL protons of 0.1 and 1.5 MeV 0 0, alphas of 0.1 and 3 MeV 0 0 MeV cm
    --->  Element: Cl (Cl)   Z = 17.0   N =    35   A = 35.453 g/mole
          --->  Isotope:  Cl35   Z = 17   N =  35   A =  34.97 g/mole   abundance: 75.780 %
          --->  Isotope:  Cl37   Z = 17   N =  37   A =  36.97 g/mole   abundance: 24.220 %
-          ElmMassFraction: 100.00 %  ElmAbundance 100.00 % 
-
-
- Material:    G4_Ar    density:  1.662 mg/cm3  RadL: 117.621 m    Nucl.Int.Length: 719.888 m  
-                       Imean: 188.000 eV   temperature: 293.15 K  pressure:   1.00 atm
-
-   --->  Element: Ar (Ar)   Z = 18.0   N =    40   A = 39.948 g/mole
-         --->  Isotope:  Ar36   Z = 18   N =  36   A =  35.97 g/mole   abundance:  0.337 %
-         --->  Isotope:  Ar38   Z = 18   N =  38   A =  37.96 g/mole   abundance:  0.063 %
-         --->  Isotope:  Ar40   Z = 18   N =  40   A =  39.96 g/mole   abundance: 99.600 %
           ElmMassFraction: 100.00 %  ElmAbundance 100.00 % 
 
 

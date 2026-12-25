@@ -1,6 +1,6 @@
 // Prints what Geant4 makes of materials.inc, of some masses and of the units: the reference of tests/test_own_materials.cu (docs/RISK.md V1134, V1135).
 //   cmake -S ref/own_materials -B <dir> -G "Visual Studio 16 2019" -A x64 -DGeant4_DIR=<install>/lib/cmake/Geant4, then run it with > ref/own_materials/g4_materials.txt
-// `interface` prints what interface.inc makes, the reference g4_interface.txt; `isotopes` the numbers of src/data/isotope_masses.hh.
+// `interface` prints what interface.inc makes, the reference g4_interface.txt (without the warnings at its top); `isotopes` the numbers of src/data/isotope_masses.hh.
 #include <array>
 #include <cstdio>
 #include <cstring>

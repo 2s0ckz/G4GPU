@@ -151,11 +151,12 @@ int main() {
     half->AddElement(G4NistManager::Instance()->FindOrBuildElement(6), 0.5);
     auto* const over = new G4Material("too much", 1. * g / cm3, 1);
     for (int i = 0; i < 2; ++i) { over->AddElement(G4NistManager::Instance()->FindOrBuildElement(6 + i), 0.5); }
-    const auto* const water = G4NistManager::Instance()->FindOrBuildMaterial("G4_WATER");
-    if (fuel->NotHere().empty() || !fuel->Fault().empty() || half->Fault().empty() || half->GetIonisation() != nullptr || over->Fault().empty() || !water->NotHere().empty()
+    auto* const water = G4NistManager::Instance()->FindOrBuildMaterial("G4_WATER");
+    auto* const lighter = G4NistManager::Instance()->BuildMaterialWithNewDensity("lighter water", "G4_WATER", 0.9 * g / cm3);
+    if (lighter->NotHere().empty() || !lighter->Fault().empty() || fuel->NotHere().empty() || !fuel->Fault().empty() || half->Fault().empty() || half->GetIonisation() != nullptr || over->Fault().empty() || !water->NotHere().empty()
         || !water->Fault().empty()) {
       ++wrong;
-      std::printf("  FAIL: own isotopes, or too few or too many components, are not seen\n");
+      std::printf("  FAIL: own isotopes, a base material, or too few or too many components, are not seen\n");
     }
   }
   // 25 materials, the masses and 114 units: a file that was not found or was cut short is no pass.

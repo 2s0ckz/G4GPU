@@ -2078,3 +2078,19 @@ trap 398 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for
 the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t398 Discrepancy: 0.210517 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t398 Discrepancy: 0.221124
 trap 399 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t399 Discrepancy: 4.81808 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t399 Discrepancy: 4.9532
 the other way up | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~-X is not planar for solid: t399 Discrepancy: 4.95711 | G4Trap::MakePlanes() GeomSolids0002 0 Side face ~+X is not planar for solid: t399 Discrepancy: 4.73655
+== 6
+at first none
+a copy visible 1 0 colour 0.45 0.25 0 1 forced 0 0 wide 1 line 0 edges 0 parts 0
+changed afterwards visible 1 1 colour 0.1 0.2 0.3 0.4 forced 1 1 wide 2 line 1 edges 0 parts 0
+solid no more visible 1 1 colour 1 0 0.5 1 forced 0 0 wide 2 line 1 edges 1 parts 24
+wires no more visible 1 1 colour 0 1 0 0.5 forced 0 0 wide 2 line 1 edges 1 parts 24
+invisible visible 0 0 colour 1 1 1 1 forced 0 0 wide 1 line 0 edges 0 parts 0
+brown visible 1 0 colour 0.45 0.25 0 1 forced 0 0 wide 1 line 0 edges 0 parts 0
+Magenta visible 1 0 colour 1 0 1 1 forced 0 0 wide 1 line 0 edges 0 parts 0
+GREY visible 1 0 colour 0.5 0.5 0.5 1 forced 0 0 wide 1 line 0 edges 0 parts 0
+unknown visible 1 0 colour 0.5 0.25 0.125 1 forced 0 0 wide 1 line 0 edges 0 parts 0
+detector none
+detector a
+another b
+taken away none
+in the constructor a 0 1

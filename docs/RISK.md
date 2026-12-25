@@ -26390,3 +26390,21 @@ These are the last 40 um of a proton's way in graphite; above 2 MeV the 1% of th
 nucleon. The other 308 materials had the right row. G4_C and carbon of one's own are right as they are. The versions up to that of gate ba89 (2026-12-24) have the fault; with ICRU 90 switched on graphite was right in them too.
 
 **Proof:** `test_own_materials` compares PSTAR and ASTAR at two energies each for all 309 NIST materials with 11.1.1 (here among the lines of V1212). Without the formula it fails for G4_GRAPHITE alone.
+
+### V1214: what the card cannot do has a header that says why; and `SetVisAttributes` with a temporary kept its address (P64)
+
+A program with hits of its own, a field, regions, user limits or a parallel world stopped at "no such file". 31 headers of these names now stop it with the reason and with what is there instead (`G4VHit`, `G4THitsMap`,
+`G4UniformMagField`, `G4FieldManager`, `G4UserLimits`, `G4StepLimiterPhysics`, `G4Region`, `G4ProductionCuts`, `G4VUserParallelWorld`, `G4Navigator` and their kin).
+
+New and as in 11.1.1: `G4LogicalVolume::SetSensitiveDetector`, also as the constructor's argument (it takes the place of the one before, and null takes it away), `G4RunManager::DefineWorldVolume`, all setters of
+`G4VisAttributes` and `G4Colour` (the viewer shows visibility, colour, opacity and wire frames), and `BuildMaterialWithNewDensity`, `ConstructNewGasMaterial`, `ConstructNewIdealGasMaterial`. The first two of
+these make a material with a base material; that can now be made and asked, and only a run with it in the geometry is refused.
+
+**Two faults of ours:** `SetVisAttributes(G4VisAttributes(false))` kept the address of the temporary, so the viewer read what lay there later; it is copied now. `G4Colour::Brown()` was another brown. Neither
+touches a dose.
+
+**One of 11.1.1's, copied:** `ConstructNewIdealGasMaterial` gives a gas 6.9% too thin. It takes the masses of the atoms in MeV and divides by Avogadro's number, which leaves 931.494 where 1000 belongs: air by its
+elements at 300 K and half an atmosphere has 2.725 mg/cm3 (for N8O2), 2.926 by the gas law.
+
+**Proof:** `test_geometry_api`, part 6 (15 lines), `test_own_materials` (6,706 lines now), both against 11.1.1 in every digit; `test_rerun`: a run after `DefineWorldVolume(Construct())`, and one with a world that has no
+box. Six rules taken out one at a time, each with a failing test: the copy, the detector of the constructor, null, what the new world does not hold, the base material's refusal, the gas's density.

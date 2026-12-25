@@ -162,6 +162,16 @@ void geometry(How how, const char* name) {
     check(G4SDManager::GetSDMpointer()->Scorers().size() == 1 && G4LogicalVolume::Registry().size() == 2, "one scorer, two volumes");
   }
   check(g_batch == 0, "the batch is worked out anew");
+  if (how == How::kCleansStores) {  // the other way of Geant4's programs, which leaves the detectors to the program
+    d->size = 4 * cm;
+    rm->DefineWorldVolume(d->Construct());
+    d->ConstructSDandField();
+    check(ui("/run/beamOn 10") == 0 && grams(d->e, 4) && g_volumes == 2 && g_uploads == up + 3, "4 cm after DefineWorldVolume(Construct())");
+    auto* const air = G4NistManager::Instance()->FindOrBuildMaterial("G4_AIR");
+    auto* const wl = new G4LogicalVolume(new G4Box("New", 1 * m, 1 * m, 1 * m), air, "New");
+    rm->DefineWorldVolume(new G4PVPlacement(nullptr, G4ThreeVector(), wl, "New", nullptr, false, 0));
+    check(ui("/run/beamOn 10") == 0 && g_volumes == 1 && G4LogicalVolume::Registry().size() == 1, "a world without the box, and the box is gone");
+  }
   delete rm;
 }
 

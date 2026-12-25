@@ -5,6 +5,8 @@
 // G4PVPlacement.hh.
 #pragma once
 #include <algorithm>
+#include <cctype>
+#include <memory>
 #include <vector>
 #include "g4/G4Material.hh"
 #include "g4/G4Refusal.hh"
@@ -25,61 +27,101 @@ class G4Colour {
   G4double GetGreen() const { return g_; }
   G4double GetBlue() const { return b_; }
   G4double GetAlpha() const { return a_; }
+  void SetRed(G4double r) { r_ = r; }
+  void SetGreen(G4double g) { g_ = g; }
+  void SetBlue(G4double b) { b_ = b; }
+  void SetAlpha(G4double a) { a_ = a; }
+  G4bool operator==(const G4Colour& c) const { return r_ == c.r_ && g_ == c.g_ && b_ == c.b_ && a_ == c.a_; }
+  G4bool operator!=(const G4Colour& c) const { return !(*this == c); }
 
   static G4Colour White() { return {1, 1, 1}; }
   static G4Colour Gray() { return {0.5, 0.5, 0.5}; }
   static G4Colour Grey() { return {0.5, 0.5, 0.5}; }
   static G4Colour Black() { return {0, 0, 0}; }
-  static G4Colour Brown() { return {0.7, 0.4, 0.1}; }
+  static G4Colour Brown() { return {0.45, 0.25, 0}; }
   static G4Colour Red() { return {1, 0, 0}; }
   static G4Colour Green() { return {0, 1, 0}; }
   static G4Colour Blue() { return {0, 0, 1}; }
   static G4Colour Cyan() { return {0, 1, 1}; }
   static G4Colour Magenta() { return {1, 0, 1}; }
   static G4Colour Yellow() { return {1, 1, 0}; }
+  /// A colour by its name in capitals or not; @p result stays as it is if there is none.
+  static G4bool GetColour(const G4String& key, G4Colour& result) {
+    struct Of { const char* name; G4Colour colour; };
+    const Of all[] = {{"white", White()}, {"gray", Gray()}, {"grey", Grey()}, {"black", Black()}, {"brown", Brown()}, {"red", Red()},
+                      {"green", Green()}, {"blue", Blue()}, {"cyan", Cyan()}, {"magenta", Magenta()}, {"yellow", Yellow()}};
+    G4String low = key;
+    std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    for (const Of& o : all) { if (low == o.name) { result = o.colour; return true; } }
+    return false;
+  }
 
  private:
   G4double r_, g_, b_, a_;
 };
+using G4Color = G4Colour;
 
+/// The viewer shows visibility, colour, opacity and wire frames. The others are kept for the program and change no picture.
 class G4VisAttributes {
  public:
+  enum LineStyle { unbroken, dashed, dotted };
+  enum ForcedDrawingStyle { wireframe, solid, cloud };
+
   G4VisAttributes() = default;
-  explicit G4VisAttributes(G4bool visible) : visible_(visible) {}
-  explicit G4VisAttributes(const G4Colour& c) : colour_(c) {}
+  G4VisAttributes(G4bool visible) : visible_(visible) {}
+  G4VisAttributes(const G4Colour& c) : colour_(c) {}
   G4VisAttributes(G4bool visible, const G4Colour& c) : visible_(visible), colour_(c) {}
 
-  void SetVisibility(G4bool v) { visible_ = v; }
+  void SetVisibility(G4bool v = true) { visible_ = v; }
+  void SetDaughtersInvisible(G4bool v = true) { daughters_invisible_ = v; }
   void SetColour(const G4Colour& c) { colour_ = c; }
   void SetColor(const G4Colour& c) { colour_ = c; }
-  void SetForceWireframe(G4bool v) { wireframe_ = v; }
-  void SetForceSolid(G4bool v) { wireframe_ = !v; }
+  void SetColour(G4double r, G4double g, G4double b, G4double a = 1) { colour_ = G4Colour(r, g, b, a); }
+  void SetColor(G4double r, G4double g, G4double b, G4double a = 1) { colour_ = G4Colour(r, g, b, a); }
+  void SetLineStyle(LineStyle s) { line_ = s; }
+  void SetLineWidth(G4double w) { width_ = w; }
+  void SetForceWireframe(G4bool v = true) { Force(v, wireframe); }
+  void SetForceSolid(G4bool v = true) { Force(v, solid); }
+  void SetForceCloud(G4bool v = true) { Force(v, cloud); }
+  void SetForceAuxEdgeVisible(G4bool v = true) { edges_ = v; }
+  void SetForceLineSegmentsPerCircle(G4int n) { segments_ = n > 0 ? std::max(n, 3) : n; }
 
   G4bool IsVisible() const { return visible_; }
+  G4bool IsDaughtersInvisible() const { return daughters_invisible_; }
   const G4Colour& GetColour() const { return colour_; }
-  G4bool IsForceWireframe() const { return wireframe_; }
+  const G4Colour& GetColor() const { return colour_; }
+  LineStyle GetLineStyle() const { return line_; }
+  G4double GetLineWidth() const { return width_; }
+  G4bool IsForceDrawingStyle() const { return forced_; }
+  ForcedDrawingStyle GetForcedDrawingStyle() const { return forced_ ? style_ : wireframe; }
+  G4bool IsForcedAuxEdgeVisible() const { return edges_; }
+  G4int GetForcedLineSegmentsPerCircle() const { return segments_; }
+  G4bool IsForceWireframe() const { return forced_ && style_ == wireframe; }
 
-  /// Geant4's sentinel for "not set"; a null G4VisAttributes* means the same thing.
-  static const G4VisAttributes* GetInvisible() {
+  static const G4VisAttributes& GetInvisible() {
     static const G4VisAttributes inv(false);
-    return &inv;
+    return inv;
   }
 
  private:
-  G4bool visible_ = true;
-  G4bool wireframe_ = false;
-  G4Colour colour_{0.8, 0.8, 0.8, 1.0};
+  void Force(G4bool on, ForcedDrawingStyle s) { forced_ = on; style_ = s; }  // off takes back whatever was forced, as there
+
+  G4bool visible_ = true, daughters_invisible_ = false, forced_ = false, edges_ = false;
+  ForcedDrawingStyle style_ = wireframe;
+  LineStyle line_ = unbroken;
+  G4double width_ = 1;
+  G4int segments_ = 0;
+  G4Colour colour_;
 };
 
 class G4LogicalVolume {
  public:
-  /// Geant4's further arguments may be null; the detector is given by SetSensitiveDetector.
+  /// Geant4's further arguments. What the card has not is refused.
   G4LogicalVolume(G4VSolid* solid, G4Material* material, const G4String& name, G4FieldManager* field = nullptr, G4VSensitiveDetector* detector = nullptr,
                   G4UserLimits* limits = nullptr, G4bool optimise = true)
-      : solid_(solid), material_(material), name_(name) {
-    (void)optimise;  // of the search for a volume, not of what is found
+      : solid_(solid), material_(material), name_(name), optimise_(optimise) {
     if (field != nullptr) { g4gpu::g4::Refuse("a field manager for a logical volume", "There is no field on the card."); }
-    if (detector != nullptr) { g4gpu::g4::Refuse("a sensitive detector as an argument of G4LogicalVolume", "Give it to SetSensitiveDetector in ConstructSDandField."); }
+    if (detector != nullptr) { SetSensitiveDetector(detector); }
     if (limits != nullptr) { g4gpu::g4::Refuse("G4UserLimits", "The card has no limits for a single volume."); }
     Registry().push_back(this);
   }
@@ -91,9 +133,18 @@ class G4LogicalVolume {
   const G4String& GetName() const { return name_; }
   void SetName(const G4String& name) { name_ = name; }
 
-  void SetVisAttributes(const G4VisAttributes* v) { vis_ = v; }
-  void SetVisAttributes(const G4VisAttributes& v) { vis_ = &v; }
-  const G4VisAttributes* GetVisAttributes() const { return vis_; }
+  /// A pointer stays the program's and may change until the run; a reference is copied, because it is mostly a temporary: SetVisAttributes(G4VisAttributes(false)).
+  void SetVisAttributes(const G4VisAttributes* v) { vis_ = std::shared_ptr<const G4VisAttributes>(v, [](const G4VisAttributes*) {}); }
+  void SetVisAttributes(const G4VisAttributes& v) { vis_ = std::make_shared<const G4VisAttributes>(v); }
+  const G4VisAttributes* GetVisAttributes() const { return vis_.get(); }
+
+  /// The detector of this volume, in the place of the one it had; null: none. G4VUserDetectorConstruction::SetSensitiveDetector adds one instead. As in Geant4.
+  void SetSensitiveDetector(G4VSensitiveDetector* sd);
+  G4VSensitiveDetector* GetSensitiveDetector() const;
+
+  /// Of the search for a volume, not of what is found: there is nothing it would change here.
+  void SetOptimisation(G4bool optimise) { optimise_ = optimise; }
+  G4bool IsToOptimise() const { return optimise_; }
 
   /// Marks this volume as a scorer target. The dose reported at end of run is summed over
   /// every volume so marked, which is how example B1's fScoringVolume works.
@@ -135,9 +186,10 @@ class G4LogicalVolume {
   G4VSolid* solid_;
   G4Material* material_;
   G4String name_;
-  const G4VisAttributes* vis_ = nullptr;
+  std::shared_ptr<const G4VisAttributes> vis_;
   std::vector<G4VPhysicalVolume*> daughters_;
-  G4bool sensitive_ = false;
+  G4bool sensitive_ = false, optimise_ = true;
 };
 
 #include "g4/G4VolumeCopies.hh"  // GetMass, which goes through the copies of the daughters
+#include "g4/G4SDManager.hh"  // SetSensitiveDetector

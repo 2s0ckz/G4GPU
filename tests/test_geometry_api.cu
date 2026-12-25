@@ -125,6 +125,9 @@ int main(int argc, char** argv) {
       mine.clear();
       for (std::size_t a = 0; a < whole.size();) { const std::size_t b = whole.find('\n', a); mine.push_back(whole.substr(a, b - a)); a = b + 1; }
       compare(0, mine, 1e-13);
+    } else if (which == 6) {
+      geometry_case::looks(print);
+      compare(6, mine, 0);
     } else if (which == 5) {
       geometry_case::traps(print);
       compare(5, mine, 1e-13);
@@ -140,7 +143,7 @@ int main(int argc, char** argv) {
   }
   if (argc > 1) { return must_end(std::atoi(argv[1])); }
   const std::string me = std::string("\"") + argv[0] + "\"";
-  for (int part = 0; part < 6; ++part) {
+  for (int part = 0; part < 7; ++part) {
     std::fflush(stdout);
     if (std::system((me + " compare " + std::to_string(part)).c_str()) != 0) { ++fails; }
   }
