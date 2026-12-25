@@ -137,12 +137,17 @@ daughters near its corners it is too small, 6% in our test. It concerns `G4PSDos
   | tube, radius 10 to 50 mm | +2.6% | -15% |
   | hollow sphere, radius 20 to 50 mm | +1.9% | -6.9% |
   | the 50 mm cylinder as `G4Polycone` | +1.4% | -28% |
-  | the box as a voxel grid of 2 mm cells | **+2.0%** | **-27%** |
-  | plate with 4 holes, booleans | +3.0% | not measured |
+  | the box as a voxel grid, one total for the whole grid, cells of 2 and 5 mm | +2.0%, +1.6% | -27%, -23% |
+  | the same grid scored cell by cell (`G4PSEnergyDeposit3D`), 2 and 5 mm | **+0.1%, +0.1%** | not measured |
+  | a box with a small `G4Polycone` standing 200 mm beside it | **+2.3%** | **-29%** |
+  | plate with 1 hole, with 4 holes, booleans | +2.8%, +3.0% | not measured |
 
-  Photons of 6 MeV: no difference seen inside a tube, a polycone, a sphere and the voxel grid (each within 0.3%, which is the error); two shapes made of booleans read 1 to 4% high, at 2 to 3 standard deviations. A narrow beam spreads too
+  Torus, `G4Para`, ellipsoid and three quarters of a cylinder: +0.2 to +1.5% inside. **A voxel phantom scored cell by cell is nearly right**, because every step ends at the border of a cell: none of ten slices of 10 mm was more than 0.5% off,
+  in water, with 6 and 20 MeV electrons. Phantoms of several materials have not been measured.
+
+  Photons of 6 MeV: no difference seen inside a tube, a polycone, a sphere and the voxel grid (each within 0.3%, which is the error); the plate with 4 holes reads 1.0 +- 0.3% high. A narrow beam spreads too
   little in a cylinder: muons of 100 MeV 6.5%, protons of 150 MeV about 2% after 100 mm of water. Neutrons, and protons' total energy, showed no difference.
-  **Until the next version, use this one for electrons and positrons only in geometries made of the four solids above.** A solid made of plain boxes instead of booleans agrees with Geant4.
+  **Until the next version, use this one for electrons and positrons only in geometries made of the four solids above, or in voxel phantoms scored cell by cell.** A solid made of plain boxes instead of booleans agrees with Geant4.
 - *Boolean solids built from each other* (`G4SubtractionSolid`, `G4UnionSolid`, `G4IntersectionSolid`), for example a plate with holes subtracted one after the other. The run ends with "an illegal memory access":
   with neutrons from 2 in a chain on, with photons and electrons from 3 on; other particles are being tested. **Do not get round it with `G4GPU_STACK_BYTES`:** from 5 on, the solid is then not there for the particles, and the dose is wrong without a message (a plate with 5 holes got no dose at all
   from 6 MeV photons). Place the holes as daughter volumes of the plate.
