@@ -112,6 +112,8 @@ int main(int argc, char** argv) {
                       {"one seat a step for children", "seats", "1", "1"}};
   const Way two_copies = {"two copies, defaults", "", "1", "0"};
   const int n_ways = old ? 1 : 3;
+  // A 10 GeV shower in lead makes photo- and electro-nuclear reactions, and what they send on reacts again: the seats need the hadrons' way, which is off by default.
+  Set("G4GPU_SEATS_HADRONS", "1");
   std::vector<double> first;
   int bad = 0;
   for (int w = 0; w < n_ways; ++w) {
