@@ -266,10 +266,10 @@ __host__ __device__ inline PionField make_pion_field(int kind, int a, int z,
 /// resonance), and it flies straight. The masses are those of G4KaonPlus.cc, G4KaonZero.cc, G4SigmaPlus.cc and so on.
 __host__ __device__ inline bool make_heavy_field(int pdg, int a, int z, double outer_radius, PionField& f) {
   switch (pdg) {
-    case 321: f.kind = kHeavyPlusField; f.pion_mass = 493.677; f.the_coeff = field_coeff_kaon(); break;
-    case -321: f.kind = kHeavyMinusField; f.pion_mass = 493.677; f.the_coeff = field_coeff_kaon(); break;
+    case 321: f.kind = kHeavyPlusField; f.pion_mass = 0.493677 * 1000.0; f.the_coeff = field_coeff_kaon(); break;
+    case -321: f.kind = kHeavyMinusField; f.pion_mass = 0.493677 * 1000.0; f.the_coeff = field_coeff_kaon(); break;
     case 311: f.kind = kHeavyZeroField; f.pion_mass = 497.614; f.the_coeff = field_coeff_kaon(); break;
-    case 3222: f.kind = kHeavyPlusField; f.pion_mass = 1189.37; f.the_coeff = field_coeff_sigma(); break;
+    case 3222: f.kind = kHeavyPlusField; f.pion_mass = 1.18937 * 1000.0; f.the_coeff = field_coeff_sigma(); break;
     case 3112: f.kind = kHeavyMinusField; f.pion_mass = 1197.449; f.the_coeff = field_coeff_sigma(); break;
     case 3212: f.kind = kHeavyZeroField; f.pion_mass = 1192.642; f.the_coeff = field_coeff_sigma(); break;
     case -2212: f.kind = kHeavyMinusField; f.pion_mass = u::proton_mass_c2<double>(); f.the_coeff = field_coeff_antiproton(); break;

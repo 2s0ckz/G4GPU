@@ -26134,7 +26134,7 @@ The spread of single events is 0.995 to 1.003 of Geant4's in all 16 comparisons.
   definition; a primary of them is refused in the run. A new gun has a geantino, as in Geant4, and so has a new general source.
 - `FindParticle` of a name that is none gives null, and `G4ParticleGun::SetParticleDefinition(nullptr)` ends the program as in Geant4 (Event0101); `/gun/particle` with such a name gives code 500 and
   stops a macro. It ended the program with a list of names.
-- A light nucleus had Z = A = 0. The masses of kaon+-, sigma+ and its antiparticle differ from Geant4's in the last digit in the kernels' table; a program gets Geant4's now, **the kernels keep theirs until the layout build**.
+- A light nucleus had Z = A = 0. The masses of kaon+-, sigma+ and its antiparticle differ from Geant4's in the last digit in the kernels' table; a program gets Geant4's now, and so do the kernels since the layout build (`test_particles` asks for every digit).
 - `G4IonTable::GetIon(2212)` gives null in 11.1.1, with a warning: kept.
 
 **New:** `G4ParticleDefinition.hh`, `G4IonTable.hh`, `G4ParticleTypes.hh` and 50 classes such as `G4Electron` (their functions return a `G4ParticleDefinition*`, so `G4Electron* e = ...` does not compile);

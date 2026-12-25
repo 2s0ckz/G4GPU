@@ -107,17 +107,16 @@ int main(int argc, char** argv) {
   for (G4int i = 0; i < table->entries(); ++i) { named += table->FindParticle(table->GetParticleName(i)) == table->GetParticle(i); }
   check(named == table->entries(), "a name of the table finds another particle");
 
-  // The kernels' own table. Its masses are written in MeV and Geant4's in GeV times 1000, which may differ in the last digit.
-  int species = 0, digit = 0;
+  // The kernels' own table.
+  int species = 0;
   for (G4int i = 0; i < table->entries(); ++i) {
     const G4ParticleDefinition* const d = table->GetParticle(i);
     if (!d->IsTransported()) { continue; }
     const auto k = g4gpu::particle_def<double>(d->GetType());
     ++species;
-    digit += k.mass != d->GetPDGMass();
-    check(std::fabs(k.mass - d->GetPDGMass()) <= 2.3e-16 * k.mass && k.charge == d->GetPDGCharge(), "the kernels have another mass or charge for " + d->GetParticleName());
+    check(k.mass == d->GetPDGMass() && k.charge == d->GetPDGCharge(), "the kernels have another mass or charge for " + d->GetParticleName());
   }
-  std::printf("%d species of the kernels: charge and mass are Geant4's, %d masses but for the last digit\n", species, digit);
+  std::printf("%d species of the kernels: charge and mass are Geant4's in every digit\n", species);
   check(species == static_cast<int>(g4gpu::ParticleType::kNumTypes), "not every species of the kernels is in the table");
 
   // The mass that a run accepts: that of the particle, or four numbers that round to it.
