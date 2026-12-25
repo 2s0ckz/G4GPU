@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <vector>
 #include "g4/G4LogicalVolume.hh"
+#include "g4/G4PVPlacement.hh"
 
 class G4LogicalVolumeStore {
  public:
@@ -31,6 +32,9 @@ class G4LogicalVolumeStore {
   std::size_t size() const { return G4LogicalVolume::Registry().size(); }
   G4LogicalVolume* operator[](std::size_t i) const { return G4LogicalVolume::Registry()[i]; }
 
+  /// Empties the store. The volumes are not deleted, where Geant4 does it: a pointer that the program still has stays good.
+  static void Clean() { G4LogicalVolume::Registry().clear(); }
+
   std::vector<G4LogicalVolume*>::const_iterator begin() const {
     return G4LogicalVolume::Registry().begin();
   }
@@ -46,5 +50,11 @@ class G4PhysicalVolumeStore {
     return &inst;
   }
   std::size_t size() const { return G4PVPlacement::Registry().size(); }
+  static void Clean() { G4PVPlacement::Registry().clear(); }
+  G4PVPlacement* GetVolume(const G4String& name, G4bool verbose = true) const {
+    for (G4PVPlacement* p : G4PVPlacement::Registry()) { if (p->GetName() == name) { return p; } }
+    if (verbose) { std::printf("WARNING: G4PhysicalVolumeStore has no volume named \"%s\"\n", name.c_str()); }
+    return nullptr;
+  }
   G4PVPlacement* operator[](std::size_t i) const { return G4PVPlacement::Registry()[i]; }
 };

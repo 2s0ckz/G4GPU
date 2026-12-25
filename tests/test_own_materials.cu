@@ -15,8 +15,10 @@
 #include <string>
 #include <vector>
 
+#include "data/nist_stopping.hh"
 #include "g4/G4LogicalVolume.hh"
 #include "g4/G4Material.hh"
+#include "g4/G4NistManager.hh"
 #include "g4/G4PVPlacement.hh"
 #include "g4/G4PhysicalConstants.hh"
 #include "g4/G4Solids.hh"
@@ -78,6 +80,24 @@ int main() {
       else if (off > worst) { worst = off; }
     }
     if (!bad.empty()) { ++wrong; std::printf("  FAIL: %s:%s\n", name.c_str(), bad.c_str()); }
+  }
+  // PSTAR and ASTAR of every NIST material as 11.1.1 finds them, by the name or by the chemical formula (V1213). 0: it has none.
+  {
+    std::ifstream in("ref/own_materials/g4_stopping.txt");
+    int materials = 0;
+    for (std::string want; std::getline(in, want); ++materials) {
+      if (!want.empty() && want.back() == '\r') { want.pop_back(); }
+      const std::string name = want.substr(0, want.find(' '));
+      static data::MaterialTable<double> t;
+      t.count = 0;
+      const int i = t[G4NistManager::Instance()->FindOrBuildMaterial(name)->Build(t, 0.7)].nist_stopping;
+      char got[200];
+      std::snprintf(got, sizeof got, "%s protons of 0.1 and 1.5 MeV %.6g %.6g, alphas of 0.1 and 3 MeV %.6g %.6g MeV cm2/g", name.c_str(),
+                    i < 0 ? 0. : data::pstar_mass_stopping<double>(i, 0.1), i < 0 ? 0. : data::pstar_mass_stopping<double>(i, 1.5),
+                    i < 0 ? 0. : data::astar_mass_stopping<double>(i, 0.1), i < 0 ? 0. : data::astar_mass_stopping<double>(i, 3.));
+      if (want != got) { ++wrong; std::printf("  FAIL: %s\n        %s in Geant4\n", got, want.c_str()); }
+    }
+    if (materials != 309) { ++wrong; std::printf("  FAIL: %d NIST materials instead of 309\n", materials); }
   }
   // 25 materials, the masses and 114 units: a file that was not found or was cut short is no pass.
   if (lines != 140) { ++wrong; std::printf("  FAIL: %d lines of Geant4's instead of 140\n", lines); }

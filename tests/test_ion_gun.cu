@@ -21,6 +21,7 @@
 #include "g4/G4SystemOfUnits.hh"
 #include "g4/G4UImanager.hh"
 #include "g4/G4UserActions.hh"
+#include "no_engine.cuh"
 
 namespace {
 
@@ -136,7 +137,7 @@ int main() {
   {
     G4Event ev(0);
     gun.GeneratePrimaryVertex(&ev);
-    const G4PrimaryParticle& pp = ev.GetPrimaryVertex(0).GetPrimary(0);
+    const G4PrimaryParticle& pp = *ev.GetPrimaryVertex(0)->GetPrimary(0);
     expect(pp.GetParticleDefinition() == c12, "the vertex's primary is not C12");
     expect(pp.GetParticleDefinition()->GetIonZA() == g4gpu::ion_za_of(6, 12),
            "the vertex's primary lost its nuclide");

@@ -25645,3 +25645,354 @@ phys/p52_neutral_steps), among them the anti-triton of 176.23 MeV that left 0.95
 
 Both: nvcc's front end passes on the neutral and the antiproton unit, but it does not instantiate the kernels; not compiled for the card here. The emitters of
 test_neutron and test_neutron_general got the clock the decay sets.
+
+### V1137: a program's own commands (P64)
+
+`G4UImessenger`, `G4UIcommand` with its parameters, every `G4UIcmdWith...`, `G4GenericMessenger`, `G4StateManager` and `G4UnitDefinition` are there now, so that the command files of a
+Geant4 program compile and its macros run. Until now an unknown class stopped the compiler; 128 of Geant4's 213 example folders have a messenger.
+
+**Proof.** One file of commands and lines, `ref/ui_commands/cases.inc`, is compiled by Geant4 11.1.1 and by the port (`test_ui_commands`): 364 lines with return codes, the text that reaches
+`SetNewValue`, the values read back, ranges, candidates, units, states, two messengers with the same names, the units of 13 categories and `G4BestUnit`. None differs. Seen to fail with each of
+these taken away: the current value as default (304 lines), the default unit (18), the first of two equal commands (134), the state (343), ranges over two parameters (191), `G4BestUnit`'s column (21),
+Geant4's own command before the program's.
+
+**The /control/ commands.** `{name}`, loops, conditions, arithmetic, `getVal`, the search path (`G4UIcontrolMessenger.hh`) are commands by the same rules. Until now `/control/alias` and
+`/control/loop` stopped a macro as unknown. 269 lines more in the same file, with ten macros that it writes itself: none differs from 11.1.1. With the outermost alias taken first 222 lines
+differ, with the quotes of an alias kept 235, a failure under `/control/if` handed on 199, a loop that hides its failure 2, sums with all digits 2, no search path 15, always a batch run 2.
+Kept: a macro that fails under `/control/if` and its like does not stop its caller. Different: a loop with a step of 0 and `/control/remainder` by 0 are out of range; 11.1.1 fills the memory with
+the one and dies of the other (read in its source, not run). `/control/createHTML` is refused.
+
+**Kept from 11.1.1:** a `G4GenericMessenger` command with a unit reads a word that is no number as 0 (`/det/size x cm`); only a range stops it. **Different:** a unit that does not exist is
+refused as a candidate, or ends the program in `G4UnitDefinition::GetValueOf` (Geant4 aborts there too, one message later). `G4BestUnit` took only some units before.
+
+**What the examples still lack.** All 333 `*Messenger.cc` of Geant4's examples, unchanged, against `src/g4`: 90 compile. The others stop at another class that their detector or action header
+names (the first one only is counted):
+
+| files | first obstacle |
+|---|---|
+| 46 | `class G4VPhysicalVolume;` declared by the program: it is an alias of `G4PVPlacement` here. The cure is in a header that every kernel unit reads |
+| 45 | a physics list or constructor of its own (`ConstructParticle` is final) |
+| 23 | `G4VDiscreteProcess`, a process of its own |
+| 21 | `G4Cache` (there since V1203; the new count is in that entry) |
+| 9 | fields (`G4UniformMagField`, `G4MagneticField`, `G4FieldManager`, `G4Mag_UsualEqRhs`, `G4ElectricField`) |
+| 8 | `ClassifyNewTrack` |
+| 8 | `G4AnalysisManager` |
+| 7 | `CLHEP/Units/SystemOfUnits.h` |
+| 6 | `G4EmConfigurator` |
+| 70 | 42 others with 1 to 4 files each: `G4VHit`, `G4VPrimaryGenerator`, `G4Timer`, `G4DataVector`, `G4UserLimits`, `G4ProductionCuts`, `G4GDMLParser` ... |
+
+### V1138: a detector, a scorer or a cut that changes between two runs is in the second (P64)
+
+`ReinitializeGeometry` did not exist, `Initialize()` a second time built a second world beside the first, a scorer added later scored nothing without a word, and a cut set later was refused.
+Now `BeamOn` compares volumes, scorers, detectors and cut with those the tables were made from; if one differs, it makes tables and scene anew. `/run/reinitializeGeometry`, `/run/geometryModified`,
+`/run/physicsModified` and `/run/setCut` between runs work, a second `Initialize()` without a change does nothing, and an open viewer window draws the new scene.
+What is not seen without `GeometryHasBeenModified()`: a cell of a `G4VoxelGrid` changed in place. Refused: another geometry after a grid whose classes have layers, since the engine would
+free three arrays twice (the cure is one line in it, for the next build of all units).
+
+**A macro** ends at the first command that fails, with Geant4's code (100, 200, 399, 400, 501 ... , also through a macro in a macro), and is read by the rules of `G4UIbatch`: a line goes on after `\` or `_`,
+`#` ends it only at the beginning of a word, `exit` ends the macro. A file that cannot be opened is code 400 and stops the macro that asked for it, as in Geant4.
+
+**G4Exception** ends the program with `abort()` for the two fatal severities (on Windows code -1073740791, as 11.1.1), asks a `G4VExceptionHandler`, and obeys `/control/suppressAbortion`.
+`RunMustBeAborted` and `EventMustBeAborted` do nothing outside a run, as in Geant4, and end the program within one, where Geant4 drops the rest: the events of a run are on the card together.
+
+**Proof.** `test_rerun`, host only, with a stand-in for the engine that tells which scene it was given: three manners of `Construct()` (all anew; stores emptied; the same world), a scorer and a detector
+more, cuts, macros, exceptions. Without the comparison before a run, without leaving out the old volumes, without giving the slots back, and with the old scorer in the list it fails.
+`test_surface -rerun` does it on the card: five set-ups one after another in one program against five new run managers.
+Gamma beam of 6 MeV, 20,000 events each: the energies agree to the last bit, or to 2.2e-16, which is what the same program twice
+shows as well, for the card adds the deposits of an event in the order they come. **Open:** each change of the scene leaves 10 to 20 MB on the card (tables that `Free` does not give back, before this
+package too); for a program with hundreds of changes, in the next build of all units.
+
+**The viewer drew what is not there.** It copied the voxel arrays for the picture field by field and left out which classes stand on the null layer, so that such a class was drawn as the grid's
+and a volume in its cells not at all; the builder had it. The dose was never concerned. Both take one function now (`vis::ConvertToFloat`), which does not compile when `VoxelStore` gets a field
+that it does not name, and `test_render_layers` goes through it: without that line two of its checks fail. A picture of the viewer itself is still to be taken.
+
+### V1200: the gun started along +z with 1 MeV, Geant4's along +x with 1 GeV, and it had no time and no momentum (P64)
+
+A program that sets neither the direction nor the energy of its `G4ParticleGun` got another beam here, without a word. The two numbers are set in Geant4 by the constructor of the gun's messenger, which
+is why reading `G4ParticleGun::SetInitialValues` (zeros) does not show them. No program of this repository relied on them: every example, scene, tool and test sets both, except `test_rerun`, which compares
+geometries. Geant4's third start value is the geantino, which nothing here transports; a gun without a particle is refused.
+
+New, as in 11.1.1: `G4ParticleGun(particle, n)`, `SetParticleTime` with `/gun/time`, `SetParticleMomentum` with `/gun/momentum` and `/gun/momentumAmp` (another particle afterwards keeps the momentum, not
+the energy). A polarisation that is not zero is refused, as no process here reads one. `/gun/direction 0 0 0` was a beam along +z and `/gun/number 0` a run of empty events; both are out of range as in
+Geant4 (code 399). A unit of something else counted by its size: `/gun/energy 6 cm` was 60 MeV. It is refused; Geant4 refuses it too.
+
+`test_gun_position`, host only: each rule taken away once, and it fails.
+
+### V1201: G4GeneralParticleSource, and the random distributions of Randomize.hh, to the bit of 11.1.1 (P64)
+
+Neither was there: a program with a `G4GeneralParticleSource`, or a generator that calls `G4RandGauss::shoot`, `G4RandFlat::shoot` or `G4RandomDirection`, did not compile. Now they do, with the
+arithmetic of 11.1.1 in its order and its draws, so that the same random engine gives the same primaries.
+
+**Compared with a running Geant4** (`ref/primaries`, `ref/primaries/g4_primaries.txt`, `tests/test_gps.cu`): one list of commands is compiled into Geant4's program and into the test, with the same engine.
+75 cases of the gun and the source (106 with those of V1202): the code of each command, the first primaries in all digits, and over 2,000 events of each case the sum of all their numbers; 13 cases of the distributions, 1,001
+values each, with `CLHEP::RandGauss`, which keeps every second number for the next call, also over a new seed (`G4RandGauss` is `RandGaussQ` and keeps none, V180). Linked with the C library that
+Geant4 uses (`/MD`), 119 of 119 sets agree in every bit. With the static one, which `nvcc` takes, 94 do; in the other 25 some numbers differ in the last digit, because its sine, logarithm or power
+rounds otherwise. The test therefore compares sums of the numbers as floats, and the printed ones to 1e-13.
+
+**The macros of Geant4's examples:** 263 have `/gps/` commands. Each went through both programs (particles that are not here replaced by a gamma in both), with five events at each `beamOn`: with the
+weights of V1202, 259 give the same codes and the same primaries. The other four: a polarisation in two, which is refused; `Epn`, which ends both; and one whose energies are no number in 11.1.1, which
+is refused. This was run once and is not a test of the gate.
+
+**11.1.1's faults.** Kept, because a program gets these primaries there: the bremsstrahlung energy is the nearest of 1,000; `Spline` stops one point early; the flat ends of an
+`EllipticCylinder` take as normal the direction of the point from the centre; a momentum spectrum (`/gps/ene/emspec false`) is refused until one event has shown the particle to the distribution. Not kept, but refused by name, because no number comes of them:
+`Epn` (the first event ends 11.1.1: `GenEpnHistEnergies` locks its mutex twice, "resource deadlock would occur"), `Cdg` without `/gps/ene/calculate` (a table that nobody filled), limits that no draw can
+fit (11.1.1 goes on for ever; here 20,000,000 draws), a direction or energy that is no number, `diffspec false` with `User` (0/0). Different: when the source of the commands is deleted, they go to the first
+one left; 11.1.1 keeps a pointer to what is gone.
+
+**Found by the macros:** a tab after the path of a command is not found by `ApplyCommand` in 11.1.1 (code 100; only the reader of a macro makes blanks of tabs). Here it was taken; now it is code 100 too.
+
+Each removed once, and the test fails: the second number of `RandGauss`, one uniform for `G4RandGauss`, the volume's name of `/gps/pos/confine`, the side of the cosine law, the intensities made anew after
+`/gps/source/intensity`, the last point of `Spline`, the half sphere of `cos`, `multiplevertex`, the types that `/gps/energy`, `/gps/position` and `/gps/direction` set, the source of the commands after
+`DeleteaSource`, the answer of `GetCurrentValue`. The last four of these were not seen by the first form of the test and got cases of their own.
+
+**Number.** The commit bd41b7e5 calls the entry before this one V1140; that number belongs to another package, and it is V1200 now.
+
+### V1202: primaries have weights: the biases of G4GeneralParticleSource, SetWeight, and what a scorer makes of them (P64)
+
+`G4PrimaryVertex::SetWeight` and `G4PrimaryParticle::SetWeight` did not exist, and the biases of the general source were refused. Now: the eight biases of `/gps/hist`, `/gps/ene/biasAlpha`,
+`applyEneWeight`, type `LW` and `/gps/source/flatsampling`, with 11.1.1's draws and weights (31 more cases of `test_gps`, the weight compared like the energy).
+
+**Where the weight goes in.** On the host, after the card. The engine runs each primary as an event of its own, and within a run nothing splits or kills by weight, so every track of a primary has the weight
+of that primary, and the energy of its slots times the weight is the sum that Geant4's scorers make step by step (`G4PSEnergyDeposit::ProcessHits`: each deposit times the weight of the pre-step
+point; the two differ in the last digits, as the order of adding does). The events are summed after that, and squared after that. So:
+
+- a run whose weights are all 1 goes the way it went before, with the same bits, and costs the same;
+- the card's kernels are the same, and no unit of the engine is compiled again;
+- both sums are there: the scorers have the weight, `G4Step::GetTotalEnergyDeposit` has none, as in Geant4. A weight in the kernels would have needed two slots for a volume that both read.
+
+**The assumption** stands at `G4RunManager::EventBook`: nothing changes a weight within a run. Splitting, roulette, forced interactions and biased cross sections need the weight in the kernels; the track has the
+field and hands it on. What would bring them in is refused by name: `G4GenericBiasingPhysics`, `G4ImportanceBiasing`, `G4WeightWindowBiasing`, `G4GeometrySampler`, `G4IStore`, `G4VBiasingOperator` do not
+compile and say why; commands such as `/process/em/setSecBiasing` are unknown (code 100). **Open until the layout build:** a program's own step hook can call `SetWeight` on a track, and the scorers take
+no notice, before this package too. The setter is in a file that every kernel unit reads.
+
+**What does not know it.** The cells of a `G4PSEnergyDeposit3D` are added up on the card over the events: with a weight that is not 1 such a run is refused until the kernels multiply there. A step hook of the
+program's own (`G4STEP_HOOK`) would read a weight of 1: refused. A filter (`Accept`) sees the weighted value of its event. The engine's own messages and `carried_away` count tracks and their energy, without weights.
+A weight that is no number is refused.
+
+**11.1.1's faults, kept, since a program gets these numbers there:**
+
+- `/gps/source/flatsampling true` after the last `/gps/source/add` draws every source equally often and leaves the weights at 1: a wrong mixture without a word. Here it says so. Said before the sources, or with
+  an intensity after it, it is right.
+- `biasAlpha` with type `Exp`: the norm has `exp(+Emin/E0)` for `exp(-Emin/E0)`, so all weights are too small by one factor (1 MeV to 100 MeV, E0 20 MeV: 0.9042).
+- The norm of `biasAlpha` is made at the first event and kept if the limits change afterwards.
+- `/gps/hist/reset` of a bias keeps the weight of the last primary for all that follow.
+- `biasAlpha` with a type that has no formula (Gauss, Mono, User ...) takes an even spectrum for the weight.
+- Deleting a source that had a bias ends 11.1.1 ("Cache001"). Here it works. The reference therefore runs each group of cases in a program of its own.
+
+**Proof.** `test_gps`: 119 sets of primaries, weights included, in every bit. `test_weights`, host only: a table stands in the engine's place, and energy, squares, dose, filter and the stepping action are
+compared with the sums done step by step, for one primary an event and for three of different weights, to the bit. Each rule removed once, and one of the two fails: the vertex's weight, the ones before the first
+weight, the way through the book, the stepping action without and the filter with weight, the sums emptied after an event, a vertex that is used again (seen only after the test's generator left some
+vertices without one); the wrong sign, the kept weight, the limits of `LW`, the factor of the spectrum, the flat draw, the fault of `flatsampling`.
+
+`QBBC(0)`, with the verbose level and the type that Geant4's constructor takes, did not compile; found by the reference program of this entry.
+
+**The dose on the card** (`test_weighted_dose`, `ref/weights`; Titan V, ba89's kernels, the 11.1.1 loss table): four samples of 4,000,000 events against two of 3,000,000 of Geant4.
+
+| | here | Geant4 | |
+|---|---|---|---|
+| drawn from the spectrum, dose (1e-15 Gy an event) | 1.13441 +- 0.00065 | 1.13484 +- 0.00095 | -0.4 sigma |
+| with weights, dose | 1.13467 +- 0.00051 | 1.13447 +- 0.00070 | +0.2 sigma |
+| drawn, energy without weights (MeV) | 0.056643 +- 0.000032 | 0.056665 +- 0.000047 | -0.4 sigma |
+| with weights, energy without weights | 0.64230 +- 0.00035 | 0.64324 +- 0.00057 | -1.4 sigma |
+
+The spread of single events is 0.995 to 1.003 of Geant4's in all 16 comparisons. In the first sample the two doses agreed to eight digits. That is chance and not built in: with the same seed and 1,000,000, 3,000,000 and
+3,990,000 events they differ by 5e-3, 5e-4 and 8e-5, and in the three other samples by 1e-3. The same samples showed V1208.
+
+### V1203: a particle, a vertex and the small classes answer as in 11.1.1; the geantino has a name again (P64)
+
+**Found while the examples' generators were compiled unchanged:**
+
+- **A vertex that the program fills after `AddPrimaryVertex(vertex)` was written into freed memory.** The event copied the vertex and deleted it. Geant4 keeps it, and a program may go on: `SetPrimary`,
+  `SetWeight` afterwards. The event owns it now, and the vertex its particles; `GetPrimaryVertex(i)` and `GetPrimary(i)` give pointers, null where there is none. What the guns make is still kept from event to event.
+- **`FindParticle("geantino")` ended the program.** Many generators set a geantino and leave the choice to the macro. The three particles that nothing here transports (geantino, chargedgeantino, opticalphoton) have a
+  definition; a primary of them is refused in the run. A new gun has a geantino, as in Geant4, and so has a new general source.
+- `FindParticle` of a name that is none gives null, and `G4ParticleGun::SetParticleDefinition(nullptr)` ends the program as in Geant4 (Event0101); `/gun/particle` with such a name gives code 500 and
+  stops a macro. It ended the program with a list of names.
+- A light nucleus had Z = A = 0. The masses of kaon+-, sigma+ and its antiparticle differ from Geant4's in the last digit in the kernels' table; a program gets Geant4's now, **the kernels keep theirs until the layout build**.
+- `G4IonTable::GetIon(2212)` gives null in 11.1.1, with a warning: kept.
+
+**New:** `G4ParticleDefinition.hh`, `G4IonTable.hh`, `G4ParticleTypes.hh` and 50 classes such as `G4Electron` (their functions return a `G4ParticleDefinition*`, so `G4Electron* e = ...` does not compile);
+PDG number, type, spin, life time and the rest (refused for a nucleus of the ion table, whose life time is in a table that is not here); `G4PrimaryParticle` with a momentum, four numbers or a PDG number;
+`CLHEP/Units`, `CLHEP/Random`, `CLHEP/Vector`; `G4Cache`, `G4AutoLock`, `G4Threading`, `G4Timer`, `G4VStateDependent`, `G4AutoDelete`, `G4DataVector`, `G4PhysListFactory` (QBBC; the other names are refused).
+
+**A primary with a mass of its own is refused.** `Set4Momentum(px, py, pz, E)` makes the mass of the four numbers, and Geant4 tracks the particle with that; a track here has the mass of its particle. Rounding (1e-12 of
+E squared) is let pass. So a file with masses of five digits is refused, which is why `G4HEPEvtInterface` is not here.
+
+**Proof.** The same source is compiled against Geant4 11.1.1 and here, and the lines are compared, numbers in all 17 digits. `test_particles`: 176 lines, 50 particles, 11 ions, 38 primary particles, changes after
+`AddPrimaryVertex`; 47 species of the kernels against the same numbers. `test_small`: 234 lines, among them each of the 173 units and constants of CLHEP. `test_gps`: 122 sets with the new guns. Rules removed once: Z and A
+of the neutron, the encoding, the mass that `SetMomentum` keeps, the energy of an impossible four-vector, the ownership (it crashes), the state after a refusal, who is still asked, the thread's number: one of the tests fails
+each time (the encoding only after a case was made for it).
+
+**How far that carries,** sources of Geant4's examples that compile unchanged: generators (`*rimary*.cc`) 161 of 244, 61 before; messengers 103 of 334. The largest obstacle in both is `class G4VPhysicalVolume;`
+declared by the program (34 and 65 files), which is an alias here; after that `ConstructParticle` of an own physics list (44).
+
+### V1204: the analysis manager: histograms, profiles and ntuples in csv files, those of 11.1.1 to the byte (P64)
+
+`G4AnalysisManager` did not exist; 307 source files of Geant4's examples use it. Now: H1, H2, H3, P1, P2 and ntuples with everything that the class offers, the commands of `/analysis/`, the ASCII output, activation, own
+files and directories, cycles after several `Write()`, `G4CsvAnalysisManager`. It is host code beside the engine, whose units read none of it.
+
+**Files are csv.** `root`, `xml` and `hdf5` are refused by name, and so is drawing into a postscript file. `SetDefaultFileType("root")` is taken, and the program ends at `OpenFile`, before the run, with what
+to do: `/analysis/setDefaultFileType csv` in the macro is enough, unless the name in the program ends in `.root`. `G4RootAnalysisManager.hh` and its like do not compile and say why. Merging of ntuples gives 11.1.1's warning.
+
+**Compared with a running Geant4 11.1.1** (`ref/analysis`, `tests/test_analysis.cu`): 20 small programs, one source compiled for both, each a process of its own. 6,958 lines agree: what they print, among it numbers
+in 17 digits, every warning with its place, the messages of all four levels of `/analysis/verbose`, the codes of 76 commands, the exit code, and the 140 files they leave (equal in every byte when the directories
+were compared). **The macros of the examples:** 237 have `/analysis/` commands, 1,114 lines. Each went through a program with 60 H1, 20 H2 and three ntuples in both; codes, bins and files are the same in 237 of
+237. This was run once and is no test of the gate.
+
+**11.1.1's faults, seen in the running program and kept,** since the files are compared with those of Geant4:
+
+- `CreateH1(name, title, edges)` and all its relatives with lists of edges give no histogram: "Illegal value of x (min >= max)", id -1. No example of Geant4 uses them.
+- `/analysis/h2/setX` and `setY` (h3, p1, p2 too) do nothing but warn: the bins they read are kept in one place and those of another used. 24 macros of the examples give them, and their histograms stay as they were.
+- `/analysis/ntuple/setActivationToAll` switches the whole manager, `setFileNameToAll` renames the manager's file.
+- An ntuple's file belongs to the name that `Write()` gives it: the second `Write()` without `Reset()` warns and returns false.
+- **`G4CsvAnalysisManager` loses the first run's files:** with a second `OpenFile` of another name, its `Write()` makes the files of the first anew, and `CloseFile()` deletes them as empty. `G4AnalysisManager` with the
+  type csv does not do that. The first is refused nowhere, but `G4AnalysisManager` is the one to take.
+- `IsActive()` is false without `SetActivation(true)`. Scaling a profile leaves its sums of squares.
+
+**Not kept,** because 11.1.1 crashes there: an ntuple filled before a file was opened (here a fatal exception with words), the title of a histogram that is not there (a warning and an empty text), `SetFirstNtupleId` after
+an ntuple was made.
+
+**Rules removed once,** each with a failing test: edges that are added up instead of multiplied (seen only after the edges were printed in 17 digits), `log10`, the empty bins of `setX`, a set histogram that is active again,
+the number of the cycle in the name, the third axis of the ASCII output with the bins of the second, a column that returns to 0 after its row, a doubled column's name, the ntuple that comes back after `Reset()`, `_bis`, files
+that stay when empty, the directories' lock, `CloseFile` that ends the cycle, `OpenFile` twice, `setActivationToAll`.
+
+### V1205: a program's own G4Run works: GenerateRun, RecordEvent, Merge; GetNumberOfEvent counts, and `/run/beamOn 0` calls nobody (P64)
+
+`G4Run` had four members and no virtual one, so a program with a run class of its own did not compile: 72 headers of Geant4's examples have `GenerateRun`. Now it is Geant4's class, and its life is that of 11.1.1: made by
+`GenerateRun` when the run starts, numbered, asked in `RecordEvent` after each `EndOfEventAction` in the order of the events, left standing after the run and deleted when the next one starts or the manager goes.
+
+**This is Geant4's sequential run, and `Merge` is never called.** The multithreaded one gives each thread a run and adds them to the master's; here the events come back in one stream and one run sees all of
+them. So the object of `EndOfRunAction` has the sums that Geant4's has there in both of its modes, for a program that works in both. `Merge` does what 11.1.1's does if a program calls it.
+
+**What was different before,** found by the comparison:
+
+- `BeamOn(0)` called `BeginOfRunAction` and `EndOfRunAction`; Geant4 makes the tables and calls nobody, and there is no current run after it.
+- `GetNumberOfEvent()` had the number of events of the whole run from the start. It is 0 in `BeginOfRunAction` and grows with every event. An own `RecordEvent` that does not count leaves it at 0, as in Geant4.
+- `GetCurrentRun()` gave a run before the first one; it gives null.
+
+**One difference stays:** `GeneratePrimaries` is called for all events before the first of them is transported, so a generator that asks the run how many events are done gets 0.
+
+**Refused by name:** `G4Event::GetHCofThisEvent`, the way by which a `RecordEvent` reads its scorers event by event (17 of the 23 in the examples). There are no hits collections here; a scorer has its sum over the run, and a
+`G4UserSteppingAction` the energy of each event. `AbortRun` during a run (between runs it says 11.1.1's sentence), `KeepTheCurrentEvent`, `AbortCurrentEvent`, `GetHCtable`, `GetRandomNumberStatus`.
+
+**Beside it,** because the same sources asked for them: `G4StatDouble` (57 lines more in `test_small`; a number made into one has the scale 0 and the mean 0, as in 11.1.1), `G4Random::getTheSeed`,
+`showEngineStatus` (the host's generator is a 64-bit Mersenne twister under the name of CLHEP's, so it shows its next number and not 17 words of state), the run manager's getters for the user actions.
+
+**What it costs.** A run class of the program's own makes the engine hand over the events one by one, as an event action does. A plain `G4Run` does not (tested).
+
+**Proof** (`ref/run`, `tests/test_run.cu`): six programs, one source compiled against 11.1.1 and here, 243 lines agree: who is called when, the numbers of run and event, the state, what both managers give as the current
+event at every moment, when each object is deleted. Rules taken away once, each with a failing test: the run's number, the empty run, the count of a plain run, `GenerateRun`, the event manager's event during `RecordEvent`
+and the run manager's after it, the order of deletion, events only for who wants them (both ways), the events to be processed, `SetMaster`, `Merge`'s count, the preset of `GetPrintProgress`.
+
+### V1195: the end of a random stream was written into a kernel at every draw, and ptxas no longer finished a muon (P61, 2026-12-24, repaired)
+
+V1123 replaced `rng_stream_ended`, a function marked noinline, by `stop_run` (core/stop.cuh), which was not marked. Every draw then had its own store, fence and trap: 274 traps in the PTX of
+positive muons, 195 in that of neutrals, 30 in photons', where there had been 7, 0 and 2. ptxas had not finished the muons of the tree library after 1,821 CPU seconds; the kernels of the neutron and
+of the pi0 held 9,328 bytes of stack a thread each, instead of 8,544 and 3,056. The PTX is 1% longer, so nothing but the compile showed it. V1123 was accepted
+on the rate of 6 MeV photons alone.
+
+With `__noinline__` on `stop_run` there is one trap a unit; the muons take 438 CPU seconds (frame 6,080 bytes, spills 120/168; before V1123 6,032 and 124/172), the neutrals' frames are 8,592 and
+3,040 bytes. No draw changes: the branch is taken only where the run ends. Looked for and not to blame: the deposits' table (hybrid/scoring/event_table.cuh), whose search is inlined in several
+places too. Open: whether the kernels compiled with the copies also stepped slower.
+
+**The build looks now** (P64): `build_engine_unit.bat` counts the traps in each finished object (`tools/unit_check.ps1 -Traps 16`, the instruction's own code word in the machine code) and refuses the
+unit above 16. Counted: the muons 1 and the neutrals 2 with the word, the neutrals 390 without it, and in ba89's library 296 (muons), 284 (neutrals), 201 (ions, alphas), 1,029 (captures at rest).
+
+### V1207: a daughter flush with its mother was not entered, and tracks were lost behind phi faces (P64, 2026-12-24, repaired)
+
+In every version up to gate ba89. Found by comparing the volumes along rays with 11.1.1's navigator, for replicas; no test had followed a ray from the world's face to the world's face through every solid.
+`tests/test_ray_exits.cu` does now, step by step as a track goes and in the transport's double, and asks at seven points of each piece who owns it (`locate`, which knows nothing of the steps).
+
+**What was wrong**, 200,000 rays each, uniform, with ba89's geometry:
+
+| set-up | pieces | lost for ever | pieces in the wrong volume |
+|---|---|---|---|
+| G4Tubs, wedge of 400 mm radius | 274,823 | 8,159 | 90 |
+| the same of 50 mm radius | 287,883 | 850 | 1 |
+| G4Cons, G4Sphere, G4Polycone, G4Polyhedra cut in phi, 400 mm | about 290,000 | 6,471 to 6,791 | 41 to 139 |
+| any other curved or slanted solid | 280,000 to 470,000 | 2 to 8 | 0 to 1 |
+| a rod in a pipe of the same length | 486,949 | 13 | 12,433 |
+| four slices that fill a tube | 549,841 | 9 | 86,432 |
+| a mesh that fills its box | 454,525 | 0 | 77,016 |
+| a mesh with one face on its box's | 600,582 | 0 | 6,517 |
+| boxes, voxel phantoms (also flush with their box), a mesh inside a larger box, example B1's volumes | | 0 | 0 |
+
+1. *Several volumes that begin at one place.* The first in the list was entered, the mother. A box finds its daughter in the next step, of no length; as the way into any other solid is not found from
+   inside it, the track crossed the whole mother in the mother's material. `step_to_boundary` leaves it to `locate` now, whenever another volume begins within the push of 1e-7 mm.
+2. *The band behind the end face of a phi wedge was an angle*, 1e-9 rad. From 100 mm of radius on it is wider than the push: the track was still "inside" after it had left, no face lay ahead, and it went
+   on in the solid's material without an end. It is a length now, and lies behind both faces.
+3. *Rays nearly parallel to a face.* Whether a ray crosses a face was asked 1e-6 mm before and behind it, with a band of 1e-9 mm: at less than 0.06 degrees both sides were "inside" and the way out was not
+   seen; and at less than 0.6 degrees a track that had left was within the band behind the face, as in 2. Crossings are judged without a band now (`kCrossingBand`), and `generic_dist` gives a point that
+   stands outside in the band the way out of the band. Geant4 needs neither: its navigator knows the volume just left and blocks it, and pushes by 1e-7 mm after ten steps of no length. Here a track
+   carries only its volume. No way of the 40 million tried has more than 30 steps.
+4. *A quadric nearly parallel to its axis* had one root, the straight line's, below a leading term of 1e-9: 0.1 um off, too far to be seen as a crossing. A beam of 0.001 degrees around the axis of a
+   G4Paraboloid flew through it.
+5. *G4Torus* was searched in 96 pieces for a change of sign, so a ray that dipped into it and out within one piece, up to 6 mm at 300 mm, met nothing: 42 of 20,000 rays at a torus of 3 mm by 300 mm.
+   Between the zeros of its derivatives the quartic is monotone; the roots are bracketed by them.
+6. *A mesh asked for a point 1e-10 mm behind its face* counted that face as passed.
+
+**After it:** 0 lost and 0 wrong in 98 set-ups of 200,000 rays, a quarter of them parallel to an axis and a quarter within 1e-9 to 0.1 of it: every solid alone; every solid three deep in itself and turned by
+90 degrees, so that each face of a daughter lies on one of its mother; a ring, disc or wedge on each kind of face of a tube; sisters that share a face; phantoms and meshes. Each also with the last bit of every
+coordinate moved at random after every step, for the rounding of a card (the hybrid's test `ray_exits`, P63, which has the same set-ups and more for its own navigator).
+Each repair taken out makes the test fail: 1 with 94 failures, 2 with one, 3 with 4 and 86, 4 with 4, 5 with 4, 6 with 2. **2 is hidden by 3**: a track that is still
+"inside" by the band of 2 gets the way out of the band from 3, so 2 alone no longer loses one. What fails is a point put on the face where phi begins, which was outside.
+
+**What does not change:** the ways through example B1's volumes, 27 boxes face to face, a phantom in the world and a mesh in a box are those of ba89 to the last bit, and a box, trapezoid, orb, hyperboloid
+and two booleans alone as well. For daughters flush with a box, a phantom that fills its box among them, a step of no length is gone: the same way, but another number of steps, so runs differ by their
+random numbers. The renderer (float) keeps its bands; `test_float_render` and `test_render_layers` print what they printed.
+
+**The doses** (`tests/test_flush_dose.cu`, `ref/flush`): ten slices of water and acrylic glass that fill a tube of air, and a wedge of 30 degrees and 400 mm radius with a box of water behind it, under 6 MeV
+photons and 150 MeV protons, 1,000,000 and 200,000 events, one seed, MeV an event. Before, with ba89 on the Titan V:
+
+| | photons, before | Geant4 | protons, before | Geant4 |
+|---|---|---|---|---|
+| first slice | 0.00126 | 0.1183 | 0.0186 | 11.76 |
+| second | 0.1491 | 0.2420 | 13.90 | 14.82 |
+| the eighth | 0.1988 | 0.1921 | 31.59 | 23.57 |
+| the ninth | 0.1673 | 0.1601 | 17.21 | 0.031 |
+| wedge | 1.657 | 1.252 | 144.6 | 99.8 |
+| box behind | 0.710 | 0.753 | 0.157 | 43.45 |
+
+Both were made to hit the fault with the whole beam; they say how large it can be. All 24 numbers but one are more than 4 sigma off.
+
+**Our own results are not touched.** B1 and the sweep, the depth-dose phantom, the neutron slab, voxel phantoms and the scenes of the tests are boxes, or curved solids that lie free: 0 lost and 0 wrong in ba89 too,
+with 200,000 rays each (the depth-dose phantom with 40 plates of 5 mm). The project that the builder writes in its selftest loses one of 200,000 rays at a sphere. What a user has built was not looked at.
+
+**Open:** the doses after it, and the price in time. A G4Trap whose side faces are no planes is refused by 11.1.1 (GeomSolids0002) and accepted here.
+
+### V1208: G4Random::setTheSeed did not reach the card, and before the run manager it was lost: every job of such a program was the same run (P64)
+
+Two faults, in the published f7a4888 and before:
+
+- **Before the run manager.** `G4RunManager`'s constructor seeded the host's engine with its default 0xF00D and overwrote the program's seed. 25 example programs of Geant4 11.1.1 call `setTheSeed`; 11 of
+  them do it there. Every job gave the same digits, whatever its seed.
+- **After it.** The seed was the primaries' alone; the card's streams kept the default key. With a beam that draws no random number the jobs were the same again. With one that does, the jobs shared the
+  random numbers of their showers, so they were not independent and the error of their mean is not the one that their number promises.
+
+`/random/setSeeds` and `G4RunManager::SetRandomSeed` seeded both and were right. V1133 said that `setTheSeed` works; it had looked at the host's engine alone. What showed it: three seeds of
+`test_weighted_dose` with the same digits.
+
+**Now there is one seed.** Each seeding of an engine gets a stamp, and the run manager takes the seeds of the engine in use when they are newer than the last it took: when it is made, before the engine is
+started, and when it is asked for its seed. Newer, and not other: a program that goes back to an engine of before would else start the card's streams again and replay its showers. An engine of the
+program's own, whose `setSeed` does nothing, passes the seed on too. A second run manager in a process goes on where the first one stopped if the program gave a seed; without one it begins as a new process
+does, as before. **A program that never seeds has the digits of before.**
+
+**Proof:** `tests/test_seed_calls.cu`, host only, with an engine that notes the key, the position and the first primary; 22 checks over all these orders. Taken out one at a time, each with a failing test:
+the seed before the manager, the seed taken before the run, newer and not other, the way to the second manager, a program's own engine, the second number, the start of the streams, the manager's own seed.
+
+### V1213: protons below 2 MeV and alphas below 8 MeV in G4_GRAPHITE had the stopping power of an element, up to 8% less than Geant4's (P64)
+
+In 11.1.1 a NIST material has a chemical formula, and that of G4_GRAPHITE is "Graphite", with which `G4PSTARStopping` and `G4ASTARStopping` give it the measured powers of porous graphite. The name alone is not in
+their list, and our NIST materials had no formula. So G4_GRAPHITE got the fit for carbon (Geant4's own numbers, MeV cm2/g):
+
+| proton | graphite in Geant4 | fit for carbon | |
+|---|---|---|---|
+| 0.01 MeV | 423.5 | 398.7 | -5.9% |
+| 0.1 MeV | 780.7 | 717.4 | -8.1% |
+| 1 MeV | 229.5 | 226.1 | -1.5% |
+| 1.9 MeV | 146.2 | 144.7 | -1.0% |
+
+These are the last 40 um of a proton's way in graphite; above 2 MeV the 1% of the step between the two models dies out with 1/E. The heavier ions go through the same two functions at the same energies per
+nucleon. The other 308 materials had the right row. G4_C and carbon of one's own are right as they are. The versions up to V363 have the fault; with ICRU 90 switched on graphite was right in them too.
+
+**Proof:** `test_own_materials` compares PSTAR and ASTAR at two energies each for all 309 NIST materials with 11.1.1. Without the formula it fails for G4_GRAPHITE alone.

@@ -1,0 +1,291 @@
+Bq 1.0000000000000001e-09
+Ci 37
+GBq 1
+GeV 1000
+L 1000000
+MBq 0.001
+MeV 1
+PeV 1000000000
+TeV 1000000
+ampere 6241509074.460763
+angstrom 1.0000000000000001e-07
+atmosphere 632420906.96973681
+bar 624150907.44607627
+barn 9.9999999999999993e-23
+becquerel 1.0000000000000001e-09
+cL 10000
+candela 1
+centimeter 10
+centimeter2 100
+centimeter3 1000
+cm 10
+cm2 100
+cm3 1000
+coulomb 6.2415090744607631e+18
+curie 37
+dL 100000
+day 86400000000000
+deg 0.017453292519943295
+degree 0.017453292519943295
+eV 9.9999999999999995e-07
+e_SI 1.6021766339999999e-19
+electronvolt 9.9999999999999995e-07
+eplus 1
+farad 6.2415090744607639e+24
+fermi 9.9999999999999998e-13
+g 6.2415090744607617e+21
+gauss 1.0000000000000001e-07
+gigabecquerel 1
+gigaelectronvolt 1000
+gram 6.2415090744607617e+21
+gray 1.0000000000000002e-12
+halfpi 1.5707963267948966
+henry 1.6021766339999999e-07
+hep_pascal 6241.5090744607633
+hertz 1.0000000000000001e-09
+hour 3600000000000
+joule 6241509074460.7627
+kBq 1.0000000000000002e-06
+keV 0.001
+kelvin 1
+kg 6.2415090744607617e+24
+kilobecquerel 1.0000000000000002e-06
+kiloelectronvolt 0.001
+kilogauss 0.0001
+kilogram 6.2415090744607617e+24
+kilogray 1.0000000000000003e-09
+kilohertz 1.0000000000000002e-06
+kilometer 1000000
+kilometer2 1000000000000
+kilometer3 1e+18
+kilovolt 0.001
+km 1000000
+km2 1000000000000
+km3 1e+18
+liter 1000000
+lumen 1
+lux 9.9999999999999995e-07
+m 1000
+m2 1000000
+m3 1000000000
+mCi 0.036999999999999998
+mL 1000
+megabecquerel 0.001
+megaelectronvolt 1
+megahertz 0.001
+megavolt 1
+meter 1000
+meter2 1000000
+meter3 1000000000
+mg 6.2415090744607621e+18
+microampere 6241.5090744607623
+microbarn 9.9999999999999986e-29
+microcurie 3.6999999999999998e-05
+microfarad 6.2415090744607631e+18
+microgray 1.0000000000000001e-18
+micrometer 0.001
+microsecond 1000
+milliampere 6241509.0744607635
+millibarn 9.9999999999999992e-26
+millicurie 0.036999999999999998
+millielectronvolt 1.0000000000000001e-09
+millifarad 6.2415090744607638e+21
+milligram 6.2415090744607621e+18
+milligray 1.0000000000000003e-15
+millimeter 1
+millimeter2 1
+millimeter3 1
+milliradian 0.001
+millisecond 1000000
+minute 60000000000
+mm 1
+mm2 1
+mm3 1
+mole 1
+mrad 0.001
+ms 1000000
+nanoampere 6.2415090744607635
+nanobarn 1.0000000000000001e-31
+nanofarad 6241509074460764
+nanometer 1.0000000000000002e-06
+nanosecond 1
+newton 6241509074.460763
+nm 1.0000000000000002e-06
+ns 1
+ohm 1.6021766339999999e-16
+parsec 3.0856775806999998e+19
+pc 3.0856775806999998e+19
+perCent 0.01
+perMillion 9.9999999999999995e-07
+perThousand 0.001
+petaelectronvolt 1000000000
+pi 3.1415926535897931
+pi2 9.869604401089358
+picobarn 9.9999999999999993e-35
+picofarad 6241509074460.7637
+picosecond 0.001
+ps 0.001
+rad 1
+radian 1
+s 1000000000
+second 1000000000
+sr 1
+steradian 1
+teraelectronvolt 1000000
+tesla 0.001
+twopi 6.2831853071795862
+uCi 3.6999999999999998e-05
+um 0.001
+us 1000
+volt 9.9999999999999995e-07
+watt 6241.5090744607623
+weber 1000
+year 31536000000000000
+Avogadro 6.0221407599999999e+23
+Bohr_magneton 5.7883822591336107e-08
+Bohr_radius 5.2917725261316923e-08
+STP_Pressure 632420906.96973681
+STP_Temperature 273.14999999999998
+alpha_rcl2 5.7946736370115611e-26
+amu 0.010364268824678106
+amu_c2 931.49402799999996
+c_light 299.79245800000001
+c_squared 89875.517873681776
+classic_electr_radius 2.817940545232519e-12
+e_squared 1
+electron_Compton_length 3.8615929818578764e-10
+electron_charge -1
+electron_mass_c2 0.51099890999999997
+elm_coupling 1.4399645470586227e-12
+epsilon0 55263493610.6576
+fine_structure_const 0.007297352565305215
+h_Planck 4.1356676969238581e-12
+hbar_Planck 6.5821195695090652e-13
+hbarc 1.9732698045930245e-10
+hbarc_squared 3.8937937217185928e-20
+kGasThreshold 62415090744607624
+k_Boltzmann 8.6173329999999995e-11
+mu0 2.0133545372510489e-16
+neutron_mass_c2 939.56536000000006
+nuclear_magneton 3.152451510967761e-11
+proton_mass_c2 938.27201300000002
+twopi_mc2_rcl2 2.5495497670537043e-23
+universe_mean_density 6.2415090744607613e-07
+global alpha_rcl2 5.7946736370115611e-26
+global amu 0.010364268824678106
+global amu_c2 931.49402799999996
+global Avogadro 6.0221407599999999e+23
+global Bohr_radius 5.2917725261316923e-08
+global c_light 299.79245800000001
+global c_squared 89875.517873681776
+global classic_electr_radius 2.817940545232519e-12
+global e_squared 1
+global electron_charge -1
+global electron_Compton_length 3.8615929818578764e-10
+global electron_mass_c2 0.51099890999999997
+global elm_coupling 1.4399645470586227e-12
+global epsilon0 55263493610.6576
+global fine_structure_const 0.007297352565305215
+global h_Planck 4.1356676969238581e-12
+global halfpi 1.5707963267948966
+global hbar_Planck 6.5821195695090652e-13
+global hbarc 1.9732698045930245e-10
+global hbarc_squared 3.8937937217185928e-20
+global k_Boltzmann 8.6173329999999995e-11
+global kGasThreshold 62415090744607624
+global mu0 2.0133545372510489e-16
+global neutron_mass_c2 939.56536000000006
+global pi 3.1415926535897931
+global pi2 9.869604401089358
+global proton_mass_c2 938.27201300000002
+global STP_Pressure 632420906.96973681
+global STP_Temperature 273.14999999999998
+global twopi 6.2831853071795862
+global twopi_mc2_rcl2 2.5495497670537043e-23
+global Bohr_magneton 5.7883822591336107e-08
+global nuclear_magneton 3.152451510967761e-11
+global universe_mean_density 6.2415090744607613e-07
+no ambiguity 304.93405065358979
+state Init done, now Init, before PreInit; told: a:Init b:Init 
+state Idle done, now Idle, before Init; told: a:Idle b:Idle 
+state GeomClosed refused, now Idle, before Init; told: a:GeomClosed b:GeomClosed 
+state GeomClosed done, now GeomClosed, before Idle; told: a:GeomClosed b:GeomClosed c:GeomClosed 
+state Idle refused, now GeomClosed, before Idle; told: a:Idle b:Idle 
+state Idle done, now Idle, before GeomClosed; told: a:Idle b:Idle 
+state Init done, now Init, before Idle; told: 
+state Idle done, now Idle, before Init; told: first:Idle last:Idle 
+state GeomClosed refused, now Idle, before Init; told: first:GeomClosed last:GeomClosed 
+state Init done, now Init, before Idle; told: first:Init last:Init 
+an empty cache is null
+cache 3.5
+cache 7
+vector 440
+vector, the last 9
+vector, left 3
+map 120126.5
+map, erased 1
+map, left 1
+thread 999
+locked 1
+locked again 1
+timer 0
+timer, 0.3 s of work by the clock and by the processor 111
+lists 1111110000 23 12
+stat of one 3.25
+stat with weights 12
+stat with weights 3.1032106782106781
+stat with weights 1.5649766384209025
+stat with weights 7.7999999999999998
+stat with weights 60.840000000000003
+stat with weights 2.5135257669638809
+stat with weights 3.8073167646892605
+stat with weights 0.39000000000000001
+stat with weights 1.7216271373325875
+stat with weights 0
+stat with weights 0
+stat, two together 14
+stat, two together 5.1032106782106776
+stat, two together 3.5649766384209025
+stat, two together 11.75
+stat, two together 71.892499999999998
+stat, two together 2.302472059436877
+stat, two together 3.0760678055676745
+stat, two together 0.58750000000000002
+stat, two together 1.8255926329656518
+stat, two together 0
+stat, two together 0
+stat, scaled 14
+stat, scaled 5.1032106782106776
+stat, scaled 3.5649766384209025
+stat, scaled 11.75
+stat, scaled 71.892499999999998
+stat, scaled 17.268540445776576
+stat, scaled 23.070508541757558
+stat, scaled 4.40625
+stat, scaled 13.691944747242388
+stat, scaled 0
+stat, scaled 0
+stat, of a number again 1
+stat, of a number again 1
+stat, of a number again 1
+stat, of a number again 0.29999999999999999
+stat, of a number again 0.089999999999999997
+stat, of a number again 0.29999999999999999
+stat, of a number again 0
+stat, of a number again 0.014999999999999999
+stat, of a number again 0.066216428358945659
+stat, of a number again 0
+stat, of a number again 0
+stat, made of a number 1
+stat, made of a number 1
+stat, made of a number 1
+stat, made of a number 4
+stat, made of a number 16
+stat, made of a number 0
+stat, made of a number 0
+stat, made of a number 0
+stat, made of a number 0
+stat, made of a number 0
+stat, made of a number 0
+the seed 471123
+data vector 1336.5
