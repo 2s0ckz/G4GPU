@@ -27347,3 +27347,35 @@ code kept 0 for the raise as well where there is no room (V1127), and took the o
 
 The division of the memory is a function of its own now (`plan_memory`, seat_rules.hh), and says `no_room` in a word of its own. `test_seats`: a raise of 0 has room; a raise is kept beside the tracks; fewer slots come first; a card that is really full
 says so, also where no raise is needed. With the old reading the first of these fails, with the word never set the last two. Run on the host only; on the card with the layout build.
+
+### V1023: the two-copy loop carried nine tenths of a hadron beam's tracks along at every step (P49, 2026-12-25)
+
+A million neutrons of 100 MeV in water went through the hybrid's loop at 225,700/s and through the engine's own at 119,400/s (set-up not counted on either side), with the same kernels, 0.344 and 0.351 reactions and 49.6 and 51.9 steps a neutron.
+A step cost 36 ns there and 74 to 80 ns here. The loop steps a track only where the pool has room for the most secondaries the step can make, 48 places for a hadron. With 1,000,000 in flight and 6 million places some 110,000 may step; all others are counted,
+sorted and copied to the next buffer as they are. The run prints it: 451 million deferred steps for 51.9 million made.
+
+**The cure** is one number computed on the host (`tracks_in_flight`, seat_rules.hh): no more in flight than can all step, from the pool, the primaries' mean need of places and the room of the reactions that wait. The refill of V284 holds it. No kernel is
+touched. Where at least half of a batch can step at once, as with photons and electrons, nothing is limited, also not with one hadron among 100,000 of them. `G4GPU_IN_FLIGHT=0` is the loop as it was, a number sets the limit.
+
+Titan V, 1335 MHz, one run each, compiles beside them; the hybrid's block in water, lead where it is named; the loop without the set-up:
+
+| beam | events | as it was | with the limit | deferred steps, millions |
+|---|--:|--:|--:|--:|
+| n 100 MeV, two seeds | 1,000,000 | 7.94 and 7.93 s | 5.62 and 5.52 s | 452 to 1.5 |
+| p 150 MeV | 1,000,000 | 5.96 s | 4.24 s | 354 to 0.3 |
+| photons 6 MeV | 10,000,000 | 6.71 s | 6.71 s, no limit | 279, both |
+| e- 10 MeV | 3,000,000 | 2.17 s | 2.16 s, no limit | 42.6, both |
+| p 1 GeV, lead | 20,000 | 40.3 s | 40.6 s, fewer events than the limit | 18.6, both |
+| photons 6 MeV, two each | 10,000,000 | 6.728 s | 6.729 s, no limit | 279, both |
+| e- 10 MeV, two each | 6,000,000 | 4.300 s | 4.299 s, no limit | 91.0, both |
+| C12 200 MeV/n | 150,000 | 8.69 s | 8.79 s | 12.1 to 4.5 |
+| Fe56 1 GeV/n | 5,000 | 17.8 s | 17.4 s, fewer events than the limit | 0, both |
+
+The gain is for hadrons in large runs of short histories; carbon has 1% more time in its one pair, which one pair cannot tell from nothing. A first form read the species of every primary and
+cost photons 0.13 s of 8.4; it looks at every 61st now, and the time is gone (244 and 238 ms for the window, two runs each).
+
+**Doses:** the same event by event in all beams (worst 3e-15, the order of adding; of the photons and electrons of the first row the first 1,000,000 of the last window), the same number of steps.
+
+**Written before the run:** 5.8 to 6.3 s and 4.4 to 4.9 s for n and p with 120,000 in flight, measured 5.95 and 4.56; 30 to 40 ns a step, measured 31 and 38. Wrong was the row of 100,000 events, 98 ns: a run so short is mostly its last tracks.
+
+`test_seats` holds the rule: all in flight can step and not many more could, photons keep their batch. Without the limit two of its checks fail, with 48 places for every beam two others.

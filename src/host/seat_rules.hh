@@ -124,6 +124,19 @@ inline MemoryPlan plan_memory(std::size_t free, std::size_t raise, int usual, st
   return p;
 }
 
+/// How many tracks the two-copy loop keeps in flight (docs/RISK.md V1023). It steps a track only where the pool has room for the most
+/// secondaries the step can make, `places` of them; every other live track is counted, sorted and copied to the next buffer untouched. So with
+/// more in flight than can all step, the rest is only carried along: a million neutrons were, 8.7 times for each step they made.
+/// `places` is the mean over the primaries, so that one hadron among many photons does not set the limit for all; `held` reactions
+/// waiting for their drain keep their room, of which they get half at most. Where at least half of a batch can step at once (photons, electrons)
+/// nothing is limited.
+inline int tracks_in_flight(ll capacity, int batch, double places, ll held) {
+  const double kept = std::min(static_cast<double>(held) * places, static_cast<double>(capacity) / 2);
+  const double all_step = (static_cast<double>(capacity) - kept) / (places + 1);
+  if (all_step >= batch / 2) { return batch; }
+  return std::max(static_cast<int>(all_step), std::min(batch, 1024));
+}
+
 /// What a scan of the ordinary seats found.
 struct WideItem {
   int seat = -1;

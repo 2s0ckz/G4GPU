@@ -1842,6 +1842,20 @@ void MemoryIsDivided() {
   Check(tiny.no_room, "also where no raise is needed");
 }
 
+/// The two-copy loop's limit on the tracks in flight: what is in flight can step, and photons keep their batch (docs/RISK.md V1023).
+void InFlight() {
+  constexpr int kBatch = 1493048;
+  constexpr ll kPool = 4ll * kBatch, kHeld = 16384;
+  const int n = tracks_in_flight(kPool, kBatch, 48, kHeld);
+  // The loop's own division (transport_run_engine.cuh): what is free beside the live tracks and the waiting reactions, over the places a step needs.
+  const auto may_step = [&](ll live, int places) { return (kPool - live - kHeld * places) / places; };
+  Check(may_step(n, 48) >= n && may_step(n + n / 50, 48) < n + n / 50, "all hadrons in flight can step, and not many more could");
+  Check(tracks_in_flight(kPool, kBatch, 4, kHeld) == kBatch, "photons and electrons keep their batch");
+  Check(tracks_in_flight(kPool, kBatch, 4 + 44e-5, kHeld) == kBatch, "also with a hadron among 100,000 of them");
+  Check(tracks_in_flight(100000, 25000, 48, kHeld) == 1024, "a small pool keeps a launch's worth");
+  Check(tracks_in_flight(100000, 500, 48, kHeld) == 500, "and never more than the batch");
+}
+
 void Rules_() {
   EarlySums();
   Waiting();
@@ -1957,6 +1971,7 @@ int main(int argc, char** argv) {
   }
   PrimaryKeys(false);
   MemoryIsDivided();
+  InFlight();
   Rules_();
   std::printf("  %lld reactions were made behind one that found no place\n", toy::g_passed_over);
   Check(toy::g_passed_over > 100, "rounds pass over a reaction without a place");

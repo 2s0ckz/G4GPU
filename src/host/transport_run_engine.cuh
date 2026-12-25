@@ -2660,6 +2660,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
     // that stride).
     const int stride = win_cap;
     long long refills = 0, refilled_events = 0;
+    int most_in_flight = 0;  // the largest of the windows' limits, for the refill's line
 
     std::vector<double> h_score(static_cast<size_t>(n_scorers_) * stride);
     // P32: off unless G4GPU_LOOP_PROFILE asks; see LoopProfile.
@@ -3104,7 +3105,31 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
         }
       }
       run_clock.at(RunClock::kPrimaries);
-      const int n_first = std::min(try_batch, n_batch);
+      // Not more in flight than the pool lets step (V1023); the refill below holds it. `G4GPU_IN_FLIGHT=0` is the loop as it was, n a number.
+      static const int in_flight_asked = [] {
+        const char* v = std::getenv("G4GPU_IN_FLIGHT");
+        return (v != nullptr && v[0] != '\0') ? std::max(0, std::atoi(v)) : -1;
+      }();
+      int in_flight = try_batch;
+      if (in_flight_asked > 0) {
+        in_flight = std::min(try_batch, in_flight_asked);
+      } else if (in_flight_asked < 0 && refill && !seat_run) {
+        // Of many primaries every 61st: reading all of 10,000,000 took 0.13 s, and only the speed hangs on this mean.
+        double places = 0;
+        int looked = 0;
+        for (int i = 0; i < n_batch; i += (n_batch > 10000) ? 61 : 1) {
+          const int sp = species_index(primaries[i].particle);
+          places += (sp >= 0) ? max_secondaries_per_step(sp) : 0;
+          ++looked;
+        }
+        in_flight = seats::tracks_in_flight(tracks_[0].view.capacity, try_batch, places / looked, kPendingCap);
+        if (in_flight < try_batch && base == 0) {
+          std::printf("tracks in flight: %d at most, not %d, because the pool of %d has room to step no more of this beam at once (docs/RISK.md V1023)\n",
+                      in_flight, try_batch, tracks_[0].view.capacity);
+        }
+      }
+      const int n_first = std::min(in_flight, n_batch);
+      most_in_flight = std::max(most_in_flight, in_flight);
       G4GPU_CUDA_CHECK(cudaMemset(d_win_score, 0, sizeof(double) * n_scorers_ * stride));
       // Zeroed with the scores and for the same reason: it is indexed by the BATCH-local event
       // id, so a batch that reused a slot would add this batch's neutrinos to the last one's.
@@ -3191,8 +3216,8 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
         // appended after the live tracks (`count` is the append cursor, and nothing else is
         // appended between here and the counting sort), so the live count afterwards is
         // `n_live + k` without another read-back.
-        if (next < n_batch && n_live < try_batch) {
-          const int k = std::min(n_batch - next, try_batch - n_live);
+        if (next < n_batch && n_live < in_flight) {
+          const int k = std::min(n_batch - next, in_flight - n_live);
           seed_from_primaries<real_t><<<(k + threads_ - 1) / threads_, threads_>>>(
               tracks_[cur].view, geom_, d_win_prim, k, key_base_for(stream_pos, base), nullptr,
               next);
@@ -4021,7 +4046,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
     if (refills > 0) {
       std::printf("refill: %lld events seeded into freed pool slots in %lld refills (windows of "
                   "%d events, %d in flight; docs/RISK.md V284)\n",
-                  refilled_events, refills, win_cap, batch_);
+                  refilled_events, refills, win_cap, most_in_flight);
     }
     // st.overflow is accumulated per attempt above, and is only ever non-zero when a caller
     // asked for best-effort transport with AllowDroppedTracks. Reading the counters here
