@@ -27763,12 +27763,12 @@ ray meets the opposite one after 18.95 mm (asked of the class itself). The elect
 **Proof that the test sees it:** with the old functions 19 of the 22 kinds and all three geometries fail. Without the mothers the first geometry fails (5 of 250 points). With only daughters
 asked in a scene of layers another volume lies within the safety at 15,378 of 20,000 points.
 
-### V1025: a unit of its own for the Binary cascade on nuclei above 64 nucleons; open: written, not compiled for the card, not run (P49, 2026-12-25)
+### V1025: a unit of its own for the Binary cascade on nuclei above 64 nucleons; open: the unit passes its bit test on the card, doses and speed in the engine are not measured (P49, 2026-12-25)
 
 `transport_run_int_binary_heavy.cu` holds the flat cascade on a record for 240 nucleons, where the flat path stops at 64 and the thread
 path takes the rest. Two stages are shared out over the 32 lanes of a warp: the search for a new track's collisions over the nucleus
 (`collision_search.cuh`) and the widths of the evaporation channels (`deex::WidthCrew`). What it gains was measured in a program of its own
-(V1018); in the engine nothing is measured yet.
+(V1018); in the engine its doses and its speed are not measured yet.
 
 **Proven on the host** (`test_bic_heavy`, 2,160 calls of protons, neutrons and pions of 30 MeV to 1.4 GeV on Cu-65, Ag-107, Pb-208 and
 U-238): every final state is `bic::apply_yourself`'s from the same key to the last bit, none handed back. 22,153 searches found 305
@@ -27789,9 +27789,9 @@ three lanes and three rows. The whole list must be that of the thread path's loo
 Built with the 11.5.0 physics and the tree geometry (`G4GPU_G4_PHYSICS=1150`, `G4GPU_TREE_GEOMETRY`) the test gives the same counts and passes: no
 file of the cascade reads that switch, so this shows that the unit builds there, not that a difference between the versions is right.
 
-**Not proven:** the warp itself, that is the lanes at the same time instead of one after another, and the hand-over in the engine.
+**Not proven:** the hand-over in the engine.
 
-**The compile** (sm_70, form `whole`): 17 minutes and 6.6 GB of ptxas, with one to three others beside it for its second half; 14 kernels, none
+**The compile** (sm_70, form `whole`): 17 minutes and 6.6 GB of ptxas, with one to three others beside it for its second half, and 14.5 minutes and 6.7 GB on the layout; 14 kernels, none
 with more than 5.6 kB of stack. The program it was measured in took 6 minutes and has 12.
 
 **Geant4's side of the check on the card** (11.1.1 as it ships, photo- and lepto-nuclear reactions off, `ref/b1mat`, seeds fixed beforehand, all
@@ -27837,7 +27837,11 @@ faster path of each, and at the worst (pi- 100 MeV, 350 reactions) 539 ms agains
 **The answer of the heavy record does not depend on its round.** 2,500 reactions each of p 1 GeV, n 150 MeV, pi- 300 MeV and of the mixture, on the
 card in one round, again, in rounds of 100 and of 850, in the other order, and each beside a stranger: the same to the last bit, all twenty
 times. With other keys all 10,000 differ, so the comparison sees. Against the thread path 109 of the 10,000 differ in some last digit and none
-ended differently. This is the measuring program's record; the engine's unit is to pass the same test.
+ended differently. 
+**The engine's unit passes the same test as it is linked** (`test_unit_replay binary_heavy`, which the gate runs; Titan V): 2,500 reactions each of p 1 GeV,
+n 150 MeV and pi- 300 MeV on lead and of p 600 MeV on copper, where 1,721 have the nucleus of 63 nucleons and are handed on. In one round, again, in
+rounds of 100 and 850, in the other order, with the halves of the list exchanged, on 300 lanes and beside strangers: every track the same to the last
+bit. With other keys all 7,500 on lead differ. Against the plain kernel no event is another one and 57, 22, 25 and 13 differ in some last digit.
 
 
 **Why host and card part in 1 to 3% of the long cascades: Geant4's own rounding.** `G4Scatterer::GetTimeToInteraction` boosts the two positions
