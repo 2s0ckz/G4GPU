@@ -26199,3 +26199,30 @@ them. So the object of `EndOfRunAction` has the sums that Geant4's has there in 
 **Proof** (`ref/run`, `tests/test_run.cu`): six programs, one source compiled against 11.1.1 and here, 243 lines agree: who is called when, the numbers of run and event, the state, what both managers give as the current
 event at every moment, when each object is deleted. Rules taken away once, each with a failing test: the run's number, the empty run, the count of a plain run, `GenerateRun`, the event manager's event during `RecordEvent`
 and the run manager's after it, the order of deletion, events only for who wants them (both ways), the events to be processed, `SetMaster`, `Merge`'s count, the preset of `GetPrintProgress`.
+
+### V1206: a detector with replicas, parameterised volumes or a G4Transform3D did not compile (P64)
+
+`G4PVPlacement` was the only volume, with one of Geant4's four constructors, and `G4VPhysicalVolume` another name for it; `G4ThreeVector` had a third of CLHEP's members. Now there are `G4VPhysicalVolume`
+as a base class, `G4PVReplica`, `G4PVParameterised` with `G4VPVParameterisation`, `G4Transform3D` with its rotations, translations and reflections, `geomdefs.hh`, and vectors and matrices with CLHEP's
+names and its order of operations. A placement holds the program's own matrix and no copy, as there: a matrix that is turned after its use turns the volume.
+
+**Copies** are made by Geant4's navigators on the way, one volume that changes at each step. The card has a list of volumes; each copy becomes one of the list (`g4/G4VolumeCopies.hh`). The list is
+searched at every step, so this is for some hundreds of copies; from 100,000 on it is refused, and a phantom is a `G4VoxelGrid`.
+
+**A replica's solid is not what Geant4 tracks in.** It cuts the mother by the width, whatever the solid says. Here the solid is the volume, so a replica is taken only where the solid is that cell: a box in
+a box, a tube in a tube along z and phi, and along rho, where each ring gets its own radii. Everything else ends the program by name. `G4LogicalVolume::GetMass` takes the given solid for every ring, as
+11.1.1 does, so the mass of a tube of rings is wrong in both.
+
+**Refused by name:** nested parameterisations, rings with volumes in them, a field manager, a detector or `G4UserLimits` as an argument of `G4LogicalVolume`; with 11.1.1's own words a volume in itself,
+a second daughter beside a replica, and a replica without a mother or without copies.
+
+Of the 328 sources in Geant4's examples that name a detector construction or a placement, 77 compile unchanged; before it was 13. What stops most of the others: hits of the program's own (`G4VHit`, 22), `G4UserLimits`
+(20), magnetic fields (28), parallel worlds (12), `G4ProductionCuts` (10).
+
+**Proof** (`ref/geometry`, `tests/test_geometry_api.cu`): one source compiled against 11.1.1 and here. 661 lines of vectors, matrices and transformations agree in every digit. In four geometries - the four
+constructors and a matrix turned after its use; layers of two plates in a turned box; slices, sectors and rings of tubes; tubes, balls and boxes that change with the copy's number - the volumes, copy numbers
+and distances along 600 rays agree to 0.01 um, and all masses. This comparison found V1207. Rules taken out once, each with a failing test: the sign and the offset of a replica in phi, the middle of the row,
+the radii of the rings, a copy's material, dimensions and number, the given solid in the mass of rings, the inverse in a `G4Transform3D`, daughters of copies, the matrix held and not copied, the check of the
+cell, the sibling of a replica.
+
+**Open:** no run on a card with copies yet; the price of a long list of volumes is not measured. A scorer has one sum over all copies.

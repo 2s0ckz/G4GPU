@@ -44,7 +44,7 @@ class G4ParticleDefinition;
 /// energy of all copies of a volume comes as one step, so which copy it was cannot be asked.
 class G4VTouchable {
  public:
-  explicit G4VTouchable(G4PVPlacement* pv = nullptr, G4bool several = false) : pv_(pv), several_(several) {}
+  explicit G4VTouchable(G4VPhysicalVolume* pv = nullptr, G4bool several = false) : pv_(pv), several_(several) {}
 
   G4VPhysicalVolume* GetVolume(G4int depth = 0) const {
     Here(depth, "G4VTouchable::GetVolume of a mother");
@@ -68,10 +68,10 @@ class G4VTouchable {
   void OneCopy(G4int depth, const char* call) const {
     Here(depth, call);
     if (several_) {
-      g4gpu::g4::Refuse(call, "The volume is placed several times and the step is the sum over all copies. Give each copy a logical volume of its own.");
+      g4gpu::g4::Refuse(call, "The volume has several copies and the step is the sum over them all. Place each copy by itself, with a logical volume of its own.");
     }
   }
-  G4PVPlacement* pv_;
+  G4VPhysicalVolume* pv_;
   G4bool several_;
 };
 

@@ -12,6 +12,7 @@
 // compile unchanged, so the arguments cannot be tidied.
 #pragma once
 #include <cmath>
+#include <cstdint>
 #include <memory>
 #include <vector>
 #include "g4/G4SystemOfUnits.hh"
@@ -19,6 +20,7 @@
 #include "g4/G4Types.hh"
 #include "geometry/bvh_build.hh"
 #include "geometry/solids.cuh"
+#include "geometry/volume_of.cuh"
 #include "geometry/voxels.cuh"
 
 namespace g4gpu::g4 {
@@ -171,6 +173,21 @@ class G4VSolid {
 
   const G4String& GetName() const { return name_; }
   void SetName(const G4String& n) { name_ = n; }
+  /// "G4Box" for a G4Box, as in Geant4.
+  virtual G4String GetEntityType() const = 0;
+
+  /// The volume of the solid, in internal units.
+  ///
+  /// Closed form where one exists, and a Monte Carlo estimate where it does not - which is
+  /// what G4VSolid::GetCubicVolume() does in Geant4 too. See geometry/volume_of.cuh.
+  G4double GetCubicVolume() const {
+    g4gpu::g4::SolidPool pool;
+    const G4int idx = Build(pool);
+    return g4gpu::geom::solid_volume(pool.store(), pool.solids[idx]) * mm3;
+  }
+
+  /// Another number after every change of the shape, by which the run manager sees that the card has the old one.
+  virtual std::uint64_t Version() const { return version_; }
 
   virtual G4int Build(g4gpu::g4::SolidPool& pool) const = 0;
 
@@ -179,6 +196,16 @@ class G4VSolid {
   virtual G4double Extent() const = 0;
 
  protected:
+  void Changed() { ++version_; }
+  /// The angles as Geant4's solids give them back: a full turn starts at 0, and another start lies in 0 to 2 pi, or below 0 if the solid goes across it.
+  static G4double DeltaPhi(G4double dphi) { return dphi >= kTurn - 0.5e-9 ? kTurn : dphi; }
+  static G4double StartPhi(G4double sphi, G4double dphi) {
+    if (dphi >= kTurn - 0.5e-9) { return 0; }
+    const G4double s = sphi < 0 ? kTurn - std::fmod(std::fabs(sphi), kTurn) : std::fmod(sphi, kTurn);
+    return s + dphi > kTurn ? s - kTurn : s;
+  }
+  static constexpr G4double kTurn = 2 * 3.14159265358979323846;
+
   static g4gpu::g4::Sol make(g4gpu::geom::SolidType t, std::initializer_list<G4double> ps) {
     g4gpu::g4::Sol s{};
     s.type = t;
@@ -192,4 +219,5 @@ class G4VSolid {
 
  private:
   G4String name_;
+  std::uint64_t version_ = 0;
 };

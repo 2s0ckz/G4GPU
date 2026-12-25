@@ -9,7 +9,7 @@ V1134). Three kinds are allowed:
 
 What is not in the headers does not compile, which nobody can miss. That is the case for `G4UserLimits` and the step limiter, `G4Region` and `G4ProductionCuts`, `G4FieldManager` and every field,
 `G4SDParticleFilter` and `SetFilter`, `G4VUserTrackInformation` and its kin, `G4PSPassageCellCurrent` and every other scorer that is not named here,
-a `ConstructProcess` or `ConstructParticle` of the user's own (both are final), and replicas and parameterised volumes.
+a `ConstructProcess` or `ConstructParticle` of the user's own (both are final), `G4PVDivision` and assemblies.
 Commands that are neither in the last table nor the program's own are refused by name, and a macro stops there.
 
 **Rule for a new class:** it gets its line here, and a line without a test in the last column says why none is needed.
@@ -88,8 +88,14 @@ Commands that are neither in the last table nor the program's own are refused by
 | `ncomponents` of a material | no effect: the list is as long as what was added | - |
 | more than 32 materials in a scene | work, up to 32,767 (V1139). 256 take 6 s before the run, and 52 MB of the card | test_own_materials, test_cut_rows |
 | the solids of `G4Solids.hh`, the booleans, `G4TessellatedSolid` | work | the solids' tests |
+| `G4PVPlacement` in Geant4's four forms, with a matrix or a `G4Transform3D`, with the mother's logical volume or its placement | works; the matrix is the program's own and may be turned later | test_geometry_api |
+| `G4PVReplica` | works for a `G4Box` in a `G4Box` along x, y or z and a `G4Tubs` in a `G4Tubs` along z, phi or rho, where the solid is the cell that Geant4 cuts out of the mother. Refused: every other pair, a solid of another size, rings with volumes in them | test_geometry_api |
+| `G4PVParameterised`, `G4VPVParameterisation` | solid, dimensions, material and place by the copy's number. Refused: a nested one, and more than 100,000 copies; a phantom is a `G4VoxelGrid` | test_geometry_api |
+| a scorer in a volume with copies | one sum over all copies; `GetCopyNumber` of a touchable is refused there | - |
+| `G4ThreeVector`, `G4RotationMatrix`, `G4Transform3D`, `G4Translate3D`, `G4RotateX3D` and their kin | CLHEP's numbers to the last digit | test_geometry_api |
+| a field manager, a detector or `G4UserLimits` as an argument of `G4LogicalVolume` | refused unless null | - |
 | `G4PVPlacement(..., pMany, copy, pSurfChk)` | `pMany` is not used in Geant4 either; `pSurfChk` only looks for overlaps there, here the builder does it | - |
-| `G4LogicalVolume::GetMass(forced, propagate)` | works, with the daughters | test_own_materials |
+| `G4LogicalVolume::GetMass(forced, propagate)` | works, with the daughters and their copies; of rings along rho Geant4 takes the given solid for each, and so does this | test_own_materials, test_geometry_api |
 | `SetVisAttributes`, `G4Colour`, the vis manager | no effect on a result | - |
 | `CADMesh` `SetReverse` | no effect: inside is found by counting crossings | - |
 | `CADMesh` `GetSolid(name)` | refuses: a file is one solid here | test_surface |

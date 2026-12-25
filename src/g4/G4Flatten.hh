@@ -53,6 +53,7 @@ struct FlatScene {
   };
   std::vector<Style> styles;
   std::vector<G4String> names;
+  std::vector<int> copies;  ///< the copy number of each, parallel to `volumes`
 };
 
 /// Composes two world->local transforms: first @p parent, then @p child expressed in the
@@ -85,14 +86,14 @@ inline geom::Transform<G4double> compose(const geom::Transform<G4double>& parent
 }
 
 /// The world->local transform a placement contributes, in its mother's frame.
-inline geom::Transform<G4double> placement_transform(const G4PVPlacement* p) {
+inline geom::Transform<G4double> placement_transform(const G4VPhysicalVolume* p) {
   geom::Transform<G4double> x{};
   const Vec3<G4double> t{p->GetTranslation().x(), p->GetTranslation().y(),
                          p->GetTranslation().z()};
-  if (!p->HasRotation()) { return geom::make_translation<G4double>(t); }
+  if (p->GetRotation() == nullptr) { return geom::make_translation<G4double>(t); }
   // Geant4 hands over the mother->daughter matrix already, which is exactly the world->local
   // map this representation stores. No transpose.
-  const G4double* m = p->RotationData();
+  const G4double* m = p->GetRotation()->data();
   for (int i = 0; i < 9; ++i) { x.rot[i] = m[i]; }
   x.trans = t;
   x.identity = false;
@@ -104,7 +105,7 @@ inline geom::Transform<G4double> placement_transform(const G4PVPlacement* p) {
 inline FlatScene flatten(G4double range_cut_mm = 0.7 /*mm*/) {
   FlatScene out;
   out.range_cut_mm = range_cut_mm;
-  auto& placements = G4PVPlacement::Registry();
+  auto& placements = G4VPhysicalVolume::Registry();
   G4SDManager::GetSDMpointer()->AssignIndices();
 
   // Materials first, so every volume can carry an index rather than a pointer.
@@ -120,14 +121,15 @@ inline FlatScene flatten(G4double range_cut_mm = 0.7 /*mm*/) {
     mat->device_index = idx;
     mat_index[mat] = idx;
   };
-  for (G4PVPlacement* p : placements) {
-    G4Material* mat = p->GetLogicalVolume()->GetMaterial();
-    if (mat == nullptr) {
-      std::printf("\nFATAL: logical volume \"%s\" has no material.\n",
-                  p->GetLogicalVolume()->GetName().c_str());
-      std::exit(2);
-    }
-    build_material(mat);
+  for (G4VPhysicalVolume* p : placements) {
+    for_each_copy(p, [&](const G4VSolid*, G4Material* mat) {
+      if (mat == nullptr) {
+        std::printf("\nFATAL: logical volume \"%s\" has no material.\n",
+                    p->GetLogicalVolume()->GetName().c_str());
+        std::exit(2);
+      }
+      build_material(mat);
+    });
     // AND THE MATERIALS OF ITS CELLS, if it is a voxel grid that named them.
     //
     // A volume's own material is not the whole story for a voxel grid: the point of one is
@@ -148,7 +150,7 @@ inline FlatScene flatten(G4double range_cut_mm = 0.7 /*mm*/) {
   // skipping it gets "two placements have no mother", which is true and is no help at all:
   // the mistake was placing it. Said plainly instead, and before the world test, so the
   // message names the thing that happened.
-  for (G4PVPlacement* p : placements) {
+  for (G4VPhysicalVolume* p : placements) {
     if (p->GetMotherLogical() == nullptr && p->ExplicitLayer() == geom::kNullLayerTag) {
       std::printf("\nFATAL: \"%s\" was placed on the null layer.\n"
                   "  That layer means the volume is not in the scene, so it should not have\n"
@@ -158,8 +160,8 @@ inline FlatScene flatten(G4double range_cut_mm = 0.7 /*mm*/) {
       std::exit(2);
     }
   }
-  G4PVPlacement* world = nullptr;
-  for (G4PVPlacement* p : placements) {
+  G4VPhysicalVolume* world = nullptr;
+  for (G4VPhysicalVolume* p : placements) {
     if (p->GetMotherLogical() == nullptr && p->ExplicitLayer() < 0) {
       if (world != nullptr) {
         std::printf("\nFATAL: two placements have no mother (\"%s\" and \"%s\").\n"
@@ -176,16 +178,16 @@ inline FlatScene flatten(G4double range_cut_mm = 0.7 /*mm*/) {
     std::exit(2);
   }
 
-  // Emit one volume, returning its index.
-  auto emit = [&](G4PVPlacement* p, const geom::Transform<G4double>& x, int layer) {
+  // Emit one volume - one copy of @p p, with the solid and the material of that copy - returning its index.
+  auto emit = [&](G4VPhysicalVolume* p, G4VSolid* solid, const G4Material* material, const geom::Transform<G4double>& x, int layer) {
     geom::Volume<G4double> v{};
     // A GRID HAS TO KNOW ITS OWN LAYER BEFORE IT IS BUILT, because Build writes one layer per
     // class and a class that named none gets the volume's. The solid does not otherwise know
     // where it was placed - this is the only point at which both facts are in hand.
-    if (auto* grid = dynamic_cast<G4VoxelGrid*>(p->GetLogicalVolume()->GetSolid())) {
+    if (auto* grid = dynamic_cast<G4VoxelGrid*>(solid)) {
       grid->SetLayerHint(layer);
     }
-    v.solid = out.pool.solids[p->GetLogicalVolume()->GetSolid()->Build(out.pool)];
+    v.solid = out.pool.solids[solid->Build(out.pool)];
     // Build appended a copy; the Volume carries it by value, so drop the pool entry's role as
     // the top-level solid but keep it - boolean children reference the pool by index and the
     // indices must stay stable.
@@ -194,8 +196,7 @@ inline FlatScene flatten(G4double range_cut_mm = 0.7 /*mm*/) {
     // The range of layers this volume can have anywhere. For everything but a grid whose
     // classes named layers, that is one number and the flag stays off - see
     // geom::Volume::has_class_layers for why the flag matters more than the numbers.
-    if (const auto* grid = dynamic_cast<const G4VoxelGrid*>(
-            p->GetLogicalVolume()->GetSolid())) {
+    if (const auto* grid = dynamic_cast<const G4VoxelGrid*>(solid)) {
       const std::vector<int>& cl = grid->ClassLayers();
       if (!cl.empty()) {
         v.has_class_layers = true;
@@ -212,7 +213,7 @@ inline FlatScene flatten(G4double range_cut_mm = 0.7 /*mm*/) {
       // Absence is its own fact, and it is the flag inside_volume reads.
       v.has_absent_classes = !grid->ClassAbsent().empty();
     }
-    v.material = p->GetLogicalVolume()->GetMaterial()->device_index;
+    v.material = material->device_index;
     const int idx = static_cast<int>(out.volumes.size());
     out.volumes.push_back(v);
     p->device_index = idx;
@@ -230,6 +231,7 @@ inline FlatScene flatten(G4double range_cut_mm = 0.7 /*mm*/) {
     }
     out.styles.push_back(st);
     out.names.push_back(p->GetName());
+    out.copies.push_back(p->GetCopyNo());
     v.score_index = G4SDManager::GetSDMpointer()->SlotFor(p->GetLogicalVolume());
     out.volumes[idx].score_index = v.score_index;
     // Per-cell scoring, and only where it means something: a G4PSEnergyDeposit3D attached to
@@ -252,27 +254,29 @@ inline FlatScene flatten(G4double range_cut_mm = 0.7 /*mm*/) {
           std::printf("\nFATAL: volume hierarchy deeper than 32, or a cycle in it.\n");
           std::exit(2);
         }
-        for (G4PVPlacement* p : placements) {
+        for (G4VPhysicalVolume* p : placements) {
           if (p->GetMotherLogical() != mother) { continue; }
-          geom::Transform<G4double> x = placement_transform(p);
-          if (G4PVPlacement* anchor = p->GetAnchor()) {
-            x = compose(placement_transform(anchor), x);
-          }
-          const geom::Transform<G4double> world_x = compose(parent_x, x);
-          emit(p, world_x, layer);
-          descend(p->GetLogicalVolume(), world_x, layer + 1, depth + 1);
+          for_each_copy(p, [&](G4VSolid* solid, const G4Material* material) {
+            geom::Transform<G4double> x = placement_transform(p);
+            if (const G4VPhysicalVolume* anchor = p->GetAnchor()) {
+              x = compose(placement_transform(anchor), x);
+            }
+            const geom::Transform<G4double> world_x = compose(parent_x, x);
+            emit(p, solid, material, world_x, layer);
+            descend(p->GetLogicalVolume(), world_x, layer + 1, depth + 1);
+          });
         }
       };
 
   const geom::Transform<G4double> world_x = placement_transform(world);
-  out.world = emit(world, world_x, kWorldLayer);
+  out.world = emit(world, world->GetLogicalVolume()->GetSolid(), world->GetLogicalVolume()->GetMaterial(), world_x, kWorldLayer);
   descend(world->GetLogicalVolume(), world_x, kWorldLayer + 1, 0);
 
   // Placements with an explicit layer sit directly in the world frame.
-  for (G4PVPlacement* p : placements) {
+  for (G4VPhysicalVolume* p : placements) {
     if (p->ExplicitLayer() < 0) { continue; }
     const geom::Transform<G4double> x = placement_transform(p);
-    emit(p, x, p->ExplicitLayer());
+    emit(p, p->GetLogicalVolume()->GetSolid(), p->GetLogicalVolume()->GetMaterial(), x, p->ExplicitLayer());
     descend(p->GetLogicalVolume(), x, p->ExplicitLayer() + 1, 0);
   }
 

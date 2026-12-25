@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(g4_geometry)
+find_package(Geant4 REQUIRED)
+include(${Geant4_USE_FILE})
+add_executable(g4_geometry g4_geometry.cc)
+target_link_libraries(g4_geometry ${Geant4_LIBRARIES})

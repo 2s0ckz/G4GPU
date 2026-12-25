@@ -711,14 +711,14 @@ inline void G4RunManager::ReinitializeGeometry(G4bool destroy_first, G4bool prop
   (void)prop;
   if (destroy_first) {
     UndoSlots();
-    G4PVPlacement::Registry().clear();
+    G4VPhysicalVolume::Registry().clear();
     G4LogicalVolume::Registry().clear();
   }
   construct_again_ = true;
 }
 
 inline void G4RunManager::ConstructAgain() {
-  auto& placed = G4PVPlacement::Registry();
+  auto& placed = G4VPhysicalVolume::Registry();
   auto& logical = G4LogicalVolume::Registry();
   const std::size_t old_placed = placed.size(), old_logical = logical.size();
   G4VPhysicalVolume* const before = world_;
@@ -730,11 +730,11 @@ inline void G4RunManager::ConstructAgain() {
     const auto holds = [&in_world](const G4LogicalVolume* lv) { return std::find(in_world.begin(), in_world.end(), lv) != in_world.end(); };
     for (G4bool more = true; more;) {
       more = false;
-      for (const G4PVPlacement* p : placed) {
+      for (const G4VPhysicalVolume* p : placed) {
         if (p->GetMotherLogical() != nullptr && holds(p->GetMotherLogical()) && !holds(p->GetLogicalVolume())) { in_world.push_back(p->GetLogicalVolume()); more = true; }
       }
     }
-    std::vector<G4PVPlacement*> stay;
+    std::vector<G4VPhysicalVolume*> stay;
     for (std::size_t i = 0; i < placed.size(); ++i) {
       if (i >= old_placed || placed[i] == world_ || (placed[i]->GetMotherLogical() != nullptr && holds(placed[i]->GetMotherLogical()))) { stay.push_back(placed[i]); }
     }
@@ -783,10 +783,18 @@ inline std::vector<std::uint64_t> G4RunManager::SetUp() const {
   std::vector<std::uint64_t> s;
   const auto put = [&s](const void* p) { s.push_back(static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(p))); };
   const auto number = [&s](G4double v) { std::uint64_t u; std::memcpy(&u, &v, sizeof u); s.push_back(u); };
-  for (const G4PVPlacement* p : G4PVPlacement::Registry()) {
+  for (const G4VPhysicalVolume* p : G4VPhysicalVolume::Registry()) {
     const G4LogicalVolume* const lv = p->GetLogicalVolume();
-    put(p); put(lv); put(lv->GetSolid()); put(lv->GetMaterial()); put(p->GetMotherLogical()); put(p->GetAnchor());
-    number(p->GetTranslation().x()); number(p->GetTranslation().y()); number(p->GetTranslation().z());
+    put(p); put(lv); put(lv->GetSolid()); s.push_back(p->IsParameterised() ? 0 : lv->GetSolid()->Version()); put(lv->GetMaterial()); put(p->GetMotherLogical()); put(p->GetAnchor());
+    if (p->IsReplicated()) {  // the place and the matrix are those of whichever copy came last
+      EAxis axis; G4int n; G4double width, offset; G4bool consuming;
+      p->GetReplicationData(axis, n, width, offset, consuming);
+      s.push_back(static_cast<std::uint64_t>(axis)); s.push_back(static_cast<std::uint64_t>(n)); number(width); number(offset); put(p->GetParameterisation());
+    } else {
+      number(p->GetTranslation().x()); number(p->GetTranslation().y()); number(p->GetTranslation().z());
+      put(p->GetRotation());
+      if (p->GetRotation() != nullptr) { for (int i = 0; i < 9; ++i) { number(p->GetRotation()->data()[i]); } }
+    }
     s.push_back(static_cast<std::uint64_t>(static_cast<std::int64_t>(p->ExplicitLayer())));
   }
   const auto* const manager = G4SDManager::GetSDMpointer();
@@ -815,8 +823,8 @@ inline void G4RunManager::CheckProgram() {
   const auto use = [&used](const G4Material* m) {
     if (m != nullptr && std::find(used.begin(), used.end(), m) == used.end()) { used.push_back(m); }
   };
-  for (const G4PVPlacement* pv : G4PVPlacement::Registry()) {
-    use(pv->GetLogicalVolume()->GetMaterial());
+  for (G4VPhysicalVolume* pv : G4VPhysicalVolume::Registry()) {
+    g4gpu::g4::for_each_copy(pv, [&use](const G4VSolid*, const G4Material* m) { use(m); });
     if (const auto* grid = dynamic_cast<const G4VoxelGrid*>(pv->GetLogicalVolume()->GetSolid())) {
       for (const G4Material* m : grid->CellMaterials()) { use(m); }
     }
@@ -902,13 +910,13 @@ inline void G4RunManager::MapScorerSlots() {
   const auto& scorers = G4SDManager::GetSDMpointer()->Scorers();
   slot_pv_.assign(scorers.size(), G4VTouchable());
   slot_mat_.assign(scorers.size(), nullptr);
-  for (G4PVPlacement* pv : G4PVPlacement::Registry()) {
+  for (G4VPhysicalVolume* pv : G4VPhysicalVolume::Registry()) {
     G4LogicalVolume* lv = pv->GetLogicalVolume();
     const G4int slot = G4SDManager::GetSDMpointer()->SlotFor(lv);
     if (slot < 0 || slot >= static_cast<G4int>(slot_pv_.size())) { continue; }
     // The first placement stands for the copies of the volume, and the touchable knows whether there are any.
-    G4PVPlacement* const first = slot_pv_[slot].GetVolume();
-    slot_pv_[slot] = G4VTouchable(first != nullptr ? first : pv, first != nullptr);
+    G4VPhysicalVolume* const first = slot_pv_[slot].GetVolume();
+    slot_pv_[slot] = G4VTouchable(first != nullptr ? first : pv, first != nullptr || pv->IsReplicated());
     if (first == nullptr) { slot_mat_[slot] = lv->GetMaterial(); }
   }
 

@@ -15,80 +15,56 @@
 // by +35 degrees and therefore the object by -35. This is preserved deliberately; "fixing" it
 // would make existing detector code place things differently here than in Geant4.
 #pragma once
-#include <vector>
+#include "g4/G4Exception.hh"
 #include "g4/G4LogicalVolume.hh"
-#include "g4/G4ThreeVector.hh"
+#include "g4/G4Transform3D.hh"
+#include "g4/G4VPhysicalVolume.hh"
 
 /// Layer assigned when a placement names no mother: the world.
 inline constexpr G4int kWorldLayer = 0;
 
-class G4PVPlacement {
+class G4PVPlacement : public G4VPhysicalVolume {
  public:
-  /// Geant4's principal constructor.
-  G4PVPlacement(G4RotationMatrix* pRot, const G4ThreeVector& tlate, G4LogicalVolume* pLogical,
-                const G4String& pName, G4LogicalVolume* pMotherLogical, G4bool pMany,
+  /// Geant4's principal constructor, and the one with the transformation of the object instead of the matrix of its frame.
+  G4PVPlacement(G4RotationMatrix* pRot, const G4ThreeVector& tlate, G4LogicalVolume* pLogical, const G4String& pName, G4LogicalVolume* pMotherLogical, G4bool pMany,
                 G4int pCopyNo, G4bool pSurfChk = false)
-      : logical_(pLogical), mother_(pMotherLogical), name_(pName), translation_(tlate),
-        copy_no_(pCopyNo), has_rot_(pRot != nullptr) {
-    (void)pMany;     // Geant4 does not use it either
+      : G4VPhysicalVolume(pRot, tlate, pName, pLogical, pMotherLogical), copy_no_(pCopyNo), many_(pMany) {
     (void)pSurfChk;  // asks for a look for overlaps, which changes nothing in a run
-    if (pMotherLogical != nullptr) { pMotherLogical->AddDaughter(pLogical); }
-    if (pRot != nullptr) {
-      const G4double* m = pRot->data();
-      for (int i = 0; i < 9; ++i) { rot_[i] = m[i]; }
-    }
-    Registry().push_back(this);
+    Enter();
   }
+  G4PVPlacement(const G4Transform3D& t, G4LogicalVolume* pLogical, const G4String& pName, G4LogicalVolume* pMotherLogical, G4bool pMany, G4int pCopyNo, G4bool pSurfChk = false)
+      : G4PVPlacement(Frame(t), t.getTranslation(), pLogical, pName, pMotherLogical, pMany, pCopyNo, pSurfChk) {}
+  /// The same two with the mother's placement; the name and the logical volume are the other way round there.
+  G4PVPlacement(G4RotationMatrix* pRot, const G4ThreeVector& tlate, const G4String& pName, G4LogicalVolume* pLogical, G4VPhysicalVolume* pMother, G4bool pMany, G4int pCopyNo,
+                G4bool pSurfChk = false)
+      : G4PVPlacement(pRot, tlate, pLogical, pName, pMother != nullptr ? pMother->GetLogicalVolume() : nullptr, pMany, pCopyNo, pSurfChk) {}
+  G4PVPlacement(const G4Transform3D& t, const G4String& pName, G4LogicalVolume* pLogical, G4VPhysicalVolume* pMother, G4bool pMany, G4int pCopyNo, G4bool pSurfChk = false)
+      : G4PVPlacement(Frame(t), t.getTranslation(), pLogical, pName, pMother != nullptr ? pMother->GetLogicalVolume() : nullptr, pMany, pCopyNo, pSurfChk) {}
 
   /// The layer-model constructor: no mother, an explicit layer instead.
-  G4PVPlacement(G4RotationMatrix* pRot, const G4ThreeVector& tlate, G4LogicalVolume* pLogical,
-                const G4String& pName, G4int layer)
-      : logical_(pLogical), mother_(nullptr), name_(pName), translation_(tlate),
-        explicit_layer_(layer), has_rot_(pRot != nullptr) {
-    if (pRot != nullptr) {
-      const G4double* m = pRot->data();
-      for (int i = 0; i < 9; ++i) { rot_[i] = m[i]; }
-    }
-    Registry().push_back(this);
-  }
+  G4PVPlacement(G4RotationMatrix* pRot, const G4ThreeVector& tlate, G4LogicalVolume* pLogical, const G4String& pName, G4int layer)
+      : G4VPhysicalVolume(pRot, tlate, pName, pLogical, nullptr, layer) {}
 
-  G4LogicalVolume* GetLogicalVolume() const { return logical_; }
-  G4LogicalVolume* GetMotherLogical() const { return mother_; }
-  const G4String& GetName() const { return name_; }
-  const G4ThreeVector& GetTranslation() const { return translation_; }
-  G4int GetCopyNo() const { return copy_no_; }
-  G4bool HasRotation() const { return has_rot_; }
-  const G4double* RotationData() const { return rot_; }
-  G4int ExplicitLayer() const { return explicit_layer_; }
-
-  /// Anchors this placement to another, so that moving or rotating the anchor carries this
-  /// one with it. Purely an authoring relationship: the scene is flattened to absolute world
-  /// transforms before upload, so the navigator never sees an anchor.
-  void AnchorTo(G4PVPlacement* anchor) { anchor_ = anchor; }
-  G4PVPlacement* GetAnchor() const { return anchor_; }
-
-  static std::vector<G4PVPlacement*>& Registry() {
-    static std::vector<G4PVPlacement*> r;
-    return r;
-  }
-
-  /// Index in the flattened device volume table, filled in by the flattener. -1 until then.
-  G4int device_index = -1;
+  EVolume VolumeType() const override { return kNormal; }
+  G4bool IsMany() const override { return many_; }
+  G4int GetCopyNo() const override { return copy_no_; }
+  void SetCopyNo(G4int n) override { copy_no_ = n; }
+  G4bool IsReplicated() const override { return false; }
+  G4bool IsParameterised() const override { return false; }
+  G4VPVParameterisation* GetParameterisation() const override { return nullptr; }
+  void GetReplicationData(EAxis&, G4int&, G4double&, G4double&, G4bool&) const override {}
 
  private:
-  G4LogicalVolume* logical_;
-  G4LogicalVolume* mother_;
-  G4String name_;
-  G4ThreeVector translation_;
+  void Enter() {
+    if (GetMotherLogical() == nullptr) { return; }
+    if (GetLogicalVolume() == GetMotherLogical()) { G4Exception("G4PVPlacement::G4PVPlacement()", "GeomVol0002", FatalException, "Cannot place a volume inside itself!"); }
+    GetMotherLogical()->AddDaughter(this);
+  }
+  /// No matrix for the identity.
+  static G4RotationMatrix* Frame(const G4Transform3D& t) {
+    const G4RotationMatrix r = t.getRotation().inverse();
+    return r.isIdentity() ? nullptr : new G4RotationMatrix(r);
+  }
   G4int copy_no_ = 0;
-  G4int explicit_layer_ = -1;  ///< -1 means "derive from the mother"
-  G4double rot_[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
-  G4bool has_rot_ = false;
-  G4PVPlacement* anchor_ = nullptr;
+  G4bool many_ = false;
 };
-
-// Geant4 distinguishes the abstract G4VPhysicalVolume from its concrete G4PVPlacement. Here
-// there is only placement, so the abstract name is an alias - which keeps Construct()'s
-// return type, and a touchable's GetVolume(), reading the way they do in every Geant4 example.
-// G4UserActions.hh declares the same alias; a typedef may be repeated for the same type.
-using G4VPhysicalVolume = G4PVPlacement;

@@ -14,12 +14,6 @@
 #include "g4/G4SDManager.hh"
 #include "g4/G4Step.hh"
 
-// Geant4 distinguishes the abstract G4VPhysicalVolume from its concrete G4PVPlacement. Here
-// there is only placement, so the abstract name is an alias - which keeps Construct()'s
-// return type reading the way it does in every Geant4 example.
-
-using G4VPhysicalVolume = G4PVPlacement;
-
 /// Several detectors of one volume, as Geant4 makes of a second SetSensitiveDetector on it. The parts are asked anew each time,
 /// because a scorer may be registered after the detector was attached.
 class G4MultiSensitiveDetector : public G4VSensitiveDetector {
