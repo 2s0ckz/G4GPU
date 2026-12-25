@@ -85,7 +85,7 @@ ICRP145's main program stopped at `G4VisManager::Initialise` in the trial below.
 | the reference lists by name | 22 |
 | own lists too | 68 |
 | 1. `G4VSteppingVerbose`, which a program may name and make | +7 |
-| 2. `G4Threading` without an include of its own, as Geant4's run manager brings it | +6 |
+| 2. `G4Threading` without an include of its own, as Geant4's header of the lists brings it (there since V1218) | +6 |
 | 3. `G4UserStackingAction::ClassifyNewTrack` and its answers | +5 |
 | all of these | 86 |
 

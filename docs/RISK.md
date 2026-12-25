@@ -27300,6 +27300,7 @@ whole programs stop at a physics list of their own or at `FTFP_BERT`.
 - **`G4UIterminal`** with `G4UItcsh`, `G4UIcsh` or a program's own shell reads commands until `exit`. The end of the input is an `exit`, and a line that ends with `_` goes on in the next, as in Geant4.
   **Different from Geant4**: a command needs its whole path, for `ls`, `cd`, `pwd`, `help` and the history are not there and say so; the last line counts even without a newline, which Geant4 drops; a value that is not among the
   candidates is refused in the same words but without the list of them.
+- **`G4Threading`** comes with the physics list's header, as in Geant4: six main programs ask for the number of cores without an include of its own. Each needs its physics list as well, so none compiles by this alone.
 - **`G4Random::saveEngineStatus`** writes no file and says so once. **`restoreEngineStatus`** ends the program: the run would not be the one that the file belongs to.
 
 Compared with Geant4 11.1.1: 24 lines more of `ref/ui_commands` for the messenger's commands, 657 in all, 0 differ (`test_ui_commands`). The refusals and the terminal are programs of their own in `test_small`; the terminal's words were
