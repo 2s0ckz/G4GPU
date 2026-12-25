@@ -73,6 +73,10 @@ set TESTS_GPU=test_step_hook test_neutron test_step_hadron test_capture_device t
 rem A test that no list names is never compiled again, and nothing says so.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\check_test_lists.ps1" || exit /b 1
 
+rem What the host writes the kernels read, and two compilers lay it out: every struct of the engine, as each of them sees it
+rem (docs/RISK.md V1240). A minute, and no card.
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\card_layout.ps1" || exit /b 1
+
 echo --- drivers ---
 rem /IMPLIB keeps the import library and its .exp out of the project root. They are a
 rem link-time artefact of an exe that exports symbols, not something anyone runs.
