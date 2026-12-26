@@ -408,7 +408,7 @@ most of all in lead (47 of 70 rows, 0.27 times at the worst), at 1 GeV per nucle
 
 - *Protons and neutrons, large runs:* the event loop of a million neutrons of 100 MeV in water took 5.6 s instead of 7.9, of a million protons of 150 MeV 4.2 s instead of 6.0 (RISK V1023).
 - *pi+ of 20 and 30 MeV* are 1.8 and 2.2 times faster (V1008); *K+ of 3 MeV*, three million in water, take 3.8 s in the kernel of their reactions instead of 37 (V1183).
-- *Electrons and positrons are slower than in the versions before:* a step takes 19 to 23% longer, because the distance to the nearest surface is Geant4's own now, and so are the last steps below 1 keV. A step of a photon costs what it did, but photon beams make electrons:
+- *Electrons and positrons are slower than in the versions before:* a step takes 19 to 23% longer. About half of it is most likely the call of the function that gives the distance to the nearest surface, which a coming version tries to avoid; the other half came with the new layout of the tracks and is not explained yet. A step of a photon costs what it did, but photon beams make electrons:
   photons of 6 MeV in lead should lose about 5%, in water less. These numbers are times of single kernels at a fixed clock.
 - *Hadrons and ions of 1 GeV per nucleon and more, and hadrons in lead:* not timed again; one pair of p of 1 GeV in lead and one of Fe56 of 1 GeV/n showed no gain. Take them as slower than ten threads of Geant4 where the table says so.
 
