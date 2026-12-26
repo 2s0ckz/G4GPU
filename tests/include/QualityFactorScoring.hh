@@ -31,7 +31,7 @@ class QualityFactorScoring : public G4VUserDeviceSteppingAction<QualityFactorSco
 
   /// What the action does with a track that has stopped (docs/RISK.md V1075), and what it counts of each species in `ends`.
   enum Kill : int { kNone = 0, kStopped = 1, kFirstStep = 2 };
-  enum End : int { kStops = 0, kDecays = 1, kAnnihilations = 2, kCaptures = 3, kMadeAtRest = 4, kSteps = 5, kEnds = 6 };
+  enum End : int { kStops = 0, kDecays = 1, kAnnihilations = 2, kCaptures = 3, kMadeAtRest = 4, kSteps = 5, kPrimarySteps = 6, kEnds = 7 };
   QualityFactorScoring(int* ends, int kill) : ends_(ends), kill_(kill) {}
 
   /// Called once per real step of every track.
@@ -103,6 +103,7 @@ class QualityFactorScoring : public G4VUserDeviceSteppingAction<QualityFactorSco
   __device__ void CountEnds(const G4DeviceStep& step) const {
     int* const mine = ends_ + kEnds * static_cast<int>(step.GetTrack()->GetDefinition());
     atomicAdd(&mine[kSteps], 1);
+    if (step.GetTrack()->GetParentID() == 0) { atomicAdd(&mine[kPrimarySteps], 1); }
     if (step.GetPostStepPoint()->GetStepStatus() == fAtRestDoItProc) {
       const G4ProcessId by = step.GetPostStepPoint()->GetProcessDefinedStep();
       atomicAdd(&mine[by == G4ProcessId::fDecay ? kDecays : by == G4ProcessId::fAnnihilation ? kAnnihilations : kCaptures], 1);
