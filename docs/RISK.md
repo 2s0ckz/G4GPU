@@ -27762,6 +27762,21 @@ that fits the whole distal edge best:
 Geant4 itself, cubic cells of 2 mm and with reactions: 0.94 mm between the released tables and both cures (README). The 80% depth is 158.42 and 158.41 mm in slabs of 1 mm; the integral of dE/dx, along the path, is 158.476.
 This is one energy and one material. The program was linked against the units of integ/p71_trial.
 
+**Against Geant4 itself in slabs** (P52, 2026-12-26; the same beam, slabs, cut and switched-off reactions; Geant4 11.1.1 with both cures, `StepRangePhysics` and 50 points a decade; sums of all runs, errors by leaving out one run at a time):
+
+| slabs | events, Geant4 and card | 80% depth, mm | way from 80 to 20%, mm | mean depth of the dose, mm | first 100 mm, MeV | chi2 of the slabs |
+|---|--:|--:|--:|--:|--:|--:|
+| 0.5 mm | 1,000,000 | 158.3850 +- 0.0041 | 2.2042 +- 0.0041 | 101.2005 +- 0.0014 | 64.6943 +- 0.0014 | |
+| | 800,000 | 158.3891 +- 0.0049 | 2.2046 +- 0.0053 | 101.2009 +- 0.0016 | 64.6944 +- 0.0017 | 338 for 326 |
+| 1 mm | 2,480,000 | 158.3789 +- 0.0024 | 2.2591 +- 0.0030 | 101.2015 +- 0.0008 | 64.6941 +- 0.0007 | |
+| | 1,600,000 | 158.3782 +- 0.0034 | 2.2594 +- 0.0032 | 101.2020 +- 0.0014 | 64.6938 +- 0.0013 | 167 for 163 |
+| 2 mm | 1,480,000 | 158.0537 +- 0.0019 | 2.7271 +- 0.0016 | 101.2029 +- 0.0010 | 64.6943 +- 0.0010 | |
+| | 800,000 | 158.0568 +- 0.0025 | 2.7284 +- 0.0027 | 101.2026 +- 0.0015 | 64.6945 +- 0.0012 | 74 for 82 |
+
+The card and Geant4 agree within 1 sigma in all twelve numbers, the depth to 0.006 mm. (The 80% depth here is read off the slabs, so it depends on their thickness; it is the same on both sides.)
+A first comparison, 200,000 events against 480,000, had the card 0.023 +- 0.009 mm deeper at 1 mm. Three explanations were written down before these runs, with what each would show in slabs of 0.5 and 2 mm and in the mean depth: a loss missing at the end of each step (+0.015 mm in
+the mean depth), too little deflection (+0.007), chance (0). Measured +0.0005 +- 0.0016: chance. The one number beyond 3 sigma of the 18 looked at is the height of the peak in slabs of 2 mm, -0.15 +- 0.05%; it is not there at 1 mm (-0.01 +- 0.05%), and the curve at 2 mm as a whole fits.
+
 **Not done.** No speed. The rows of README.md with protons, muons or ions in slices were made with Geant4's steps and move by up to what no. 27 says; the gate's doses are compared with 11.1.1 and set the
 switch. Electrons and multiple scattering with a free number of points, and room by the run, come with the hybrid's next interface.
 
