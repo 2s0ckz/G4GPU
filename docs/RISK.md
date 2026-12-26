@@ -28459,3 +28459,26 @@ but for the antiprotons, because the stack happened to hold zeros there.
   innocent place is listed there with its reason. It cannot see a nested struct that lost all its flags; the first tool does.
 - `test_unit_replay` writes ones into the stack of a million threads before each launch, so that a flag nobody wrote is true and not what happened to be there. On the Titan V, the 1150 units before and after: at rest 2,048 of 8,192 reactions
   with another charge or baryon number and 0, FTFP 8,190 and 0, photonuclear 5,120 and 0. Without the ones the test had seen 326 of the at-rest unit's and none of the other two.
+
+### V1033: a run that was cut short at 20,000 rounds had half the dose and an error of 0.2% (V1094); now the loop has no bound of rounds, and a run that gives more than 1e-5 of its beam up has no dose (P49, 2026-12-26)
+
+**The fault** is V1094's, found by P58: Fe56 of 10 GeV/n in aluminium, 200,000 events, 135.0 pGy for 298. Nothing was wrong with the 4,845,801 tracks that were left behind. The pool was full, 19 of 20 steps were put off, and the
+two-copy loop ended the window in its 20,000th round after the last seeding, whatever its tracks had done by then. The engine counted them and printed nothing; the exit code was 0.
+
+**Now** (`host/progress.hh`, `host/abandoned_tracks.hh`, the loop in `transport_run_engine.cuh`):
+- **No bound of rounds.** From about the 20,000th round after the last seeding on the host looks at the live tracks, after 1,000 rounds, 2,000, 4,000 and so on, at last every 20,000. The window is given up only if no track that is
+  left has got anywhere since the look before, by the seats' rule (V1032): its energy is the same to the last bit, and it is no farther off than 2e-7 mm a step. Tracks whose steps were put off, or that took 100 steps or fewer, decide
+  nothing. If for 20,000 rounds there is nothing but such tracks and tracks that stand, those that stand hold up the others, and the window is given up too. While reactions wait nothing is decided.
+- **The user is told**: one line when the 20,000th round is passed, then after 1, 2, 4 minutes and so on, at least every half hour: rounds, live tracks, events not yet seeded, share of the steps put off.
+- **What is given up is weighed against the beam, by the engine**, whatever user actions a program has. Eight tracks are named with place and direction in all digits. The weight is what a track can still give: its kinetic energy, twice the
+  mass for an antiparticle, the mass for a meson or a muon, all times the track's weight. Events that were never seeded count whole. Above 1e-5 of the beam's energy the run ends with exit code 3, as for tracks dropped for want of room;
+  `AllowDroppedTracks(true)` allows it here too. Below, one line says so and the run goes on.
+- "max iterations per batch" is set for a window that is given up as well. It was 0 in V1094's run.
+- The seats' ended tracks are weighed the same way, with their kinetic energy only: their ledger has no kinds.
+
+**What it costs.** Two comparisons a round. A look reads 44 bytes a live track, 260 MB for the largest pool, a few dozen times in a million rounds, and only behind the 20,000th. The host holds two looks for that time.
+**The round's number is an int**: 2,147,483,647 rounds are 25 days at 1 ms a round. The engine's own counters of rounds are 64 bits wide, and no track carries the number.
+
+
+**The test**, `test_rounds`: twelve checks of the rule on made-up tracks, on the host; then protons of 150 MeV in water, five short runs of the engine, each a process of its own: a wide pool; a pool in which most steps are put off,
+looked at from round 300 on; a window given up in round 40, without and with `AllowDroppedTracks`; one given up in the last round but one. `G4GPU_TEST_ROUNDS` and `G4GPU_TEST_GIVE_UP` are for this test only.

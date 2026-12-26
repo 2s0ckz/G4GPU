@@ -16,6 +16,7 @@
 #include <chrono>
 
 #include "host/abandoned_tracks.hh"
+#include "host/progress.hh"
 #include "host/transport_run_impl.cuh"
 #include "host/bertini_rounds.cuh"
 #include "host/card_memory.hh"
@@ -3342,6 +3343,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       for (int i = 0; i < 2 && !seat_run; ++i) { tracks_[i].reset_overflow(); }
       const long long steps_before = st.track_steps;
       const long long abandoned_before = st.abandoned;
+      const double abandoned_energy_before = st.abandoned_energy;
 
       int cur = 0, nxt = 1;
       pending_n = 0;  // a retried window starts with nothing pending (P34)
@@ -3362,6 +3364,12 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
           seats::leave(3);
         }
         st.track_steps += static_cast<long long>(seat_run->ledger().steps - began);
+        if (const auto& l = seat_run->ledger(); l.abandoned > 0) {
+          RunStats so_far = st;
+          so_far.abandoned = static_cast<long long>(l.abandoned);
+          so_far.abandoned_energy = so_far.abandoned_available = l.abandoned_mev;  // the ledger has no kinds
+          refuse_given_up(so_far, primaries, n_batch, n_events, allow_dropped_);
+        }
       } else {
       // No partition to do: the primaries all go into the one pool.
       //
@@ -3387,26 +3395,14 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       int next = n_first;    // the window's next unseeded event
       int last_seed = 0;     // the iteration the youngest track's event was seeded in
 
-      // Bounded so a non-terminating track shows up as an explicit abandonment rather than a
-      // hang - RunAction prints the count. B1's photon beam drains in about 110 iterations, but
-      // an iteration is one step of every live track and a real nuclide takes thousands: a
-      // 1 GeV per nucleon Fe56 takes about 3,400 steps to stop in B1's phantom (Geant4 takes
-      // 3,593 real-ion steps an event on that beam) and its batch drained at 10,030 iterations,
-      // so the old bound of 1,000 abandoned every Fe56 before the bone and the row read 3.88 pGy
-      // against Geant4's 12.6 uGy (P30, docs/RISK.md V276-V277). 20,000 is twice the deepest
-      // drain measured; a beam that needs more is still reported, never hidden.
-      //
-      // P32: THE BOUND IS PER TRACK NOW, NOT PER BATCH. With the refill a window's iterations
-      // are not one generation of tracks: an event seeded at iteration 900 has had 900 fewer
-      // than the window's first. So the drain stops at `kMaxIterations` past the iteration the
-      // YOUNGEST event was seeded in (`last_seed`, which a repair pass also resets) - every track
-      // still alive then has had at least that many iterations, which is the guarantee the
-      // batch's bound gave its own tracks - and what it abandons is counted as before. A window
-      // seeded whole has `last_seed` 0 and the bound it always had.
-      constexpr int kMaxIterations = 20000;
-      int leftover = 0;
-      std::vector<AbandonedTrack> late_tracks;  // what is alive 1,000 iterations before the bound, to say what it did since
-      for (int iteration = 0; iteration - last_seed < kMaxIterations; ++iteration) {
+      // B1's photon beam drains in about 110 iterations; an iteration is one step of every live track, and a real nuclide takes thousands: Fe56 of
+      // 1 GeV per nucleon about 3,400 to stop in B1's phantom, and its batch 10,030 (P30, docs/RISK.md V276-V277). There is no bound. From the 20,000th
+      // iteration after the last seeding on, the tracks are looked at, seldom, and the window is given up only when none that is left gets anywhere
+      // (host/progress.hh, V1033). Before, 20,000 iterations were the end whatever the tracks did, also when 19 of 20 steps were put off for want of room.
+      Progress progress(test_rounds("G4GPU_TEST_ROUNDS", 20000));
+      const int give_up_at = test_rounds("G4GPU_TEST_GIVE_UP", 0);
+      bool given_up = false;
+      for (int iteration = 0;; ++iteration) {
         // How many tracks are alive, of any species. One number, because there is one pool.
         prof.start_iteration();
         int n_live = live_count(tracks_[cur]);  // P37 (V304): a mapped read-back
@@ -3597,8 +3593,20 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
           G4GPU_CUDA_CHECK(cudaGetLastError());
           continue;  // drain again, this time carrying only the repaired events
         }
-        if (iteration - last_seed == kMaxIterations - 1001) { late_tracks = read_tracks(tracks_[cur].view, n_live, 4096); }
-        if (iteration - last_seed == kMaxIterations - 1) { leftover = n_live; }
+        if (progress.speak(iteration, last_seed)) {
+          const double all = static_cast<double>(st.throttled) + static_cast<double>(st.track_steps);
+          std::printf("still on its way: round %d since the last event was seeded, %d tracks alive, %d events wait for room; %.1f%% of all steps were put off "
+                      "because the pool of %d has none (docs/RISK.md V1033)\n",
+                      iteration - last_seed, n_live, n_batch - next, all > 0 ? 100.0 * static_cast<double>(st.throttled) / all : 0.0, tracks_[cur].view.capacity);
+          std::fflush(stdout);
+        }
+        // With reactions waiting nothing is decided: their products are not here yet.
+        if (progress.due(iteration, last_seed) && pending_n == 0) { given_up = progress.over(iteration, places_of(tracks_[cur].view, n_live)); }
+        if (given_up || (give_up_at > 0 && iteration >= give_up_at)) {
+          given_up = true;
+          st.max_iterations = std::max(st.max_iterations, iteration);
+          break;
+        }
 
         for (int sp = 0; sp < kNumTrackSpecies; ++sp) {
           st.peak_live[sp] = std::max(st.peak_live[sp], nsp[sp]);
@@ -4028,17 +4036,19 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
         cur ^= 1;
         nxt ^= 1;
       }
-      // P34 (V294): a window that ended on the iteration bound with interactions still pending
-      // runs them, so their deposits are scored, and abandons what they give back with the rest.
-      if (pending_n > 0) {
-        const int before = tracks_[cur].count();
-        drain_pending(tracks_[cur].view, last_wiring, last_books, kDrainAlone, 0);
-        leftover += tracks_[cur].count() - before;
+      // P34 (V294): a window given up with interactions still pending runs them, so that their deposits are scored; what they make is given up too.
+      if (pending_n > 0) { drain_pending(tracks_[cur].view, last_wiring, last_books, kDrainAlone, 0); }
+      const GivenUp lost = given_up ? name_abandoned(tracks_[cur].view, tracks_[cur].count(), base, progress.before()) : GivenUp{};
+      const double available_before = st.abandoned_available;
+      st.abandoned += lost.tracks;
+      st.abandoned_energy += lost.ekin;
+      st.abandoned_available += lost.available;
+      // Events that no room came free for: their whole energy is missing.
+      for (int i = next; given_up && i < n_batch; ++i) {
+        ++st.abandoned;
+        st.abandoned_energy += primaries[i].ekin;
+        st.abandoned_available += available_energy(primaries[i].particle, primaries[i].ekin) * primaries[i].weight;
       }
-      st.abandoned += leftover;
-      if (leftover > 0) { leftover = tracks_[cur].count(); }  // its last iteration ended some and made others
-      const double abandoned_mev = leftover > 0 ? name_abandoned(tracks_[cur].view, leftover, base, late_tracks) : 0.0;
-      st.abandoned_energy += abandoned_mev;
 
       // Did this attempt lose anybody? Checked before a single number is accumulated.
       const long long dropped =
@@ -4052,7 +4062,8 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
           ++st.batch_retries;
           st.track_steps = steps_before;
           st.abandoned = abandoned_before;
-          st.abandoned_energy -= abandoned_mev;
+          st.abandoned_energy = abandoned_energy_before;
+          st.abandoned_available = available_before;
           std::printf("batch %d..%d ran out of track slots; retrying %d events at a time\n",
                       base, base + n_batch, try_batch);
           continue;  // same events, smaller batch, nothing accumulated
@@ -4068,6 +4079,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
         }
         st.overflow += dropped;
       }
+      if (given_up) { refuse_given_up(st, primaries, n_batch, n_events, allow_dropped_); }
       }  // the two-copy loop's window
       run_clock.at(RunClock::kLoop);
 
@@ -4140,6 +4152,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       for (const auto& q : seat_run->ledger().queue) { st.reactions_redone += static_cast<long long>(q.redone); }
       st.abandoned += static_cast<long long>(seat_run->ledger().abandoned);
       st.abandoned_energy += seat_run->ledger().abandoned_mev;
+      st.abandoned_available = st.abandoned_energy;  // the ledger has no kinds
       std::printf("%s", seats::ledger_text(seat_run->ledger(), seats::Config{}).c_str());
     }
 
