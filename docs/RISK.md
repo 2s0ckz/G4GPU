@@ -28625,3 +28625,41 @@ identical deposits give another sum in 2,586 events, by 4.4e-16 at most. Many tr
 1e-12 of itself, and the test fails. Passed on the card with the units of the trial (host code of b03711f9).
 
 **Beside it:** `RunStats::interactions` counts from the start of an engine and not from the start of the run, as `interaction_chunks` and `max_queued_per_launch` do. A program that prints it after a second run prints both. Repaired in the version after this one (V1298).
+
+### V1300: a random number of the card has 32 bits: no flight is longer than 22.9 mean free paths, and near that the depth comes in steps (P63, 2026-12-26, open)
+
+**Read and calculated, nothing was run.** Found while the numbers were listed that this port chose itself and nobody had varied.
+
+`PhiloxRng::uniform` makes `(r + 0.5) 2^-32` from one word of 32 bits (core/rng.cuh), and a flight is `-log(u)` mean free paths. The smallest u is 2^-33, so the longest flight is 22.87. Of all flights the part `round(N) / 2^32` passes a depth of t
+mean free paths, with N = 2^32 exp(-t), where exp(-t) is right. The error of one depth is 1/(2N) at most:
+
+| mean free paths | 14 | 16 | 18 | 20 | 22.9 and more |
+|---|--:|--:|--:|--:|--:|
+| passes | 8.3e-7 | 1.1e-7 | 1.5e-8 | 2.1e-9 | 1.1e-10 |
+| error at most | 0.014% | 0.10% | 0.8% | 6% | all of it |
+
+It is an approximation that Geant4 does not make, and it stays in this version.
+
+**Whom it touches.** One flight, from one draw to the next.
+- A photon draws again behind every face (`step_gamma`). The limit is then that of each undivided stretch: 40 mean free paths in slabs of 10 are right to 3e-6 a slab.
+- The neutron keeps what is left of its draw across faces, as Geant4 does (`ngp_left`). For it dividing the shield does not help.
+- What reaches the depth after a scattering is made of several draws, and behind a thick shield that is nearly all of it.
+
+**Who can see it.** Without weights the counts hide it: 1/(2N) is as large as the statistical error only with 1e11 photons at 20 mean free paths and 2e10 at 22. With splitting or weights a thick shield shows it much earlier.
+
+V186 looked at the two ends of the interval alone, so that `log` never gets a 0.
+
+**Open:** more bits for the flight length, and a look at which other draws have tails that reach 2^-32 (Landau, single scattering at large angles, delta rays). All recorded runs change with it, so it goes into a version of its own.
+
+### V1301: behind every face a charged particle goes 1e-7 mm without a loss: 0.1% of the loss in a layer of 100 nm (P63, 2026-12-26, open)
+
+**Read, not run.** The flat navigator puts a track 1e-7 mm behind the face it has crossed (`kPushDistance`, geometry/navigator.cuh). `step_lepton` and `step_hadron` take the loss of the way to the face and add the push to the position after it. Each
+layer is so much thinner for a charged particle, along its way: 1e-7 mm of t.
+
+| layer along the way | 0.5 mm | 10 um | 1 um | 100 nm | 10 nm | 1 nm |
+|---|--:|--:|--:|--:|--:|--:|
+| loss missing | 2e-7 | 1e-5 | 1e-4 | 0.1% | 1% | 10% |
+
+Photons and neutrons count the push as part of their way. Geant4 stands on the face and has no push but after ten steps of no length. The hybrid's tree has none either.
+
+**Open:** a loss for the piece behind the face, or the tree's navigator, which knows the face it left.
