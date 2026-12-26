@@ -745,6 +745,10 @@ __host__ __device__ inline real_t generic_dist(const SolidStore<real_t>& st,
     const real_t t = next_crossing(st, s, p, d, false, depth);
     // As in `leaving`: a step that the push does not lead out of the solid is none, and the way out is that of the band.
     if (t < kInfinity<real_t>() && (t > real_t(1e-3) || sizeof(real_t) == 4 || !inside(st, s, p + (t + real_t(1e-7)) * d, kClear<real_t>()))) { return t; }
+  } else if (sizeof(real_t) == 8 && inside(st, s, p + kProbe<real_t>() * d, band)) {
+    // Outside by less than the band and on its way in, as a track made on a face can be. The search below goes four times as far each time and would jump over the hole of a hollow solid.
+    const real_t t = next_crossing(st, s, p + kProbe<real_t>() * d, d, false, depth);
+    if (t < kInfinity<real_t>()) { return kProbe<real_t>() + t; }
   }
   band = kSurfTolerance<real_t>();
   // Out of the band by the last digit alone is still in it for the caller, who adds the step to a coordinate of the world: then out of a band twice as wide.

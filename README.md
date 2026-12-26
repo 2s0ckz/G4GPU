@@ -726,6 +726,9 @@ closed - the same question has the mechanism.
 - *Weighted primaries* count in the cells of voxel phantoms and are seen in step hooks too. `G4Track::SetWeight` in a step hook does not compile any more: it had no effect on any scorer (RISK V1209).
 - *Calls that stopped the compiler:* `SetNumberOfThreads` (the card does the work, and the run says so once), a global field of zero, `G4UIterminal` (RISK V1208, V1218). In a program that sets a seed in every
   event, the first event's seed counts for the whole run; the events are independent of each other, and a second run with the same seeds is the first one again, as in Geant4.
+- *A source on the face of a solid* (contamination on a wall, a plate source on a phantom): a track that began exactly on the face could take the wrong side of it. On a full `G4Cons` 3 of 10 did, on a
+  tessellated solid 1 of 10, on hollow tubes, cones, spheres, tori, polycones, polyhedra and a box with a hole up to 5 of 100; box, `G4Trd`, full tube and orb were right. The direction decides now, as in
+  Geant4 (RISK V1271). In an older version, start 1e-6 mm off the face, on the side the track goes to.
 - *A `G4Trap` whose side faces are not flat* is refused, as in Geant4; before, it became another shape without a word (RISK V1211).
 
 **New in the version before it (2026-12-25):** weighted primaries and the biased sources of `G4GeneralParticleSource`, whose primaries are Geant4's to the last bit; the

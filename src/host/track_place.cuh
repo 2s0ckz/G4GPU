@@ -71,10 +71,12 @@ __device__ __forceinline__ void seed_primary(TrackBuffer<real_t>& pool, int slot
     note_nonfinite(pool.nonfinite, i, static_cast<int>(p.particle), 0, 0u, key,
                    static_cast<double>(p.ekin));
   }
-  pool.x[slot] = p.pos.x;   pool.y[slot] = p.pos.y;   pool.z[slot] = p.pos.z;
+  // On a face the track begins beyond it; its vertex stays where the generator put it.
+  Vec3<real_t> at = p.pos;
+  pool.volume[slot] = geom::start_volume(geometry, at, p.dir);
+  pool.x[slot] = at.x;      pool.y[slot] = at.y;      pool.z[slot] = at.z;
   pool.dx[slot] = p.dir.x;  pool.dy[slot] = p.dir.y;  pool.dz[slot] = p.dir.z;
   pool.ekin[slot] = p.ekin;
-  pool.volume[slot] = geom::locate(geometry, p.pos);
   pool.event[slot] = i;
   pool.species[slot] = static_cast<int>(p.particle);
   pool.rng_key[slot] = key;

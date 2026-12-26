@@ -371,4 +371,26 @@ __host__ __device__ inline int resolve_after_step(const Geometry<real_t>& g, int
   return locate(g, pushed_pos);
 }
 
+/// The volume a track is made in, for one that comes from nowhere: a primary. @p p is moved with it, by at most 1e-5 mm.
+///
+/// ON A FACE THE DIRECTION DECIDES, as in Geant4: `G4AuxiliaryNavServices::CheckPointOnSurface` enters a daughter whose Inside is kSurface only if the direction goes against its
+/// normal. Here `inside` has two answers, and which one it is on a face is a matter of the last digit. A track that crosses a face has the push of `kPushDistance` behind it and is never
+/// there; a source on a wall is. It began in the wall though it went into the hole, and the hole was crossed as wall (docs/RISK.md V1271). So such a track begins where a push along
+/// its way ends, as every other track does. Along a face one push may stay in its band of 1e-9 mm, so two longer ones are asked as well.
+template <typename real_t>
+__host__ __device__ inline auto start_volume(const Geometry<real_t>& g, Vec3<real_t>& p, const Vec3<real_t>& dir) {
+  const auto here = locate(g, p);
+  if (locate(g, p + (real_t(100) * kPushDistance<real_t>()) * dir) == here) { return here; }  // no face near, or none that it crosses
+  for (real_t push = kPushDistance<real_t>(); push < real_t(1000) * kPushDistance<real_t>(); push *= real_t(10)) {
+    const Vec3<real_t> q = p + push * dir;
+    const auto there = locate(g, q);
+    if (there == kOutsideWorld) { break; }  // out of the world is a step's business
+    if (there != here) {
+      p = q;
+      return there;
+    }
+  }
+  return here;
+}
+
 }  // namespace g4gpu::geom
