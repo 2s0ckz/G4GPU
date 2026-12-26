@@ -27706,6 +27706,44 @@ of 40,000 events came to a detector on the cells with a deposit that is no numbe
 **So the port is compared with `SetSkipEqualMaterials(false)`.** The DICOM example does the same: `DicomPhantomParameterisationColour` sets it in its constructor, and the scorer is `G4PSDoseDeposit3D`.
 `G4PSDoseDeposit_RegNav` stands in its README alone, not in the code of 11.1.1.
 
+### V1248: K- and antiprotons of 100 MeV with the version after ba91: a first look 1.9 and 2.0 sigma low against ba89, new events within 1 sigma of Geant4 (P52, 2026-12-26)
+
+**Setting:** example B1 with water, `G4GPU_LOSS_TABLES=11.1.1`, `G4GPU_NEUTRONS=11.1.1`, the executable of ba91c. Both particles stop at 12 and 8 cm; the scorer lies at 19 to 25 cm and sees **only secondaries**, so the dose is that of
+what captures and reactions send there. Pi- of 100 MeV reaches it, and does not show the same.
+
+**First look, against ba89,** one of six pairs with a limit of 2.5 sigma set beforehand: K- -0.46 +- 0.23% (1.99 sigma), antiproton -0.74 +- 0.39% (1.89), pi- +0.03 +- 0.14%. All inside; two species of one kind of capture on one side made a second look necessary.
+
+**Second look, against Geant4 11.1.1,** new seeds, judged alone, limits set beforehand (3 sigma each, 2.5 together):
+
+| | port, 2.2 million | Geant4 | difference |
+|---|--:|--:|--:|
+| K- | 0.68097 +- 0.00118 pGy | 0.68159 +- 0.00139 (1.6 million) | -0.09 +- 0.27% |
+| antiproton | 0.66020 +- 0.00123 | 0.66237 +- 0.00183 (1.0 million) | -0.33 +- 0.33% |
+| together | | | -0.19 +- 0.21% |
+
+Then Geant4's side alone was made longer, planned before the second look was known and not stopped by its result; the port's runs are the same:
+
+| | port, 2.2 million | Geant4 | difference |
+|---|--:|--:|--:|
+| K- | 0.68097 +- 0.00118 pGy | 0.68125 +- 0.00074 (5.6 million) | **-0.04 +- 0.20%** |
+| antiproton | 0.66020 +- 0.00123 | 0.66042 +- 0.00091 (4.0 million) | **-0.03 +- 0.23%** |
+| together | | | **-0.04 +- 0.15%** |
+
+The second table held 1.6 and 1.0 of these events; the two tables are not independent. A lack of 0.5% in both is excluded with 3 sigma. Of the changes between the two versions none concerns K- and antiprotons and not pi-, with a number that could move: V1183 is about K+ and K0, V1203 about the last digit of the kaon masses.
+
+**Dose in depth,** where the particles themselves are (100 MeV on a water block of 300 mm, slabs of 5 mm, all settings of 11.1.1, reactions on; Geant4 8 seeds of 100,000, the port one run of 100,000; MeV per event):
+
+| | flight | 30 mm around the stop | behind | all | chi2 of 60 slabs |
+|---|--:|--:|--:|--:|--:|
+| K-, Geant4 | 72.924 | 36.520 | 97.883 | 207.327 | |
+| K-, port minus Geant4 | -0.12 +- 0.14 | +0.11 +- 0.09 | +0.23 +- 0.38 | +0.11 +- 0.19% | 73.6 |
+| antiproton, Geant4 | 103.168 | 102.125 | 112.791 | 318.084 | |
+| antiproton, port minus Geant4 | -0.17 +- 0.10 | -0.02 +- 0.17 | +0.01 +- 0.33 | -0.06 +- 0.14% | 68.1 |
+
+The sigma is the scatter of Geant4's eight seeds; with so few the chi2 to expect is 84, not 60. This is one run of the port: no region is off by more than 0.3%, with errors of 0.1 to 0.4%, and it says no more than that.
+
+**Status:** closed. Raw numbers: this entry; Geant4's program is `ref/proton/proton_depth.cc`; the port's is the same phantom for the card, which comes with the version after ba91.
+
 ### V1270: the safety of most solids was zero or a crude bound, and multiple scattering made another dose of it (P63, 2026-12-25)
 
 **What was wrong.** `safety_out` and `safety_in` stand for `DistanceToOut(p)` and `DistanceToIn(p)`, the two without a direction. Only the box, the full cone, the G4Trd and the
