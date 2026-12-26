@@ -28061,7 +28061,7 @@ No ray from elsewhere comes to a face that flat, so the 40 million of V1207 did 
   Geant4 has another way: the navigator remembers that the track is leaving (`fExiting`), and pushes or kills one that makes no progress (G4Navigator::ComputeStep, GeomNav0003).
 - The old loop names what it gives up: kind, energy, event, place, steps and what it did in the last 1,000 (host/abandoned_tracks.hh). The run's line has their energy, which is in no dose.
 - **The seats** have no bound of iterations. Their rule for a stuck track (V1000) looked for one that does not move at all, and this one moves; V1032 has the rule since then. The same 500,000 events did not end in 290 s there. That fits this
-  photon but does not prove it: nobody looked at what was alive.
+  photon but does not prove it: nobody looked at what was alive. Since V1032 they end, with this photon as the one track named.
 
 **The test**, `test_ray_exits`, nineteen rows of 20,000 tracks each (400,000 for the trapezoid of slope 3.5), at the origin and again at (313.7, -210, 470) mm, made on a face and leaving at 1e-10 to 0.1 rad, host only:
 
@@ -28106,4 +28106,9 @@ its energy is the same to the last bit, and it is no farther off than 2e-7 mm ti
 Each run ends, the ledger closes, and the dose is that of everything else. It fails if the point must be the same (three rows), if the distance is not looked at (the slow track is ended), and if the reserve
 seat is not given back.
 
-**Not shown yet:** a run on the card in which a track creeps. The program for it is made (the stepping kernels from before V1030, seed 3503) and waits for the card.
+**On the card**, with the stepping kernels from before V1030, whose solids still hold such a track:
+- Seed 3503 itself, 500,000 n of 150 MeV on lead: the seats had not ended it in 290 s. Now they end it in 40 s, name the photon of event 425,703 and give the old loop's dose, 71.0834 nGy with an rms of 232.987 pGy.
+- 20,000 events of 6 MeV photons on bone, every 100th replaced by that photon at its place on the face: both loops name 200 tracks, the seats with 109.09 MeV, which is 200 times 0.545449. The doses of all
+  20,000 events agree to 4e-16 (against events moved by one, 6,273 differ). The seats took 3.5 s and the old loop, which runs on to its 20,000th iteration, 23 s.
+
+A first try of seed 3503 did not end in 350 s. Its program was linked wrongly, the new host code with the seats' unit from before this change, and its ledger had the fields mixed up. It is not counted for or against.
