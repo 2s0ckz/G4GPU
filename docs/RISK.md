@@ -28909,7 +28909,7 @@ that the port's error for ions is too small.
 Until now cells were compared with Geant4 in depth only, and V1263 and V1270 were faults of the sideways shift of multiple scattering. `test_lateral_dose` (with the next version) and `ref/lateral` compile the same set-up: electrons of 10 MeV on a line of no width into the middle column of a
 `G4VoxelGrid`. The limits were set from Geant4 against itself before the first run on the card: no strip at 4 sigma or more, chi2 inside its 1% bounds, with degrees of freedom from the correlation of the strips in 100 batches.
 
-This version, 1,000,000 events a run, against 2 x 500,000 of Geant4 11.1.1, the port's seeds 1 and 2:
+This version, 1,000,000 events a run, with `G4GPU_LOSS_TABLES` and `G4GPU_STEP_RANGE` at 11.1.1, against 2 x 500,000 of Geant4 11.1.1, the port's seeds 1 and 2:
 
 | set-up | cells, mm | strips | worst, sigma | chi2, in sigma of its spread | Geant4 without the shift against its own rows |
 |---|---|--:|--:|--:|--:|
