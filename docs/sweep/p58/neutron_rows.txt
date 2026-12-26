@@ -49,3 +49,16 @@ THE RULE ON "COMMON", MADE FULL on 2026-12-24 at 21:58, still before any of rows
 2026-12-25 07:49: the rows left run in the order of the md5 of "order <name>", on both sides, those that Geant4 already has first. The rule is unchanged: judged at 274.
 The three photon rows, fixed on 2026-12-25 at 13:37 from two pilots (seeds 771 and 776, not used again): 1 MeV 33M, 6 MeV 34M, 100 MeV 15M events on each side; Geant4 seeds
 (5151, 5152, 5153; 2612), one run each; port seed factors 240, 241, 242, G4GPU_LOSS_TABLES=11.1.1, G4GPU_NEUTRONS=11.1.1 against plain 11.1.1.
+THE ENGINE CHANGES WITH THE NEXT ROW, written on 2026-12-26 at 05:55, 111 rows compared, no row run on ba91; the lead decided it:
+  Which rows    the 193 rows left (304 less 111) and three repeats run on ba91 as published, md5 written here before the first run.
+  Why           the README is to describe what is published. ba89 has no radiation of fast pions, kaons and protons (V1072), which 10 GeV pion rows can need, and its safety
+                was crude for solids that B1 does not have (V1270). Nothing in the results of the 111 rows is a reason: mean +0.019 +- 0.027 %, chi2 122.5 for 110.
+  Old rows      108 stay as they are, since no change after ff638c6 known to us moves them by an amount they could show. That is a reading of the changes, not a measurement.
+  pi+ 10 GeV water and pi- 10 GeV bone run again with the port seeds of their names against the Geant4 runs that are there. In the mean of the 274 the ba91 result stands for
+                them, since ba89 lacks a process there; the mean with the ba89 results (-0.37 +- 0.30, -0.08 +- 0.31) is given beside it.
+  O16 10 GeV/n in bone, -1.91 +- 0.55 % on ba89: the first run on ba91. New seeds on both sides, Geant4 120,000 events (it was 24,160), port 500,000 (100,000). Judged alone: inside
+                3 sigma of its own error, about 0.25 %, it passes; outside it is a fault to be looked for. The two are not averaged. The mean of the 274 keeps the first result.
+  Pieces        a row longer than some 200 s of card is cut into pieces with seeds of their own ("key|port|piece k", out/p58/pieces.pl) and added up: doses summed, errors in squares.
+                A row counts when all its pieces have run; a piece that fails is run once more with the same seeds and is named.
+  Lost tracks   a run whose abandoned tracks held more than 1e-5 of the beam's energy has no dose. Below that it counts and the number stands beside it. Until the engine names
+                the energy (P49), any abandoned track is named in the table.
