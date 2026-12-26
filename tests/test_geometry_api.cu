@@ -154,6 +154,33 @@ int at_the_limit() {
   return bad;
 }
 
+/// The volumes that a dose is divided by (docs/RISK.md V1268). Sampled in a cube round the origin, a flat polyhedra of 3 sides had 14% too little, a thin plate with a hole 1.2%
+/// too little, and what a long rod and a plate share none at all.
+int volumes() {
+  int bad = 0;
+  const auto see = [&bad](const char* what, const G4VSolid& s, double exact, double within) {
+    const double off = s.GetCubicVolume() / exact - 1;
+    if (!(std::fabs(off) <= within)) { std::printf("  FAIL the volume of %s: %+.4f%%\n", what, 100 * off); ++bad; }
+  };
+  const double z2[2] = {-10, 10}, none[2] = {0, 0}, r2[2] = {50, 50}, z3[3] = {-10, 5, 30}, in3[3] = {0, 10, 10}, out3[3] = {50, 40, 40};
+  see("a flat polyhedra of 3 sides", G4Polyhedra("p", 0.3, twopi, 3, 2, z2, none, r2), 3 * std::tan(pi / 3) * 2500 * 20, 1e-12);
+  see("a flat polyhedra of 4 sides", G4Polyhedra("p", 0.3, twopi, 4, 2, z2, none, r2), 200000, 1e-12);
+  see("a hollow polycone", G4Polycone("p", 0, twopi, 3, z3, in3, out3), pi * (5. * (2500 + 2000 + 1600 - 100) + 25 * (1600 - 100)), 1e-12);
+  see("a trap", G4Trap("t", 60, 0.2, 0.1, 20, 15, 18, 0.05, 30, 22.5, 27, 0.05), 60 * ((15 + 18 + 22.5 + 27) * 50 + (27 + 22.5 - 18 - 15) * 10 / 3), 1e-9);
+  see("a tet", G4Tet("t", {5, 0, -30}, {80, 5, -20}, {-10, 60, -25}, {0, 10, 50}), 1. / 6 * std::fabs(G4ThreeVector(75, 5, 10).dot(G4ThreeVector(-15, 60, 5).cross(G4ThreeVector(-5, 10, 80)))), 1e-9);
+  see("a para", G4Para("p", 10, 20, 30, 0.3, 0.2, 0.1), 48000, 1e-12);
+  see("a hyperboloid with a hole", G4Hype("h", 10, 30, 0.1, 0.3, 40),
+      2 * pi * 40 * (900 - 100 + (std::pow(std::tan(0.3), 2) - std::pow(std::tan(0.1), 2)) * 1600 / 3), 1e-12);
+  G4Box plate("plate", 150, 150, 0.5), rod("rod", 1, 1, 100);
+  G4Tubs hole("hole", 0, 20, 1, 0, twopi);
+  G4RotationMatrix turn;
+  turn.rotateY(pi / 2);
+  see("a thin plate with a hole", G4SubtractionSolid("s", &plate, &hole, nullptr, G4ThreeVector(40, 30, 0)), 90000 - pi * 400, 3e-4);
+  see("a rod and one across its end", G4UnionSolid("u", &rod, &rod, &turn, G4ThreeVector(0, 0, 100)), 1596, 0.02);
+  see("what a rod and the plate share", G4IntersectionSolid("i", &rod, &plate, nullptr, G4ThreeVector(0.5, 0, 0)), 4, 1e-3);
+  return bad;
+}
+
 /// Programs that must not run. Those of 11.1.1's own words end by G4Exception, the others by a refusal.
 int must_end(int n) {
   std::vector<G4LogicalVolume*> none;
@@ -219,6 +246,7 @@ int main(int argc, char** argv) {
     if (std::system((me + " compare " + std::to_string(part)).c_str()) != 0) { ++fails; }
   }
   if (const int bad = at_the_limit(); bad > 0) { fails += bad; } else { std::printf("on the limits: 11 rays, every surface met\n"); }
+  if (const int bad = volumes(); bad > 0) { fails += bad; } else { std::printf("volumes: 7 by formula, 3 sampled, as they are\n"); }
   static const char* const says[19] = {"GeomVol0002", "GeomVol0002", "\"too thin\": its solid is not the cell", "\"too few\": its solid is not the cell", "\"rings\" along kRho with a volume in it",
                                        "a nested parameterisation", "\"a phantom\" with more than 100000 copies", "GeomMgt0002", "GeomVol0002", "GeomVol0002", "\"turned\": its solid is not the cell", "GeomSolids0002", "\"drilled\": 5 boolean operations deep, and the engine follows 4", "\"row\": 5 boolean operations deep", "\"row\": 5 boolean operations deep",
                                        "\"too wavy\": a line can cross its operands up to 130 times", "\"prism\": a G4Polyhedra of 13 sides", "\"prism\": a G4Polyhedra of 6 sides over 180 degrees", "\"with a prism\": its operand \"prism\": a G4Polyhedra of 17"};
