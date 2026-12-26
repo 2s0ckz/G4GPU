@@ -521,11 +521,29 @@ int main() {
   // against Geant4's own number, which is the piece no other test in this tree reaches for a
   // heavy ion (`tests/test_ion_charge.cu` covers the model; this is the model as the transport
   // composes it).
-  std::printf("\n-- 6. against ref/oracle/ion_tables.csv --\n");
+  //
+  // TWICE, since V1245 gave the port's tables 50 points per decade where Geant4 11.1.1 has 7: with 7 against `ion_tables.csv` and with 50, which a run has when nothing is named,
+  // against `ion_tables_fine.csv`, Geant4 11.1.1 with 50 (`ref/settings/loss_tables.cc`, ions_fine). Between the two files Pb208 differs by 1% at 4 keV per proton mass, so
+  // neither table passes against the other's file.
+  static data::HostTable<em::HadronRangeTable<real_t>> hrt7_rows(data::kNumMaterials);
   {
+    const em::StepRange now = em::step_range_choice();
+    em::step_range_choice() = em::StepRange::k11_1_1;
+    std::vector<real_t> cuts(data::kNumMaterials);
+    for (int i = 0; i < data::kNumMaterials; ++i) { cuts[i] = mats[i].cut_electron; }
+    static em::ShellTables<real_t> shell;
+    em::build_shell_tables(shell);
+    em::build_hadron_range_table<real_t>(mats, cuts.data(), *hrt7_rows, &shell, data::kNumMaterials);
+    em::step_range_choice() = now;
+    if (now != em::StepRange::kRepaired) { fail("this part wants the tables of a run where nothing is named; G4GPU_STEP_RANGE is set"); }
+  }
+  for (const bool fine : {false, true}) {
+    const em::HadronRangeTable<real_t>* const hrt = fine ? hrt_rows.get() : hrt7_rows.get();
+    const char* const file = fine ? "/ion_tables_fine.csv" : "/ion_tables.csv";
+    std::printf("\n-- 6. against ref/oracle%s --\n", file);
     const char* env = std::getenv("G4GPU_ORACLE");
     const std::string dir = (env != nullptr) ? std::string(env) : std::string("ref/oracle");
-    const std::string path = dir + "/ion_tables.csv";
+    const std::string path = dir + file;
     FILE* f = std::fopen(path.c_str(), "r");
     if (f == nullptr) {
       std::printf("  cannot read %s - run ref/oracle/run.bat tables first\n", path.c_str());

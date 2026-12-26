@@ -27713,20 +27713,56 @@ Nos. 27 and 29 of docs/G4_FINDINGS.md. **The user decided on 2026-12-25: repaire
 | | Geant4 | repaired |
 |---|--:|--:|
 | points per decade of dE/dx, R(E) and E(R) | 7 | 50 |
-| share of the energy above which a step's loss comes from the ranges | 0.01, ions 0.02 | 1e-6 |
+| share of the energy above which a step's loss comes from the ranges | 0.01, ions 0.02 | 5e-4 |
 | points per decade of the delta rays' rate | 7 | 50 |
 
 for muons, charged hadrons and ions. Electrons, bremsstrahlung, pairs, CoulombScat, multiple scattering and the hadronic cross sections are as before. It is what Geant4 has with `SetDEDXBinning(600)` and
-`SetLinearLossLimit(1e-6)` on each of these processes and the third table made with `/process/em/binsPerDecade 50`, so Geant4 stays the standard for each number. The limit must not be 0: in vacuum R - s is R in double (V84).
+`SetLinearLossLimit(5e-4)` on each of these processes and the third table made with `/process/em/binsPerDecade 50`, so Geant4 stays the standard for each number.
 
 *One proton stops too deep, mm* (calculated, water, 230 MeV):
 
 | steps | 2 mm | 0.2 mm | 0.02 mm |
 |---|--:|--:|--:|
-| as Geant4 | 1.18 | 0.23 | 0.03 |
-| repaired | 0.002 | 0.021 | **0.27** |
+| as Geant4 | 1.182 | 0.228 | 0.034 |
+| repaired | 0.002 | 0.024 | 0.012 |
 
-**Steps of 0.02 mm along the whole way are worse than before.** Whoever needs them takes more points (`kHadronRangeFineBinsPerDecade`).
+One proton that Geant4 itself tracks, with nothing but its mean loss, gives these six numbers in 11.1.1 and in 11.5.0 (`ref/findings/proton_range.cc`).
+
+**The limit was 1e-6 for one day, and that was wrong.** R(E) and E(R) are two splines through the same points and miss each other by up to 2e-6 of the energy. A loss taken from their difference is wrong by that much, so the difference must not be taken
+for small losses. I had taken the limit with the smallest error on whole ranges in steps of 0.2 mm and more, and written down that steps of 0.02 mm go 0.27 mm too deep, without asking what one thin layer gets: 150 MeV protons lost 3.2% too little in 0.5 mm of air, at 129 MeV
+11% in 0.0005 mm of water, and antiprotons of 2.1 MeV in air gained energy. In no published version; found on 2026-12-26 by a question of the lead's before the gate.
+
+*The scan* (host, 746,304 single steps: 15 particles, 0.1 MeV to 10 GeV per nucleon, water, hydrogen, air, argon, lung, bone, Al, Si, Pb, BGO, CsI, layers of 1e-5 to 100 g/cm2 that take less than 10% of the energy; and tracks through layers of 0.0003 to 0.1 g/cm2 in water, air, bone,
+Al, Pb and BGO), against the integral of dE/dx, with 50 points:
+
+| limit | rms | mean of a layer, at most | one step, at most | p 150 MeV, mm of water | p 250 | pi 100 | mu 100 | K 200 |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| 1e-6 | 0.48% | 0.35% | 16% | 3.84 | 14.3 | 4.6 | 4.3 | 12.3 |
+| 1e-5 | 0.067% | 0.041% | 2.2% | 0.49 | 1.38 | 0.46 | 0.43 | 1.19 |
+| 1e-4 | 0.0086% | 0.0048% | 0.34% | 0.052 | 0.139 | 0.045 | 0.043 | 0.121 |
+| 3e-4 | 0.0040% | 0.0025% | 0.34% | 0.025 | 0.052 | 0.025 | 0.023 | 0.046 |
+| **5e-4** | **0.0037%** | **0.0026%** | **0.27%** | **0.026** | **0.056** | **0.026** | **0.025** | **0.051** |
+| 1e-3 | 0.0059% | 0.0038% | 0.15% | 0.040 | 0.086 | 0.047 | 0.045 | 0.081 |
+| 3e-3 | 0.018% | 0.013% | 0.16% | 0.105 | 0.255 | 0.13 | 0.13 | 0.24 |
+| 11.1.1 (7 points, 0.01 and 0.02) | 0.27% | 0.20% | 10% | 1.41 | 1.93 | 1.42 | 1.32 | 2.01 |
+| 100 points, 1e-4 | 0.0010% | 0.0007% | 0.05% | 0.006 | 0.011 | 0.006 | 0.006 | 0.010 |
+
+*Three criteria were set before it*: 0.05% in the mean of a layer, 0.3% at one energy, and 0.02 mm of water for a whole track up to 250 MeV. **No limit meets the third with 50 points.** 5e-4 meets the first; the second everywhere but at antiprotons of 2.08 to 2.14 MeV in air, 0.35%
+(finer scan, `test_step_range`; 11.1.1 has 10% there); the third not, 0.026 mm at 150 and 0.056 at 250 MeV, 1.6e-4 of the range. In water alone it is 0.014 mm at 150 and 0.027 at 230. It is taken all the same: it has the smallest rms of the eleven, and 11.1.1 has 1.4 and 1.9 mm.
+100 points and 1e-4 would meet all three (tritons of 200 MeV per nucleon 0.028 mm on 0.7 m), for 1 MB a material instead of 512 kB and a larger table that every kernel reads: `kHadronRangeFineBinsPerDecade` and all the fine recordings anew.
+E(R) as the exact inverse of R(E) is not a setting of Geant4's: nothing could be compared step by step any more.
+
+*Nuclei.* Their charge depends on the energy, and Geant4 holds it over a step at what it is where the step begins; a step that loses more than 5% is corrected to the charge at half the loss (`CorrectionsAlongStep`, G4BetheBlochModel.cc:340). That stays, as Geant4's, and no
+limit moves it. The farthest from the integral that a track ends in the same layers, mm of water, all six materials:
+
+| MeV per nucleon | C12 150 | C12 290 | C12 400 | Fe56 100 | Fe56 250 | Fe56 500 | Pb208 100 | Pb208 250 | Pb208 500 |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| repaired | -0.032 | +0.028 | +0.047 | -0.114 | -0.140 | -0.066 | -0.324 | -0.277 | -0.198 |
+| 11.1.1 | +0.357 | +0.610 | +0.769 | -0.095 | +0.227 | +0.431 | -0.320 | -0.247 | +0.179 |
+
+For the heaviest nuclei 11.1.1 is as near or nearer, because its two errors have opposite signs: the held charge stops them early, the long steps carry them too deep. In water alone the repaired tables have 0.013 mm for C12 up to 290, 0.028 for Fe56 and 0.054 for Pb208.
+
+*Electrons and positrons* have the same two splines, 7 points and 0.01, as in 11.1.1; nothing of V1245 touches them (no. 27: 0.005 mm at most).
 
 **Where it is.** `StepRange` and `kStepRangeDefault`, `HadronRangeTable::n_bins`, `loss_limit`, `loss_limit_ion` and `mean_loss` in em/hadron_range.cuh; `IoniLamVec` in em/hadron_lambda.cuh. The numbers stand in the tables, so one
 build has both. A table nobody has filled begins with Geant4's (the hybrid). A run with such a particle says at its end which one it had.
@@ -27737,14 +27773,15 @@ build has both. A table nobody has filled begins with Geant4's (the hybrid). A r
 |---|---|---|
 | dE/dx, R, E(R) of 16 particles in 3 materials against Geant4 so set, between the nodes | 8,496 energies | 7.6e-9 at most |
 | the delta rays' rate against Geant4 with the command | 30 tables | 3.6e-7 at most, an alpha in bone, from the ninth digit of the cut |
-| whole steps against Geant4 so set, 1 keV and below included | 52,992 + 15,908 | 0 |
+| whole steps against Geant4 so set, 1 keV and below included | 53,294 + 15,690 | 0 |
 | `G4GPU_STEP_RANGE=11.1.1`: all recordings of 11.1.1 (V1064 to V1079, V1243) | as before | 0 |
 | the same, seven protons that Geant4 11.1.1 tracked | 35 paths | 0.0005 mm at most |
-| one particle without straggling, 16 beams, 3 materials, steps of any length to 0.2 mm, against the integral of dE/dx | 240 paths | 0.028 mm at most; 7 points 1.67 |
+| one particle without straggling, 16 beams, 3 materials, steps of any length to 0.005 mm, against the integral of dE/dx | 336 paths | 0.031 mm at most; 7 points 1.67 |
+| one step through 0.5 to 20 mm of air or 0.0005 to 0.3 mm of water, 8 particles | 96 pairs, a step of 0.3% from energy to energy | 0.0034% in the mean of a layer, 0.11% at one energy |
 
 In two steps the position is 3.8e-7 and 1.2e-6 mm off after 16 and 196 mm; the test allows 5e-8 of the path there. One step without length within Geant4's tolerance of a face, nearly along it, is left out like the others of V1078.
 
-*With a piece taken out*: the long rule from 0.01 on, 19,089 of 52,992 steps are not Geant4's and one proton is 0.48 mm off; 7 points for the losses, 49,511 steps; 7 points for the delta rays, 17,058 steps, and the 30 tables fail.
+*With a piece taken out*, of 53,294 steps not Geant4's: the long rule from 0.01 on, 15,835; from 1e-6 on, 13,105, and 51 lines of `test_step_range`, tracks up to 1.13 mm too long among them; 7 points for the losses, 43,506; 7 points for the delta rays, 17,276, and the 30 tables fail.
 
 **Memory.** 512 kB a material where it was 102, for the materials a run has: 2 MB for example B1, 51 MB for 100, 1.5 GB for 3,000. `HostTable::bytes()` says how much. The tables are on the card before the tracks and the flat pools ask what
 is free, so those get less. Where they do not fit the run stops and says how many materials and MB (`upload_rows`). Run once on a Titan V filled up to 200 MB: 100 materials go up, 1,000 stop with "take 325 MB, and the card has 200 MB left of 12288". Making them takes 0.09 s a material on one thread and took 0.07.
@@ -27761,6 +27798,7 @@ that fits the whole distal edge best:
 
 Geant4 itself, cubic cells of 2 mm and with reactions: 0.94 mm between the released tables and both cures (README). The 80% depth is 158.42 and 158.41 mm in slabs of 1 mm; the integral of dE/dx, along the path, is 158.476.
 This is one energy and one material. The program was linked against the units of integ/p71_trial.
+**These runs and those below had the limit 1e-6** on both sides. In slabs of 0.5 to 2 mm of water the two limits put a proton of 150 MeV at the same depth to 0.005 mm (calculated).
 
 **Against Geant4 itself in slabs** (P52, 2026-12-26; the same beam, slabs, cut and switched-off reactions; Geant4 11.1.1 with both cures, `StepRangePhysics` and 50 points a decade; sums of all runs, errors by leaving out one run at a time):
 
@@ -28649,7 +28687,10 @@ It is an approximation that Geant4 does not make, and it stays in this version.
 
 V186 looked at the two ends of the interval alone, so that `log` never gets a 0.
 
-**Open:** more bits for the flight length, and a look at which other draws have tails that reach 2^-32 (Landau, single scattering at large angles, delta rays). All recorded runs change with it, so it goes into a version of its own.
+**How it can be repaired** (a plan, nothing of it is written). The draws with a long tail that were looked at have it at u near 0: the flights `-log(u)`, the delta ray's energy and the angle of a single Coulomb scattering, both `1/(a + u b)`. Bremsstrahlung and the hadronic models were not read for it. So more bits are needed only
+where the word is small: if `r < 2^20`, a second word gives the 32 bits below it, `u = (r + (r2 + 0.5) 2^-32) 2^-32`. The longest flight is then 45 mean free paths, and the error of any depth is under 5e-7. It is one comparison a draw and a second word for one draw in 4,096, in
+`uniform_from_word`'s one caller. 53 bits for every draw would double the generator's work. To be measured first: the time of the comparison, for photons in water. What changes: every history in which such a draw happens and whatever follows it on the
+same stream, so all recorded doses in their last digits; the tests that feed Geant4's own random numbers do not.
 
 ### V1301: behind every face a charged particle goes 1e-7 mm without a loss: 0.1% of the loss in a layer of 100 nm (P63, 2026-12-26, open)
 
