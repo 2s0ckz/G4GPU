@@ -255,7 +255,7 @@ only, a `G4Sphere` that begins at exactly 180 degrees of theta, in which there i
 **Known faults of this version:**
 
 - *`GetLastRunStats()` of a second run* has the nuclear reactions of all runs so far in `interactions` and `interaction_chunks`, and the largest of them in `max_queued_per_launch`. Its other numbers are the last run's alone. Take the difference until
-  the next version, which repairs it (RISK V1297).
+  the next version, which repairs it (RISK V1298).
 - *Volumes that overlap*, which is an error in the geometry in Geant4 too, do not limit each other's multiple scattering any more. The overlap check of the builder names them.
 
 **Chains of boolean solids, and some G4Polyhedra, were wrong in every version before that of 2026-12-26.** What is beyond the limits is refused by name before the run now (RISK V1260 to V1262). Run a result
