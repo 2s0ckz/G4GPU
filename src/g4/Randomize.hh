@@ -74,7 +74,14 @@ class HepRandomEngine {
 /// The default: a 64-bit Mersenne twister. Host side only.
 class MixMaxRng : public HepRandomEngine {
  public:
-  G4double flat() override { return dist_(gen_); }
+  G4double flat() override { return OfWord(gen_()); }
+  /// The number that a word of the twister stands for: u / 2^64, rounded to a double. This is what std::uniform_real_distribution of Visual Studio 2019 gives, digit
+  /// for digit, at half the time (it works out a logarithm at every call). That of Visual Studio 2022 cuts the word to 53 bits instead: with it two thirds of all
+  /// numbers had another last digit, so a program's primaries hung on the compiler.
+  ///
+  /// The interval is (0, 1], that of 11.1.1's own MixMaxRng. The 1,024 words from 2^64 - 1024 on are rounded up to 1, there as here. The word 0 gave the number 0,
+  /// which Geant4 never gives and whose logarithm RandExponential takes.
+  static G4double OfWord(unsigned long long u) { return u != 0 ? static_cast<G4double>(u) * 0x1p-64 : 0x1p-64; }
   const char* name() const override { return "MixMaxRng"; }
   void setSeed(long s, int = 0) override { NoteSeeds(s, 0); gen_.seed(static_cast<unsigned long long>(s)); }
   void setSeeds(const long* seeds, int = -1) override { setSeeds(seeds[0], (seeds[0] != 0) ? seeds[1] : 0); }
@@ -96,7 +103,6 @@ class MixMaxRng : public HepRandomEngine {
 
  private:
   std::mt19937_64 gen_{5489ULL};
-  std::uniform_real_distribution<G4double> dist_{0.0, 1.0};
 };
 
 class MTwistEngine : public MixMaxRng {
