@@ -111,12 +111,12 @@ commit f7a4888 this was not so: seeds that differ only in their low bits ran the
 another order, and the second number was ignored. A single run and its error bar were not affected;
 an average over such seeds was, because its error bar came out too small (RISK V363, V1122).
 
-**Known fault: a very large run of heavy ions could print a dose that is far too low**, in every version before this one; found on 2026-12-26.
-200,000 iron nuclei of 10 GeV per nucleon in the aluminium of example B1 gave 135.0 pGy a primary with a printed error of 0.2%, where 100,000 gave 297.8 and Geant4 11.1.1 gives 300.0: the engine gave up
-4.8 million particles that were still flying after 20,000 rounds. This version starts fewer nuclei at once and should finish that run (IRON_RUN_PENDING). The bound itself is still there: the B1 example prints
-`WARNING: ... tracks abandoned at the iteration limit` below the dose, but **a program with a `RunAction` of its own is told nothing**, and the exit code is 0. Read `GetLastRunStats().abandoned` after every
-run: if it is not 0, dose is missing, and the run has to be repeated in smaller pieces with different seeds. In a comparison of 111 beams with Geant4, protons to iron, no other run gave up a particle. A coming
-version ends such a run with an error (RISK V1094).
+**A very large run of heavy ions could print a dose that is far too low**, in every version before this one; found on 2026-12-26. A run whose particles are still flying 20,000 rounds after the last
+primary was started ends there, and its dose is too low by what they still carried. The case we knew, 200,000 iron nuclei of 10 GeV per nucleon in the aluminium of example B1, gave 135.0 pGy a primary with a
+printed error of 0.2%. It is right in this version, 297.9 pGy (-0.7 ± 0.9% against Geant4 11.1.1, no particle given up), because fewer nuclei are in flight at once. **Known fault: the limit itself is still
+there**, and only the B1 example prints a warning (`tracks abandoned at the iteration limit`); a program with a `RunAction` of its own is told nothing, and the exit code is 0. Read
+`GetLastRunStats().abandoned` after every run: a value other than 0 means that dose is missing, and the run should be repeated in smaller pieces with different seeds. In a comparison of 111 beams with Geant4,
+protons to iron, no other run gave up a particle. A coming version ends such a run with an error (RISK V1094).
 
 **The dose in Gy of voxel phantoms and of volumes with daughters was wrong in every version before this one** (repaired here, RISK V1217). The deposited energy was
 right, but it was divided by a wrong mass:
