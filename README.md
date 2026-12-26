@@ -177,6 +177,13 @@ a result again. A `G4Trd` by itself, as the first solid, or with two ends of the
 **A `G4Polycone` or `G4Polyhedra` whose z planes are listed from above (z falling) was not there for the particles in every version before this one**, and nothing said so (repaired here, RISK V1272). Geant4 takes the list in either order. Run a
 result again if your geometry has one. Planes that go up and down again, which Geant4 takes in some cases, are refused by name now.
 
+**Four more descriptions that Geant4 puts right without a word made a wrong solid here** (repaired in this version, RISK V1273). They were found by the same 176 constructor calls in Geant4 11.1.1 and in the port, 20,000 rays each; all others that Geant4 takes agree:
+
+- a `G4Sphere` whose start plus delta theta is more than 180 degrees: "from 90 over 180 degrees", often written for half a ball, was not there at all, and "from 1 rad over 180 degrees" lacked 30%;
+- a `G4Polycone` with a delta phi of 0 or less, which is the full circle in Geant4, was not there;
+- a `G4EllipticalCone` with its cut above its tip had a second cone on top;
+- a `G4Torus` over more than 360 degrees had a mass too large by the ratio, and so a dose in Gy too small.
+
 **Known faults of this version**, all of them older than it. The next version is to repair the first four:
 
 - *A source exactly on a face of a solid with a hollow or a cut:* some particles go a wrong way at first. Of an isotropic source on the face it is 32 to 33% on a full `G4Cons`, 11% on an imported mesh, 3% on a box with a hole, and 0.6 to 4.6% on a hollow or cut
