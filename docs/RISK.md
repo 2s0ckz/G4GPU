@@ -27778,3 +27778,16 @@ one by one, moved and turned). The plate is within 0.01%. The same box serves wh
 A thin trap or para as the first operand was the worst case, a plate of 300 x 300 x 1 mm with a hole 4 to 6% off; they are within 0.03% now. Only a sphere's cuts are not looked at.
 
 The energy was right, and so is every dose in a box, tube, cone, sphere, orb, torus, ellipsoid, or cell of a grid: these have a formula. **`test_geometry_api`** has twelve volumes; the old code fails all twelve.
+
+### V1269: a G4Trd that a boolean places was not met by what came at it from -x or -y
+
+A solid that a boolean operation moves to its place does not go through its closed form but through the general one, which asks its faces one by one. In `trd_planes`
+(solids_generic.cuh) the faces at -x and -y had the slope of those at +x and +y with the wrong sign: -x + b z = a in place of -x - b z = a. The face asked for leaned
+the other way, the check that a crossing changes containment threw it away, and the particle flew on as if the solid were not there; from inside, the search by halves still found the way out.
+
+So, for every G4Trd with a slope that is the second operand of a union, a subtraction or an intersection: of 20,000 rays aimed at one, 6,491 did not see it. A tapered hole in a plate was
+filled for a third of what came at it, a tapered piece joined to a body was missing for a third, and the dose with it. Right were: a G4Trd by itself (example B1's), one that is the first operand of a
+boolean, one without a slope (its faces are upright), all other solids. The fault is as old as the class (c35cf3f8, 5 September). The hybrid takes Geant4's own solids and does not have it.
+
+Found by comparing two ways to walk through 500 random booleans; the 32 solids of V1261's ray comparison had no G4Trd that was moved. **`test_geometry_api`**, `trapezoid_as_operand`, asks the same rays of a
+G4Trd by itself and as an operand, in 20 places.

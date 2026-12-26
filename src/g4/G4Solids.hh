@@ -677,6 +677,7 @@ class G4BooleanSolid : public G4VSolid {
       x = g4gpu::geom::make_translation<G4double>({trans_.x(), trans_.y(), trans_.z()});
     }
     x.trans = g4gpu::Vec3<G4double>{trans_.x(), trans_.y(), trans_.z()};
+    AsPlanes(pool, pool.solids[ib]);
     pool.solids[ib].xform = pool.add_xform(x);
     g4gpu::g4::Sol s = make(op, {});
     s.a = ia;
@@ -685,6 +686,18 @@ class G4BooleanSolid : public G4VSolid {
   }
 
  private:
+  /// A trapezoid that is moved goes through the general candidates, and those of kTrd have the faces at -x and -y leaning the wrong way: a third of the rays do not see it
+  /// (docs/RISK.md V1269). Until the kernels are compiled with that repaired, it is handed over as the general trapezoid, which has its six planes written down.
+  static void AsPlanes(g4gpu::g4::SolidPool& pool, g4gpu::g4::Sol& s) {
+    if (s.type != g4gpu::geom::SolidType::kTrd) { return; }
+    const G4double dz = s.p[4], bx = (s.p[1] - s.p[0]) / (2 * dz), by = (s.p[3] - s.p[2]) / (2 * dz), lx = std::sqrt(1 + bx * bx), ly = std::sqrt(1 + by * by);
+    const G4double ax = 0.5 * (s.p[0] + s.p[1]) / lx, ay = 0.5 * (s.p[2] + s.p[3]) / ly;
+    s = make(g4gpu::geom::SolidType::kTrap, {});
+    s.a = static_cast<int>(pool.aux.size());
+    s.b = 6;
+    for (const G4double v : {0., 0., 1., dz, 0., 0., -1., dz, 1 / lx, 0., -bx / lx, ax, -1 / lx, 0., -bx / lx, ax, 0., 1 / ly, -by / ly, ay, 0., -1 / ly, -by / ly, ay}) { pool.aux.push_back(v); }
+  }
+
   G4VSolid* a_;
   G4VSolid* b_;
   G4ThreeVector trans_;
