@@ -27752,6 +27752,20 @@ Al, Pb and BGO), against the integral of dE/dx, with 50 points:
 100 points and 1e-4 would meet all three (tritons of 200 MeV per nucleon 0.028 mm on 0.7 m), for 1 MB a material instead of 512 kB and a larger table that every kernel reads: `kHadronRangeFineBinsPerDecade` and all the fine recordings anew.
 E(R) as the exact inverse of R(E) is not a setting of Geant4's: nothing could be compared step by step any more.
 
+*The card against Geant4 11.1.1 with the same settings, one thin layer* (Titan V, the gate's library, `ref/proton/proton_depth.cc`, reactions off, cut 0.7 mm). Mean energy that a proton leaves; 1,000,000 a run for one layer, 100,000 for the slices, 8 runs a side but for the
+second row, errors from their spread:
+
+| | Geant4, keV | port with 1e-6, less Geant4 | port with 5e-4, less Geant4 |
+|---|--:|--:|--:|
+| 150 MeV, 0.5 mm of air | 0.22461 | **-2.82 +- 0.11%** | -0.18 +- 0.11% |
+| 150 MeV, 0.01 mm of water | 5.36136 | **-0.246 +- 0.062%** | -0.008 +- 0.043% |
+| 150 MeV, 2 mm of water in 200 slices | 1084.94 | **-0.161 +- 0.022%** | -0.011 +- 0.022% |
+| 20 MeV, 0.5 mm of air | 1.16590 | -0.009 +- 0.046% | -0.003 +- 0.046% |
+| 20 MeV, 0.01 mm of water | 25.9460 | +0.002 +- 0.017% | +0.002 +- 0.017% |
+| 20 MeV, 2 mm of water in 200 slices | 5912.93 | -0.005 +- 0.005% | -0.005 +- 0.005% |
+
+In the second row the first 8 runs of the port gave -0.15 +- 0.06% against 40 of Geant4, 2.4 sigma. It was said beforehand that 32 new runs alone decide: they stand in the table. All 40 give -0.036 +- 0.042%. On the same seeds the loss with 1e-6 is lower than with 5e-4 by 2.644 +- 0.011%, 0.096 +- 0.001% and 0.150 +- 0.001% in the first three rows; at 20 MeV by 0.006% or nothing.
+
 *Nuclei.* Their charge depends on the energy, and Geant4 holds it over a step at what it is where the step begins; a step that loses more than 5% is corrected to the charge at half the loss (`CorrectionsAlongStep`, G4BetheBlochModel.cc:340). That stays, as Geant4's, and no
 limit moves it. The farthest from the integral that a track ends in the same layers, mm of water, all six materials:
 
