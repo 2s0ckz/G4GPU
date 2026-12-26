@@ -25711,6 +25711,11 @@ These steps are no more work than what they were taken out of, but for the track
 of a capture are not compared here, but product by product in `test_stopping_calls`. On the card: `g4dose -verify-step-hook`, section 5 (every stopped track takes one step at rest,
 its next, and no other track does), and `test_custom_hook` (an action that ends what stops, or every primary at its first step: no product at rest).
 
+**The first run of `test_custom_hook` on the card, in gate ba91e, failed in one row of 27, by the test's fault.** Of 2,000 protons of 3 MeV, each ended on its first step, it asked for 2,000 steps of the species proton and
+got 2,001. The stock engine with the same runs in the same order, every step recorded: 2 of the 2,000 first steps end with an elastic scattering, and one of these, in event 1890, knocks a proton of 0.469 MeV out of
+hydrogen, which takes one step. 2,000 and 1, so every primary took exactly one step. No other beam of the test makes a track of its own species there. The protons are shot a second time now, without their nuclear processes: 2,000 steps (also with the elastic scattering alone
+taken out). With the ending taken out (`-wrong`) the rows give 4,000 to 13,787 steps, that one 5,082, and the test fails.
+
 ### V974: the products of every reaction, capture and orbit decay are born when Geant4's are, levels' lives included (P62; V954's rest)
 
 V1075 gave decays at rest their wait. What else carries one in Geant4, and was computed or drawn here and then lost:
