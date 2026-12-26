@@ -28588,11 +28588,16 @@ The path for the seats' ended tracks compiles and was not run: nothing in the te
 | as a user gets it | 7,249 | 38,254,899 | 0 | 612.695 nGy |
 
 At round 20,000, where the old loop ended the window, 44,214 tracks were alive and 95.3% of all steps had been put off; the run said so in one line and went on. It took 87 s for the 20 s of the wide pool.
-With V1023 alone the 200,000 events finished on ba91 in 28,081 rounds and 749 refills (P58). The same run with this loop is still to come.
+With V1023 alone the 200,000 events finished on ba91 in 28,081 rounds and 749 refills (P58).
+
+**V1094's run in full with this loop, V1023's limit switched off** (Titan V, 26 December, the trial's units, P58's macro and seeds): 59.643 uGy, 298.2 pGy an event, exit code 0, nothing given up, 1,776 s. It passed round 20,000 with 4,585,101 tracks
+alive and 95.6% of the steps put off, said so four times, and ended in round 41,820 with 3,753,286,959 steps. ba91 with the limit had 59.5776 uGy (297.9 pGy) and 3,752,171,695 steps in 975 s, so the limit is worth a factor of 1.8 in time here.
+The two doses are 0.4 sigma apart and not the same digits, because the trial has the range repair (V1245) and ba91 has not. 2,000 events show it: 612.911 nGy on ba91, 612.695 on the trial, and 612.911 on the trial with `G4GPU_STEP_RANGE=11.1.1`.
+Steps: 38,220,804, 38,254,899 and 38,220,222; the 582 that still differ are taken for V1030's faces, which was not tested.
 
 **Two checks of the test were changed after its first run.** (a) It asked for a proton among the named tracks; the first eight of the pool can be anything. (b) It asked that deposited and named energy together be the beam within 2%, and they were 2.2% short:
 3% of this beam never becomes dose, it leaves the block or goes into nuclei. Now the named energy must cover what the dose lacks against a full run and may not be more than the beam had left, which is the stricter statement.
-**Open:** a test in which the seats end a track, on the host's stand-in, comes with the next version.
+**Open:** the seats end planted tracks in `test_seats stuck` (V1032), but no test makes a run with seats end with exit code 3 for what they gave up.
 
 ### V1296: the same run twice has the same steps and not the same sixteenth digit: the card adds an event's deposits in the order in which they arrive (P63 and P49, 2026-12-26)
 
