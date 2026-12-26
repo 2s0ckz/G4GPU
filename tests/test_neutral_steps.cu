@@ -321,9 +321,40 @@ int neutral_replay(const std::string& path, bool metals) {
 }
 }  // namespace
 
+/// A neutron stops at every wall of a phantom, whoever scores it, as a photon does not (test_gamma_steps, docs/RISK.md V1244): 11.1.1 looks at the neutron's clock, and may
+/// count the length it has left, where a step begins. No cross sections, so that nothing else ends a step.
+int neutron_in_a_phantom() {
+  SolidScene of;
+  of.build(false);
+  Scene<real_t> scene{};
+  scene.geometry = of.geometry();
+  scene.materials = of.flat.materials.m;
+  TrackState<real_t> p{};
+  p.species = ParticleType::kNeutron;
+  p.pos = Vec3<real_t>{step_solids::kApart * static_cast<double>(of.name.size() - 1) - step_solids::kPhantom + 1, 5, 5};
+  p.dir = Vec3<real_t>{1, 0, 0};
+  p.ekin = 1;
+  const int phantom = p.volume = geom::locate(scene.geometry, p.pos);
+  int steps = 0, to_equal = 0;
+  for (; p.volume == phantom && steps < 100; ++steps) {
+    NeutralTape t;
+    NeutralEmitter em;
+    StepReport<real_t> r;
+    em.report = &r;
+    real_t deposit = 0;
+    const int before = geom::material_at(scene.geometry, p.volume, p.pos);
+    step_neutral<real_t>(scene, p, ParticleType::kNeutron, nullptr, had::HadronicWiring<real_t>{}, t, em, deposit, r);
+    to_equal += p.volume == phantom && geom::material_at(scene.geometry, p.volume, p.pos) == before;
+  }
+  const bool ok = of.flat.volumes[static_cast<std::size_t>(phantom)].solid.type == geom::SolidType::kVoxelGrid && steps == step_solids::kCells && to_equal > 0;
+  std::printf("%s: a neutron along a row of %d cells of a phantom takes %d steps, %d of them to an equal cell\n", ok ? "PASS" : "FAIL", step_solids::kCells, steps, to_equal);
+  return ok ? 0 : 1;
+}
+
 int main(int argc, char** argv) {
   if (argc > 1) { return neutral_replay(argv[1], argc > 2 && std::strcmp(argv[2], "metals") == 0); }
   const int a = neutral_replay("ref/oracle/neutral_steps.csv", false), b = neutral_replay("ref/oracle/neutral_steps_metals.csv", true);
-  std::printf("%s\n", a + b == 0 ? "PASS" : "FAIL");
-  return a + b;
+  const int c = neutron_in_a_phantom();
+  std::printf("%s\n", a + b + c == 0 ? "PASS" : "FAIL");
+  return a + b + c;
 }

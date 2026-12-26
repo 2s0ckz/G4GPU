@@ -45,6 +45,7 @@
 #include "G4VUserPrimaryGeneratorAction.hh"
 #include "Randomize.hh"
 #include "repair2531.hh"
+#include "solid_world.hh"
 #define private public
 #define protected public
 #include "G4VMscModel.hh"
@@ -218,10 +219,12 @@ class Marker : public G4VProcess {
 const char* const kNames[] = {"G4_WATER", "G4_BONE_COMPACT_ICRU", "G4_WATER"};
 const char* const kMetals[] = {"G4_Pb", "G4_Al", "G4_POLYETHYLENE"};
 const char* const* g_names = kNames;
+bool g_solids = false;  ///< "solids": solids of every kind one by one in water (solid_world.hh, V1243)
 
 /// Air, with 100 mm of water from z = 0 and 30 mm of bone behind it, and a tank an electron of 100 MeV stops in.
 class Block : public G4VUserDetectorConstruction {
   G4VPhysicalVolume* Construct() override {
+    if (g_solids) { return build_solid_world(); }
     auto* nist = G4NistManager::Instance();
     auto* w = new G4LogicalVolume(new G4Box("w", 3000, 1000, 1000), nist->FindOrBuildMaterial("G4_AIR"), "w");
     auto* top = new G4PVPlacement(nullptr, G4ThreeVector(), w, "w", nullptr, false, 0);
@@ -292,6 +295,10 @@ const Beam kColdBeams[] = {
     {"kaon-", 0.002, 600, -1e-5, 1, 0.3, 0, 0, 1e-6}, {"anti_proton", 0.0009, 60, 1, 0.5}};
 // Nuclei without a ground state in G4ENSDFSTATE, to which G4IonTable::CreateIon gives spin 0 (docs/RISK.md V985).
 const Beam kBareBeams[] = {{"ion", 4000, 60, 1, 0.5, 0.3, 1, 4}, {"ion", 3000, 60, 1, 0.5, 0.3, 3, 10}, {"ion", 9000, 60, 1, 0.5, 0.3, 6, 19}, {"ion", 25000, 60, 99, -0.5, 0.3, 8, 25}};
+/// Into each solid from the front and from within, off its middle; x is counted from there. mu, pi and p scatter by WentzelVI, the others by Urban.
+const Beam kSolidBeams[] = {
+    {"mu-", 60, 4, -90, 1, 31}, {"mu+", 5, 6, 5, 0.6, 36}, {"proton", 100, 4, -70, 1, -28}, {"proton", 15, 6, -8, -0.5, 33}, {"pi+", 40, 3, 2, 0.2, 38},
+    {"alpha", 300, 4, -60, 0.9, -45}, {"deuteron", 40, 5, 5, 0.6, 36}, {"triton", 30, 3, -8, -0.5, -30}, {"ion", 1500, 3, -70, 1, 31, 6, 12}};
 const Beam* g_beam = &kBeams[0];
 
 class Gun : public G4VUserPrimaryGeneratorAction {
@@ -320,8 +327,8 @@ class Stepping : public G4UserSteppingAction {
     if (of(t) == nullptr) { return; }
     const G4StepPoint &a = *s->GetPreStepPoint(), &b = *s->GetPostStepPoint();
     const auto* by = b.GetProcessDefinedStep();
-    if (a.GetKineticEnergy() > 0 && by != nullptr && g_lines < kLinesPerTrack
-        && ++g_kind[(t.GetDefinition()->IsGeneralIon() ? "ion" : t.GetDefinition()->GetParticleName()) + by->GetProcessName()] <= kLinesPerKind) {
+    if (a.GetKineticEnergy() > 0 && by != nullptr && g_lines < kLinesPerTrack && !(g_solids && a.GetMaterial()->GetName() == "G4_AIR")
+        && ++g_kind[(t.GetDefinition()->IsGeneralIon() ? "ion" : t.GetDefinition()->GetParticleName()) + by->GetProcessName()] <= (g_solids ? kLinesPerKind / 6 : kLinesPerKind)) {
       ++g_lines;
       const auto* d = t.GetDefinition();
       const G4ThreeVector p = a.GetPosition(), u = a.GetMomentumDirection(), q = b.GetPosition(), v = b.GetMomentumDirection();
@@ -357,6 +364,7 @@ int main(int argc, char** argv) {
   const std::string mode = argc > 2 ? argv[2] : "";
   const bool slow = mode == "slow", strange = slow || mode == "strange" || mode == "strange_metals", metals = mode == "metals" || mode == "strange_metals";
   if (metals) { g_names = kMetals; }
+  g_solids = mode == "solids";
   run.SetUserInitialization(new Block);
   run.SetUserInitialization(make_qbbc(mode == "repair"));
   run.SetUserAction(new Gun);
@@ -423,6 +431,10 @@ int main(int argc, char** argv) {
   if (slow) { beams.assign(std::begin(kSlowBeams), std::end(kSlowBeams)); }
   if (mode == "cold") { beams.assign(std::begin(kColdBeams), std::end(kColdBeams)); }
   if (mode == "bare") { beams.assign(std::begin(kBareBeams), std::end(kBareBeams)); }
+  if (g_solids) {
+    beams.clear();
+    for (std::size_t i = 0; i < step_solids::make().size() + 2; ++i) { for (Beam b : kSolidBeams) { b.x += step_solids::kApart * static_cast<double>(i); beams.push_back(b); } }
+  }
   for (const Beam& b : beams) {
     g_beam = &b;
     g_kind.clear();

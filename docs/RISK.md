@@ -27537,6 +27537,170 @@ Found while looking for V1260's relatives, by 20,000 rays at each of 32 solids a
 3 to 12 sides over the full circle agree in every ray, as do a sphere and a torus with every cut, polycones and polyhedra with steps, and a polycone of 200 sections alone and taken out of a box.
 **Refused by name now**, also as an operand. The repair is small (the faces over the part, 18 candidates) and belongs into the next kernels: it changes the stack of all of them.
 
+### V1262: two booleans in a chain could end a run with an illegal memory access: the stack did not know the scene's solids (P61, 2026-12-25)
+
+The way to a boolean (`boolean_dist`, `dist_any`, `generic_dist`, `next_crossing`) calls itself for the operands. ptxas cannot add such frames up, and for such a kernel the driver raises nothing (V196).
+The engine reserved 16,384 bytes a thread, whatever the scene. On the Titan V, kernels of ccbbb488, a plate with holes cut out one after the other, 200,000 primaries:
+
+| deep | photons 6 MeV | e- 20 MeV | neutrons 50 MeV | others |
+|--:|---|---|---|---|
+| 1 | runs | runs | runs | p 150, mu- 200, pi- 200, alpha 600 MeV run |
+| 2 | runs | runs | illegal memory access | |
+| 3 | illegal memory access | illegal memory access | illegal memory access | |
+| 5 | illegal memory access | | illegal memory access | p 100 MeV: illegal memory access |
+
+With 65,536 bytes by hand (`G4GPU_STACK_BYTES`) 5, 6, 8 and 12 booleans ended without an error and with **no energy in the plate at all**, V1260's fault. Those are refused since.
+
+**The rule:** `Upload` counts the deepest nest in the scene's pool and reserves 12,288 + 4,096 bytes for each level, before any memory is shared out, so the batch follows what is left. No boolean and one boolean
+keep 16,384; two take 20,480, three 24,576 and four 28,672, on the Titan V 4.4 GB instead of 2.5. The run says so in a line. A card that has not got it refuses the scene by name. When a reaction raises the
+stack, the larger of the two holds. The next `Upload` counts anew. `G4GPU_STACK_BYTES` can only give more.
+
+**Where the numbers come from:** the finished kernels' own frames, added up along the calls in their PTX (`tools/solid_stack.pl`, which build_all runs on its own objects). The dearest kernels need 14,512 bytes for
+one level, 17,920 for two (neutral), 21,656 and 26,216 (leptons). That agrees with the table: each case that needs more than 16,384 failed and none of the others did. Who walks solids: all stepping kernels, and
+`seed_from_primaries` (5,760 at most). The reactions' units do not.
+
+**Proof:** `test_deep_booleans` (extras): one shape written 0 to 4 booleans deep, with turned and shifted operands in a turned mother, photons, electrons and neutrons, 15 runs in one program in an order that makes the stack
+go up, down and be raised by reactions in between. All 15 ended, with the reserve that this text says. Without the rule the program ends at its second run. **Its doses do not agree yet:** electrons 14.142
+MeV without a boolean and 14.36 to 14.42 with. That is V1263, and how it was found.
+
+### V1263: electrons lost their sideways displacement in and beside every solid that is not a box, a trapezoid, a plain cone, an orb or a mesh (P61, 2026-12-25)
+
+In every version before the next one. `geometry/safety.cuh` had the distance to the nearest face for box, trapezoid, full cone and mesh. A solid of another kind got the largest sphere about its
+own origin that fits into it, from outside the smallest around it, or 0: booleans, polycone, polyhedra, trap, tet, voxel grid, anything with a hole or a cut. The file said that a smaller number costs only time.
+**It is physics:** `G4VMultipleScattering::AlongStepDoIt` shifts a track by the displacement of multiple scattering only as far as the safety after the step allows, and the port does the same
+(`msc_displace`). At 0 there is no displacement. The safety before the step also decides on Urban's step limit and whether there is a displacement at all.
+
+`compute_safety` takes the smallest number over all volumes that outrank the one the track is in. So **one solid without a bound spoiled other volumes too**: its mother, and each volume of the same
+layer placed before it, however far away it stood. A plain box too.
+
+**Shown step by step** (`ref/settings/lepton_steps.cc solids`, `test_lepton_steps`): 19,608 steps of e- and e+ of 1 to 100 MeV of the running 11.1.1, 26 solids of bone, each in a box of water, replayed in
+`step_lepton` with the same random numbers. All other recordings had boxes only, which is why nothing had shown it. Before the repair:
+
+| | steps | not Geant4's |
+|---|--:|--:|
+| all solids in one world, as a user has them | 19,590 | 17,864 |
+| the same steps, each solid alone in the world (a switch of the first form of the test; V1243 has the final one) | 19,590 | 11,800 |
+| alone: in and beside box, cone, trd, orb, mesh | 3,811 | 0 |
+| the plain box, with the others in the world | 769 | 724 |
+
+18 steps are left out: Geant4 enters a volume for a step of no length where scattering at a round face turns the track back, and the port does not.
+
+**What it was worth in dose**, kernels of ccbbb488, 1,000,000 primaries, against 100,000 of 11.1.1; e- of 20 MeV along the axis, water in vacuum, 50 mm of water 5 mm behind it:
+
+| | in the solid, MeV | 11.1.1 | | behind it | 11.1.1 | |
+|---|--:|--:|--:|--:|--:|--:|
+| box 80 x 80 x 100 mm | 17.284 | 17.279 +- 0.010 | 0.0% | 0.931 | 0.928 +- 0.007 | +0.3% |
+| the same box, a small polycone 200 mm beside it | 17.673 | 17.279 +- 0.010 | +2.3% | 0.656 | 0.928 +- 0.007 | -29% |
+| the same as a grid of 2 mm cells, one total | 17.673 | 17.323 +- 0.010 | +2.0% | 0.651 | 0.887 +- 0.006 | -27% |
+| the same grid, 5 mm | 17.673 | 17.388 +- 0.010 | +1.6% | 0.651 | 0.841 +- 0.006 | -23% |
+| cylinder, radius 50 mm, 100 long | 17.822 | 17.793 +- 0.009 | +0.2% | 0.526 | 0.545 +- 0.005 | -3% |
+| rod, radius 5 mm, 100 long | 8.837 | 7.225 +- 0.009 | +22% | 8.719 | 9.767 +- 0.010 | -11% |
+| tube 10 to 50 mm | 16.025 | 15.625 +- 0.019 | +2.6% | 1.670 | 1.965 +- 0.011 | -15% |
+| shell 20 to 50 mm | 15.325 | 15.038 +- 0.010 | +1.9% | 2.989 | 3.211 +- 0.009 | -7% |
+| polycone, the cylinder again | 18.043 | 17.793 +- 0.009 | +1.4% | 0.394 | 0.545 +- 0.005 | -28% |
+| parallelepiped | 18.228 | 18.061 +- 0.009 | +0.9% | 0.284 | 0.366 +- 0.003 | -23% |
+| ellipsoid | 12.991 | 12.794 +- 0.018 | +1.5% | 4.508 | 4.649 +- 0.014 | -3% |
+| torus | 6.514 | 6.491 +- 0.009 | +0.4% | 10.152 | 10.155 +- 0.009 | 0.0% |
+| three quarters of a cylinder | 12.477 | 12.448 +- 0.025 | +0.2% | 3.784 | 3.802 +- 0.015 | -0.5% |
+| orb, flat cylinder (radius 100, 20 long), cone, trapezoid | | | within 0.1% | | | within 0.4% |
+| plate with 1 hole, 1 boolean | 16.920 | 16.463 +- 0.014 | +2.8% | | | |
+| plate with 4 holes, 4 booleans | 16.577 | 16.072 +- 0.016 | +3.1% | | | |
+
+**A phantom whose cells are scored one by one** (`G4PSEnergyDeposit3D`) was nearly right, because its steps end at each cell: 2 mm cells 17.318 against 17.309 +- 0.007, 5 mm cells 17.395 against 17.382 +- 0.007, and
+no slice of 10 mm more than 0.5% off. Photons of 6 MeV: no difference in any of five solids (0.3%), but the plate with 4 holes read 0.8699 instead of 0.8612 +- 0.0025 (+1.0%, 3.4 sigma). Sideways, a pencil beam through 100 mm of a cylinder, 70 mm off its axis: mu- 100 MeV 1.955 mm instead of 2.092,
+p 150 MeV 2.583 instead of 2.631.
+
+### V1243: the steps in solids of every kind, for all charged particles, with neighbours and a phantom (P52, 2026-12-25)
+
+One world for V1263's fault and its repair: P61's 26 solids of bone, each in its box of water, and two places more (`ref/settings/step_solids.hh`, `solid_world.hh`; the port builds the same
+with its own G4 classes, `tests/solid_scene.cuh`). `test_lepton_steps` replays e- and e+ of 1 to 100 MeV in it, `test_hadron_steps` mu-, mu+, pi+, p, d, t, alpha, C12 and the nuclei they make.
+
+- **A volume far away**: every plain box, cone, trapezoid and orb stands in the same world as booleans and polycones. That alone made the safety 0 in all of them.
+- **A sister close by**: a ball with a turned box beside it, both daughters of the same water. In the ball Geant4 asks the ball only; `DistanceToIn(p)` of the box, seen from the ball, can be less
+  than the distance to the ball's own face.
+- **A phantom**: 6 x 6 x 6 cells of 20 mm, bone and water, for Geant4 a `G4PhantomParameterisation`, for the port a `G4VoxelGrid`. The wall of the own cell is the safety, also to a cell of the same material.
+
+In a solid the safety itself is compared as well: Geant4's to 1e-9 mm.
+
+| `geometry/safety.cuh` | e-, e+: steps, not Geant4's | the others: steps, not Geant4's | safeties in a solid that differ |
+|---|--:|--:|--:|
+| before the repair | 21,428, **20,677** | 11,672, **3,593** | 3,813 of 3,817 and 3,055 of 3,059 |
+| the repair, but sisters are asked too | 21,428, 3 | 11,672, 0 | 3, all in the ball |
+| the repair | 21,428, 0 | 11,672, 0 | 0 of 11,856 and 0 of 3,059 |
+
+By place, before the repair: in the plain box 490 of 490 and 126 of 260, in the ball with its neighbour 395 of 396 and 106 of 260, in the phantom 1,188 of 1,208 and 187 of 461.
+Fewer steps of the heavier particles depend on the safety.
+
+Left out, and named in the tests one by one (`kLeftOut`; another step is a failure): 22 steps of e- in which Geant4 enters a volume for a step of no length because scattering at a face turned the track
+back, where the port asks for the volume after the turn; one step of no length of the others, within Geant4's tolerance of a face; and of step 21548 the energies kept, because at an edge of the tetrahedron the
+port needs one more step of no length than Geant4. Along a slanting face the two geometries' tolerances (1e-9 mm) grow to
+1e-7 mm of path, so a step that ends at a face may differ by 3e-7 mm here, with the deposit and the angle that go with it.
+
+**The phantom is recorded with `SetSkipEqualMaterials(false)`.** By default Geant4 passes the walls between cells of equal material within one step
+(`G4RegularNavigation::ComputeStepSkippingEqualMaterials`); if a process then ends the step behind such a wall, the step still counts as ended by geometry, the process acts in a next step of no length,
+and Urban starts anew there as at a face. 134 of 1,090 lepton steps and 14 of 280 others in the phantom differ for that alone. What this default does to a dose, and what the port does, is V1244.
+
+**In dose**, `test_solid_dose` (extras): e- of 20 MeV on the rod, the cylinder, the box with a polycone elsewhere and the two grids of V1263's table, in the solid and behind it, ten numbers against 11.1.1 within
+3.5 sigma. A gate sees the fault there without a word about safeties: with the kernels before the repair nine of the ten fail, the rod by +22.2% (171 sigma), the box beside the polycone by +2.3% and -29%,
+the grids by +2.0% and +1.6%, and -27% and -23% behind them. The tenth, in the cylinder, is 0.2% off.
+
+### V1244: every cell of a phantom has walls but for photons, and Geant4's default for a phantom is wrong for electrons (P52, 2026-12-25)
+
+**The port.** A `G4VoxelGrid` whose cells were not scored one by one crossed equal cells in one step (`step_to_boundary`). With V1270 the safety became that of the cell a point is in. So a long step had its sideways
+displacement (`G4VMultipleScattering::AlongStepDoIt`) cut to what is left of its last cell. The recording of V1243 did not show it: its phantom was scored by cell, and it was called covered here. Host, `step_lepton`,
+e- of 20 MeV on 80 x 80 x 100 mm of water and 50 mm of water behind, photons not followed, 10,000 events:
+
+| | in, MeV | behind, MeV | steps of e- and e+ an event |
+|---|--:|--:|--:|
+| box | 17.049 +- 0.033 | 0.779 +- 0.020 | 22.5 |
+| cells of 2 mm, long steps | 17.393 +- 0.031 | 0.525 +- 0.016 | 41.9 |
+| cells of 5 mm, long steps | 17.334 +- 0.031 | 0.566 +- 0.016 | 34.1 |
+| cells of 2 mm, a step ends at each wall | 17.095 +- 0.033 | 0.726 +- 0.019 | 133.4 |
+
+Now the step of a charged particle or a neutron ends at each wall in every grid, whoever scores it, which is Geant4 with `SetSkipEqualMaterials(false)`. `test_lepton_steps` and `test_hadron_steps`
+replay the recording with the phantom in both forms, and `test_voxels` counts the steps of rays in equal cells. Without the change the second form fails in 102 of 1,208 lepton steps and 33 of 461 others in
+the phantom, and `test_voxels` in three checks.
+
+*A photon still crosses equal cells in one step* where nobody scores them by cell. It has no safety, no displacement and no loss on the way, and its length is drawn again at each step, so the place of the next
+interaction has the same distribution. `test_gamma_steps` sends 20,000 photons of 30 keV to 30 MeV through the phantom of water and bone in both ways, with the same numbers of interaction lengths:
+34,268 interactions and exits, the same process, energy, direction and products, the places within 9e-11 mm; 77,804 steps against 105,630. If the photon stops at each wall, or passes one to another material, the test fails.
+
+*A neutron does not*, though it has no safety either: its time cut of 10 us is looked at where a step begins, so where it dies depends on the steps (2 mm in 1 us at 2,200 m/s); and with 11.1.1's own
+order of counting (`G4GPU_NEUTRONS=11.1.1`, V219) the last step before another material is charged with that material's cross section. `test_neutral_steps` has one along a row of cells.
+
+**What it costs.** A phantom that is scored by cell costs what it did. Without such a scorer there are more steps: in Geant4, water in cells of 2 mm, steps an event in the grid, long steps against walls, 8.5 against 11.2 of
+charged particles for a photon of 6 MeV and 84 against 137 for e- of 20 MeV. Photons would have had 56 in place of 2.0 and 77 in place of 6.3. The time on the card is not measured.
+
+**Not done:** a photon in a grid that is scored by cell stops at every wall. For a scorer of energy or dose alone that is not needed: a photon deposits at the end of its step only, so the deposit belongs to
+the cell of that end. The kernels take the cell of the beginning. With the cell of the end the long step would be exact there as well, and photons on a CT would save most of their steps, by the numbers above.
+
+**Geant4.** Its default, `SkipEqualMaterials` true, has a fault of the same kind, in 11.1.1 and in 11.5.0. After a step through several cells the navigator still has the cell the step began in when multiple scattering asks
+for the safety at the end (`G4Navigator::ComputeSafety`), and a point outside a box has `DistanceToOut` 0: no displacement unless the step ends in its own cell. The same beam, everything transported, 40,000 events, MeV in / behind:
+
+| | 11.1.1 | 11.5.0 |
+|---|--:|--:|
+| box | 17.306 +- 0.016 / 0.944 +- 0.010 | 17.279 +- 0.016 / 0.931 +- 0.010 |
+| the cells as a `G4PVParameterised` without the regular structure | 17.334 +- 0.016 / 0.890 +- 0.010 | 17.316 +- 0.016 / 0.885 +- 0.010 |
+| regular structure, `SetSkipEqualMaterials(false)` | 17.324 +- 0.016 / 0.874 +- 0.010 | 17.319 +- 0.016 / 0.895 +- 0.010 |
+| **regular structure, the default** | **17.661 +- 0.015 / 0.638 +- 0.008** | **17.684 +- 0.015 / 0.660 +- 0.008** |
+
+*Cause shown* with `/process/msc/LateralDisplacement false`, 11.1.1, two runs of 40,000 events each: the box then gives the default's numbers, 17.675 / 0.657 and 17.642 / 0.658 (+- 0.015 / 0.008). The default itself
+moves by little, to 17.652 / 0.654 and 17.625 / 0.682, against 17.661 / 0.638, 17.655 / 0.645 and 17.671 / 0.647 with the displacement; behind the grid that is +0.025 +- 0.007, 3.3 sigma: steps that end in the cell they
+began in still have one. With walls nothing is seen (17.321 / 0.911 and 17.321 / 0.912): in steps of 2 mm at most the displacement does little.
+
+Other beams, 11.1.1, default against walls: photons of 6 MeV 0.9137 +- 0.0041 against 0.9090 +- 0.0041 in and 0.4532 +- 0.0029 against 0.4560 +- 0.0029 behind, no difference with these errors. In layers of water and
+bone e- of 20 MeV have 17.925 +- 0.014 against 17.770 +- 0.015 in and 0.343 +- 0.006 against 0.377 +- 0.006 behind.
+
+*Protons of 150 MeV* depend on the length of the step in Geant4 itself, 11.1.1, 200,000 events, MeV in / behind (+- 0.026 / 0.036): box 66.779 / 52.963, the default 66.767 / 52.893, walls 66.445 / 52.516, no regular
+structure 66.428 / 52.534. So in cells of 2 mm a proton leaves 0.5% less than in a box, however the cells are described. The path in the grid (95.10 mm) and the reactions (0.092 a proton) are the same; it is the primary's own
+deposit that is 0.39 MeV of 61.25 less. Why was not looked for further. The port has the same steps as Geant4 in such cells (V1243), so with the walls its protons in a grid with one total move by that much, away from the box's number.
+
+**A NaN in the scores of 11.1.1's default** is Geant4's as well. The kernel adds `G4ScoreSplittingProcess` by itself for a regular structure, and `G4EnergySplitter` divides 0 by 0 for a step without a deposit: 911,569 hits
+of 40,000 events came to a detector on the cells with a deposit that is no number. 11.5.0 gives none (scoring's History, 2024-10-10, "Safeguard for 0 energy deposited in G4EnergySplitter").
+
+**So the port is compared with `SetSkipEqualMaterials(false)`.** The DICOM example does the same: `DicomPhantomParameterisationColour` sets it in its constructor, and the scorer is `G4PSDoseDeposit3D`.
+`G4PSDoseDeposit_RegNav` stands in its README alone, not in the code of 11.1.1.
+
 ### V1270: the safety of most solids was zero or a crude bound, and multiple scattering made another dose of it (P63, 2026-12-25)
 
 **What was wrong.** `safety_out` and `safety_in` stand for `DistanceToOut(p)` and `DistanceToIn(p)`, the two without a direction. Only the box, the full cone, the G4Trd and the
