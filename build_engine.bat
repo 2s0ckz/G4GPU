@@ -240,7 +240,7 @@ rem Is this unit up to date, and in the form tools\unit_form.bat gives it?
 findstr /c:"form=left_out" "%~dp0out\transport_run_int_binary_heavy.recipe" >nul 2>&1 || exit /b 0
 echo.
 echo NOTE: transport_run_int_binary_heavy, the unit for heavy targets, was LEFT OUT: its compile needs 8 GB of free memory.
-echo       Results do not need it. Hadron beams on elements above nickel take up to 1.6 times as long without it. To have it,
+echo       Results do not need it. Hadron beams on elements above nickel take 1.6 to 4 times as long without it. To have it,
 echo       close other programs and run build_engine.bat again, or set G4GPU_HEAVY_UNIT=1 to compile it in any case. docs/RISK.md V1031.
 echo.
 exit /b 0
