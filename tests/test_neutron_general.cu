@@ -1573,8 +1573,10 @@ int main() {
                   "%zu); a buffer slot %zu bytes; sizeof(PendingInteraction<double>) = %zu\n",
                   sizeof(TS), offsetof(TS, ngp_left), offsetof(TS, ngp_prev_step),
                   track_bytes_per_slot<real_t>(), sizeof(had::PendingInteraction<real_t>));
-      if (sizeof(TS) != 264) {
-        fail("TrackState<double> is not 248 + the 16 bytes P22 measured - re-measure the "
+      // And 16 more since P53 (V1072): the energies and radiators of G4(Mu,h)Bremsstrahlung and G4(Mu,h)PairProduction, which e- and
+      // e+ use for their own majorants (V1065). The stack with them is measured by tools/solid_stack.pl in every build.
+      if (sizeof(TS) != 280) {
+        fail("TrackState<double> is not 248 + 16 (P22) + 16 (P53) bytes - re-measure the "
              "stepping kernels' registers and stack before changing this number");
       }
       if (offsetof(TS, ngp_prev_step) != offsetof(TS, ngp_left) + sizeof(real_t)) {

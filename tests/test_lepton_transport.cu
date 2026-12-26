@@ -709,8 +709,6 @@ int main() {
     cudaFree(d_vbt);
     cudaFree(d_vurban);
     cudaFree(d_vwv);
-    delete h_vurban;
-    delete h_vwv;
   }
 
   // ============================== 6. through a lead slab, docs/RISK V922: the criterion is there
@@ -809,8 +807,6 @@ int main() {
   cudaFree(d_books);
   cudaFree(books.refused_by_type);
   cudaFree(books.refused_energy);
-  delete h_urban;
-  delete h_wv;
 
   std::printf("\n%s (%d failures)\n", g_fails ? "FAILED" : "PASSED", g_fails);
   return g_fails ? 1 : 0;

@@ -1062,7 +1062,6 @@ int main() {
   cudaFree(d_hrt);
   cudaFree(d_wv);
   host::free_elastic_tables<real_t>(owner);
-  delete h_hrt;
 
   std::printf("\n%s (%d failures)\n", g_fails ? "FAILED" : "PASSED", g_fails);
   return g_fails ? 1 : 0;
