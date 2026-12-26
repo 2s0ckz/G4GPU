@@ -27809,7 +27809,14 @@ by (313.7, -210, 470) mm. "Wrong" is another way in the solid by more than 1e-3 
 - `generic_dist` (`geometry/solids.cuh`) looks for the crossings from 1e-6 mm further on, where the point is outside by less than its band and the track goes in. Of 1,260,000 histories
   scattered at faces in 21 solids 369 changed by it.
 
-**Not run:** a card. The dose of a source on the inner wall of a tube and on a full cone, before and after, waits for the engine of this version.
+**What a hook, a scorer and a weight see** (read, not run): the volume the primary now begins in, as in Geant4. `volume` and the vertex's volume are the one of `start_volume`, the first step is
+scored there with the primary's weight and says IsFirstStepInVolume; only its starting point is 1e-7 to 1e-5 mm further on than Geant4's, while the vertex position is the generator's.
+
+**Secondaries** are born where the step ends. If a boundary cut the step, that is a push beyond the face, so they are neither placed again nor on the face. Of tracks scattered to all sides there at most two
+in 1e9 went a wrong way, in three hollow solids and the polyhedra; it is the same now.
+
+**Not run:** a card. The dose of a source on the inner wall of a tube and on the side of a full cone (`ref/starts/wall.inc`, for Geant4 in `g4_wall.cc` and for `g4dose` in
+`scene_wall.cu`), before and after, waits for the engine of this version.
 
 **Checked** (`tests/test_start_on_face.cu`, `ref/starts`: 200 starts for each of 21 solids at two places, held to Geant4's way within 1e-3 mm). Without `start_volume` 22 of the 42 rows
 fail, without the change of `generic_dist` 7.
