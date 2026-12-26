@@ -111,7 +111,7 @@ commit f7a4888 this was not so: seeds that differ only in their low bits ran the
 another order, and the second number was ignored. A single run and its error bar were not affected;
 an average over such seeds was, because its error bar came out too small (RISK V363, V1122).
 
-**The dose in Gy of voxel phantoms and of volumes with daughters was wrong in every version before this one** (repaired here, RISK V1217). The deposited energy was
+**The dose in Gy of voxel phantoms and of volumes with daughters was wrong in every version before that of 2026-12-26** (repaired there, RISK V1217). The deposited energy was
 right, but it was divided by a wrong mass:
 
 - *a voxel phantom with several materials:* by the mass it would have if all of it were the volume's own material. The dose was wrong by the mean density of the cells over the density of
@@ -121,7 +121,7 @@ right, but it was divided by a wrong mass:
 It concerned `G4PSDoseDeposit`, the builder and its generated projects, and the viewer: compile your project again. Energies in MeV, the `.dose` files (MeV per cell) and phantoms whose cells
 all have the volume's own material were right, and example B1 has not changed in any digit.
 
-**Electrons were wrong in and beside most solids in every version before this one** (repaired here, RISK V1263). Run a result again if its beam is electrons or positrons, or a narrow beam of other charged particles, and its
+**Electrons were wrong in and beside most solids in every version before that of 2026-12-26** (repaired there, RISK V1263). Run a result again if its beam is electrons or positrons, or a narrow beam of other charged particles, and its
 geometry has a solid other than `G4Box`, `G4Trd`, `G4Orb` and a full `G4Cons` without a hole. The engine took the nearest surface to be closer than it is, often at distance 0, and then left out part or all of the sideways
 displacement of multiple scattering. A `G4Polycone`, `G4Polyhedra`, `G4Trap`, `G4Tet`, boolean or voxel phantom also spoiled the volume it stood in and volumes of the same mother placed before it, boxes too and however far away.
 Now every solid has Geant4's own distance, and 33,100 recorded steps of electrons, positrons, muons, hadrons and ions in and beside 26 kinds of solids and in a phantom are compared one by one in every full test; until
@@ -155,7 +155,7 @@ little in a cylinder: muons of 100 MeV 6.5%, protons of 150 MeV about 2% after 1
 **Every cell of a phantom ends a step now, except for photons** (RISK V1244), also when only one total is scored for the whole grid or nothing is. That is Geant4 with `SetSkipEqualMaterials(false)`. Geant4's default for a
 `G4PhantomParameterisation` passes over cells of the same material in one step, and in 11.1.1 and 11.5.0 that makes the dose of electrons wrong: 2% too much inside and a third too little behind a phantom of 2 mm cells (20 MeV).
 
-**The mass of some solids, and so the dose in Gy in them, was wrong in every version before this one** (repaired here, RISK V1268). Energies in MeV were right, and an old dose can be put right by hand: times the
+**The mass of some solids, and so the dose in Gy in them, was wrong in every version before that of 2026-12-26** (repaired there, RISK V1268). Energies in MeV were right, and an old dose can be put right by hand: times the
 mass that was used, divided by the right one. The volume was estimated with random points in a cube, and part of the solid lay outside it or got too few points:
 
 | scoring volume | the dose was |
@@ -170,11 +170,11 @@ mass that was used, divided by the right one. The volume was estimated with rand
 Thin or small solids can be worse than these examples. Never concerned: `G4Box`, `G4Trd`, `G4Tubs`, `G4Cons`, `G4Sphere`, `G4Orb`, `G4Torus`, `G4Ellipsoid`, `G4Paraboloid`, imported meshes and the cells of a grid. Now the volumes of plain solids
 are exact, and those of booleans are sampled in the box round them, to about 0.05% where the solid fills half of that box and less precisely where it fills little of it.
 
-**A tapered `G4Trd` as the second solid of a `G4UnionSolid`, `G4SubtractionSolid` or `G4IntersectionSolid` was invisible to particles that reached it through its -x or -y side**, from 2026-09-05 until this version (repaired here, RISK V1269).
+**A tapered `G4Trd` as the second solid of a `G4UnionSolid`, `G4SubtractionSolid` or `G4IntersectionSolid` was invisible to particles that reached it through its -x or -y side**, from 2026-09-05 until that of 2026-12-26 (repaired there, RISK V1269).
 A beam from +x met it as it should, the same beam from -x passed as if it were not there; over random directions a third of the rays missed it. A tapered hole in a plate was filled for them, a tapered piece joined to a body was missing. Run such
 a result again. A `G4Trd` by itself, as the first solid, or with two ends of the same size was right, and so were all other solids.
 
-**Nuclei heavier than the heaviest element of the geometry had no known levels in the versions before this one** (repaired here, RISK V1277). A reaction can leave such a nucleus: a proton on lead can leave bismuth. Its last energy then went into a smooth spectrum of photons instead of its known lines.
+**Nuclei heavier than the heaviest element of the geometry had no known levels in the versions before that of 2026-12-26** (repaired there, RISK V1277). A reaction can leave such a nucleus: a proton on lead can leave bismuth. Its last energy then went into a smooth spectrum of photons instead of its known lines.
 Geant4 reads a missing nucleus from its data when it first needs it. Now all of them are loaded at the start, in the same time as before for water and with 9 MB more memory on the card. Photons made by one nuclear reaction, before against now, with the same random numbers:
 
 | beam | lead: photons | lead: their energy | iron: photons | iron: their energy |
@@ -187,32 +187,48 @@ Geant4 reads a missing nucleus from its data when it first needs it. Now all of 
 Most of the photons too many were below 50 keV. The dose of a beam should hardly change (estimated, not measured: less than 0.05% of the energy of 150 MeV protons in lead). A K- captured in lead gave 25.5 products instead of 24.7. The levels up to calcium were always loaded, so protons and alphas
 in materials up to argon were not affected; tungsten should be like lead and titanium like iron.
 
-**A `G4Polycone` or `G4Polyhedra` whose z planes are listed from above (z falling) was not there for the particles in every version before this one**, and nothing said so (repaired here, RISK V1272). Geant4 takes the list in either order. Run a
+**A `G4Polycone` or `G4Polyhedra` whose z planes are listed from above (z falling) was not there for the particles in every version before that of 2026-12-26**, and nothing said so (repaired there, RISK V1272). Geant4 takes the list in either order. Run a
 result again if your geometry has one. Planes that go up and down again, which Geant4 takes in some cases, are refused by name now.
 
-**Four more descriptions that Geant4 puts right without a word made a wrong solid here** (repaired in this version, RISK V1273). They were found by the same 176 constructor calls in Geant4 11.1.1 and in the port, 20,000 rays each; all others that Geant4 takes agree:
+**Four more descriptions that Geant4 puts right without a word made a wrong solid here** (repaired in the version of 2026-12-26, RISK V1273). They were found by the same 176 constructor calls in Geant4 11.1.1 and in the port, 20,000 rays each; all others that Geant4 takes agree:
 
 - a `G4Sphere` whose start plus delta theta is more than 180 degrees: "from 90 over 180 degrees", often written for half a ball, was not there at all, and "from 1 rad over 180 degrees" lacked 30%;
 - a `G4Polycone` with a delta phi of 0 or less, which is the full circle in Geant4, was not there;
 - a `G4EllipticalCone` with its cut above its tip had a second cone on top;
 - a `G4Torus` over more than 360 degrees had a mass too large by the ratio, and so a dose in Gy too small.
 
-**Known faults of this version**, all of them older than it. The next version is to repair the first five:
+**Wrong in every version before this one, and right now:**
 
-- *A source exactly on a face of a solid with a hollow or a cut:* some particles go a wrong way at first. Of an isotropic source on the face it is 32 to 33% on a full `G4Cons`, 11% on an imported mesh, 3% on a box with a hole, and 0.6 to 4.6% on a hollow or cut
-  `G4Tubs`, `G4Cons`, `G4Sphere`, `G4Torus`, `G4Polycone` and on `G4Polyhedra`, 14% on the inner wall of a full `G4Tubs`. **The dose can be far off:** with the source on the side of B1's cone, the cone got 1.7 times too much from electrons of
-  3 MeV and 2.6 times too much from photons of 1 MeV; on the inner wall of a tube of 5 mm of bone photons of 1 MeV gave 35% too much and electrons of 3 MeV the right dose within 0.1%. Box, `G4Trd`, full `G4Tubs`, `G4Orb`, `G4Para`, `G4Ellipsoid` and `G4EllipticalTube` are right. Until then, start the particles 1e-6 mm or a little more off the face.
-- *Protons, muons, pions and ions stop too deep where steps are short*, as in Geant4 itself, 11.1.1 and 11.5.0, whose tables of the energy loss are too coarse for it: 150 MeV protons in water by 0.3 mm in one box and by 1.0 mm in cells of 2 mm, 230 MeV by 0.7 and 1.4 mm.
-  This version copies it. The next one repairs it by default, with a switch back to 11.1.1.
-- *A copy or parameterised volume that is not a voxel phantom* (`G4PVParameterised` in a mother without a regular structure): electrons there keep a little more sideways displacement than in Geant4. In thin discs with 3 MeV electrons
-  we expect about 1.3% more dose, from Geant4 run in both ways; the port itself has not been measured.
-- *A track that creeps:* a photon or neutron that meets a slanted face almost along it can advance by a ten-millionth of a millimetre a step. It is then given up after 20,000 steps and counted at the end of the run. About one in a million of the tracks scattered at a face of a `G4Trd`, far fewer elsewhere.
-- *Half spheres*, a `G4Sphere` with a theta edge at exactly 90 degrees: a third of the particles that come in through the flat face from outside do not see it, in Geant4 11.1.1 and 11.5.0 as here (`G4Sphere.cc` lists it among its known failure cases). Which ones hangs on rounding, so a parallel beam
-  can miss it as a whole: in Geant4 a half ball of water in vacuum got 0% of its dose from a parallel beam 50 mm above it, and 60 to 65% from mixed directions (RISK V1273). A `G4Ellipsoid` with three equal axes and a cut at z = 0 is the same half ball without the fault; with an inner radius, take
-  90 degrees minus 1e-6 radian as the edge. The next version repairs it by default, with a switch back to 11.1.1.
+*A source exactly on a face of a solid* (contamination on a wall, a flat source laid on a phantom, a cathode; RISK V1271). A particle that began on the face could go the wrong way at first: through the hole of a hollow solid as if it were
+wall, or on in the solid's material behind its last face. Of an isotropic source on the face this was 32 to 33% of the particles on a full `G4Cons`, 14% on the inner wall of a full `G4Tubs`, 11% on an imported mesh, 3% on a box with a
+hole, and 0.6 to 4.6% on a hollow or cut `G4Tubs`, `G4Cons`, `G4Sphere`, `G4Torus`, `G4Polycone` and on `G4Polyhedra`. Now the direction decides, as in Geant4, and 1 of 840,000 is off, by 0.0025 mm. **Run a result again if its particles
+begin on a face of such a solid.** A source that is not on a face was right, and so were `G4Box`, `G4Trd`, a full `G4Tubs` from outside, `G4Orb`, `G4Para`, `G4Ellipsoid` and `G4EllipticalTube`.
+
+The size in dose: isotropic sources exactly on the face of a solid of compact bone in water, MeV in the solid for each primary, with statistical errors:
+
+| source | Geant4 11.1.1 | before | | now | |
+|---|--:|--:|--:|--:|--:|
+| side of B1's full cone, electrons of 3 MeV | 1.2497 ± 0.0010 | 2.1447 ± 0.0009 | **+72%** | 1.2518 ± 0.0010 | +0.17 ± 0.11% |
+| the same, photons of 1 MeV | 0.08170 ± 0.00009 | 0.20948 ± 0.00015 | **+156%** | 0.08175 ± 0.00010 | +0.06 ± 0.16% |
+| inner wall of a tube, 5 mm thick, photons of 1 MeV | 0.04122 ± 0.00007 | 0.05552 ± 0.00008 | **+34.7 ± 0.3%** | 0.04130 ± 0.00007 | +0.2 ± 0.2% |
+| the same, electrons of 3 MeV | 2.1320 ± 0.0008 | 2.1338 ± 0.0008 | +0.08 ± 0.05% | 2.1328 ± 0.0008 | +0.04 ± 0.05% |
+
+*Tracks that crept along a face* (RISK V1030, V1032). A particle scattered at a face and leaving almost along it could advance by a ten-millionth of a millimetre a step. After 20,000 steps it was given up, and the run gave only the number of
+such tracks. It was about one in a million of the tracks scattered at a face of a `G4Trd`, and some in a billion on other solids. They leave in a few steps now. No dose is in doubt for it: the case that was found, one photon in 500,000 neutrons on lead,
+had at most a ten-millionth of the dose. On an imported mesh about 2 in a billion still creep. If a track gets nowhere, it is ended, and the run prints its kind, energy and place and how much energy the dose lacks for it.
+
+*Copies* (`G4PVReplica`, and `G4PVParameterised` that is not a voxel phantom; RISK V1270). The distance to the nearest copy, which limits the sideways displacement of electrons, was not Geant4's. In a row of eight thin discs with electrons of 3 MeV
+the difference is 1.3% of the dose in the discs: that is Geant4 against itself, with its own distance and with ours of before. The steps are Geant4's now; the dose of that row has not been measured with the port yet.
+
+*Descriptions of solids that Geant4 refuses* were built without a word, and the part was empty or had another shape: a box with a half length of 0 or less, a `G4Tubs` with an inner radius over its outer one, a `G4Sphere` over 0 degrees, a `G4Tet` with its
+corners in one plane. The run ends now with the name of the solid, as in Geant4 (RISK V1275). Of 60,000 random descriptions of 15 kinds of solids, a third of the numbers odd, Geant4 and the port refuse the same 23,204; one more is refused here
+only, a `G4Sphere` that begins at exactly 180 degrees of theta, in which there is nothing.
+
+**Known faults of this version:**
+
 - *Volumes that overlap*, which is an error in the geometry in Geant4 too, do not limit each other's multiple scattering any more. The overlap check of the builder names them.
 
-**Chains of boolean solids, and some G4Polyhedra, were wrong in every version before this one.** What is beyond the limits is refused by name before the run now (RISK V1260 to V1262). Run a result
+**Chains of boolean solids, and some G4Polyhedra, were wrong in every version before that of 2026-12-26.** What is beyond the limits is refused by name before the run now (RISK V1260 to V1262). Run a result
 again if its geometry has one of these:
 - *Boolean solids nested deep:* `G4SubtractionSolid`, `G4UnionSolid` and `G4IntersectionSolid` built from each other, for example a plate with holes subtracted one after the other. From 2 in a chain on with neutrons, from 3 on with photons and electrons, the run ended with
   "an illegal memory access"; the memory for it is reserved now, and 4 in a chain run. From 5 on the solid was not there for the particles, which showed as a wrong dose only if `G4GPU_STACK_BYTES` had been raised: a
@@ -226,7 +242,7 @@ These two faults concern no other solid. Both limits will go in a later version.
 made was lost: every job gave the same run, whatever its seed. After it, the seed reached only the beam's random numbers and not the showers, so the jobs were not
 independent and the error bar of their mean was too small. Seeds given with `/random/setSeeds` or `G4RunManager::SetRandomSeed` were right.
 
-**Narrow beams were too narrow in every version before this one** (protons, antiprotons, pions,
+**Narrow beams were too narrow in every version before that of 2026-12-25** (protons, antiprotons, pions,
 kaons and muons, RISK V1066): the sideways shift of a multiple-scattering step was left out. The
 spread was up to 37% too small at shallow depth and 3 to 4% near the end of the range, and the dose
 on the axis (within 1 mm) of a narrow 150 MeV proton beam was 2 to 3% too high from 4 to 16 cm. Dose
@@ -245,7 +261,7 @@ sideways spread in water, nuclear interactions off on both sides, as a differenc
 | | 127.1 mm | 2.092 mm | −4.1 ± 0.4% | +0.3 ± 0.5% |
 | | 154.1 mm | 3.015 mm | −2.7 ± 0.3% | +0.5 ± 0.3% |
 
-**Four faults of Geant4 11.1.1 are repaired here by default, and only these.** Each can be switched
+**Five faults of Geant4 11.1.1 are repaired here by default, and only these.** Each can be switched
 back, every run they concern prints which form it used, and the gate compares with 11.1.1 through the switches.
 
 - *The range table of μ⁻, π⁻, K⁻ and the antiproton* (Geant4's problem 2531, repaired in 11.1.2).
@@ -291,6 +307,13 @@ back, every run they concern prints which form it used, and the gate compares wi
   and `/process/em/binsPerDecade 50` before `/run/initialize`. The command also refines Geant4's other tables, which stay here as they are.
   The 0.05 and 0.08 mm that stay in cells are no difference in range: in long steps the energy straggles more and the peak is 9% wider at its end, here as in Geant4.
   Not for steps of 0.02 mm along the whole way: they go 0.27 mm too deep at 230 MeV, and need more points.
+  How this was checked: 68,900 single steps against Geant4 with the same finer tables, and single particles of 16 beams against the integral of their stopping power, 0.03 mm off at most. A dose curve with it has not been measured on a card yet.
+
+- *Half spheres*, a `G4Sphere` with a theta edge at exactly 90 degrees, in all versions of Geant4 to 11.5.0 and here until this version. A third of the particles that come to the flat face from outside do not see it and pass as if the
+  solid were not there. Which ones hangs on the last digit of a number, so a parallel beam can miss the solid as a whole: in Geant4 a half ball of water in vacuum got 0% of its dose from a parallel beam 50 mm above it, and 60 to 65%
+  from mixed directions. Here every particle meets the face now: a million rays agree with the same half ball made as a `G4Ellipsoid`, which has no such fault, to 2.4e-11 mm.
+  `G4GPU_HALF_SPHERES=11.1.1` brings Geant4's arithmetic back; it then loses as many particles as Geant4, but not the same ones (RISK V1274, no. 30 of [docs/G4_FINDINGS.md](docs/G4_FINDINGS.md)). **What you see: in such a solid the port gives more
+  dose than Geant4.** To get the right dose from Geant4 itself, use a `G4Ellipsoid` with three equal axes and a cut at z = 0, or, with an inner radius, an edge at 90 degrees minus 1e-6 radian.
 
 - *Neutrons below 1 keV* were captured at the rate they have at 1 keV, 200 times too rarely at thermal energy.
 - *Neutrons behind a boundary*: the step up to it was charged with the next material's mean free path, so too many
@@ -355,7 +378,7 @@ f7a4888 and before:
 - *light ions above about 4 GeV per nucleon:* one reaction in nine made another nucleon resonance of nearly the same mass than Geant4 (V960);
 - *rare:* a kaon made inside a nucleus stood still, in 2 of 8,000 reactions of the Binary cascade (V957), and a fast rho, omega or K* never scattered on a nucleon (V961).
 
-**Very fast hadrons radiate now.** Pions, kaons, protons and antiprotons have Geant4's bremsstrahlung and pair production in this version (RISK V1072); all versions before
+**Very fast hadrons radiate now.** Pions, kaons, protons and antiprotons have Geant4's bremsstrahlung and pair production since the version of 2026-12-25 (RISK V1072); all versions before
 it left both out. A result of such a version is concerned if its particles come near these energies. The table gives the energy in GeV from which the two processes are 0.1%, 1% and 10%
 of the particle's own energy loss (Geant4's numbers). In water and bone a pion of 10 GeV loses 0.2 to 0.3% by them, in lead 2.5%. Ions and hyperons have neither process in QBBC, and muons had both before.
 
@@ -457,8 +480,22 @@ face" is tier 4's `/B1/gun/z 39.999 mm`, 1 um upstream of the trapezoid.
 to three times slower and antiprotons up to 2.4 times, because their reactions now repeat cascades as often as Geant4 does (RISK V1182); 6 MeV photons pay
 about 1% for a check of the random streams, and the same check may cost other beams more; that is being measured. The physics is not concerned.
 
-**Large runs of protons and neutrons are faster in this version**, with the same dose event by event (RISK V1023): a million neutrons of 100 MeV in water took 5.6 s instead of 7.9, a million protons of 150 MeV 4.2 s
+**Large runs of protons and neutrons are faster since the version of 2026-12-26**, with the same dose event by event (RISK V1023): a million neutrons of 100 MeV in water took 5.6 s instead of 7.9, a million protons of 150 MeV 4.2 s
 instead of 6.0, both without the start of the program and measured while the PC was at other work. Photons, electrons, heavy ions and protons of 1 GeV in lead did not change.
+
+**Hadron beams on nuclei of more than 64 nucleons are faster in this version**, with the dose unchanged within its errors (RISK V1025). Time of the event loop in 30 cm of the material on the Titan V, the mean of two runs:
+
+| beam | events | before | now | |
+|---|--:|--:|--:|--:|
+| p 1 GeV on lead | 20,000 | 34.6 s | 22.1 s | 1.57 times as fast |
+| n 150 MeV on silver | 60,000 | 19.4 s | 13.7 s | 1.42 |
+| p 200 MeV on lead | 60,000 | 5.6 s | 4.4 s | 1.27 |
+| n 150 MeV on lead | 60,000 | 19.5 s | 15.8 s | 1.23 |
+| pi- 100 MeV on lead | 40,000 | 22.1 s | 21.4 s | 1.03 |
+
+Carbon, electrons and photons did not change, nor did anything in water, tissue or air. A card with 5 to 8 GB gains more, because the pools for nuclear reactions did not fit there: 4,000 protons of 1 GeV on lead took 19.7 s
+as on a card of 8 GB and take 7.0 s now (RISK V1028; the Titan V was told to use no more than such a card has, a card of that size has not been tried). The compile of this part needs about 7 GB of memory. **A build
+that finds less than 8 GB free leaves it out and says so**, and the program says it again: the physics is the same, and such runs take 1.6 to 4 times as long (RISK V1031).
 
 **The history, kept as measured.** Events per second in real time, excluding initialisation - geometry, physics tables, data
 loading - and excluding the final dose report. This is host wall clock over generating every
@@ -807,7 +844,7 @@ closed - the same question has the mechanism.
 197 complete programs one does, basic B1. Most of the others need a physics list other than `QBBC`, which this port refuses by name. Compiling is all that was counted: it does not say that each class was run.
 [`docs/EXAMPLES_PLAN.md`](docs/EXAMPLES_PLAN.md) lists what the others ask for.
 
-**New for programs in this version:**
+**New for programs in the version of 2026-12-26:**
 
 - *Copies:* `G4PVReplica`, `G4PVParameterised` and placements with a `G4Transform3D`. Each copy is searched at every step, so this is for some hundreds of copies; a large phantom is a `G4VoxelGrid` (RISK V1206).
 - *Scorers read after each event,* by copy number, with `G4Event::GetHCofThisEvent` and `G4THitsMap` as in Geant4. The sums need memory for each copy and event; a run with too many copies is refused before it starts,
@@ -816,9 +853,6 @@ closed - the same question has the mechanism.
 - *Weighted primaries* count in the cells of voxel phantoms and are seen in step hooks too. `G4Track::SetWeight` in a step hook does not compile any more: it had no effect on any scorer (RISK V1209).
 - *Calls that stopped the compiler:* `SetNumberOfThreads` (the card does the work, and the run says so once), a global field of zero, `G4UIterminal` (RISK V1208, V1218). In a program that sets a seed in every
   event, the first event's seed counts for the whole run; the events are independent of each other, and a second run with the same seeds is the first one again, as in Geant4.
-- *A source on the face of a solid* (contamination on a wall, a plate source on a phantom): a track that began exactly on the face could take the wrong side of it. On a full `G4Cons` 3 of 10 did, on a
-  tessellated solid 1 of 10, on hollow tubes, cones, spheres, tori, polycones, polyhedra and a box with a hole up to 5 of 100; box, `G4Trd`, full tube and orb were right. The direction decides now, as in
-  Geant4 (RISK V1271). In an older version, start 1e-6 mm off the face, on the side the track goes to.
 - *A `G4Trap` whose side faces are not flat* is refused, as in Geant4; before, it became another shape without a word (RISK V1211).
 
 **New in the version before it (2026-12-25):** weighted primaries and the biased sources of `G4GeneralParticleSource`, whose primaries are Geant4's to the last bit; the
@@ -1188,8 +1222,8 @@ not for photons, electrons, positrons and muons, nor for protons, neutrons and c
 **A card with little free memory** gets a smaller batch, also when you named one, and the run says so
 at its start. On a Titan V with 11, 8, 6, 5, 4 and 3 GB free, protons of 200 MeV, neutrons of 14 MeV
 and photons of 30 and 6 MeV all ran, with batches from 2.3 million down to 56 thousand events. The
-doses of the neutrons and photons are the same digits at every size. With 6 GB or less there is no room
-for the pools that speed up nuclear reactions: such a beam is slower, with the same physics. If there is
+doses of the neutrons and photons are the same digits at every size. On a card
+of 5 to 8 GB the pools that speed up nuclear reactions are made smaller (RISK V1028); where they do not fit, such a beam is slower, with the same physics. If there is
 no room for a nuclear reaction at all, a line at the start says that such a run will be refused; a beam
 without reactions still runs. A card that really is smaller has not been tested (docs/RISK.md V1127).
 
