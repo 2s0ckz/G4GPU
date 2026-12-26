@@ -28740,13 +28740,14 @@ dose in slices of 20 mm, difference in per cent; each with and without the base 
 | | events, seed | 0-20 | 40-60 | 80-100 | 100-120 | 140-160 | 160-180 mm |
 |---|---|--:|--:|--:|--:|--:|--:|
 | e- 10 MeV | 100,000, 21 | -9.6 +- 0.1 | -12.2 +- 0.3 | -12.1 +- 0.3 | -8.4 +- 0.3 | +27.2 +- 0.5 | +94.3 +- 0.8 |
+| the same, 11.1.1 | 100,000, 22 | -9.4 +- 0.1 | -12.2 +- 0.3 | -12.0 +- 0.3 | -8.5 +- 0.3 | +26.3 +- 0.5 | +96.2 +- 0.8 |
 | the same, 11.5.0 | 50,000, 21 | -9.3 +- 0.1 | -12.2 +- 0.4 | -11.6 +- 0.4 | -8.4 +- 0.4 | +25.5 +- 0.7 | +97.1 +- 1.2 |
 | the same, 11.1.1, no threshold under 290 keV, so one cut for both materials | 100,000, 21 | -6.4 +- 0.1 | -5.8 +- 0.3 | -5.8 +- 0.3 | -5.1 +- 0.3 | +11.0 +- 0.5 | +48.2 +- 0.8 |
 | e- 100 MeV | 20,000, 31 | -8.6 +- 0.2 | -11.5 +- 0.3 | -12.7 +- 0.3 | -12.9 +- 0.4 | -13.9 +- 0.6 | -13.5 +- 0.6 |
 | photons 6 MeV | 400,000, 31 | -4.3 +- 2.2 | -5.5 +- 1.0 | -2.9 +- 0.9 | -1.5 +- 0.9 | -2.1 +- 0.9 | -1.6 +- 0.9 |
 | protons 100 MeV | 20,000, 31 | +0.3 +- 0.4 | +0.4 +- 0.5 | +0.5 +- 0.5 | +0.1 +- 0.5 | +0.1 +- 0.5 | +0.5 +- 0.6 |
 
-The third row has only the density effect left, half of the difference; the other half is the cut. Both at 990 eV give the same (-5 to -6 +- 1.5%). For the material without a base the higher threshold alone changes the first five slices by less than 0.7%. Protons of 1 GeV: -2 to -4 +- 1.6%, not enough events. With the
+The row with one cut has only the density effect left, half of the difference; the other half is the cut. Both at 990 eV give the same (-5 to -6 +- 1.5%). For the material without a base the higher threshold alone changes the first five slices by less than 0.7%. Protons of 1 GeV: -2 to -4 +- 1.6%, not enough events. With the
 base's own density nearly nothing is left: 1.05 for 1.04 g/cm3 gives -1.2% in the first slice. Geant4 has one use for the scaling: a Fano test needs one dE/dx per mass for all densities (`fanoCavity`).
 
 **What the refusal's advice gives.** The material made as the message says takes its mean excitation energy from the elements and not from the base. That moves the slices by -0.0 to +0.5 +- 0.3% and the last two by -4 and
