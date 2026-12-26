@@ -141,19 +141,25 @@ and 41 keV at most. Every such step gives that much back to the proton.
 *One proton.* `proton_range track` (`ref/findings/proton_range.cc`, seconds) lets Geant4 track one proton through water with nothing but its mean loss: no delta rays, straggling, scattering or reactions.
 The rule worked out by hand from Geant4's own tables gives the same depth to all printed digits, 0.001 mm, in every case. Depth beyond the integral of dE/dx, mm:
 
-| longest step | none | 5 mm | 3 mm | 2 mm | 1 mm | 0.2 mm |
-|---|--:|--:|--:|--:|--:|--:|
-| 70 MeV, 41 mm | 0.040 | 0.052 | 0.079 | 0.115 | 0.230 | 0.143 |
-| 100 MeV, 78 mm | 0.078 | 0.151 | 0.242 | 0.360 | 0.392 | 0.173 |
-| 150 MeV, 159 mm | 0.141 | 0.447 | 0.740 | 0.888 | 0.539 | 0.202 |
-| 200 MeV, 261 mm | 0.231 | 1.209 | 1.093 | 1.089 | 0.626 | 0.219 |
-| 230 MeV, 331 mm | 0.229 | 1.426 | 1.210 | 1.182 | 0.673 | 0.228 |
-| 230 MeV, 20 points per decade | 0.003 | 0.143 | 0.397 | 0.426 | 0.362 | 0.144 |
-| 230 MeV, 50 points | 0.000 | 0.118 | 0.370 | 0.414 | 0.357 | 0.143 |
-| 230 MeV, 50 points and `linLossLimit` 1e-6 | 0.000 | 0.001 | 0.001 | 0.002 | 0.004 | 0.021 |
-| **230 MeV, 7 points and `linLossLimit` 1e-6** | 0.229 | 1.882 | 3.183 | 4.842 | 10.013 | **66.845** |
+| longest step | none | 5 mm | 3 mm | 2 mm | 1 mm | 0.2 mm | 0.02 mm |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| 70 MeV, 41 mm | 0.040 | 0.052 | 0.079 | 0.115 | 0.230 | 0.143 | 0.025 |
+| 100 MeV, 78 mm | 0.078 | 0.151 | 0.242 | 0.360 | 0.392 | 0.173 | 0.028 |
+| 150 MeV, 159 mm | 0.141 | 0.447 | 0.740 | 0.888 | 0.539 | 0.202 | 0.031 |
+| 200 MeV, 261 mm | 0.231 | 1.209 | 1.093 | 1.089 | 0.626 | 0.219 | 0.033 |
+| 230 MeV, 331 mm | 0.229 | 1.426 | 1.210 | 1.182 | 0.673 | 0.228 | 0.034 |
+| 230 MeV, 20 points per decade | 0.003 | 0.143 | 0.397 | 0.426 | 0.362 | 0.144 | 0.025 |
+| 230 MeV, 50 points | 0.000 | 0.118 | 0.370 | 0.414 | 0.357 | 0.143 | 0.025 |
+| 230 MeV, 50 points and `linLossLimit` 5e-4 | 0.000 | 0.001 | 0.001 | 0.002 | 0.004 | 0.024 | 0.012 |
+| 230 MeV, 50 points and `linLossLimit` 1e-6 | 0.000 | 0.001 | 0.001 | 0.002 | 0.004 | 0.021 | **0.206** |
+| **230 MeV, 7 points and `linLossLimit` 5e-4** | 0.229 | 1.882 | 3.183 | 4.842 | 10.013 | **38.107** | 4.919 |
+| **230 MeV, 7 points and `linLossLimit` 1e-6** | 0.229 | 1.882 | 3.183 | 4.842 | 10.013 | **66.845** | leaves the 600 mm of water |
 
 With 50 points only (b) is left.
+
+*A single thin layer.* The limit must not be too low either, and with 50 points it must be neither 0.01 nor 1e-6. E(R(E)) still misses E by up to 2e-6 of the energy there, and a loss taken from the difference is wrong by that much. A proton of
+150 MeV loses 1.8e-6 of its energy in 0.0005 mm of water, and with `linLossLimit` 1e-6 some layers get 11% too little. Of eleven limits from 1e-6 to 3e-3, tried on 746,304 steps of 15 particles in 11 materials, 5e-4 has the smallest error: 0.0037% in the mean square, 0.35% at
+most (docs/RISK.md V1245). As released, 11.1.1 has 0.27% and up to 10%: antiprotons of 3.3 MeV in 6 mm of argon, one step.
 
 *Beams.* QBBC as it comes, everything on, cubic cells of `G4PhantomParameterisation` without the skipping of equal cells, 20,000 protons a run, four seeds, errors from their spread, the 1 mm cells with the wall test of no. 28 corrected. Where the dose falls to 80% behind the peak, cells less one box, mm
 (the 90% depth moves by the same within 0.1):
@@ -180,7 +186,7 @@ with delta rays and no reactions; add that to the table for the whole error. It 
 *Alphas and ions* have the same tables, and `G4ionIonisation` sets a `linLossLimit` of its own, 0.02 (:85), so (b) counts for more. One alpha of 150 MeV/u goes 0.62 mm too deep with 2 mm steps, one C12 of 290 MeV/u 0.55.
 Beams: alphas +0.466(14) mm in 2 mm cells. C12 -0.012(10) mm, no shift, because delta rays cut its steps in the box to 1.4 mm already; both are too deep. With steps of 0.2 mm the box itself ends 0.230(13) mm less deep.
 
-*The other charged particles* read the same code. One particle, everything but the mean loss off, mm deeper than the integral with steps of 2 mm, as they come and with 50 points and `linLossLimit` 1e-6:
+*The other charged particles* read the same code. One particle, everything but the mean loss off, mm deeper than the integral with steps of 2 mm, as they come and with 50 points and `linLossLimit` 5e-4 (1e-6 gives the same digits here):
 
 | | 11.1.1 as it comes | 11.1.1, both lines | 11.5.0 as it comes | 11.5.0, both lines |
 |---|--:|--:|--:|--:|
@@ -193,8 +199,12 @@ Beams: alphas +0.466(14) mm in 2 mm cells. C12 -0.012(10) mm, no shift, because 
 | antiproton 150 MeV, 159 mm | **206.530** | 1.472 | 0.892 | 0.001 |
 
 The large numbers are another fault, Geant4's problem 2531 (the range table of negative particles, repaired in 11.1.2), which makes R(E) and E(R) of 11.1.1 differ much more. With steps of 1 mm the antiproton gains
-what it loses and leaves the water. *For mu-, pi-, K- and antiprotons the two lines are therefore no cure in 11.1.1*: with steps of 0.2 mm they make mu- of 100 MeV worse, 24.6 mm for 14.9. 50 points without the second
+what it loses and leaves the water. *For mu-, pi-, K- and antiprotons the two lines are therefore no cure in 11.1.1*: with steps of 0.2 mm they make mu- of 100 MeV worse, 20.8 mm for 14.9. 50 points without the second
 line leave 0.79 mm for mu- with steps of 2 mm and 0.18 with 0.2 mm. From 11.1.2 on (11.5.0 run) both lines hold for both signs.
+
+*A nucleus has a third cause.* Its charge depends on its energy. Geant4 holds it over a step at what it is where the step begins, and corrects a step that loses more than 5% to the charge at half its loss (`CorrectionsAlongStep`, G4BetheBlochModel.cc:340 and G4BraggIonModel.cc). So
+nuclei stop a little early in long steps, whatever the tables. By the rule, in layers of 0.0003 to 0.1 g/cm2 of six materials from air to lead, mm of water at most: C12 of 150 MeV per nucleon 0.03, Fe56 of 250 0.14, Pb208 of 100 to 250 0.3; in water alone 0.007, 0.03 and 0.05. For the
+heaviest it hides part of (a) and (b): Fe56 of 100 MeV per nucleon ends 0.10 mm from the integral as released and 0.11 with both cures. Not repaired here; the port does as Geant4.
 
 *Which depth is right?* PSTAR's CSDA ranges (NISTIR 5330, table 1; those of 150 and 230 MeV from a copy at University College London, whose other values are the report's) are made with a mean excitation energy of
 75 eV for water; Geant4's G4_WATER has 78. With 75 eV set the integral of Geant4's dE/dx is PSTAR's to 0.04%; mm:
@@ -216,21 +226,21 @@ So the integral is the right side of the comparison and the steps are not. PSTAR
 
 ```
 /process/em/binsPerDecade 50
-/process/eLoss/linLossLimit 1e-6
+/process/eLoss/linLossLimit 5e-4
 /process/em/printParameters
 ```
 
 For 11.1.1 this holds for positive particles only (see above).
-The third prints what was taken: "Number of bins per decade of a table 50" and "Linear loss limit 1e-06". If one of the two is not there, do not run. The depth is then right to 0.021 mm for steps down to 0.2 mm, and
-beams in 2 mm cells and in the box agree: +0.036(20) mm at 150 MeV and -0.021(41) at 230 MeV, three seeds. The 80% depth in 2 mm cells then lies 0.96 mm and 1.41 mm less deep than with the settings as they come. It does not cure alphas and ions, which keep the 0.02 of `G4ionIonisation` and with it (b). For option 4 the second line alone leaves 0.15 mm with steps of 1 mm and
-0.74 mm with 0.2 mm at 230 MeV; both lines give the same 0.021 mm. What the 50 points cost in time has not been measured.
+The third prints what was taken: "Number of bins per decade of a table 50" and "Linear loss limit 0.0005". If one of the two is not there, do not run. The depth is then right to 0.024 mm for steps down to 0.02 mm, and
+beams in 2 mm cells and in the box agree: +0.036(20) mm at 150 MeV and -0.021(41) at 230 MeV, three seeds (these beams with 1e-6, which in steps of 2 mm is the same to 0.001 mm). The 80% depth in 2 mm cells then lies 0.96 mm and 1.41 mm less deep than with the settings as they come. It does not cure alphas and ions, which keep the 0.02 of `G4ionIonisation` and with it (b). With the 20 points of option 4 the second line alone leaves 0.15 mm with steps of 1 mm and
+0.43 mm with 0.2 mm at 230 MeV; both lines are needed there too. What the 50 points cost in time has not been measured.
 
 *The better cure, a physics constructor.* `ref/findings/step_range_physics.hh`, one line in a program: `physicsList->RegisterPhysics(new StepRangePhysics)`. It asks each process itself, so it reaches alphas and ions, leaves
-electrons alone, and with `SetSpline(true)` cures problem 2531 of the negative particles in 11.1.1 too. Tracked one by one in 11.1.1 and 11.5.0 with steps from none to 0.2 mm, protons, mu-, pi+, pi-, K+, antiprotons, deuterons
-and tritons end within 0.023 mm of the integral. In 11.1.1 and 11.5.0 it works in one thread and in two; the same loop in `main()` after `Initialize()` changes nothing in threads, whose processes are their own
+electrons alone, and with `SetSpline(true)` cures problem 2531 of the negative particles in 11.1.1 too. Tracked one by one in 11.1.1 and 11.5.0 with steps from none to 0.02 mm, protons, mu-, pi+, pi-, K+, antiprotons, deuterons
+and tritons end within 0.026 mm of the integral. In 11.1.1 and 11.5.0 it works in one thread and in two; the same loop in `main()` after `Initialize()` changes nothing in threads, whose processes are their own
 (`step_range_threads.cc`). It leaves no. 29, which `/process/em/binsPerDecade 50` beside it cures.
 
-Beams of 11.1.1 in water, four seeds of 20,000 protons each, less the depth in one block with both; errors 0.01 to 0.05 mm:
+Beams of 11.1.1 in water, four seeds of 20,000 protons each, less the depth in one block with both; errors 0.01 to 0.05 mm (run with 1e-6 in the constructor, the same in such steps):
 
 | 80% depth, mm too deep | | as released | with `StepRangePhysics` | and the command |
 |---|---|--:|--:|--:|
@@ -261,13 +271,13 @@ model, and stays as it is. Open: which width is right. The spread with ever shor
 `linLossLimit` is low, cured by more points, and give the peak of 100 MeV 0.5 mm of accuracy. Grevillot et al. (NIM B 268, 2010, Geant4 9.2) saw the range move with the cut and the step. The release notes of 11.4 and
 11.5 and the History of the package name no repair. A report of the size in cells at today's settings was not found in a few searches, which proves nothing.
 
-*What a repair would be.* (a) E(R) as the exact inverse of the spline R(E). (b) With it nearly every step can take E - E(R - s), a loss of 1e-6 of the energy or more; s * dE/dx stays for the shorter ones, because in
+*What a repair would be.* (a) E(R) as the exact inverse of the spline R(E). (b) With the exact inverse nearly every step can take E - E(R - s), a loss of 1e-6 of the energy or more; s * dE/dx stays for the shorter ones, because in
 vacuum and in thin gases R - s is R in double precision (docs/RISK.md V84). Then the step length does not matter any more: 0.000 mm between steps of 2, 0.2 and 0.02 mm when two Newton steps on R(E) give the inverse.
 What remains is the same for all steps, 0.02 mm at 230 MeV from the quadrature that makes the range table, and 0.07 mm from the 7 points of dE/dx itself. A table made once does as well if it is fine enough, each point the
 exact inverse: 203 points per decade are within 0.001 mm of Newton's, 105 within 0.013, 49 only within 0.27 at steps of 0.02 mm. A step then costs what it costs now, one look-up of the energy from a longer table, and
 more steps make it; that is an estimate, not measured. Straggling is laid around the mean loss as before; only that mean moves, by up to 41 keV a step. Protons and ions, and by the same code muons and other hadrons, stop less deep; electrons do not move. For ions the 0.02 has to go too.
 
-The port had the same tables and rule. Since V1245 (docs/RISK.md) it has by default what Geant4 has with 50 points, a limit of 1e-6 and 50 points for the delta rays; `G4GPU_STEP_RANGE=11.1.1` brings Geant4's back.
+The port had the same tables and rule. Since V1245 (docs/RISK.md) it has by default what Geant4 has with 50 points, a limit of 5e-4 and 50 points for the delta rays; `G4GPU_STEP_RANGE=11.1.1` brings Geant4's back.
 
 ## 28. A phantom with cells below 1.41 mm holds tracks on its walls
 
