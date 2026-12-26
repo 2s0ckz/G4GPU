@@ -134,9 +134,9 @@ an average over such seeds was, because its error bar came out too small (RISK V
 
 **A very large run of heavy ions could print a dose that is far too low**, in every version before this one (repaired here, RISK V1033). A run whose particles were still flying 20,000 rounds after the last
 primary was started ended there, and its dose lacked what they still carried. The case we know, 200,000 iron nuclei of 10 GeV per nucleon in the aluminium of example B1, gave 135.0 pGy a primary with a
-printed error of 0.2%; Geant4 11.1.1 gives 298. In a comparison of 111 beams with Geant4, protons to iron, no other run gave up a particle. The version of 2026-12-26 gives 297.9 pGy (-0.7 ± 0.9%) for this beam because
-fewer nuclei are in flight at once, but its limit is still there. **Now there is no such limit.** A long run says from time to time how far it is and goes on. A smaller iron run needed 35,393 rounds in a small pool and gave the
-same dose as in 7,528 rounds in a large one; the run of 200,000 has not been repeated with this version yet. Only particles that get nowhere are given up: up to eight are named with their energy, and if all of them together could
+printed error of 0.2%; Geant4 11.1.1 gives 300.0 ± 0.9%. In a comparison of 111 beams with Geant4, protons to iron, no other run gave up a particle. The version of 2026-12-26 gives 297.9 pGy (-0.7 ± 0.9%) for this beam because
+fewer nuclei are in flight at once, but its limit is still there. **Now there is no such limit.** A long run says from time to time how far it is and goes on. The same 200,000 nuclei, all in flight at once as in the
+old version, give 298.2 pGy ± 0.2% after 41,820 rounds, and no particle is given up. A smaller iron run needed 35,393 rounds in a small pool and gave the same dose as in 7,528 rounds in a large one. Only particles that get nowhere are given up: up to eight are named with their energy, and if all of them together could
 still give more than a hundred-thousandth of the beam's energy, the run ends with exit code 3 and prints no dose, unless the program calls `AllowDroppedTracks(true)`.
 
 **The dose in Gy of voxel phantoms and of volumes with daughters was wrong in every version before that of 2026-12-26** (repaired there, RISK V1217). The deposited energy was
@@ -521,8 +521,8 @@ the others from the sweep below (November). Events per second:
 - *Slower than f7a4888:* p of 1 GeV by 23%, Fe56 and C12 of 300 MeV/n by 17 and 13%, alpha of 100 MeV/n by 14% and of 1 GeV/n by 7%, e- and photons of 1 GeV by 5 and 3%. The two versions were not timed on the same day. For p of 1 GeV and alpha of 1 GeV/n it is the limit on the
   tracks in flight, below; for the others the causes are not separated yet.
 - **One setting is worth trying for long runs of protons, kaons, pions, deuterons, antiprotons and alphas of about 1 GeV per nucleon:** with the environment variable `G4GPU_IN_FLIGHT=0`, which starts all primaries at once, they ran 6 to 36% faster
-  with the same printed doses (protons in bone up to 58,700 events/s instead of 43,000, alphas 10,250 instead of 8,750). Do not set it for protons, pions or antiprotons of 100 MeV or for muons, which lose 6 to 41%. Do not set it for very large runs of heavy ions
-  either: they can then reach the limit of 20,000 rounds, after which the particles still flying are given up without an error; `GetLastRunStats().abandoned` says how many. A coming version is to choose by itself.
+  with the same printed doses (protons in bone up to 58,700 events/s instead of 43,000, alphas 10,250 instead of 8,750). Do not set it for protons, pions or antiprotons of 100 MeV or for muons, which lose 6 to 41%. Nor for large runs of heavy ions
+  at high energy: the dose stays right in this version, but 200,000 Fe56 of 10 GeV per nucleon ran at 113 events/s with it and at 205 without. A coming version is to choose by itself.
 - *Photons in lead against the version of 2026-12-24,* in turn on the same machine: 30 MeV take 11% longer (18.3 s and 18.3 s, now 20.3 s and 20.3 s). At 6 MeV it is not decided: 15.0 s and 13.1 s before, 14.5 s and 14.3 s now.
 - *Protons and neutrons, large runs* (one run each, beside compiles): the event loop of a million neutrons of 100 MeV in water took 5.6 s instead of 7.9, of a million protons of 150 MeV 4.2 s instead of 6.0 (RISK V1023).
 - *pi+ of 20 and 30 MeV* are 1.8 and 2.2 times faster (V1008); *K+ of 3 MeV*, three million in water, take 3.8 s in the kernel of their reactions instead of 37 (V1183).
