@@ -1,0 +1,12 @@
+gate 0 gamma 6 4000000 5811
+gate 10 gamma 6 4000000 5812
+gate 210 gamma 6 4000000 5813
+gate 0 gamma 6 4000000 5821
+gate 10 gamma 6 4000000 5822
+gate 210 gamma 6 4000000 5823
+solid 3 gamma 6 4000000 5831
+solid 3 gamma 6 4000000 5832
+solid 2 gamma 6 4000000 5841
+solid 2 gamma 6 4000000 5842
+gate 310 gamma 6 4000000 5851
+gate 310 gamma 6 4000000 5852

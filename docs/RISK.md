@@ -28770,3 +28770,135 @@ base's own density nearly nothing is left: 1.05 for 1.04 g/cm3 gives -1.2% in th
 it is cheaper: Geant4's tables, factors and couple indices come with the setup. How much, P61 or P60 would have to say.
 
 The program: `ref/findings/base_material`, with the next version.
+
+### V1092: lead at 300 MeV and 1 GeV on the fixed engine: every row inside 3 sigma, the changes as predicted, but the 1 GeV mean is outside its limit
+
+The rule was written before the first dose (`docs/sweep/p58/closure.txt`): 3 sigma for a row, 2 for the mean of an energy, and the change of the port must
+agree with V1087's prediction. Port: tree 8fa5d53, 81 runs with seeds of their own (`docs/sweep/p58/rows.csv`). Geant4: the stored rows plus all unaltered
+pairs. The full table is `docs/sweep/p58/lead_300_1000.txt`; "was" is P59's port against the same Geant4 events.
+
+| row, lead | was, % | now, % | sigma | change | predicted |
+|---|--:|--:|--:|--:|--:|
+| anti_neutron 300 | +1.01 +- 0.52 | +0.56 +- 0.52 | +1.1 | -0.45 +- 0.22 | -0.32 +- 0.01 |
+| anti_proton 300 | -0.08 +- 0.27 | -0.02 +- 0.25 | -0.1 | +0.06 +- 0.15 | -0.02 +- 0.25 |
+| deuteron 300 | +0.27 +- 0.17 | -0.04 +- 0.15 | -0.3 | -0.31 +- 0.13 | -0.65 +- 0.11 |
+| kaon+ 300 | +0.65 +- 0.13 | +0.07 +- 0.12 | +0.6 | -0.58 +- 0.11 | -0.13 +- 0.29 |
+| kaon- 300 | +4.11 +- 0.23 | +0.27 +- 0.21 | +1.3 | -3.84 +- 0.16 | -4.30 +- 0.55 |
+| neutron 300 | +2.63 +- 0.48 | +0.15 +- 0.46 | +0.3 | -2.48 +- 0.20 | -2.42 +- 0.03 |
+| pi+ 300 | +0.55 +- 0.19 | +0.13 +- 0.18 | +0.7 | -0.42 +- 0.12 | -0.71 +- 0.20 |
+| pi- 300 | +1.12 +- 0.18 | +0.17 +- 0.17 | +1.0 | -0.95 +- 0.12 | -1.10 +- 0.20 |
+| proton 300 | +0.20 +- 0.13 | +0.14 +- 0.12 | +1.2 | -0.06 +- 0.09 | -0.17 +- 0.10 |
+| triton 300 | +0.98 +- 0.19 | +0.45 +- 0.17 | +2.6 | -0.52 +- 0.13 | -0.57 +- 0.18 |
+| anti_neutron 1000 | +0.40 +- 0.28 | +0.38 +- 0.28 | +1.3 | -0.03 +- 0.21 | -0.36 +- 0.01 |
+| anti_proton 1000 | +0.49 +- 0.27 | +0.23 +- 0.23 | +1.0 | -0.26 +- 0.21 | -0.31 +- 0.01 |
+| deuteron 1000 | +0.86 +- 0.36 | +0.36 +- 0.34 | +1.0 | -0.50 +- 0.19 | -0.25 +- 0.41 |
+| kaon+ 1000 | +4.14 +- 0.27 | +0.09 +- 0.26 | +0.3 | -4.06 +- 0.15 | -3.64 +- 0.60 |
+| kaon- 1000 | +6.03 +- 0.24 | +0.13 +- 0.21 | +0.6 | -5.89 +- 0.20 | -6.57 +- 0.53 |
+| neutron 1000 | +1.23 +- 0.29 | +0.16 +- 0.26 | +0.6 | -1.07 +- 0.22 | -1.06 +- 0.02 |
+| pi+ 1000 | +0.41 +- 0.21 | +0.13 +- 0.19 | +0.7 | -0.29 +- 0.14 | -0.36 +- 0.01 |
+| pi- 1000 | +0.64 +- 0.20 | +0.32 +- 0.19 | +1.7 | -0.32 +- 0.14 | -0.46 +- 0.01 |
+| proton 1000 | +0.72 +- 0.25 | +0.28 +- 0.24 | +1.2 | -0.43 +- 0.13 | -0.78 +- 0.23 |
+| triton 1000 | +0.01 +- 0.30 | -0.15 +- 0.27 | -0.5 | -0.16 +- 0.19 | -0.57 +- 0.57 |
+
+- **Rows**: 20 of 20 inside 3 sigma. The largest, triton 300 MeV/n at 2.6, gets a second look on new events alone (closure.txt).
+- **Changes**: 20 of 20 agree with the prediction inside 3 sigma, chi2 18.4 for 20. This, and not the rows alone, is what shows V1081 and V1082 to be the cause.
+- **300 MeV**: +0.140 +- 0.078%, 1.8 sigma: passes. It was +0.79%.
+- **1 GeV**: +0.193 +- 0.088%, 2.18 sigma: **does not pass**; the limit is 2. It was +1.9%. No cause is known for what is left.
+- **10 GeV**: not run yet on the fixed engine; V1087 predicts that a part of its +1.00 +- 0.45% stays.
+
+Both energies together stand at +0.159 +- 0.069% (looked at afterwards). A factor on every dose is excluded (mass, units, event count, rounding; stopping
+ions at the face show none at 0.02%). `docs/sweep/p58/neutron_rows.txt` has the rule by which 274 rows with independent seeds decide whether a common offset exists.
+**The number of rows was fixed before the first of them was compared (2026-12-24 21:52): the mean is judged when all 274 rows that can run have both sides**,
+and not earlier. Means given before that (20 rows on 2026-12-25: -0.01 +- 0.07%) are interim and decide nothing. The rows are run in an order drawn from the
+md5 of their names since 2026-12-25 07:49, so that any part of them is spread over species, energies and materials.
+
+### V1093: 6 MeV photons in a box of water behind another solid: behind a box and an orb the port agrees, behind a tube it is low, by the electrons that leave the tube
+
+P61 saw 0.7 to 1.6% too little in a box of water 5 mm behind five solids (1,000,000 photons a side, one seed a side for all five). Repeated with new seeds, 4,000,000
+photons a run; kernels of ccbbb488, before the repair of the solids' safety (V1263, V1270); Geant4 11.1.1, QBBC, default cuts; port minus Geant4 over Geant4:
+
+| solid in front | photons a side | inside it | in the box behind |
+|---|--:|--:|--:|
+| box 80 x 80 x 100 mm | 16M | -0.11 +- 0.07% | +0.01 +- 0.10% |
+| the same, a slab of vacuum between that counts what crosses | 8M | -0.04 +- 0.10% | -0.13 +- 0.14% |
+| the same, and the box behind in 50 slices of 1 mm | 8M | -0.10 +- 0.10% | +0.03 +- 0.14% |
+| orb, radius 50 mm | 8M | -0.03 +- 0.11% | +0.21 +- 0.14% |
+| nothing | 8M | | +0.07 +- 0.15% |
+| tube, 10 to 50 mm | 8M | +0.28 +- 0.11% | **-0.79 +- 0.14%** |
+| the same, slab and slices | 8M | **+0.67 +- 0.11%** | **-0.53 +- 0.14%** |
+
+- **Behind a box there is no difference**: P61's port value lies inside the new Geant4 value (0.45213 +- 0.00032 MeV a primary); it was the one Geant4 seed that lay 1.8 sigma
+  high, and all five rows shared it. No slice of the box behind is outside 1.8 sigma, the first five millimetres among them. What crosses the gap, both box
+  scenes together: primaries +0.03 +- 0.02%, scattered photons -0.16 +- 0.08%, electrons -0.14 +- 0.20% in number and -0.31 +- 0.23% in energy. Of the 60 or so numbers of the two
+  scenes six are outside 2 sigma, many of them the same photons counted twice; the largest, 3.1 sigma (scattered photons of 0.5 to 1 MeV, -0.9%), is 0.0% in the other scene.
+- **Behind the tube it is real, and it is the electrons.** Photons cross as in Geant4 (primaries -0.07 +- 0.03%, scattered +0.27 +- 0.12%). Electrons: -5.6 +- 0.3% in number, -3.4 +- 0.3%
+  in energy, most at low energy (-18% from 0.1 to 0.5 MeV, -1.6% above 4 MeV); positrons -6.8 +- 1.1%. The box behind misses it at its front: -4.8% in the first millimetre, -2.2% in
+  the fifth, nothing beyond 14 mm. What does not leave stays in the tube: +0.3 and +0.7%.
+- The cause is not proved here. It has the signs of the wrong safety in tubes and polycones (V1263), which P61 measured with electrons of 20 MeV (+2.6% inside, -15% behind this
+  tube), and boxes and orbs, whose safety was right, are clean. The proof is the same tube with the repaired library.
+- "Photons of 6 MeV: no difference in any of five solids (0.3%)", said beside V1263, was a matter of statistics: the tube has one.
+- V989 and V990 (Compton electrons, Rayleigh) are differences between 11.1.1 and 11.5.0; both sides here are 11.1.1's, so they cannot appear in this comparison.
+
+Program, list with seeds, every run's numbers and the comparison: `docs/sweep/p58/box_behind/` (port seeds are the listed ones + 1000; the 4 runs of box + box have 5801 to 5804 and
+6801 to 6804 and were made with P61's own program).
+### V1094: a run cut short at the drain loop's 20,000 rounds looks like a good one: half the dose, an error bar of 0.2%, one line of warning that only B1's own RunAction prints (P58, 2026-12-26, the run is right on ba91, the limit is OPEN)
+
+Fe56 of 10 GeV/n in B1's phantom of aluminium on ba89, the same seed, only the number of events differs:
+
+| events | pGy an event | printed error | rounds | steps put off / made | abandoned |
+|--:|--:|--:|--:|--:|--:|
+| 25,000 | 299.5 | 0.60% | 7,648 | 0.05 / 0.47 thousand million | 0 |
+| 50,000 | 299.1 | 0.42% | 7,894 | 0.10 / 0.94 | 0 |
+| 100,000 | 297.8 | 0.30% | 10,594 | 4.2 / 1.88 | 0 |
+| 200,000 | **135.0** | 0.21% | 20,000, printed as 0 | 64.3 / 3.02 | **4,845,801** |
+| Geant4, 11,080 | 300.0 | 0.90% | | | |
+
+**What a user sees** (docs/sweep/p58/interim/iron_200000_end.txt): the dose with its error, "event loop", "time", "total track-steps ...; max iterations per batch 0", then
+`WARNING: 4845801 tracks abandoned at the iteration limit`, then two more lines about other things. The exit code is 0. No energy is named. The line comes from `examples/B1/src/RunAction.cc`
+alone: the engine counts (`st.abandoned`) and prints nothing, and `G4RunManager` neither, so **a program with a RunAction of its own is told nothing at all**. The error is the scatter of truncated events and says 0.2% where 55% are missing.
+The 0 is wrong in itself: `max_iterations` is set only when a window drains. The sweep's driver refuses such a run from 1,000 tracks on; no user has the driver. Tracks dropped for want of
+room, a NaN and a stuck track of the seats all end the run with exit code 3; this loss does not.
+
+**Why.** Not a long history: the pool is full. All 200,000 were seeded at once, their showers held most of 5.97 million places, and a hadron steps only where 48 are free, so 19 of 20 steps were put off.
+The bound counts from the last seeding since P32, which did nothing here: one seeding, at round 0. The next nearest run of the sweep, Fe56 of 10 GeV/n in air, 100,000 events, needed 13,693 rounds.
+
+**What would leave nothing behind.** (1) V1023 (in ba91, not in ba89) holds what is in flight to what can step: by its formula 105,832 here, the rest seeded as places come free, each
+seeding starting the 20,000 anew. RUN on ba91 (1c92fa31), the same seeds: 297.9 pGy +- 0.21%, none abandoned, 98,303 in flight, 101,697 seeded in 749 refills, 28,081 rounds; against Geant4 -0.7 +- 0.9%.
+It is no guarantee for other runs. (2) The bound itself: rounds are the wrong measure while steps are
+put off. The seats have the right rule, per track: only one found again at the same place with the same energy is stuck. They do not take hadrons by default yet. In the two-copy loop the
+same test, or the bound held only while nothing is put off, would do it (P49). (3) Whatever is left then has to end the run as the dropped tracks do, in the ENGINE and not in an example: number, kinetic energy lost and its
+share of the beam, no dose, exit code 3. The energy needs one sum over the pool's live tracks at that place; today nobody knows it. The lead's rule (2026-12-26, before any run was looked at): always
+named with number, energy and share; above 1e-5 of the beam's energy the run ends without a dose. P49 writes it.
+
+### V1095: B1's printed errors are the spread of independent runs, for oxygen and iron of 3 and 10 GeV/n too; one row's first run of Geant4 was a rare one (P58, 2026-12-26)
+
+Asked because O16 of 10 GeV/n in bone stood at -3.5 sigma, Geant4's second run gave 1.9% less than its first, and the ion rows had chi2 30.7 for 17. Geant4 11.1.1, bone, neutrons repaired, one thread,
+seeds of its own for every run (docs/sweep/p58/spread/):
+
+| row | runs | events each | printed error | spread | ratio | chi2 |
+|---|--:|--:|--:|--:|--:|--:|
+| O16 3 GeV/n | 24 | 5,000 | 1.19% | 1.23% | 1.03 +- 0.15 | 24.7/23 |
+| O16 10 GeV/n | 24 | 5,000 | 1.10% | 1.21% | 1.10 +- 0.16 | 28.0/23 |
+| O16 10 GeV/n, the row's own size | 20 | 24,160 | 0.50% | 0.55% | 1.11 +- 0.18 | 23.4/19 |
+| Fe56 3 GeV/n | 24 | 1,000 | 3.39% | 3.34% | 0.98 +- 0.15 | 22.5/23 |
+| Fe56 10 GeV/n | 24 | 1,000 | 3.12% | 2.93% | 0.94 +- 0.14 | 21.4/23 |
+
+Together 120.0 for 111. The first run (7.087e-11 Gy an event) lies 3.8 sigma from these runs' mean, 6.951e-11 +- 0.12%; the 120,000 events of the repeat gave 6.951e-11. Run again with its first seeds it gives the same dose and
+error to every digit, and so does Fe56 of 3 GeV/n. No two events of a long run share their seeds: read in `G4MTRunManager::RefillSeeds` and `G4TemplateRNGHelper`. Not explained by any of this: the first runs of the other three
+rows have chi2 12.8 for 3 against the new means (0.5%), taken as chance. The port: stored runs with own seeds of light hadrons and antinuclei, 84.3 for 84; its ions are not tested yet.
+
+### V1096: oxygen of 10 GeV/n in bone agrees, +0.10 +- 0.25%; the -1.91% of its first comparison was Geant4's own first run (P58, 2026-12-26)
+
+The one row of 111 outside 3 sigma, repeated by the rule written before (docs/sweep/p58/neutron_rows.txt), new seeds on both sides, neutrons repaired, loss tables of 11.1.1:
+
+| | events | Gy an event |
+|---|--:|--:|
+| Geant4, first run | 24,160 | 7.087e-11 +- 0.49% |
+| Geant4, the repeat | 120,000 | 6.951e-11 +- 0.22% |
+| port ba89, first run | 100,000 | 6.951e-11 +- 0.25% |
+| port ba91 (1c92fa31), the repeat | 500,000 in five pieces | 6.958e-11 +- 0.11% |
+
+Judged alone: +0.10 +- 0.25%, +0.4 sigma; no track abandoned. 44 more runs of Geant4 with seeds of their own (V1095) give 6.951e-11 and 6.947e-11. The five pieces scatter less than their errors allow (chi2 0.3 for 4): no sign
+that the port's error for ions is too small.
+
+**The common offset stays open:** +0.019 +- 0.027% over 111 rows (chi2 122.5 for 110). The rule judges at 274 rows, and 108 of the rows left were dropped on 2026-12-26 because the work goes to the hybrid, not because of a result.

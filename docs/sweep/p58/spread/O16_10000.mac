@@ -1,0 +1,57 @@
+/B1/det/material G4_BONE_COMPACT_ICRU
+/B1/had/neutronSeparate
+/run/initialize
+/control/verbose 0
+/run/verbose 1
+/gun/particle ion
+/gun/ion 8 16
+/gun/energy 160000 MeV
+/run/printProgress 100000
+/random/setSeeds 107126826 1157463369
+/run/beamOn 5000
+/random/setSeeds 1977525601 1689778254
+/run/beamOn 5000
+/random/setSeeds 960997148 1032265597
+/run/beamOn 5000
+/random/setSeeds 683912277 1791505738
+/run/beamOn 5000
+/random/setSeeds 1506128790 248749173
+/run/beamOn 5000
+/random/setSeeds 1229043919 916515082
+/run/beamOn 5000
+/random/setSeeds 212515466 428691575
+/run/beamOn 5000
+/random/setSeeds 2082914241 1838065094
+/run/beamOn 5000
+/random/setSeeds 799223812 1507972803
+/run/beamOn 5000
+/random/setSeeds 1256695688 788773111
+/run/beamOn 5000
+/random/setSeeds 1466670083 184046026
+/run/beamOn 5000
+/random/setSeeds 2110566010 968715513
+/run/beamOn 5000
+/random/setSeeds 2053378429 1456539020
+/run/beamOn 5000
+/random/setSeeds 2005177370 1697487307
+/run/beamOn 5000
+/random/setSeeds 67668119 1009851500
+/run/beamOn 5000
+/random/setSeeds 669987342 1572289531
+/run/beamOn 5000
+/random/setSeeds 612799761 82318542
+/run/beamOn 5000
+/random/setSeeds 1948895838 1568826895
+/run/beamOn 5000
+/random/setSeeds 11386587 1528716034
+/run/beamOn 5000
+/random/setSeeds 901346625 484401244
+/run/beamOn 5000
+/random/setSeeds 1765139842 26005241
+/run/beamOn 5000
+/random/setSeeds 1488158139 231032062
+/run/beamOn 5000
+/random/setSeeds 1503769012 1588802221
+/run/beamOn 5000
+/random/setSeeds 152968107 142942456
+/run/beamOn 5000

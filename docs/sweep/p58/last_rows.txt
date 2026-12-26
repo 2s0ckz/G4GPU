@@ -1,0 +1,11 @@
+The other rows on ba89 (engine ff638c6, md5 732e0778), written on 2026-12-25 at 09:10, before the first run. Port with G4GPU_LOSS_TABLES=11.1.1 and
+G4GPU_NEUTRONS=11.1.1 against the sweep's stored rows of plain Geant4 11.1.1 (docs/sweep/p27/rerun, uranium: docs/sweep/p27/runs_p43.csv, the largest box run).
+Port seeds are new, factors 200 to 235 times 16777216, one for each run (last_rows_list.txt), no run left out: a run without a dose is named and repeated with its seed.
+  n 10 and 30 MeV in bone, K+ 100 MeV in water and bone, e- 0.1, 1 and 10 MeV in uranium: gun 1 um before the face
+  omega- 1 GeV in bone and water (2 x 800,000 each)
+  Fe56 1 GeV/n in lead (7 x 12,000) and Si28 1 GeV/n in lead (5 x 20,000): the rows with refused reactions of V962. NOT a test of V962: its effect is at most
+    0.46 and 0.12 % and Geant4's stored rows have 0.25 and 0.2 %. Said is only whether they agree, and how many reactions are still refused (ba89 has the new limits of V962).
+  e- 1 GeV in water; photons of 1 and 10 GeV in the six materials
+Rule: a row passes within 3 sigma. Outside: once more on new port seeds (factors 300 on); if the port agrees with itself and the row stays outside, it is a difference
+or the draw of Geant4's one stored row, which only new Geant4 events can tell. The twelve photon rows share their primaries on Geant4's side: their mean is given with
+the common part of V1091 for Geant4 only, and is not judged, because the three photon rows with seeds of their own (neutron_rows.txt) are there for that.

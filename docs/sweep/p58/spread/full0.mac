@@ -1,0 +1,29 @@
+/B1/det/material G4_BONE_COMPACT_ICRU
+/B1/had/neutronSeparate
+/run/initialize
+/control/verbose 0
+/run/verbose 1
+/gun/particle ion
+/gun/ion 8 16
+/gun/energy 160000 MeV
+/run/printProgress 100000
+/random/setSeeds 206191286 288387071
+/run/beamOn 24160
+/random/setSeeds 1751252545 693248448
+/run/beamOn 24160
+/random/setSeeds 467562116 776400015
+/run/beamOn 24160
+/random/setSeeds 1589582373 331503056
+/run/beamOn 24160
+/random/setSeeds 1646769954 2029029899
+/run/beamOn 24160
+/random/setSeeds 1002874027 1218801788
+/run/beamOn 24160
+/random/setSeeds 1866667248 608151785
+/run/beamOn 24160
+/random/setSeeds 1645863905 2030381276
+/run/beamOn 24160
+/random/setSeeds 629335452 1669164983
+/run/beamOn 24160
+/random/setSeeds 1793635918 48181899
+/run/beamOn 24160

@@ -1,0 +1,70 @@
+The rows of P62's list (docs/sweep/p27/neutron_rows.csv, V977): neutrons repaired on both sides. Written on 2026-12-24 at 15:28, before the first run.
+
+Port: ba89_bin/exampleB1.exe (engine ff638c6, md5 732e0778), G4GPU_NEUTRONS=repaired, G4GPU_LOSS_TABLES=11.1.1. Geant4: 11.1.1 with /B1/had/neutronSeparate.
+Both sides new, each with the seeds tools/p27_sweep.ps1 makes from the row's name, so every row is a measurement of its own and rows may be averaged.
+Events: Geant4 as many as the sweep's stored row; the port as many as the stored row, or fewer where that needs more than 200 s on the card.
+  A row passes within 3 sigma. A row outside is repeated on new seeds on both sides, and both results are reported; the repeat decides.
+  A group (the neutron beams first) passes if its weighted mean is within 2 sigma of zero and its chi2 has a probability above 1e-3.
+  Known beforehand, from V977: the class's cross section above 20 MeV has ten nodes a decade, +0.4 % in the mean, at most 2 %. That is no repair and stays.
+  It may show as a mean above zero in fast neutron rows; it is then named, not removed.
+The first report comes after 20 rows. The rows count once gate ba89 is green.
+
+IS THERE A COMMON OFFSET? Written on 2026-12-24 at 21:52, when rows 1 to 26 had been compared with Geant4 and nothing after them.
+Why it is asked: lead at 300 MeV and 1 GeV stands at +0.159 +- 0.069 %, thirteen rows off lead at +0.139 +- 0.053, slow neutrons at +0.120 +- 0.047.
+Those numbers raised the question, so they and rows 1 to 26 do not answer it.
+  Which mean    rows 27 to 304 without the neutron beams: 274 rows with both sides expected, less any that fails to run (named). Weight 1/sigma^2 of
+                each row, both sides' errors. The four neutron beams in water stay out: they carry the known +0.4 % of the cross section.
+  Which error   1/sqrt(sum of the weights). No common part as in V1091: both sides have seeds of their own for every row. From the stored rows' errors
+                it will be about 0.009 %, no row weighs more than about 1 %.
+  Which limit   3 sigma. Beyond it there is an offset. Inside 2 there is none, and the report gives the largest one the data allow (mean + 2 sigma).
+                Between 2 and 3 it is open and is reported as open. No rows are added to decide it.
+  Common?       Only if the same mean describes everything: chi2 about the mean with a probability above 1e-3, and the same among the means of the six
+                materials and among those of the energies (up to 1 GeV, above). If not, there is no common factor, and the groups that differ are named.
+  Size          An offset below 0.05 % is reported and not looked for.
+  The question's own number, 0.14 % or so, is excluded or confirmed by the same mean at 3 sigma.
+Rows outside 3 sigma are repeated as said above; the mean is taken with the first result of every row, repeats are given beside it.
+
+A FACTOR THAT MULTIPLIES EVERY DOSE: EXCLUDED, by calculation on 2026-12-24.
+  Volume    G4Trd: 2*30*(120*130 + 0) = 936000 mm3; density as G4NistMaterialBuilder.cc has it. The port prints these masses in all six materials to its six
+            digits (936 g, 1.7316 kg, 2.52626 kg, 879.84 g, 1.12768 g, 10.6236 kg). Geant4's program does not print its mass; its source gives the same.
+  Units     e_SI = 1.602176634e-19 in CLHEP's SystemOfUnits.h and in the port's; gray = joule/kilogram in both. Dose from the port's printed edep agrees.
+  Divisor   "The run consists of N" read in 65 Geant4 and 30 port logs: N is the number the comparison divides by in every one.
+  Rounding  six printed digits, at most 5e-6.
+  Rows that would show it (stored, P59's binary, gun 1 um before the face, so mass, units, count and printing are the same code):
+            p d t He3 alpha of 1 to 10 MeV: water -0.004 +- 0.005 %, bone -0.017 +- 0.005 %; e- e+ gamma: lead +0.023 +- 0.008, Al -0.032 +- 0.012,
+            polyethylene -0.053 +- 0.015, air -0.031 +- 0.022. (Errors as if independent; one seed for all of them, so the true ones are larger.)
+
+THE RULE ON "COMMON", MADE FULL on 2026-12-24 at 21:58, still before any of rows 27 to 304 is compared (the question came from the lead):
+  All 278 rows from 27 on have the gun where B1 has it, so every beam crosses the phantom. The eight rows at the face are numbers 18 to 25, which are
+  compared already and outside this mean. So nothing at the face can dilute it: the deciding mean stays the 274 rows without the neutron beams.
+  Means named before; only the first is judged, limit 3 sigma, the others are reported. Expected errors from the stored rows:
+    all 274                                              0.009 %
+    charged hadrons (p, pbar, pi, K; 120 rows)           0.013
+    nuclei (d, t, He3, alpha, C, O, Si, Fe; 88 rows)     0.021
+    neutral and rarer (66 rows)                          0.017
+    neutrons (4 rows, outside the first mean)            0.14
+  The list has no photon, electron or muon beam. Three photon rows are added, bone, gun as in B1, 1, 6 and 100 MeV, 0.05 % on each side, own seeds on
+  both sides, ba89 (which has V1050) with range tables at 11.1.1; about half an hour of one core each, so they come after the 304 rows. They are judged by
+  themselves: their mean (expected +- 0.04 %) beyond 3 sigma is an offset in photons, inside 2 none. P59's +0.18 +- 0.07 % is not mixed in.
+2026-12-25 07:49: the rows left run in the order of the md5 of "order <name>", on both sides, those that Geant4 already has first. The rule is unchanged: judged at 274.
+The three photon rows, fixed on 2026-12-25 at 13:37 from two pilots (seeds 771 and 776, not used again): 1 MeV 33M, 6 MeV 34M, 100 MeV 15M events on each side; Geant4 seeds
+(5151, 5152, 5153; 2612), one run each; port seed factors 240, 241, 242, G4GPU_LOSS_TABLES=11.1.1, G4GPU_NEUTRONS=11.1.1 against plain 11.1.1.
+THE ENGINE CHANGES WITH THE NEXT ROW, written on 2026-12-26 at 05:55, 111 rows compared, no row run on ba91; the lead decided it:
+  Which rows    the 193 rows left (304 less 111) and three repeats run on ba91 as published, exe D:\g4gpu\out\lead\ba91\exampleB1.exe, md5 1c92fa31 (first 8), the gate ba91f's.
+  Why           the README is to describe what is published. ba89 has no radiation of fast pions, kaons and protons (V1072), which 10 GeV pion rows can need, and its safety
+                was crude for solids that B1 does not have (V1270). Nothing in the results of the 111 rows is a reason: mean +0.019 +- 0.027 %, chi2 122.5 for 110.
+  Old rows      108 stay as they are, since no change after ff638c6 known to us moves them by an amount they could show. That is a reading of the changes, not a measurement.
+  pi+ 10 GeV water and pi- 10 GeV bone run again with the port seeds of their names against the Geant4 runs that are there. In the mean of the 274 the ba91 result stands for
+                them, since ba89 lacks a process there; the mean with the ba89 results (-0.37 +- 0.30, -0.08 +- 0.31) is given beside it.
+  O16 10 GeV/n in bone, -1.91 +- 0.55 % on ba89: the first run on ba91. New seeds on both sides, Geant4 120,000 events (it was 24,160), port 500,000 (100,000). Judged alone: inside
+                3 sigma of its own error, about 0.25 %, it passes; outside it is a fault to be looked for. The two are not averaged. The mean of the 274 keeps the first result.
+  Pieces        a row longer than some 200 s of card is cut into pieces with seeds of their own ("key|port|piece k", out/p58/pieces.pl) and added up: doses summed, errors in squares.
+                A row counts when all its pieces have run; a piece that fails is run once more with the same seeds and is named.
+  Lost tracks   a run whose abandoned tracks held more than 1e-5 of the beam's energy has no dose. Below that it counts and the number stands beside it. Until the engine names
+                the energy (P49), any abandoned track is named in the table.
+THE LIST IS CUT, 2026-12-26 18:15, no row of it run on ba91 or later except the repeat of O16 in bone (+0.10 +- 0.25 %, passed). The user turns to the hybrid; the lead decided:
+  46 rows run     lambda, sigma, xi, omega, K0, eta, eta', pi0, their antiparticles and the antinuclei, 1 GeV, water and bone (docs/sweep/p58/interim/rare46.txt: pieces and seeds as fixed).
+                  Engine ba92 as released, G4GPU_NEUTRONS=repaired, G4GPU_LOSS_TABLES=11.1.1, against 11.1.1 with /B1/had/neutronSeparate. md5 written here before the first run.
+                  A row passes within 3 sigma; beyond, a repeat on new seeds on both sides decides. The 46 together: chi2 about zero with a probability above 1e-3, and their mean within 3 sigma of zero.
+  39 rows         antiprotons and antineutrons: in a night after P60's 504 points, by the same rule, judged by themselves.
+  108 rows and the two pion rows   dropped. The rule on the common offset cannot be judged without them: OPEN, +0.019 +- 0.027 % over 111 rows. No other number of rows is put in its place.

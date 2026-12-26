@@ -1,0 +1,8 @@
+seed 22 of kaon+_1000_G4_WATER: first try killed by my own timeout at 03:44:12, no dose printed; repeated
+kaon-_1000_G4_Pb seed 50331648 (factor 3): dropped unseen by the lead's decision of 05:49, seed shared with rows off lead; replaced by factor 165
+wall_s of 2026-12-24: beside compiles and Geant4 runs (the card waits for the host, P49); no speeds are to be read from these runs
+anti_neutron_300 seed factor 77 and anti_proton_300 factor 78 (11:09, 11:10): refused at the start, card memory held by another program, no event run, no dose; repeated with the same seeds (rows.failed.csv)
+triton_1000 seed factor 87 (12:37): stopped by the memory watchdog, not at fault; no dose printed, nothing of it counted; repeated with the same seed
+neutron 1 GeV Al (16:17 to 16:20): stopped by me for the pause (disk C); the driver then ran the same seeds with 800,000 and 400,000 events. All three lines set aside in dropped_runs.csv unseen by the evaluation; row repeated in full with the same seeds
+anti_proton_300 factor 78, second try 17:33: refused at the start again, only 3.04 GB of the card free although the lock was mine; no event run; it runs once more at the end of the list
+triton_1000 factor 108 (17:52): refused at the start, card memory held by another program; no event run; again at the end of the list
