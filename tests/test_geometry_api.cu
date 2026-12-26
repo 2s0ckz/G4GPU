@@ -154,6 +154,39 @@ int at_the_limit() {
   return bad;
 }
 
+/// A G4Trd as the second operand of a boolean is met where it stands (docs/RISK.md V1269). By itself it goes through the closed form, as an operand through the general candidates,
+/// whose faces at -x and -y leaned the wrong way: no ray that came in through one of them saw the solid. The box holds all of the trapezoid, so what they share is the trapezoid.
+int trapezoid_as_operand() {
+  int bad = 0, n = 0;
+  unsigned long long state = 5;
+  const auto u = [&state](double a, double b) { state = state * 6364136223846793005ULL + 1442695040888963407ULL; return a + (b - a) * (double(state >> 11) / 9007199254740992.0); };
+  auto* const all = new G4Box("all", 200, 200, 200);
+  for (int k = 0; k < 20; ++k) {
+    auto* const t = new G4Trd("t", u(10, 40), u(10, 40), u(10, 40), u(10, 40), u(10, 40));
+    const G4ThreeVector at(u(-20, 20), u(-20, 20), u(-20, 20));
+    G4RotationMatrix turned;
+    turned.rotateX(0.4 * k);
+    turned.rotateZ(1.1 * k);
+    const G4IntersectionSolid placed("placed", all, t, k % 2 ? &turned : nullptr, at);
+    g4::SolidPool pool;
+    const int alone = t->Build(pool), operand = placed.Build(pool);
+    const auto st = pool.store();
+    for (int i = 0; i < 1000; ++i, ++n) {
+      const Vec3<double> p{u(-90, 90), u(-90, 90), u(-90, 90)}, to{u(-15, 15), u(-15, 15), u(-15, 15)};
+      const Vec3<double> way = (1 / std::sqrt(dot(to - p, to - p))) * (to - p);
+      const Vec3<double> off{at.x(), at.y(), at.z()};
+      const geom::Transform<double>& x = pool.xforms[pool.solids[pool.solids[operand].b].xform];
+      const Vec3<double> q = off + geom::dir_to_global(x, p), d = geom::dir_to_global(x, way);
+      const bool in = geom::inside(st, pool.solids[alone], p);
+      const double a = in ? geom::dist_out(st, pool.solids[alone], p, way) : geom::dist_in(st, pool.solids[alone], p, way);
+      const double b = in ? geom::dist_out(st, pool.solids[operand], q, d) : geom::dist_in(st, pool.solids[operand], q, d);
+      if (!(std::fabs(a - b) <= 1e-7)) { if (bad++ < 3) { std::printf("  FAIL a trapezoid from %s: %g mm by itself, %g as an operand\n", in ? "inside" : "outside", a, b); } }
+    }
+  }
+  if (bad > 0) { std::printf("  FAIL %d of %d rays do not find a trapezoid that is an operand\n", bad, n); }
+  return bad;
+}
+
 /// The volumes that a dose is divided by (docs/RISK.md V1268). Sampled in a cube round the origin, a flat polyhedra of 3 sides had 14% too little, a thin plate with a hole 1.2%
 /// too little, and what a long rod and a plate share none at all.
 int volumes() {
@@ -250,6 +283,7 @@ int main(int argc, char** argv) {
     if (std::system((me + " compare " + std::to_string(part)).c_str()) != 0) { ++fails; }
   }
   if (const int bad = at_the_limit(); bad > 0) { fails += bad; } else { std::printf("on the limits: 11 rays, every surface met\n"); }
+  if (const int bad = trapezoid_as_operand(); bad > 0) { ++fails; } else { std::printf("a trapezoid as an operand: 20000 rays, met where it stands\n"); }
   if (const int bad = volumes(); bad > 0) { fails += bad; } else { std::printf("volumes: 7 by formula, 5 sampled, as they are\n"); }
   static const char* const says[19] = {"GeomVol0002", "GeomVol0002", "\"too thin\": its solid is not the cell", "\"too few\": its solid is not the cell", "\"rings\" along kRho with a volume in it",
                                        "a nested parameterisation", "\"a phantom\" with more than 100000 copies", "GeomMgt0002", "GeomVol0002", "GeomVol0002", "\"turned\": its solid is not the cell", "GeomSolids0002", "\"drilled\": 5 boolean operations deep, and the engine follows 4", "\"row\": 5 boolean operations deep", "\"row\": 5 boolean operations deep",
