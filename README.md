@@ -62,7 +62,7 @@ tables](#physics) below say exactly what is there and what is not.
 
 | | Geant4 11.1.1 | G4GPU | |
 |---|---|---|---|
-| **Example B1**, 2M gammas of 6 MeV, dose in the scoring volume | 427.385 ± 0.87 pGy | 426.198 ± 0.87 pGy | **0.97 σ** |
+| **Example B1**, 2M gammas of 6 MeV, dose in the scoring volume | 427.385 ± 0.87 pGy | 426.196 ± 0.87 pGy | **0.97 σ** |
 | **Bragg peak**, 100 MeV protons in water, QBBC with inelastic scattering on both sides, R80 | 77.720 mm | 77.681 mm | **−0.039 mm** |
 | plateau dose, 0–59.8 mm | — | −0.094% | per proton |
 | distal 80–20 width | 1.169 mm | 1.186 mm | +0.017 mm |
