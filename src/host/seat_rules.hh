@@ -93,8 +93,8 @@ struct Tuning {
   /// projectile. A reaction starts only with this much room left in the staging buffer.
   static constexpr int kDeviceProducts = 1024;  ///< host/interaction_pool_build.cuh holds it against the models' cap
   int max_device_products = kDeviceProducts;
-  /// Beats between two looks at the tracks with very many steps.
-  long long watch_beats = 65536;
+  /// Beats between two looks at the tracks with very many steps. A look is one launch over the table.
+  long long watch_beats = 4096;
   Tuning() {
     for (int& g : grant) { g = 3; }
   }

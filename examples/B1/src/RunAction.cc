@@ -174,7 +174,7 @@ void RunAction::EndOfRunAction(const G4Run* run) {
          << (static_cast<G4double>(st.track_steps) / nofEvents)
          << " per event; max iterations per batch " << st.max_iterations << G4endl;
   if (st.abandoned > 0) {
-    G4cout << "WARNING: " << st.abandoned << " tracks abandoned at the iteration limit, " << st.abandoned_energy << " MeV that no dose has"
+    G4cout << "WARNING: " << st.abandoned << " tracks abandoned (named above), " << st.abandoned_energy << " MeV that no dose has"
            << G4endl;
   }
   if (st.overflow > 0) {

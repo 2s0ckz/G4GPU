@@ -1149,14 +1149,29 @@ class SeatTable final : public seats::Table {
     const int all = static_cast<int>(n_seats_ + n_reserve_);
     seat_long<real_t><<<blocks(all), kBlock>>>(table_.view, all, steps, max, d_captain_list_, d_captain_list_ + 1);
     G4GPU_CUDA_CHECK(cudaMemcpy(&n, d_captain_list_, sizeof(int), cudaMemcpyDeviceToHost));
-    n = std::min(n, max);
+    n = std::min({n, max, static_cast<int>(kTransfer)});
     if (n <= 0) { return 0; }
+    h_captain_list_.resize(static_cast<std::size_t>(n));
+    G4GPU_CUDA_CHECK(cudaMemcpy(h_captain_list_.data(), d_captain_list_ + 1, sizeof(int) * h_captain_list_.size(), cudaMemcpyDeviceToHost));
     take_states(n, false);
     for (int i = 0; i < n; ++i) {
       from_state(h_states_[static_cast<std::size_t>(i)], &out[i].track);
       out[i].event = h_states_[static_cast<std::size_t>(i)].event;
+      out[i].event_id = static_cast<std::size_t>(out[i].event) < h_number_.size() ? h_number_[static_cast<std::size_t>(out[i].event)]
+                                                                                   : static_cast<std::uint64_t>(out[i].event);
+      out[i].seat = h_captain_list_[static_cast<std::size_t>(i)];
     }
     return n;
+  }
+  void end_tracks(const seats::LongTrack* t, int n) override {
+    h_captain_list_.clear();
+    for (int i = 0; i < n; ++i) {
+      h_captain_list_.push_back(t[i].seat);
+      if (t[i].seat < n_seats_) { --seated_; }
+    }
+    upload(d_captain_list_, h_captain_list_.data(), n);
+    take_states(n, true, d_captain_list_);
+    fresh_ = live_fresh_ = false;
   }
 
   /// Nothing anywhere in the table: a window of the standalone engine has ended.

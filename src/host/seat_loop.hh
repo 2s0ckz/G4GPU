@@ -41,6 +41,8 @@ struct Elected {
 struct LongTrack {
   Track track;
   EventSlot event = kNoEvent;
+  std::uint64_t event_id = 0;  ///< the number `name_event` gave the slot
+  int seat = -1;               ///< good until the next beat
 };
 
 /// The memory the loop schedules: ordinary seats [0, seats()), reserve seats [seats(), seats() + reserve()),
@@ -151,7 +153,10 @@ class Table {
 
   // ---- what the engine can take, and the tracks that will not end
   virtual bool accepts(const Track& t, const char** why) = 0;
+  /// Those with at least so many steps, wherever they sit. At most `max`, and then it is not said which.
   virtual int long_tracks(std::uint32_t steps, LongTrack* out, int max) = 0;
+  /// Takes them out of their seats and out of their events' live counts. Their energy goes to no score: `books` has it.
+  virtual void end_tracks(const LongTrack* t, int n) = 0;
 
   Ledger books;
 };
@@ -334,7 +339,7 @@ class SeatLoop {
 
     if (t_.broken() == nullptr) { reactions(c, plan); }
     if (t_.broken() != nullptr) { return end(Stop::kInternal, Track{}, t_.broken()); }
-    if (!check_long_tracks()) { return false; }
+    end_stuck_tracks();
     clock.end(BeatClock::kReactions);
 
     // Hits go to the host as far as it has room, and an event is complete only when none of its
@@ -703,27 +708,52 @@ class SeatLoop {
     }
   }
 
-  /// THE STUCK RULE, per track and never per run. A history ends when it ends; what must be caught is a
-  /// track that steps for ever where it stands. Every `Tuning::watch_beats` beats the tracks with more than
-  /// `stuck_steps` steps are listed, and one that is found at the same point with the same energy
-  /// as at the last look, having stepped in between, is named and ends the run.
-  bool check_long_tracks() {
-    if (beats_ % tune_.watch_beats != 0) { return true; }
-    long_now_.resize(64);
-    const int n = t_.long_tracks(config_.stuck_steps, long_now_.data(), 64);
+  /// THE STUCK RULE, per track and never per run. A history ends when it ends; what must be caught is a track that steps for ever
+  /// where it stands, or creeps along a face by the navigator's push of 1e-7 mm a step (docs/RISK.md V1030): its event would never
+  /// close, and the run never end. Every `Tuning::watch_beats` beats the tracks with more than `stuck_steps` steps are listed. One
+  /// that has taken more than 100 steps since the last look, has the same energy to the last bit, and is no farther off than two
+  /// pushes a step, is ended and named, and its energy is counted. Geant4 does the same sooner: 25 steps of no length in a row
+  /// end a track (G4Navigator::ComputeStep, fAbandonThreshold_NoZeroSteps). Nothing that gets anywhere can be taken for one:
+  /// it is not the number of steps that decides.
+  void end_stuck_tracks() {
+    if (beats_ % tune_.watch_beats != 0) { return; }
+    constexpr int kMost = 1024;
+    long_now_.resize(kMost);
+    const int n = t_.long_tracks(static_cast<std::uint32_t>(std::max<ll>(config_.stuck_steps, long_from_)), long_now_.data(), kMost);
+    // With more than the list takes, the stuck one may be missing from it. It gains steps in every beat, so it is among those with twice as many.
+    long_from_ = n < kMost ? 0 : 2 * std::max<ll>(config_.stuck_steps, long_from_);
     long_now_.resize(static_cast<std::size_t>(n));
+    stuck_.clear();
     for (const LongTrack& a : long_now_) {
       for (const LongTrack& b : long_before_) {
-        if (a.track.key == b.track.key && a.track.step > b.track.step + 100
-            && a.track.ekin == b.track.ekin && a.track.pos[0] == b.track.pos[0]
-            && a.track.pos[1] == b.track.pos[1] && a.track.pos[2] == b.track.pos[2]) {
-          return end(Stop::kStuckTrack, a.track,
-                     "a track steps without moving or losing energy");
+        if (a.track.key != b.track.key || a.event != b.event || a.track.step <= b.track.step + 100 || a.track.ekin != b.track.ekin) { continue; }
+        const double x = a.track.pos[0] - b.track.pos[0], y = a.track.pos[1] - b.track.pos[1], z = a.track.pos[2] - b.track.pos[2];
+        const double steps = static_cast<double>(a.track.step - b.track.step), gone = std::sqrt(x * x + y * y + z * z);
+        if (gone > 2e-7 * steps) { continue; }
+        // Of the captain's line only the top steps; one below it waits for its children. The top may wait for an answer, or for more seats.
+        const bool line = captain_on_ && std::find(line_.begin(), line_.end(), a.seat) != line_.end();
+        if (line && (captain_state_ != CaptainState::kRunning || a.seat != line_.back() || captain_need_ != 0)) { continue; }
+        stuck_.push_back(a);
+        if (line) {
+          line_.pop_back();
+          if (a.seat >= t_.seats()) { reserve_free_.push_back(a.seat); }
         }
+        const Track& t = a.track;
+        t_.books.abandoned_mev += t.ekin;
+        if (++t_.books.abandoned <= 8) {
+          std::printf("ABANDONED: pdg %d of %.6g MeV in event %llu, volume %d, at (%.17g, %.17g, %.17g) mm along (%.17g, %.17g, %.17g), step %u; in the "
+                      "last %.0f steps it lost no energy and got %.3g mm away (docs/RISK.md V1032)\n", t.pdg, t.ekin,
+                      static_cast<unsigned long long>(a.event_id), t.volume, t.pos[0], t.pos[1], t.pos[2], t.dir[0], t.dir[1], t.dir[2], t.step,
+                      steps, gone);
+        }
+        break;
       }
     }
-    long_before_ = long_now_;
-    return true;
+    if (!stuck_.empty()) {
+      t_.end_tracks(stuck_.data(), static_cast<int>(stuck_.size()));
+      moved_ = true;
+    }
+    long_before_.swap(long_now_);
   }
 
   Table& t_;
@@ -760,7 +790,8 @@ class SeatLoop {
   double first_seconds_[kNumWork] = {};
   Work device_order_[kNumReactions] = {kDeviceOrder[0], kDeviceOrder[1], kDeviceOrder[2], kDeviceOrder[3],
                                        kDeviceOrder[4], kDeviceOrder[5], kDeviceOrder[6]};
-  std::vector<LongTrack> long_now_, long_before_;
+  std::vector<LongTrack> long_now_, long_before_, stuck_;
+  ll long_from_ = 0;  ///< steps from which the next look lists, when the last list was full
 };
 
 }  // namespace g4gpu::seats

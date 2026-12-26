@@ -28051,7 +28051,7 @@ No ray from elsewhere comes to a face that flat, so the 40 million of V1207 did 
   of slope 10. P64 also found that a track inside by the last digit alone can have a way out of 2e-6 mm that leaves it inside, 28 of 400,000: hence 1e-3 mm and not the push. The cone says 0 on its side when it goes out there.
   Geant4 has another way: the navigator remembers that the track is leaving (`fExiting`), and pushes or kills one that makes no progress (G4Navigator::ComputeStep, GeomNav0003).
 - The old loop names what it gives up: kind, energy, event, place, steps and what it did in the last 1,000 (host/abandoned_tracks.hh). The run's line has their energy, which is in no dose.
-- **The seats** have no bound of iterations. Their rule for a stuck track (V1000) looks for one that does not move at all, and this one moves. The same 500,000 events did not end in 290 s there. That fits this
+- **The seats** have no bound of iterations. Their rule for a stuck track (V1000) looked for one that does not move at all, and this one moves; V1032 has the rule since then. The same 500,000 events did not end in 290 s there. That fits this
   photon but does not prove it: nobody looked at what was alive.
 
 **The test**, `test_ray_exits`, thirteen rows of 20,000 tracks each (400,000 for the trapezoid of slope 3.5), made on a face and leaving at 1e-10 to 0.1 rad, host only:
@@ -28066,3 +28066,21 @@ No ray from elsewhere comes to a face that flat, so the 40 million of V1207 did 
 
 All other rows of the test print what they printed, but for the G4Trd: 4 steps at most instead of 5. All thirteen fail with the old file, five of them with the first version.
 Not tried: lengths of some 1e8 mm, where 2e-9 is below the last digit of a double. **Not shown yet:** the run above with the cure, which needs all stepping units compiled; its speed; the seats.
+
+### V1032: the seats end a track that gets nowhere, name it and count its energy; before, one such track kept a run from ever ending (P49, 2026-12-25)
+
+**The fault.** The seats have no bound of iterations, on purpose (V1000). Their one rule stopped the whole run for a track that was at the same point, to the last bit, after 1,000,000 steps. A track that
+creeps along a face by the navigator's push of 1e-7 mm a step (V1030) is never at the same point twice: its event did not close and the run did not end. In the hybrid the caller would wait for its event.
+
+**The rule now** (`Loop::end_stuck_tracks`, host/seat_loop.hh). Every 4,096 beats the tracks with 10,000 steps and more are listed. One of them is ended if, since the last look, it took more than 100 steps,
+its energy is the same to the last bit, and it is no farther off than 2e-7 mm times its steps. The number of steps alone never ends a track: one that goes 0.001 mm a step without losing energy goes on to its end.
+- Up to eight are printed with kind, energy, event, place and direction in all digits. The ledger has the number and the energy (`abandoned`, `abandoned_mev`), and so has the run's own line.
+- The rest of the event goes on and its dose lacks at most that energy. The run is not stopped any more, so `Stop::kStuckTrack` is gone.
+- Geant4 does the same, and sooner: 25 steps of no length in a row and the navigator gives the track up (`fAbandonThreshold_NoZeroSteps`, G4Navigator::ComputeStep).
+- It costs one launch over the table in 4,096 beats.
+
+**The test**, `test_seats stuck`, on the model of the table: tracks that stand, creep, go slowly, creep in a full table where the captain steps them, creep in a reserve seat above their parent, and 2,200 at once.
+Each run ends, the ledger closes, and the dose is that of everything else. It fails if the point must be the same (three rows), if the distance is not looked at (the slow track is ended), and if the reserve
+seat is not given back.
+
+**Not shown yet:** a run on the card in which a track creeps. The program for it is made (the stepping kernels from before V1030, seed 3503) and waits for the card.

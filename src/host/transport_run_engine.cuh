@@ -4124,6 +4124,8 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       hadron_iterations_ = iterations_run_ = seat_run->beats();
       emx_drain_launches_ = 1;  // the report's switch; the counts are the drains' own
       for (const auto& q : seat_run->ledger().queue) { st.reactions_redone += static_cast<long long>(q.redone); }
+      st.abandoned += static_cast<long long>(seat_run->ledger().abandoned);
+      st.abandoned_energy += seat_run->ledger().abandoned_mev;
       std::printf("%s", seats::ledger_text(seat_run->ledger(), seats::Config{}).c_str());
     }
 

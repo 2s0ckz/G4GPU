@@ -121,8 +121,16 @@ inline StepResult StepTrack(const Physics& ph, std::int32_t pdg, long long e, u6
   if (g_tree != nullptr) { return StepTree(*g_tree, e, key, step); }
   StepResult r;
   u64 h = Mix(key ^ Mix(step + 1));
-  if (pdg == 99) {
+  // The four that lose no energy: 99 stands still, 98 creeps by 1e-7 mm a step, 97 goes 0.001 mm a step and ends after 30,000, and 96
+  // makes a 98 in its first step and ends in its second.
+  if (pdg >= 96 && pdg <= 99) {
     r.e_after = e;
+    if ((pdg == 97 && step >= 30000) || (pdg == 96 && step > 0)) {
+      r.deposit = e;
+      r.alive = false;
+    } else if (pdg == 96) {
+      r.kids.push_back({98, 1});
+    }
     return r;
   }
   if (e < ph.cut) {
@@ -310,6 +318,12 @@ class ToyTable : public Table {
   bool score_hits = false;
   ll most_live_event = 0;
 
+  /// Far from 0 and at an angle, as the photon of docs/RISK.md V1030 was: the push is near the last digits of the place.
+  static void Move(Track* t) {
+    const double by = t->pdg == 98 ? 1e-7 : t->pdg == 97 ? 1e-3 : 0;
+    t->pos[0] += 0.6 * by;
+    t->pos[1] += 0.8 * by;
+  }
   /// 2: whatever may file a reaction (in a recorded shower a photon can too).
   static int SpeciesOf(std::int32_t pdg) {
     if (g_tree != nullptr) { return pdg == 11 ? 1 : 2; }
@@ -638,16 +652,24 @@ class ToyTable : public Table {
     Table::end_events(e, n, out);
   }
   bool accepts(const Track& t, const char** why) override {
-    if (t.pdg == 22 || t.pdg == 11 || t.pdg == 2112 || t.pdg == 99) { return true; }
+    if (t.pdg == 22 || t.pdg == 11 || t.pdg == 2112 || (t.pdg >= 96 && t.pdg <= 99)) { return true; }
     *why = "species not known to the toy";
     return false;
   }
   int long_tracks(std::uint32_t steps, LongTrack* out, int max) override {
     int n = 0;
-    for (const Seat& s : seat_) {
-      if (s.used && s.t.step > steps && n < max) { out[n++] = {s.t, s.event}; }
+    for (std::size_t i = 0; i < seat_.size(); ++i) {
+      const Seat& s = seat_[i];
+      if (s.used && s.t.step > steps && n < max) { out[n++] = {s.t, s.event, static_cast<std::uint64_t>(s.event), static_cast<int>(i)}; }
     }
     return n;
+  }
+  void end_tracks(const LongTrack* t, int n) override {
+    for (int i = 0; i < n; ++i) {
+      Seat& s = seat_[static_cast<std::size_t>(t[i].seat)];
+      --live(s.event);
+      s = Seat{};
+    }
   }
 
   /// Nothing anywhere, after a run.
@@ -709,6 +731,7 @@ class ToyTable : public Table {
     t.key = ChildKey(parent.key, step, i);
     t.parent_key = parent.key;
     t.user = parent.user;
+    for (int k = 0; k < 3; ++k) { t.pos[k] = parent.pos[k]; }
     t.flags = kBornInEngine;
     return t;
   }
@@ -778,6 +801,7 @@ class ToyTable : public Table {
       if (x.deposit != 0) { add(ev, x.deposit); }
     }
     ++s.t.step;
+    Move(&s.t);
     if (x.react || x.host) {
       const Entry e{ev, s.t};
       ++books.queue[static_cast<int>(x.host ? Work::kHostTrack : Work::kBertini)].filed;
