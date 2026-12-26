@@ -27900,4 +27900,5 @@ but for the antiprotons, because the stack happened to hold zeros there.
   Geant4 facade that only the host builds. 2 s.
 - `tools/lost_zeros_ptx.pl <units>` looks for the trace in the PTX that nvcc made: a word written whole, and the first bytes of the next one missing. 27 of 27 planted cases, none in clean code. One
   innocent place is listed there with its reason. It cannot see a nested struct that lost all its flags; the first tool does.
-- `test_unit_replay` writes ones into the stack of a million threads before each launch, so that a flag nobody wrote is true and not what happened to be there.
+- `test_unit_replay` writes ones into the stack of a million threads before each launch, so that a flag nobody wrote is true and not what happened to be there. On the Titan V, the 1150 units before and after: at rest 2,048 of 8,192 reactions
+  with another charge or baryon number and 0, FTFP 8,190 and 0, photonuclear 5,120 and 0. Without the ones the test had seen 326 of the at-rest unit's and none of the other two.
