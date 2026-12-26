@@ -28185,6 +28185,10 @@ GeomSolids0002). Here the pieces would lie over one another without a word: **re
 Found by 20,000 rays at each of 200 random polyhedra against Geant4's own class. **`test_geometry_api`**, `from_above`: polycone full, hollow and over 200 degrees, polyhedra full and hollow, each with a step,
 from above and from below: 12,000 rays with inside, way and safety, volume and limits, the same. As it was, all six fail; with the planes of equal z not turned, all six fail. Program 20 is the cup.
 
+**The slices are cut with the list as the user wrote it** (`given_`). Geant4 cuts the outline in triangles from its first corner, and where that fails it takes the box round the solid. A list from above has another first
+corner, so for 2 of 20,000 random polyhedra it fails in one order and not in the other, and the solid reaches up to 43 mm further for the slices: other daughters in a slice, another safety, another step of multiple
+scattering. `test_slices` has 40 scenes of solids from above, a third of them these two. With the turned list 17 of the 40 have other slices than Geant4 11.1.1 (one safety 57 mm for 32); now none, and none of 300 more.
+
 ### V1273: descriptions that Geant4 puts right without a word, and the port did not
 
 After V1269 and V1272: 176 constructor calls, the same text compiled against Geant4 11.1.1 and against the port, 20,000 rays each; ordinary ones and odd ones (angles outside a turn, zero and negative lengths, radii the wrong way

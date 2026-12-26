@@ -1,5 +1,5 @@
 // The reference of tests/test_slices.cu: Geant4 11.1.1's smart voxels of the scenes in slices.inc, and G4Navigator::ComputeSafety in them.
-//   g4_slices <scenes of a kind> <points of a scene> <seed>       ref/safety/g4_slices.txt is `40 12 1`
+//   g4_slices <scenes of a kind> <points of a scene> <seed> [<kind>]       ref/safety/g4_slices.txt is `40 12 1`
 //   g4_slices show <kind> <number> <seed>                         the slices of one scene
 // C kind number: a scene; its slices as one number, headers, nodes, daughters held. Then its points in the world itself: x y z, the length that the
 // caller has a use for, the safety.
@@ -14,12 +14,14 @@
 #include "G4Hype.hh"
 #include "G4IntersectionSolid.hh"
 #include "G4LogicalVolume.hh"
+#include "G4LogicalVolumeStore.hh"
 #include "G4Material.hh"
 #include "G4Navigator.hh"
 #include "G4NistManager.hh"
 #include "G4Orb.hh"
 #include "G4PVParameterised.hh"
 #include "G4PVPlacement.hh"
+#include "G4PhysicalVolumeStore.hh"
 #include "G4Para.hh"
 #include "G4Paraboloid.hh"
 #include "G4Polycone.hh"
@@ -28,6 +30,7 @@
 #include "G4SmartVoxelHeader.hh"
 #include "G4SmartVoxelNode.hh"
 #include "G4SmartVoxelProxy.hh"
+#include "G4SolidStore.hh"
 #include "G4Sphere.hh"
 #include "G4SubtractionSolid.hh"
 #include "G4SystemOfUnits.hh"
@@ -93,6 +96,10 @@ void one(int kind, int number, int seed, int points, bool show) {
     }
   }
   G4GeometryManager::GetInstance()->OpenGeometry();
+  // CloseGeometry cuts every volume there is: without this the time goes with the square of the number of scenes.
+  G4PhysicalVolumeStore::Clean();
+  G4LogicalVolumeStore::Clean();
+  G4SolidStore::Clean();
 }
 }  // namespace
 
@@ -103,6 +110,6 @@ int main(int argc, char** argv) {
   if (argc > 4 && std::string(argv[1]) == "show") { one(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), 0, true); return 0; }
   const int many = argc > 1 ? std::atoi(argv[1]) : 40, points = argc > 2 ? std::atoi(argv[2]) : 12, seed = argc > 3 ? std::atoi(argv[3]) : 1;
   std::printf("SEED %d\n", seed);
-  for (int kind = 0; kind < slice_case::kNumKinds; ++kind) { for (int k = 0; k < many; ++k) { one(kind, k, seed, points, false); } }
+  for (int kind = 0; kind < slice_case::kNumKinds; ++kind) { if (argc > 4 && kind != std::atoi(argv[4])) { continue; } for (int k = 0; k < many; ++k) { one(kind, k, seed, points, false); } }
   return 0;
 }

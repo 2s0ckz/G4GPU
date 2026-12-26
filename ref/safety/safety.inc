@@ -86,7 +86,7 @@ inline void sections(Dice& d, std::vector<double>& z, std::vector<double>& in, s
   }
 }
 
-inline G4VSolid* solid(int kind, Dice& d);
+inline G4VSolid* solid(int kind, Dice& d, bool from_above = false);
 
 /// @p levels booleans one within the other, on either operand.
 inline G4VSolid* boolean(int op, Dice& d, int levels, bool many) {
@@ -107,7 +107,8 @@ inline G4VSolid* boolean(int op, Dice& d, int levels, bool many) {
   return new G4IntersectionSolid("intersection", a, b, turn, at);
 }
 
-inline G4VSolid* solid(int kind, Dice& d) {
+/// @p from_above: the planes of a polycone or a polyhedra are given with falling z, the same solid.
+inline G4VSolid* solid(int kind, Dice& d, bool from_above) {
   const double x = d.in(3, 60), y = d.in(3, 60), z = d.in(3, 60);
   double start, part;
   switch (kind) {
@@ -155,6 +156,10 @@ inline G4VSolid* solid(int kind, Dice& d) {
     case 15: case 16: {
       std::vector<double> at, in, out;
       sections(d, at, in, out);
+      if (from_above && d.one_in(3)) {  // two that G4GeomTools::TriangulatePolygon gives up from below and not from above, or the other way: their extents are far apart
+        if (d.one_in(2)) { at = {-28, -22, -22, 6, 39, 67}; in = {0, 16, 6, 12, 0, 0}; out = {29, 60, 26, 36, 28, 39}; } else { at = {-17, 20, 25, 25, 36}; in = {13, 13, 0, 0, 0}; out = {35, 26, 23, 29, 45}; }
+      }
+      if (from_above) { std::reverse(at.begin(), at.end()); std::reverse(in.begin(), in.end()); std::reverse(out.begin(), out.end()); }
       wedge(d, start, part);
       const int n = static_cast<int>(at.size());
       if (kind == 15) { return new G4Polycone("s", start, part, n, at.data(), in.data(), out.data()); }

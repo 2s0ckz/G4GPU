@@ -710,6 +710,11 @@ struct G4SweptTurn {
 };
 
 namespace g4gpu::g4 {
+inline std::vector<G4double> planes_as_given(G4int n, const G4double* z, const G4double* rInner, const G4double* rOuter) {
+  std::vector<G4double> sec;
+  for (G4int k = 0; k < n; ++k) { sec.insert(sec.end(), {z[k], rInner[k], rOuter[k]}); }
+  return sec;
+}
 /// The planes of a polycone or a polyhedra as (z, rInner, rOuter), from below to above. Geant4 takes them in either order and makes the same solid; the routines look for a point
 /// between a plane and the next one UP, and a solid written from above was not there at all until 25 December 2026 (docs/RISK.md V1272).
 inline std::vector<G4double> rising_planes(G4int n, const G4double* z, const G4double* rInner, const G4double* rOuter) {
@@ -740,7 +745,7 @@ class G4Polycone : public G4VSolid {
  public:
   G4Polycone(const G4String& name, G4double sphi, G4double dphi, G4int numZPlanes,
              const G4double* z, const G4double* rInner, const G4double* rOuter)
-      : G4VSolid(name), sphi_(sphi), dphi_(dphi) {
+      : G4VSolid(name), sphi_(sphi), dphi_(dphi), given_(g4gpu::g4::planes_as_given(numZPlanes, z, rInner, rOuter)) {
     sec_ = g4gpu::g4::rising_planes(numZPlanes, z, rInner, rOuter);
   }
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
@@ -758,9 +763,9 @@ class G4Polycone : public G4VSolid {
     return e;
   }
 
-  void Limits(P3& lo, P3& hi) const override { g4gpu::g4::extent::polycone_box(g4gpu::g4::extent::rz_corners(sec_, 1), Turn(), lo, hi); }
+  void Limits(P3& lo, P3& hi) const override { g4gpu::g4::extent::polycone_box(g4gpu::g4::extent::rz_corners(given_, 1), Turn(), lo, hi); }
   G4bool CalculateExtent(int axis, const Bounds& l, const Move& f, G4double& low, G4double& high) const override {
-    return g4gpu::g4::extent::polycone(axis, l, f, low, high, g4gpu::g4::extent::rz_corners(sec_, 1), Turn());
+    return g4gpu::g4::extent::polycone(axis, l, f, low, high, g4gpu::g4::extent::rz_corners(given_, 1), Turn());
   }
 
   G4String Refusal() const override { return g4gpu::g4::turning_planes(sec_); }
@@ -773,7 +778,7 @@ class G4Polycone : public G4VSolid {
     return Directions(t.start, t.end, t.delta);
   }
   G4double sphi_, dphi_;
-  std::vector<G4double> sec_;
+  std::vector<G4double> sec_, given_;  ///< given_: in the order of the list, for the slices alone. Geant4 cuts the outline in triangles from its first corner on (docs/RISK.md V1270)
 };
 
 class G4Polyhedra : public G4VSolid {
@@ -781,7 +786,7 @@ class G4Polyhedra : public G4VSolid {
   G4Polyhedra(const G4String& name, G4double sphi, G4double dphi, G4int numSide,
               G4int numZPlanes, const G4double* z, const G4double* rInner,
               const G4double* rOuter)
-      : G4VSolid(name), sphi_(sphi), dphi_(dphi), sides_(numSide) {
+      : G4VSolid(name), sphi_(sphi), dphi_(dphi), sides_(numSide), given_(g4gpu::g4::planes_as_given(numZPlanes, z, rInner, rOuter)) {
     sec_ = g4gpu::g4::rising_planes(numZPlanes, z, rInner, rOuter);
   }
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
@@ -827,11 +832,11 @@ class G4Polyhedra : public G4VSolid {
  private:
   g4gpu::g4::extent::Contour Corners() const {
     const G4double turn = dphi_ <= 0 || dphi_ >= kTurn * (1 - DBL_EPSILON) ? kTurn : dphi_;
-    return g4gpu::g4::extent::rz_corners(sec_, 1 / std::cos(0.5 * turn / sides_));
+    return g4gpu::g4::extent::rz_corners(given_, 1 / std::cos(0.5 * turn / sides_));
   }
   G4double sphi_, dphi_;
   G4int sides_;
-  std::vector<G4double> sec_;
+  std::vector<G4double> sec_, given_;  ///< given_: in the order of the list, for the slices alone. Geant4 cuts the outline in triangles from its first corner on (docs/RISK.md V1270)
 };
 
 // ---------------------------------------------------------------- booleans

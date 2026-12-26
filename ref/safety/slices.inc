@@ -9,7 +9,7 @@
 namespace slice_case {
 using safety_case::Dice;
 using safety_case::kTurn;
-constexpr int kNumKinds = 5;  ///< placed solids of all kinds; placed cells wall to wall; copies of all kinds; copies wall to wall; a mother of any kind
+constexpr int kNumKinds = 6;  ///< placed solids of all kinds; placed cells wall to wall; copies of all kinds; copies wall to wall; a mother of any kind; polycones and polyhedra from above
 
 /// Copies one by one, each with a solid and a place of its own.
 struct Copies : G4VPVParameterisation {
@@ -71,7 +71,7 @@ inline Scene scene(int kind, int number, int seed) {
     for (int i = 0; i < n; ++i) {
       // Of a G4PVParameterised only solids that Geant4 can give new measures (G4VSolid::ComputeDimensions).
       constexpr int kCopied[13] = {0, 1, 2, 3, 5, 6, 7, 8, 9, 11, 14, 15, 16};
-      solid.push_back(safety_case::solid(kind == 2 ? kCopied[d.upto(13)] : d.upto(safety_case::kFirstBoolean + 3), d));
+      solid.push_back(kind == 5 ? safety_case::solid(15 + d.upto(2), d, true) : safety_case::solid(kind == 2 ? kCopied[d.upto(13)] : d.upto(safety_case::kFirstBoolean + 3), d));
       at.push_back(mid + G4ThreeVector(half.x() * d.in(-0.9, 0.9), half.y() * d.in(-0.9, 0.9), half.z() * d.in(-0.9, 0.9)));
       turn.push_back(some_turn(d));
     }
