@@ -27765,6 +27765,38 @@ This is one energy and one material. The program was linked against the units of
 **Not done.** No speed. The rows of README.md with protons, muons or ions in slices were made with Geant4's steps and move by up to what no. 27 says; the gate's doses are compared with 11.1.1 and set the
 switch. Electrons and multiple scattering with a free number of points, and room by the run, come with the hybrid's next interface.
 
+### V1246: a third of a photon run made primaries while the card waited, half of it for nothing; and their digits hung on the compiler (P52, 2026-12-26)
+
+**Seen:** 32 million photons of 6 MeV in lead (example B1, Titan V, ba91c beside compiles) take 16.4 s, of which the run's own clock (`G4GPU_LOOP_PROFILE=1`) gives 5.3 s to `GeneratePrimaries`: 165 ns an event, on one thread,
+for a photon of one energy and one direction. Where they go, host alone, best of 15 beside other jobs, ns an event:
+
+| | before | now |
+|---|--:|--:|
+| two `G4UniformRand` | 41 | 17 |
+| the gun | 44 | 28 |
+| the record in the run's window | 12 | 12 |
+| B1's own search for its envelope | 13 | 14 |
+| all | 109 | 64 |
+| C12: gun and record | 133 | 38 |
+
+**Three causes, no digit moved:**
+1. `std::uniform_real_distribution` of Visual Studio 2019 works out a logarithm at every call. Its number is u / 2^64, rounded; that is what `MixMaxRng::OfWord` gives.
+2. `sample_primary` made two axes across the beam for every primary, also for a point source with one direction. Now `needs_axes` decides.
+3. An ion's mass was searched in the tables twice an event, by the particle that the gun makes and by the check that its mass is its own. The definition keeps it.
+
+**The ends of the interval, by the word u of 64 bits.** A double holds 53 bits. The conversion rounds to the nearest: below 2^64 the doubles are 2,048 apart, so all u from 2^64 - 1024 on become 2^64 and the number 1.0,
+with a probability of 2^-54, and none before them. The division by 2^64 is exact. The library did the same, so 1.0 came and comes; Geant4's own MixMaxRng gives numbers in (0, 1] too (MixMaxRng.h: "excluding the zero").
+0 came from the word 0 alone (2^-64) and `RandExponential` takes its logarithm: it is 2^-64 now.
+
+**Not the same on every machine until now:** the library of Visual Studio 2022 (14.44) shifts the word right by 11 bits and multiplies by 2^-53. Two thirds of its numbers differ from those of 2019 in the last digit, so the
+primaries of a program did, and with them its showers. `OfWord` is one rule for both. Read in the header; no program was built with 2022 here.
+
+**Proof** (`test_gun_position`): 5 million words and 8 at the edges against the library, 0 differ (cut to 53 bits: 66.6% would); 40 sources, each shape with each angle and both kinds of energy, 1,000 primaries each with the
+axes always and only where needed, 0 differ, and the engine stands at the same place; the masses of 14,152 ions, 0 differ. It fails with the word cut, without the cone or the ellipse in `needs_axes` (6,000 each), and
+with another mass. `test_gps` holds all sources to 11.1.1's primaries as before.
+
+**Left:** the card still waits while the primaries are made. Making them in the waits, on the same thread, is planned as a switch (`G4GPU_PRIMARIES_AHEAD`), because a program that draws random numbers in its actions sees the other order.
+
 ### V1248: K- and antiprotons of 100 MeV with the version after ba91: a first look 1.9 and 2.0 sigma low against ba89, new events within 1 sigma of Geant4 (P52, 2026-12-26)
 
 **Setting:** example B1 with water, `G4GPU_LOSS_TABLES=11.1.1`, `G4GPU_NEUTRONS=11.1.1`, the executable of ba91c. Both particles stop at 12 and 8 cm; the scorer lies at 19 to 25 cm and sees **only secondaries**, so the dose is that of

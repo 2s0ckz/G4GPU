@@ -16,7 +16,9 @@
 // SetParticlePosition cannot be the centre of anything. The distributions here are an
 // extension, and an extension that changes what a Geant4 method means is a trap for exactly the
 // code most likely to be written - code copied from a Geant4 example.
+#include <cmath>
 #include <cstdio>
+#include <random>
 
 #include "g4/G4ParticleGun.hh"
 #include "g4/G4SystemOfUnits.hh"
@@ -212,6 +214,85 @@ int main() {
     gun.SetParticleEnergy(1 * MeV);
     gun.SetParticleDefinition(table->FindParticle("proton"));
     expect(gun.GetParticleEnergy() == 1 * MeV && gun.GetParticleMomentum() == 0, "after SetParticleEnergy it keeps the energy");
+  }
+
+  // ---- V1246: the primaries are made faster, and not one digit is another.
+  {
+    // A word of the twister and its number. Visual Studio 2019's distribution is the reference; that of 2022 cuts the word to 53 bits.
+    struct Word {
+      using result_type = unsigned long long;
+      result_type u;
+      static constexpr result_type min() { return 0; }
+      static constexpr result_type max() { return ~0ull; }
+      result_type operator()() { return u; }
+    };
+    const auto of = [](unsigned long long u) { return CLHEP::MixMaxRng::OfWord(u); };
+    std::mt19937_64 words(2468);
+    std::uniform_real_distribution<G4double> library(0.0, 1.0);
+    int other = 0, cut = 0;
+    const int n = 5000000;
+    for (int i = 0; i < n; ++i) {
+      Word w{words()};
+      const G4double a = library(w);
+      other += of(w.u) != a;
+      cut += static_cast<G4double>(w.u >> 11) * 0x1p-53 != of(w.u);
+    }
+    std::printf("V1246: %d of %d numbers are not the library's; cut to 53 bits instead of rounded, %.1f%% would be others\n", other, n, 100. * cut / n);
+#if defined(_MSC_VER) && _MSC_VER < 1930
+    expect(other == 0, "a word of the twister gives the number that std::uniform_real_distribution gives");
+    for (const unsigned long long u : {~0ull, ~0ull - 1023, ~0ull - 1024, 1ull, 3ull, (1ull << 53) + 1, (1ull << 63) + 1024, (1ull << 63) + 1025}) {
+      Word w{u};
+      expect(library(w) == of(u), "the library's number for a word at an edge");
+    }
+#endif
+    // The two ends: rounding takes the last 1,024 words to 1 and none before them, and the word 0 does not give the number 0.
+    expect(of(~0ull) == 1 && of(~0ull - 1023) == 1 && of(~0ull - 1024) == 1 - 0x1p-53, "the upper end of the interval");
+    expect(of(0) == 0x1p-64 && of(1) == 0x1p-64 && of(1ull << 63) == 0.5, "the lower end of the interval");
+
+    // Every shape with every angle and both kinds of energy: the same primary whether the axes across the beam are worked out or not.
+    struct Engine { G4double uniform() { return G4UniformRand(); } } host;
+    using namespace g4gpu;
+    const G4double table_e[4] = {1, 2, 4, 10}, table_c[4] = {0, 0.1, 0.4, 1};
+    int sources = 0, wrong = 0, ions = 0, masses = 0;
+    for (const SourceShape shape : {SourceShape::kPoint, SourceShape::kBeamRectangle, SourceShape::kBeamEllipse, SourceShape::kIsotropicShell, SourceShape::kVolumeBox}) {
+      for (const AngularShape angle : {AngularShape::kUnidirectional, AngularShape::kCone, AngularShape::kIsotropic, AngularShape::kInward}) {
+        for (const EnergyShape energy : {EnergyShape::kMonoenergetic, EnergyShape::kSpectrum}) {
+          Source<G4double> s;
+          s.shape = shape;
+          s.angular = angle;
+          s.energy_shape = energy;
+          s.hx = 4;
+          s.hy = 5;
+          s.hz = 6;
+          s.radius = 70;
+          s.cone_half_angle = 0.3;
+          s.dir = normalize(Vec3<G4double>{0.3, -0.2, 0.9});
+          s.spectrum = {table_e, table_c, 4};
+          ++sources;
+          for (int i = 0; i < 1000; ++i) {
+            Vec3<G4double> p, d, q, f;
+            G4double e = 0, g = 0;
+            G4Random::setTheSeed(1000 + i);
+            sample_primary(s, host, p, d, e);
+            const G4double next = G4UniformRand();
+            G4Random::setTheSeed(1000 + i);
+            sample_primary(s, host, q, f, g, true);
+            wrong += !(p.x == q.x && p.y == q.y && p.z == q.z && d.x == f.x && d.y == f.y && d.z == f.z && e == g && next == G4UniformRand());
+          }
+        }
+      }
+    }
+    for (G4int z = 3; z <= 118; ++z) {
+      for (G4int a = z; a <= 3 * z; ++a) {
+        const G4ParticleDefinition* const ion = G4IonTable::GetIonTable()->GetIon(z, a, 0.);
+        if (ion == nullptr) { continue; }
+        ++ions;
+        masses += ion->GetPDGMass() != data::get_nuclear_mass(a, z) * MeV;
+      }
+    }
+    std::printf("V1246: %d sources with 1,000 primaries each, %d are others; the masses of %d ions, %d differ\n", sources, wrong, ions, masses);
+    expect(sources == 40 && wrong == 0, "every source gives the primaries that it gave");
+    expect(ions > 3000 && masses == 0, "an ion's mass is that of the tables");
   }
 
   if (failures == 0) { std::printf("test_gun_position: OK\n"); }

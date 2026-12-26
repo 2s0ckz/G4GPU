@@ -1,17 +1,7 @@
-// Primary particle sources, sampled on the device.
+// A source of primaries by description - shape, directions, energies, particle - and one primary drawn from it.
 //
-// Geant4 calls GeneratePrimaries(G4Event*) once per event, on the CPU. At 2.7 million events
-// per second that callback is the whole budget several times over, so it cannot be what
-// actually produces primaries here. Instead a source is *described* - shape, direction
-// distribution, energy distribution, particle - and every event samples that description
-// inside the seeding kernel.
-//
-// The consequence for a user is one real difference from Geant4, and it is worth stating
-// plainly: a PrimaryGeneratorAction that randomises something itself, in C++, per event, gets
-// called once rather than a million times. What replaces it is a distribution on the gun -
-// `SetBeamCrossSectionRectangular` instead of two calls to G4UniformRand. Every distribution
-// Geant4's own G4GeneralParticleSource offers is available that way, and the sampling is
-// bit-reproducible because it is keyed on the event index rather than on a stream position.
+// G4ParticleGun and the generators of examples hold such a description, and draw from it on the HOST, once for each event, inside the user's own GeneratePrimaries. The
+// card gets the finished primaries (Primary below). It drew them itself once, which left a program no way to make a primary that no description has.
 #pragma once
 #include <cmath>
 #include "core/particle.cuh"
@@ -140,15 +130,21 @@ __host__ __device__ inline real_t sample_spectrum(const EnergySpectrum<real_t>& 
   return s.energy[lo] + f * (s.energy[hi] - s.energy[lo]);
 }
 
-/// Samples one primary. @p rng must be seeded from the event index, so that the same event
-/// always yields the same primary regardless of batch size or thread count.
+/// Whether a source is laid out along the two axes across its beam. They cost a root and divisions for each primary.
+template <typename real_t>
+__host__ __device__ inline bool needs_axes(const Source<real_t>& src) {
+  return src.shape == SourceShape::kBeamRectangle || src.shape == SourceShape::kBeamEllipse || src.angular == AngularShape::kCone;
+}
+
+/// One primary. The gun gives the program's own random engine for @p rng.
+/// @param axes  test_gun_position asks for them always, and must get the same primaries
 template <typename real_t, typename Rng>
 __host__ __device__ inline void sample_primary(const Source<real_t>& src, Rng& rng,
                                                Vec3<real_t>& pos, Vec3<real_t>& dir,
-                                               real_t& ekin) {
+                                               real_t& ekin, bool axes) {
   const real_t twopi = units::twopi<real_t>();
-  Vec3<real_t> u, v;
-  basis_from(src.dir, u, v);
+  Vec3<real_t> u{0, 0, 0}, v{0, 0, 0};
+  if (axes) { basis_from(src.dir, u, v); }
 
   switch (src.shape) {
     case SourceShape::kPoint:
@@ -225,6 +221,10 @@ __host__ __device__ inline void sample_primary(const Source<real_t>& src, Rng& r
   ekin = (src.energy_shape == EnergyShape::kMonoenergetic)
              ? src.energy
              : sample_spectrum(src.spectrum, rng.uniform());
+}
+template <typename real_t, typename Rng>
+__host__ __device__ inline void sample_primary(const Source<real_t>& src, Rng& rng, Vec3<real_t>& pos, Vec3<real_t>& dir, real_t& ekin) {
+  sample_primary(src, rng, pos, dir, ekin, needs_axes(src));
 }
 
 }  // namespace g4gpu
