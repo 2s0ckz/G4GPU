@@ -427,7 +427,11 @@ the others from the sweep below (November). Events per second:
 | Fe56 1 GeV/n, bone | 50,000 | 539 | 548 | 330 | 1.66 |
 
 - **Slower than ten threads of Geant4** in this table: antiprotons, deuterons and alphas of 1 GeV per nucleon, and K- that stop. Hadrons and ions in lead were not timed again; take them as slower where the sweep says so.
-- *Slower than f7a4888:* p of 1 GeV by 23%, Fe56 and C12 of 300 MeV/n by 17 and 13%, alpha of 100 MeV/n by 14% and of 1 GeV/n by 7%, e- and photons of 1 GeV by 5 and 3%. The two versions were not timed on the same day. The causes are not separated yet.
+- *Slower than f7a4888:* p of 1 GeV by 23%, Fe56 and C12 of 300 MeV/n by 17 and 13%, alpha of 100 MeV/n by 14% and of 1 GeV/n by 7%, e- and photons of 1 GeV by 5 and 3%. The two versions were not timed on the same day. For p of 1 GeV and alpha of 1 GeV/n it is the limit on the
+  tracks in flight, below; for the others the causes are not separated yet.
+- **One setting is worth trying for long runs of protons, kaons, pions, deuterons, antiprotons and alphas of about 1 GeV per nucleon:** with the environment variable `G4GPU_IN_FLIGHT=0`, which starts all primaries at once, they ran 6 to 36% faster
+  with the same printed doses (protons in bone up to 58,700 events/s instead of 43,000, alphas 10,250 instead of 8,750). Do not set it for protons, pions or antiprotons of 100 MeV or for muons, which lose 6 to 41%. Do not set it for very large runs of heavy ions
+  either: they can then reach the limit of 20,000 rounds, after which the particles still flying are given up without an error; `GetLastRunStats().abandoned` says how many. A coming version is to choose by itself.
 - *Photons in lead against the version of 2026-12-24,* in turn on the same machine: 30 MeV take 11% longer (18.3 s and 18.3 s, now 20.3 s and 20.3 s). At 6 MeV it is not decided: 15.0 s and 13.1 s before, 14.5 s and 14.3 s now.
 - *Protons and neutrons, large runs* (one run each, beside compiles): the event loop of a million neutrons of 100 MeV in water took 5.6 s instead of 7.9, of a million protons of 150 MeV 4.2 s instead of 6.0 (RISK V1023).
 - *pi+ of 20 and 30 MeV* are 1.8 and 2.2 times faster (V1008); *K+ of 3 MeV*, three million in water, take 3.8 s in the kernel of their reactions instead of 37 (V1183).
