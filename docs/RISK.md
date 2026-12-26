@@ -27745,7 +27745,18 @@ is free, so those get less. Where they do not fit the run stops and says how man
 
 **What stays.** Straggling is wider in long steps, as in Geant4: 200 MeV protons end 2.95 mm apart in one block and 2.72 in cells of 2 mm, equally deep in the mean. That moves the 80% depth of a beam by 0.05 to 0.08 mm.
 
-**Not done.** Nothing has run on a card: no dose, no speed. The rows of README.md with protons, muons or ions in slices were made with Geant4's steps and move by up to what no. 27 says; the gate's doses are compared with 11.1.1 and set the
+**On the card** (Titan V, P63, ref/proton/proton_depth.cc, 100,000 p of 150 MeV into slabs of G4_WATER, reactions off, cut 0.7 mm, seeds 7001 and 7002). How much deeper the dose ends than with the repair in slabs of 1 mm, by the shift
+that fits the whole distal edge best:
+
+| slabs | repaired | G4GPU_STEP_RANGE=11.1.1 |
+|---|--:|--:|
+| 1 mm | 0 (the seeds +0.004 and -0.004) | 0.698, 0.694 |
+| 2 mm | -0.006, +0.002 | 0.980, 0.990 |
+
+Geant4 itself, cubic cells of 2 mm and with reactions: 0.94 mm between the released tables and both cures (README). The 80% depth is 158.42 and 158.41 mm in slabs of 1 mm; the integral of dE/dx, along the path, is 158.476.
+This is one energy and one material. The program was linked against the units of integ/p71_trial.
+
+**Not done.** No speed. The rows of README.md with protons, muons or ions in slices were made with Geant4's steps and move by up to what no. 27 says; the gate's doses are compared with 11.1.1 and set the
 switch. Electrons and multiple scattering with a free number of points, and room by the run, come with the hybrid's next interface.
 
 ### V1270: the safety of most solids was zero or a crude bound, and multiple scattering made another dose of it (P63, 2026-12-25)
@@ -27779,7 +27790,8 @@ walks them. Two answers of Geant4's differ from the way to the nearest wall, and
   limit names min(currentMinimalStep, range), the displacement names its own length, WentzelVI takes the number of `G4Transportation`, which was asked without one.
 - **Copies of a G4PVParameterised that is not a regular structure** (`G4ParameterisedNavigation`): only the copies of the point's own voxel are asked, and the way to that voxel's edge is
   taken if it is less: a smaller number, shorter steps, less displacement. A row of eight discs, 2.4 million electrons of 3 MeV through it, MeV in the discs, all in Geant4: parameterised
-  1.0124 +- 0.0007, the same discs placed one by one, which was the port's safety before, 1.0258 +- 0.0007. **The port's own dose of this row has not been run with the slices yet.** Of
+  1.0124 +- 0.0007, the same discs placed one by one, which was the port's safety before, 1.0258 +- 0.0007. The port gives 1.0121 +- 0.0002 with the slices and gave 1.0251 +- 0.0002
+  before (Titan V, 3 x 8 million electrons, seeds 1001 to 1003): Geant4's two numbers. Example B1 does not change: 428.053 +- 0.225 pGy for 10,000 photons and 428.054 before, 3 x 10 million, the same seeds. Of
   Geant4's 199 example programs some 20 have such a volume: B2b, B5, ExN02 and ExN04 and their descendants, DICOM's nested form.
 
 Two rules of 11.1.1 that only the slices show. The constructor of a `G4Cons` opens a hole that closes at one end by 1e3 kRadTolerance, which moves an extent in the last digits. And

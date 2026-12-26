@@ -218,7 +218,7 @@ such tracks. It was about one in a million of the tracks scattered at a face of 
 had at most a ten-millionth of the dose. On an imported mesh about 2 in a billion still creep. If a track gets nowhere, it is ended, and the run prints its kind, energy and place and how much energy the dose lacks for it.
 
 *Copies* (`G4PVReplica`, and `G4PVParameterised` that is not a voxel phantom; RISK V1270). The distance to the nearest copy, which limits the sideways displacement of electrons, was not Geant4's. In a row of eight thin discs with electrons of 3 MeV
-the difference is 1.3% of the dose in the discs: that is Geant4 against itself, with its own distance and with ours of before. The steps are Geant4's now; the dose of that row has not been measured with the port yet.
+the difference is 1.3% of the dose in the discs: that is Geant4 against itself, with its own distance and with ours of before. The steps are Geant4's now, and the dose is: 1.0121 ± 0.0002 MeV for each electron against Geant4's 1.0124 ± 0.0007. It was 1.0251 before.
 
 *Descriptions of solids that Geant4 refuses* were built without a word, and the part was empty or had another shape: a box with a half length of 0 or less, a `G4Tubs` with an inner radius over its outer one, a `G4Sphere` over 0 degrees, a `G4Tet` with its
 corners in one plane. The run ends now with the name of the solid, as in Geant4 (RISK V1275). Of 60,000 random descriptions of 15 kinds of solids, a third of the numbers odd, Geant4 and the port refuse the same 23,204; one more is refused here
@@ -307,7 +307,9 @@ back, every run they concern prints which form it used, and the gate compares wi
   and `/process/em/binsPerDecade 50` before `/run/initialize`. The command also refines Geant4's other tables, which stay here as they are.
   The 0.05 and 0.08 mm that stay in cells are no difference in range: in long steps the energy straggles more and the peak is 9% wider at its end, here as in Geant4.
   Not for steps of 0.02 mm along the whole way: they go 0.27 mm too deep at 230 MeV, and need more points.
-  How this was checked: 68,900 single steps against Geant4 with the same finer tables, and single particles of 16 beams against the integral of their stopping power, 0.03 mm off at most. A dose curve with it has not been measured on a card yet.
+  How this was checked: 68,900 single steps against Geant4 with the same finer tables, and single particles of 16 beams against the integral of their stopping power, 0.03 mm off at most.
+  On the card: 100,000 protons of 150 MeV into slabs of water, nuclear reactions off, two seeds. With the repair the dose ends at the same depth in slabs of 1 and of 2 mm, to 0.01 mm; with `G4GPU_STEP_RANGE=11.1.1` it ends
+  0.70 mm deeper in slabs of 1 mm and 0.99 mm deeper in slabs of 2 mm (errors 0.01). The dose has fallen to 80% at 158.41 mm; the integral of the stopping power, which is the length of the path, gives 158.48.
 
 - *Half spheres*, a `G4Sphere` with a theta edge at exactly 90 degrees, in all versions of Geant4 to 11.5.0 and here until this version. A third of the particles that come to the flat face from outside do not see it and pass as if the
   solid were not there. Which ones hangs on the last digit of a number, so a parallel beam can miss the solid as a whole: in Geant4 a half ball of water in vacuum got 0% of its dose from a parallel beam 50 mm above it, and 60 to 65%
