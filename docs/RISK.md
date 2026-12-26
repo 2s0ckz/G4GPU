@@ -27803,3 +27803,30 @@ GeomSolids0002). Here the pieces would lie over one another without a word: **re
 
 Found by 20,000 rays at each of 200 random polyhedra against Geant4's own class. **`test_geometry_api`**, `from_above`: polycone full, hollow and over 200 degrees, polyhedra full and hollow, each with a step,
 from above and from below: 12,000 rays with inside, way and safety, volume and limits, the same. As it was, all six fail; with the planes of equal z not turned, all six fail. Program 20 is the cup.
+
+### V1273: descriptions that Geant4 puts right without a word, and the port did not
+
+After V1269 and V1272: 176 constructor calls, the same text compiled against Geant4 11.1.1 and against the port, 20,000 rays each; ordinary ones and odd ones (angles outside a turn, zero and negative lengths, radii the wrong way
+round, cuts outside the solid). Of what Geant4 takes, the port had made without a word:
+
+| solid | description | Geant4 | port until 25 December 2026 | now |
+|---|---|---|---|---|
+| G4Polycone, G4Polyhedra | z planes from above | the same solid | no solid | cured, V1272 |
+| G4Polycone, G4Polyhedra | z planes up and down | a solid if its outline does not cross itself | another one | refused by name, V1272 |
+| G4Polycone | delta phi 0 or negative | full circle | **no solid** | cured |
+| G4Polyhedra | delta phi 0 or negative | full circle | refused | cured |
+| G4Sphere | start + delta theta over 180 degrees | cut at 180 | **no solid from 90 over 180 degrees; a third missing from 57 over 180** | cured |
+| G4EllipticalCone | zTopCut over zMax | cut at the tip | **both nappes, 5 times the volume** | cured |
+| G4Torus | delta phi over 360 degrees | full circle | right solid, volume too large by the ratio (400 degrees: +11%), dose too low by it | cured |
+| G4Sphere | a theta edge at exactly 90 degrees (a half sphere) | **its flat face is missed by 35% of the rays that enter through it** | **the same, 35%, not the same rays** | open: in the kernels |
+| G4Polyhedra | 2 sides over the full circle | a solid without a volume (8e20 mm3) | refused | stays |
+| G4Tubs, G4Cons, G4Sphere, G4Torus | start phi beyond a turn, negative; delta phi over 360 degrees | brought into the turn | the same | - |
+| G4Cons | inner radius over the outer one at one end | taken, but rays through the cut-off end are missed | right | - |
+| G4Trd, G4Ellipsoid, G4Hype, G4Para, G4Paraboloid | an end of size zero, cuts outside or only one, negative stereo or tilt angles | taken | the same; for G4Hype, where the ways differ (0.1% of the rays), containment along the ray says the port is right | - |
+
+What Geant4 REFUSES (zero or negative lengths, inner radius over the outer one, delta theta or delta phi 0 or negative in G4Tubs, G4Cons, G4Sphere and G4Torus, start theta outside 0 to 180, a torus wider than its ring) the port takes, and
+makes an empty or odd solid of it. Such a program does not run in Geant4 either; open: refuse it by name.
+
+**The half sphere:** its flat face is a cone of 90 degrees, whose tangent is 1.6e16. Both roots fall together, and rounding decides whether there is one. From inside the way out is found. Geant4's G4Sphere has the same trouble at the same place.
+
+**`test_geometry_api`**, `put_right`: six solids as asked for and as meant, 2,000 rays each and the volume. As it was, all six fail.

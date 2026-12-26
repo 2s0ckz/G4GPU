@@ -227,6 +227,41 @@ int from_above() {
   return bad;
 }
 
+/// Numbers that Geant4 puts right without a word when it makes the solid, against the solid written out (docs/RISK.md V1273).
+int put_right() {
+  struct Pair {
+    const char* what;
+    G4VSolid *asked, *meant;
+  };
+  const double z[3] = {-30, 0, 30}, in[3] = {0, 5, 0}, out[3] = {30, 10, 30};
+  const Pair pairs[] = {
+      {"a sphere from 90 over 180 degrees of theta", new G4Sphere("s", 5, 30, 0, twopi, 90 * deg, 180 * deg), new G4Sphere("s", 5, 30, 0, twopi, 90 * deg, 90 * deg)},
+      {"a sphere from 1 over 5 rad of theta, 2 of phi", new G4Sphere("s", 5, 30, 1, 2, 1, 5), new G4Sphere("s", 5, 30, 1, 2, 1, pi - 1)},
+      {"a polycone over 0 degrees", new G4Polycone("s", 1, 0, 3, z, in, out), new G4Polycone("s", 0, twopi, 3, z, in, out)},
+      {"a polyhedra over -1 rad", new G4Polyhedra("s", 1, -1, 6, 3, z, in, out), new G4Polyhedra("s", 1, twopi, 6, 3, z, in, out)},
+      {"an elliptical cone cut above its tip", new G4EllipticalCone("s", 0.5, 0.7, 25, 60), new G4EllipticalCone("s", 0.5, 0.7, 25, 25)},
+      {"a torus over 400 degrees", new G4Torus("s", 2, 10, 30, 1, 400 * deg), new G4Torus("s", 2, 10, 30, 0, twopi)}};
+  int bad = 0;
+  for (const Pair& s : pairs) {
+    g4::SolidPool pool;
+    const int a = s.asked->Build(pool), b = s.meant->Build(pool);
+    const auto st = pool.store();
+    int here = 0, held = 0;
+    for (int i = 0; i < 2000; ++i) {
+      const double u = 0.7548776662466927 * i, v = 0.5698402909980532 * i, w = 0.3247179572447460 * i;
+      const Vec3<double> p{80 * (u - std::floor(u)) - 40, 80 * (v - std::floor(v)) - 40, 80 * (w - std::floor(w)) - 40}, to{15 - p.x, 10 - p.y, -5 - p.z};
+      const Vec3<double> way = (1 / std::sqrt(dot(to, to))) * to;
+      const bool ia = geom::inside(st, pool.solids[a], p), ib = geom::inside(st, pool.solids[b], p);
+      const double ta = ia ? geom::dist_out(st, pool.solids[a], p, way) : geom::dist_in(st, pool.solids[a], p, way), tb = ib ? geom::dist_out(st, pool.solids[b], p, way) : geom::dist_in(st, pool.solids[b], p, way);
+      held += ib;
+      here += ia != ib || !(std::fabs(ta - tb) <= 1e-9);
+    }
+    const double off = s.asked->GetCubicVolume() / s.meant->GetCubicVolume() - 1;
+    if (here > 0 || held < 20 || !(std::fabs(off) <= 1e-12)) { std::printf("  FAIL %s: %d of 2000 rays and %+.1f%% of the volume are another solid's (%d points inside)\n", s.what, here, 100 * off, held); ++bad; }
+  }
+  return bad;
+}
+
 /// The volumes that a dose is divided by (docs/RISK.md V1268). Sampled in a cube round the origin, a flat polyhedra of 3 sides had 14% too little, a thin plate with a hole 1.2%
 /// too little, and what a long rod and a plate share none at all.
 int volumes() {
@@ -328,6 +363,7 @@ int main(int argc, char** argv) {
   }
   if (const int bad = at_the_limit(); bad > 0) { fails += bad; } else { std::printf("on the limits: 11 rays, every surface met\n"); }
   if (const int bad = from_above(); bad > 0) { fails += bad; } else { std::printf("planes from above: 12000 rays, the same solid as from below\n"); }
+  if (const int bad = put_right(); bad > 0) { fails += bad; } else { std::printf("numbers that Geant4 puts right: 6 solids, the same as written out\n"); }
   if (const int bad = trapezoid_as_operand(); bad > 0) { ++fails; } else { std::printf("a trapezoid as an operand: 20000 rays, met where it stands\n"); }
   if (const int bad = volumes(); bad > 0) { fails += bad; } else { std::printf("volumes: 7 by formula, 5 sampled, as they are\n"); }
   static const char* const says[20] = {"GeomVol0002", "GeomVol0002", "\"too thin\": its solid is not the cell", "\"too few\": its solid is not the cell", "\"rings\" along kRho with a volume in it",

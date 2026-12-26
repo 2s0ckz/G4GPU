@@ -352,7 +352,7 @@ class G4Sphere : public G4VSolid {
   G4Sphere(const G4String& name, G4double rmin, G4double rmax, G4double sphi, G4double dphi,
            G4double stheta, G4double dtheta)
       : G4VSolid(name), rmin_(rmin), rmax_(rmax), sphi_(sphi), dphi_(dphi), stheta_(stheta),
-        dtheta_(dtheta) {}
+        dtheta_(UpTo180(stheta, dtheta)) {}
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
     return pool.add_solid(make(g4gpu::geom::SolidType::kSphere,
                                {rmin_, rmax_, sphi_, dphi_, stheta_, dtheta_}));
@@ -365,15 +365,18 @@ class G4Sphere : public G4VSolid {
   G4double GetOuterRadius() const { return rmax_; }
   void SetOuterRadius(G4double v) { rmax_ = v; Changed(); }
   G4double GetStartThetaAngle() const { return stheta_; }
-  void SetStartThetaAngle(G4double v) { stheta_ = v; Changed(); }
+  void SetStartThetaAngle(G4double v) { stheta_ = v; dtheta_ = UpTo180(v, dtheta_); Changed(); }
   G4double GetDeltaThetaAngle() const { return dtheta_; }
-  void SetDeltaThetaAngle(G4double v) { dtheta_ = v; Changed(); }
+  void SetDeltaThetaAngle(G4double v) { dtheta_ = UpTo180(stheta_, v); Changed(); }
   G4double GetStartPhiAngle() const { return StartPhi(sphi_, dphi_); }
   G4double GetDeltaPhiAngle() const { return DeltaPhi(dphi_); }
   void SetStartPhiAngle(G4double v, G4bool = true) { sphi_ = v; Changed(); }
   void SetDeltaPhiAngle(G4double v) { sphi_ = GetStartPhiAngle(); dphi_ = v; Changed(); }
 
  private:
+  /// Theta ends at 180 degrees, whatever is asked for (G4Sphere::CheckThetaAngles). A sphere "from 90 over 180 degrees" is the lower half; without this cut its far cone, taken at 270
+  /// degrees, left nothing of it (docs/RISK.md V1273).
+  static G4double UpTo180(G4double start, G4double delta) { return start + delta >= kTurn / 2 ? kTurn / 2 - start : delta; }
   G4double rmin_, rmax_, sphi_, dphi_, stheta_, dtheta_;
 };
 
@@ -384,7 +387,7 @@ class G4Torus : public G4VSolid {
       : G4VSolid(name), rmin_(rmin), rmax_(rmax), rtor_(rtor), sphi_(sphi), dphi_(dphi) {}
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
     return pool.add_solid(
-        make(g4gpu::geom::SolidType::kTorus, {rmin_, rmax_, rtor_, sphi_, dphi_}));
+        make(g4gpu::geom::SolidType::kTorus, {rmin_, rmax_, rtor_, sphi_, std::min(dphi_, kTurn)}));
   }
   G4double Extent() const override { return rtor_ + rmax_; }
 
@@ -452,7 +455,7 @@ class G4EllipticalCone : public G4VSolid {
  public:
   G4EllipticalCone(const G4String& name, G4double xSemiAxis, G4double ySemiAxis, G4double zMax,
                    G4double zTopCut)
-      : G4VSolid(name), ax_(xSemiAxis), ay_(ySemiAxis), zmax_(zMax), zcut_(zTopCut) {}
+      : G4VSolid(name), ax_(xSemiAxis), ay_(ySemiAxis), zmax_(zMax), zcut_(std::min(zTopCut, zMax)) {}  // at the tip at the latest (G4EllipticalCone::SetZCut)
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
     return pool.add_solid(
         make(g4gpu::geom::SolidType::kEllipticalCone, {ax_, ay_, zmax_, zcut_}));
@@ -557,7 +560,7 @@ class G4Polycone : public G4VSolid {
   }
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
     EndIfRefused();
-    g4gpu::g4::Sol s = make(g4gpu::geom::SolidType::kPolycone, {sphi_, dphi_});
+    g4gpu::g4::Sol s = make(g4gpu::geom::SolidType::kPolycone, {sphi_, G4SweptTurn(sphi_, dphi_).delta});  // 0 or less is the full circle
     s.a = pool.add_aux(sec_.data(), static_cast<int>(sec_.size()));
     s.b = static_cast<int>(sec_.size() / 3) - 1;
     return pool.add_solid(s);
@@ -589,7 +592,7 @@ class G4Polyhedra : public G4VSolid {
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
     EndIfRefused();
     g4gpu::g4::Sol s =
-        make(g4gpu::geom::SolidType::kPolyhedra, {sphi_, dphi_, static_cast<G4double>(sides_)});
+        make(g4gpu::geom::SolidType::kPolyhedra, {sphi_, G4SweptTurn(sphi_, dphi_).delta, static_cast<G4double>(sides_)});
     s.a = pool.add_aux(sec_.data(), static_cast<int>(sec_.size()));
     s.b = static_cast<int>(sec_.size() / 3) - 1;
     return pool.add_solid(s);
@@ -606,7 +609,7 @@ class G4Polyhedra : public G4VSolid {
   /// sides nothing at all, and a segment had its faces where those of the full circle are (docs/RISK.md V1261, against 11.1.1's G4Polyhedra).
   G4String Refusal() const override {
     if (const G4String turns = g4gpu::g4::turning_planes(sec_); !turns.empty()) { return turns; }
-    if (sides_ >= 3 && sides_ <= g4gpu::geom::kMaxCandidates && g4gpu::geom::phi_is_full(dphi_)) { return {}; }
+    if (sides_ >= 3 && sides_ <= g4gpu::geom::kMaxCandidates && (dphi_ <= 0 || g4gpu::geom::phi_is_full(dphi_))) { return {}; }
     char why[512];
     std::snprintf(why, sizeof why, "a G4Polyhedra of %d sides over %g degrees, and the engine has them with 3 to %d sides over the full circle only (docs/RISK.md V1261).\n"
                   "  For more sides, a G4Polycone of the same area is close; a segment can be put together of G4Trap pieces placed side by side.",
