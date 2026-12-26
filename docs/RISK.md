@@ -28718,3 +28718,48 @@ layer is so much thinner for a charged particle, along its way: 1e-7 mm of t.
 Photons and neutrons count the push as part of their way. Geant4 stands on the face and has no push but after ten steps of no length. The hybrid's tree has none either.
 
 **Open:** a loss for the piece behind the face, or the tree's navigator, which knows the face it left.
+
+### V1302: a material with a base material is refused here, and in Geant4 its electrons lose 10% too little in lung (P63, 2026-12-26, open: a plan, no code)
+
+**What it is.** `G4NistManager::BuildMaterialWithNewDensity`, `ConstructNewGasMaterial` and `G4Material(name, density, base)` make a known material with another density. Many lung and CT phantoms are built so. This port
+can make and ask such a material, and `Initialize` refuses a run that has one in the geometry (`G4Material::NotHere`). The message says what to write instead: `new G4Material(name, density, 1)` and `AddMaterial(the other, 1.)`.
+README had no line about it until today. Found by the first start of `test_lateral_dose`.
+
+**What Geant4 does with it** (11.1.1; 11.5.0 has the same results).
+- `G4Region::ScanVolumeTree` puts the base material into the region too, so it always has a couple, also where no volume is made of it. The refusal's words "if that is in the geometry too" are wrong there.
+- `G4LossTableBuilder::InitialiseBaseMaterials` gives the couple the tables of the base's couple with the same `G4ProductionCuts`, and the ratio of the densities. dE/dx, lambda and the cross section of
+  multiple scattering are the base's times the ratio, ranges divided by it.
+- Two things do not scale with the density, and the tables have the base's. **The density effect:** 10 MeV electrons lose more in thin lung than in dense. **The cut:** 0.7 mm are 120 keV in lung of 0.26 g/cm3 and
+  284 keV in the base of 1.04. The tables count collisions above 284 keV, and `PostStepDoIt` draws the electron from 120 keV up. So its mean energy is too low, and what lies between the two cuts is lost twice or not at all.
+
+**What that does to a dose.** Geant4 against itself: the material with its base, and the same composition, density and mean excitation energy without. A line of particles into a block of lung of 0.26 g/cm3, 168 x 168 x 220 mm, QBBC, 0.7 mm;
+dose in slices of 20 mm, difference in per cent:
+
+| | 0-20 | 40-60 | 80-100 | 100-120 | 140-160 | 160-180 mm |
+|---|--:|--:|--:|--:|--:|--:|
+| e- 10 MeV | -9.6 +- 0.1 | -12.2 +- 0.3 | -12.1 +- 0.3 | -8.4 +- 0.3 | +27.2 +- 0.5 | +94.3 +- 0.8 |
+| the same, 11.5.0 | -9.3 +- 0.1 | -12.2 +- 0.4 | -11.6 +- 0.4 | -8.4 +- 0.4 | +25.5 +- 0.7 | +97.1 +- 1.2 |
+| the same, 11.1.1, a cut so small that both materials have 990 eV | -6.2 +- 0.5 | -6.5 +- 1.4 | -5.0 +- 1.6 | -4.7 +- 1.6 | +6.7 +- 2.3 | +44.6 +- 3.9 |
+| e- 100 MeV | -8.6 +- 0.2 | -11.5 +- 0.3 | -12.7 +- 0.3 | -12.9 +- 0.4 | -13.9 +- 0.6 | -13.5 +- 0.6 |
+| photons 6 MeV | -4.3 +- 2.2 | -5.5 +- 1.0 | -2.9 +- 0.9 | -1.5 +- 0.9 | -2.1 +- 0.9 | -1.6 +- 0.9 |
+| protons 100 MeV | +0.3 +- 0.4 | +0.4 +- 0.5 | +0.5 +- 0.5 | +0.1 +- 0.5 | +0.1 +- 0.5 | +0.5 +- 0.6 |
+
+The third row has only the density effect left, about half of the difference. That the other half is the cut is read in the code, and not shown by a run of its own. Protons of 1 GeV: -2 to -4 +- 1.6%, not enough events. With the
+base's own density nearly nothing is left: 1.05 for 1.04 g/cm3 gives -1.2% in the first slice. Geant4 has one use for the scaling: a Fano test needs one dE/dx per mass for all densities (`fanoCavity`).
+
+**What the refusal's advice gives.** The material made as the message says takes its mean excitation energy from the elements and not from the base. That moves the slices by -0.0 to +0.5 +- 0.3% and the last two by -4 and
+-5 +- 1.4%. One more line, `SetMeanExcitationEnergy` with the base's value, takes that away too.
+
+**How it could be supported.** The engine has a table for each material and never asks how it was made, so the kernels stay as they are in both forms, and so does the library.
+1. *Tables of its own* (the right loss): composition, chemical formula, mean excitation energy and the names for PSTAR, ASTAR and ICRU90 from the base (`G4BraggModel` looks for the base's), and the density effect by
+   `G4IonisParamMat::ComputeDensityEffectParameters`: the base's Sternheimer parameters moved by ln(density ratio), or the general formula from a ratio of e on. All of it is in `G4Material::Build`'s reach: some 40 lines, and a test of the
+   material's numbers against Geant4's. Half a day for an agent, most of it the tests.
+2. *Geant4's scaling* (the 10%): after the build the tables of the derived material are written as the base's times the ratio, for all of leptons, hadrons, ions, photons and multiple scattering, with the base built also where no
+   volume has it. Each table family has its own place where that is done, and the step-by-step comparisons need rows for it. Two to three days.
+
+**Proposed:** the first as the default and the second behind a switch, as with the five repairs, but only if the user wants 11.1.1's form at all. Until then the refusal stays: it ends the run with an advice that gives the better dose.
+
+**The hybrid** has the same limit: `check_lists` refuses the setup, says so in one line, and every event stays in Geant4 with Geant4's dose, at Geant4's speed. There Geant4's own tables are to be reproduced, so there it is form 2, and
+it is cheaper: Geant4's tables, factors and couple indices come with the setup. How much, P61 or P60 would have to say.
+
+The programs: `out/p63/trial/out/based` in P63's worktree, not in the repository yet.
