@@ -28649,7 +28649,10 @@ It is an approximation that Geant4 does not make, and it stays in this version.
 
 V186 looked at the two ends of the interval alone, so that `log` never gets a 0.
 
-**Open:** more bits for the flight length, and a look at which other draws have tails that reach 2^-32 (Landau, single scattering at large angles, delta rays). All recorded runs change with it, so it goes into a version of its own.
+**How it can be repaired** (a plan, nothing of it is written). The draws with a long tail that were looked at have it at u near 0: the flights `-log(u)`, the delta ray's energy and the angle of a single Coulomb scattering, both `1/(a + u b)`. Bremsstrahlung and the hadronic models were not read for it. So more bits are needed only
+where the word is small: if `r < 2^20`, a second word gives the 32 bits below it, `u = (r + (r2 + 0.5) 2^-32) 2^-32`. The longest flight is then 45 mean free paths, and the error of any depth is under 5e-7. It is one comparison a draw and a second word for one draw in 4,096, in
+`uniform_from_word`'s one caller. 53 bits for every draw would double the generator's work. To be measured first: the time of the comparison, for photons in water. What changes: every history in which such a draw happens and whatever follows it on the
+same stream, so all recorded doses in their last digits; the tests that feed Geant4's own random numbers do not.
 
 ### V1301: behind every face a charged particle goes 1e-7 mm without a loss: 0.1% of the loss in a layer of 100 nm (P63, 2026-12-26, open)
 
