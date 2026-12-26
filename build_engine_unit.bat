@@ -33,6 +33,13 @@ if exist "%OUTDIR%\%UNIT%.recipe" del /q "%OUTDIR%\%UNIT%.recipe"
 rem THE FORM OF A UNIT COMES FROM A FIXED LIST (tools\unit_form.bat, docs/RISK.md V942). There is no way from one form to another by itself: they
 rem are different programs, and a build must not choose between them by what happened to go wrong. The recipe beside the object names the form.
 call "%~dp0tools\unit_form.bat" "%UNIT%"
+rem The unit for heavy targets is left out by name where memory is short (tools\heavy_room.bat, docs/RISK.md V1031): the same file, without its kernels.
+call "%~dp0tools\heavy_room.bat" "%UNIT%"
+if "%G4GPU_HEAVY_ROOM%"=="0" (
+  set G4GPU_FORM=left_out
+  set G4GPU_FORM_FLAGS=-DG4GPU_HEAVY_UNIT_LEFT_OUT
+  set G4GPU_RECIPE=%G4GPU_ARCH% form=left_out
+)
 if "%G4GPU_FORM%"=="parts" (
   call :in_parts "%~1"
   if not errorlevel 1 goto :made
@@ -102,7 +109,7 @@ if errorlevel 1 (
 :made
 rem A unit made function by function must have no constants of its own, or its jump tables may be wrong without a word (docs/RISK.md V942);
 rem in the form `midc` it may, and then every one of its jump tables is read.
-if not "%G4GPU_FORM%"=="whole" (
+if not "%G4GPU_FORM%"=="whole" if not "%G4GPU_FORM%"=="left_out" (
   powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\unit_check.ps1" -Object "%OUTDIR%\%UNIT%.obj" -Arch "%G4GPU_ARCH%" %G4GPU_FORM_CHECK% >> "%OUTDIR%\%UNIT%.log" 2>&1
   if errorlevel 1 (
     echo   %UNIT%: its finished code is not safe to run, see the end of its log ^(docs/RISK.md V942^)
@@ -111,7 +118,8 @@ if not "%G4GPU_FORM%"=="whole" (
     exit /b 1
   )
 )
-call :traps || exit /b 1
+rem The stand-in has no finished code to look at.
+if not "%G4GPU_FORM%"=="left_out" call :traps || exit /b 1
 if exist "%OUTDIR%\%UNIT%.O3.log" del /q "%OUTDIR%\%UNIT%.O3.log"
 rem The redirection comes FIRST on both lines. `echo 0 > file` writes "0 " - echo takes
 rem everything up to the redirect, trailing space included - and build_engine.bat compares the

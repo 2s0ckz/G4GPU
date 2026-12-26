@@ -28006,9 +28006,30 @@ Doses are the same to every printed digit in all six pairs.
 
 **`test_small_cards`** asks for the pools of five cards on one, with and without the unit, no beam: which pools there are, that the unit takes none of the others away,
 that they take the bytes they were planned to take, and that room is left for the stack (`host::pretend_card`, which only a program can call). It is not run yet on the units it was compiled with: they wait for the gate.
+A sixth row has 100 materials on 6 GB, for the tables that every material adds.
 
 **What else a small card could have, not done:**
 - **The stack.** The slots' kernels need 10,424 bytes a thread at the most and the stepping kernels 8,304, but the reserve is 27,648 with the flat pools, for `flat_grow`,
   `flat_solo` and `flat_setup`. V1181 has the plan: their arrays in one shared pool of 45 MB, and 16,384 are enough. That is 0.74 GB on an RTX 3070, 0.32 on a card of 30 units of 1,024 threads and 1.72 on the Titan V: more than the ladder above takes.
 - **The light-ion pool**, 471 MB, for a beam without ions: 4 of 53,300 reactions of p 1 GeV on lead were its own. Fewer lanes there change no draw.
 - **Under 5 GB** nothing was tried. At 5 GB the slots are 283, near the end of the ladder.
+
+### V1031: a build with less than 8 GB of free memory leaves out the unit for heavy targets, by name, and does not page for hours (P49, 2026-12-25)
+
+**The question** (the lead's): `transport_run_int_binary_heavy` needs 6.7 GB of ptxas for sm_70, more than any other unit with nuclear reactions. What does a build at home do with 8 GB of memory?
+It started up to six units at once and looked at no memory at all.
+
+**Now** (`tools/heavy_room.bat`, asked by build_engine.bat and build_engine_unit.bat):
+- With less than 24 GB free this unit is compiled last and alone, not beside the others.
+- With less than 8 GB free at that time a stand-in without kernels takes its place (`G4GPU_HEAVY_UNIT_LEFT_OUT`, the same source file). The build names it, and every later build says it again.
+  When there is room the next build makes the unit; a finished unit is never replaced by the stand-in.
+- The program asks `flat_heavy_built()` and says once, for a beam that would use the unit, that it was built without. The reactions run on the thread path, with the same random numbers. Hadron beams
+  on elements above nickel take up to 1.6 times as long (V1025). A cascade in some ten thousand rounds differently on the two paths and goes another way (V1025), so the last printed digit of a dose can differ.
+- `G4GPU_HEAVY_UNIT=1` compiles it in any case; build_all.bat, the gate, sets that. `=0` leaves it out where it is not built yet.
+
+**It is the only unit that is chosen by memory**, against the rule of V942. That rule is there so that two builds of one source are one program; here the build and the program both say which one it is.
+
+**Tried** with the scripts on a small tree of four units, PTX only, and a pretended amount of free memory (`G4GPU_TEST_FREE_GB`): 5 GB left out and named; again 5 GB nothing compiled and named again; 12 GB made
+alone after the others; 5 GB again kept; 5 GB with `=1` made; 30 GB made among the others; 30 GB with `=0` left out. The stand-in itself was compiled by the front ends.
+
+**Not known:** the memory of its ptxas for other cards than sm_70, and whether the rest of a build fits into 8 GB. README asks for 32 GB, and for less `G4GPU_COMPILES=2` or 1.

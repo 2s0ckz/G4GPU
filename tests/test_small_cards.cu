@@ -15,6 +15,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 
 #include "g4/G4Element.hh"
 #include "g4/G4LogicalVolume.hh"
@@ -43,14 +44,26 @@ void Check(bool ok, const char* card, const char* what) {
 
 class Lead : public G4VUserDetectorConstruction {
  public:
+  explicit Lead(int materials) : materials_(materials) {}
   G4VPhysicalVolume* Construct() override {
     auto* nist = G4NistManager::Instance();
     auto* world_l = new G4LogicalVolume(new G4Box("World", 200, 200, 200), nist->FindOrBuildMaterial("G4_AIR"), "World");
     auto* world = new G4PVPlacement(nullptr, G4ThreeVector(), world_l, "World", nullptr, false, 0);
     auto* block = new G4LogicalVolume(new G4Box("Block", 100, 100, 100), nist->FindOrBuildMaterial("G4_Pb"), "Block");
     new G4PVPlacement(nullptr, G4ThreeVector(), block, "Block", world_l, false, 0);
+    // Lead of another density each: a material of its own to every table, and the same targets.
+    for (int i = 2; i < materials_; ++i) {
+      const std::string name = "Lead" + std::to_string(i);
+      auto* m = new G4Material(name, (5.0 + 0.05 * i) * g / cm3, 1);
+      m->AddMaterial(nist->FindOrBuildMaterial("G4_Pb"), 1.0);
+      auto* l = new G4LogicalVolume(new G4Box(name, 1, 1, 1), m, name);
+      new G4PVPlacement(nullptr, G4ThreeVector(-90 + 4 * (i % 45), -90 + 4 * (i / 45), 0), l, name, block, false, 0);
+    }
     return world;
   }
+
+ private:
+  int materials_;
 };
 class Gun : public G4VUserPrimaryGeneratorAction {
  public:
@@ -61,10 +74,10 @@ struct Plan {
   host::FlatPoolsBuilt pools;
   double free_gb = 0;
 };
-Plan plan(bool unit) {
+Plan plan(bool unit, int materials) {
   _putenv_s("G4GPU_CASCADE_FLAT_HEAVY", unit ? "" : "0");
   auto* rm = new G4RunManager;
-  rm->SetUserInitialization(new Lead);
+  rm->SetUserInitialization(new Lead(materials));
   rm->SetUserInitialization(new QBBC);
   rm->SetUserAction(new Gun);
   rm->Initialize();
@@ -89,6 +102,7 @@ struct Card {
   int units, threads;
   bool pools;  ///< the flat pools are built there
   int least;   ///< lanes of the unit at the least
+  int materials = 2;  ///< a hundred of them have 51 MB of tables (docs/RISK.md V1245), which are on the card before the pools are planned
 };
 
 }  // namespace
@@ -99,7 +113,8 @@ int main() {
                         {"8 GB, 46 x 1536", 8.0, 46, 1536, true, 2048},
                         {"7.2 GB, 46 x 1536", 7.2, 46, 1536, true, 2048},
                         {"6 GB, 30 x 1024", 6.0, 30, 1024, true, 2048},
-                        {"5.4 GB, 30 x 1024", 5.4, 30, 1024, true, 0}};
+                        {"5.4 GB, 30 x 1024", 5.4, 30, 1024, true, 0},
+                        {"6 GB, 100 materials", 6.0, 30, 1024, true, 2048, 100}};
   if (!host::select_device().ok) {
     std::printf("no CUDA device\nFAILED\n");
     return 1;
@@ -118,7 +133,7 @@ int main() {
     }
     ++seen;
     host::pretend_card(bytes, c.units, c.threads);
-    const Plan off = plan(false), on = plan(true);
+    const Plan off = plan(false, c.materials), on = plan(true, c.materials);
     host::pretend_card(0, 0, 0);
     for (const Plan* p : {&off, &on}) {
       std::printf("  %s, unit %s: lanes %d, light ions %d, heavy targets %d; %d slots, %lld places for tracks a side; %.2f GB free, %.2f to come for the stack; pools %.1f MB, planned %.1f\n", c.name,
@@ -131,7 +146,7 @@ int main() {
     Check(off.pools.bytes == off.pools.planned && on.pools.bytes == on.pools.planned, c.name, "the pools take what they were planned to take, to the byte");
     Check(on.free_gb >= on.pools.stack_to_come / 1073741824.0 + 0.25 && off.free_gb >= off.pools.stack_to_come / 1073741824.0 + 0.25, c.name, "room is left for the kernels' stack");
   }
-  if (seen < 5) { Check(free0 < std::size_t(10) << 30, "this card", "less than 10 GB free, so not every card could be imitated"); }
+  if (seen < 6) { Check(free0 < std::size_t(10) << 30, "this card", "less than 10 GB free, so not every card could be imitated"); }
   std::printf("\n%s (%d failures)\n", g_fails == 0 ? "PASSED" : "FAILED", g_fails);
   return g_fails == 0 ? 0 : 1;
 }

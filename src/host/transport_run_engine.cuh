@@ -2384,7 +2384,11 @@ void TransportEngine<real_t, StepHook>::flat_pools_in_(const char* beam, bool he
     // it and give it back, down to the 128 a pool is first built with, so that the tracks keep theirs (V1181).
     const std::size_t thread_path = StackRaiseBytes();
     flat_stack_planned_() = true;
-    const bool target = heavy_target_in_(h_mats_);
+    const bool target = heavy_target_in_(h_mats_) && flat_heavy_built();
+    if (heavy && !flat_heavy_built() && heavy_target_in_(h_mats_)) {
+      std::printf("flat cascade pools: this program was built without the unit for heavy targets, for want of memory at its compile. Hadron beams on elements above nickel take up to "
+                  "1.6 times as long; the physics is the same. build_engine.bat makes it with 8 GB of free memory (docs/RISK.md V1031)\n");
+    }
     flat_heavy_wanted_() = target && heavy;
     flat_heavy_left_out_() = target && !heavy;
     const std::size_t deeper = StackRaiseBytes() - thread_path;

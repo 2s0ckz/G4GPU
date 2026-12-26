@@ -128,6 +128,8 @@ const had::InteractionPool<double>* flat_pool_range(const had::InteractionPool<d
 
 /// The same cascade on targets of more than 64 nucleons (docs/RISK.md V1025), from transport_run_int_binary_heavy.cu: the same contract, for
 /// the list that `flat_binary_drain` handed back. What it leaves is in its own pool's `strag`.
+/// Was the unit compiled? Where memory was short it is a stand-in without kernels (tools/heavy_room.bat, docs/RISK.md V1031), and nothing else of it may be asked.
+bool flat_heavy_built();
 std::size_t flat_heavy_lane_bytes();
 std::size_t flat_heavy_pool_bytes(int lanes, int strag_capacity);
 FlatPool flat_heavy_pool_build(int lanes, int k_steps, int strag_capacity);
