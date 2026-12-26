@@ -26,10 +26,11 @@ using namespace g4gpu;
 namespace {
 
 int g_fails = 0;
+std::string g_said;  // the end of what the last child printed, for a check that fails
 void Check(bool ok, const std::string& what) {
   std::printf("  %-5s %s\n", ok ? "ok:" : "FAIL:", what.c_str());
   std::fflush(stdout);
-  if (!ok) { ++g_fails; }
+  if (!ok) { ++g_fails; if (!g_said.empty()) { std::printf("%s\n", g_said.c_str()); } }
 }
 
 /// 50 tracks that `move` advances by `rounds` rounds; the round at which the window is given up, or -1 after 200,000.
@@ -141,6 +142,7 @@ Said Run(const char* self, const char* settings, const char* args) {
   char line[1024];
   while (std::fgets(line, sizeof line, p) != nullptr) { s.text += line; }
   s.exit = _pclose(p);
+  g_said = "    the last run's end:\n" + s.text.substr(s.text.size() > 2500 ? s.text.size() - 2500 : 0);
   if (const auto at = s.text.find("RESULT "); at != std::string::npos) {
     std::sscanf(s.text.c_str() + at, "RESULT %lf steps %lld put_off %lld rounds %d given_up %lld mev %lf pool %d", &s.dose, &s.steps, &s.put_off, &s.rounds,
                 &s.given_up, &s.mev, &s.pool);
@@ -188,12 +190,13 @@ int main(int argc, char** argv) {
   Check(std::fabs(small.dose / wide.dose - 1) < 1e-10 && small.steps == wide.steps, "and the dose and the steps are those of the wide pool");
   const Said lost = Run(argv[0], "set G4GPU_TEST_GIVE_UP=40&&", "child 0");
   Check(lost.exit == 3 && lost.dose < 0, "a window given up in its 40th round has no dose, and the program does not go on");
-  Check(name(lost, "TRACKS WERE GIVEN UP") && name(lost, "ABANDONED: proton of"), "the engine says so itself, and names tracks");
-  const Said taken = Run(argv[0], "set G4GPU_IN_FLIGHT=15000&& set G4GPU_TEST_GIVE_UP=40&&", "child 0 allowed");
-  Check(taken.exit == 0 && taken.given_up > 0 && taken.rounds == 40, "who asks for a short answer gets it, with the round it ended in");
+  Check(name(lost, "TRACKS WERE GIVEN UP") && name(lost, "ABANDONED: ") && name(lost, " MeV in event "), "the engine says so itself, and names tracks");
+  const Said taken = Run(argv[0], "set G4GPU_IN_FLIGHT=5000&& set G4GPU_TEST_GIVE_UP=20&&", "child 0 allowed");
+  Check(taken.exit == 0 && taken.given_up > 0 && taken.rounds == 20, "who asks for a short answer gets it, with the round it ended in");
   Check(!name(wide, "still on its way") && !name(wide, "given up:"), "a run like any other says nothing of all this");
-  // 5,000 of the protons have not been seeded then: they are missing as well.
-  Check(taken.given_up > 5000 && std::fabs((taken.dose + taken.mev) / beam - 1) < 0.02, "and the energy that is missing is the energy that was named");
+  // 15,000 of the protons have not been seeded then: they are missing as well. What was named is an upper bound of what the dose lacks: a full run deposits 97% of the
+  // beam, the rest leaves the block or goes into nuclei.
+  Check(taken.given_up >= 15000 && taken.mev >= wide.dose - taken.dose && taken.mev <= (beam - taken.dose) * (1 + 1e-9), "and what was named covers what is missing, and is no more than the beam had left");
   const Said late = Run(argv[0], ("set G4GPU_TEST_GIVE_UP=" + std::to_string(wide.rounds - 1) + "&&").c_str(), "child 0");
   Check(late.exit == 0 && late.given_up > 0 && name(late, "so the run goes on"), "what is left in the last round but one is less than 1e-5 of the beam: named, and the run goes on");
   if (argc < 2) { SizesOfThePool(argv[0]); }
