@@ -521,19 +521,42 @@ class G4Hype : public G4VSolid {
 
 // ---------------------------------------------------------------- swept
 
+namespace g4gpu::g4 {
+/// The planes of a polycone or a polyhedra as (z, rInner, rOuter), from below to above. Geant4 takes them in either order and makes the same solid; the routines look for a point
+/// between a plane and the next one UP, and a solid written from above was not there at all until 25 December 2026 (docs/RISK.md V1272).
+inline std::vector<G4double> rising_planes(G4int n, const G4double* z, const G4double* rInner, const G4double* rOuter) {
+  std::vector<G4double> sec;
+  const G4bool falls = n > 1 && z[0] > z[n - 1];
+  for (G4int k = 0; k < n; ++k) {
+    const G4int i = falls ? n - 1 - k : k;
+    sec.push_back(z[i]);
+    sec.push_back(rInner[i]);
+    sec.push_back(rOuter[i]);
+  }
+  return sec;
+}
+/// Planes that go up and down again: Geant4 takes them where the outline does not cross itself, a cup for example. Here the pieces would lie over one another.
+inline G4String turning_planes(const std::vector<G4double>& sec) {
+  for (std::size_t i = 3; i < sec.size(); i += 3) {
+    if (sec[i] < sec[i - 3]) {
+      return "its z planes go up and down (" + std::to_string(sec[i - 3]) + " mm, then " + std::to_string(sec[i]) + " mm), and the engine has them only in one direction (docs/RISK.md V1272).\n"
+             "  Put the solid together of two, each with planes in one direction.";
+    }
+  }
+  return {};
+}
+}  // namespace g4gpu::g4
+
 /// z-sections given as (z, rInner, rOuter) triples, exactly as G4Polycone takes them.
 class G4Polycone : public G4VSolid {
  public:
   G4Polycone(const G4String& name, G4double sphi, G4double dphi, G4int numZPlanes,
              const G4double* z, const G4double* rInner, const G4double* rOuter)
       : G4VSolid(name), sphi_(sphi), dphi_(dphi) {
-    for (G4int i = 0; i < numZPlanes; ++i) {
-      sec_.push_back(z[i]);
-      sec_.push_back(rInner[i]);
-      sec_.push_back(rOuter[i]);
-    }
+    sec_ = g4gpu::g4::rising_planes(numZPlanes, z, rInner, rOuter);
   }
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
+    EndIfRefused();
     g4gpu::g4::Sol s = make(g4gpu::geom::SolidType::kPolycone, {sphi_, dphi_});
     s.a = pool.add_aux(sec_.data(), static_cast<int>(sec_.size()));
     s.b = static_cast<int>(sec_.size() / 3) - 1;
@@ -547,6 +570,7 @@ class G4Polycone : public G4VSolid {
     return e;
   }
 
+  G4String Refusal() const override { return g4gpu::g4::turning_planes(sec_); }
   G4String GetEntityType() const override { return "G4Polycone"; }
 
  private:
@@ -560,11 +584,7 @@ class G4Polyhedra : public G4VSolid {
               G4int numZPlanes, const G4double* z, const G4double* rInner,
               const G4double* rOuter)
       : G4VSolid(name), sphi_(sphi), dphi_(dphi), sides_(numSide) {
-    for (G4int i = 0; i < numZPlanes; ++i) {
-      sec_.push_back(z[i]);
-      sec_.push_back(rInner[i]);
-      sec_.push_back(rOuter[i]);
-    }
+    sec_ = g4gpu::g4::rising_planes(numZPlanes, z, rInner, rOuter);
   }
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
     EndIfRefused();
@@ -585,6 +605,7 @@ class G4Polyhedra : public G4VSolid {
   /// Both kinds went through without a word until 25 December 2026, and were wrong: of the 13th face and those after it a particle saw nothing, with 17
   /// sides nothing at all, and a segment had its faces where those of the full circle are (docs/RISK.md V1261, against 11.1.1's G4Polyhedra).
   G4String Refusal() const override {
+    if (const G4String turns = g4gpu::g4::turning_planes(sec_); !turns.empty()) { return turns; }
     if (sides_ >= 3 && sides_ <= g4gpu::geom::kMaxCandidates && g4gpu::geom::phi_is_full(dphi_)) { return {}; }
     char why[512];
     std::snprintf(why, sizeof why, "a G4Polyhedra of %d sides over %g degrees, and the engine has them with 3 to %d sides over the full circle only (docs/RISK.md V1261).\n"

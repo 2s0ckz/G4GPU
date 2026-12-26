@@ -187,6 +187,45 @@ int trapezoid_as_operand() {
   return bad;
 }
 
+/// Geant4 takes the planes of a polycone or a polyhedra from below or from above, and it is the same solid. Here a point was looked for between a plane and the NEXT ONE UP, so
+/// one written from above had no inside and no surface (docs/RISK.md V1272).
+int from_above() {
+  int bad = 0, met = 0;
+  // With a step at -10, where two planes share their z: turned round they must change places too. Hollow, and full.
+  const double z[4] = {-30, -10, -10, 25}, hollow[4] = {5, 8, 6, 4}, full[4] = {0, 0, 0, 0}, out[4] = {20, 35, 25, 30};
+  const auto made = [&](int kind, bool down) -> G4VSolid* {
+    const double* const in = kind & 1 ? full : hollow;
+    double zf[4], inf[4], outf[4];
+    for (int i = 0; i < 4; ++i) { const int k = down ? 3 - i : i; zf[i] = z[k]; inf[i] = in[k]; outf[i] = out[k]; }
+    if (kind < 4) { return new G4Polycone("s", kind < 2 ? 0 : 0.7, kind < 2 ? 360 * deg : 200 * deg, 4, zf, inf, outf); }
+    return new G4Polyhedra("s", 0.3, 360 * deg, 8, 4, zf, inf, outf);  // a part of the circle is refused, V1261
+  };
+  static const char* const names[6] = {"hollow polycone", "polycone", "hollow polycone over 200 degrees", "polycone over 200 degrees", "hollow polyhedra", "polyhedra"};
+  for (int k = 0; k < 6; ++k) {
+    G4VSolid *const up = made(k, false), *const down = made(k, true);
+    g4::SolidPool pool;
+    const int a = up->Build(pool), b = down->Build(pool);
+    const auto st = pool.store();
+    const auto& sa = pool.solids[a];
+    const auto& sb = pool.solids[b];
+    int here = 0;
+    for (int i = 0; i < 2000; ++i) {
+      const double u = 0.7548776662466927 * i, v = 0.5698402909980532 * i, w = 0.3247179572447460 * i;
+      const Vec3<double> p{80 * (u - std::floor(u)) - 40, 80 * (v - std::floor(v)) - 40, 80 * (w - std::floor(w)) - 40}, to{15 - p.x, 10 - p.y, -5 - p.z};
+      const Vec3<double> way = (1 / std::sqrt(dot(to, to))) * to;
+      const bool ia = geom::inside(st, sa, p), ib = geom::inside(st, sb, p);
+      const double ta = ia ? geom::dist_out(st, sa, p, way) : geom::dist_in(st, sa, p, way), tb = ib ? geom::dist_out(st, sb, p, way) : geom::dist_in(st, sb, p, way);
+      const double na = ia ? geom::safety_out(st, sa, p) : geom::safety_in(st, sa, p), nb = ib ? geom::safety_out(st, sb, p) : geom::safety_in(st, sb, p);
+      met += ta < 1e29;
+      here += ia != ib || !(std::fabs(ta - tb) <= 1e-9) || !(std::fabs(na - nb) <= 1e-9);
+    }
+    if (here > 0) { std::printf("  FAIL a %s written from above is another solid for %d of 2000 rays\n", names[k], here); ++bad; }
+    if (std::fabs(up->GetCubicVolume() / down->GetCubicVolume() - 1) > 1e-12) { std::printf("  FAIL a %s written from above has another volume\n", names[k]); ++bad; }
+  }
+  if (met < 9000) { std::printf("  FAIL only %d of 12000 rays meet the solids\n", met); ++bad; }
+  return bad;
+}
+
 /// The volumes that a dose is divided by (docs/RISK.md V1268). Sampled in a cube round the origin, a flat polyhedra of 3 sides had 14% too little, a thin plate with a hole 1.2%
 /// too little, and what a long rod and a plate share none at all.
 int volumes() {
@@ -241,7 +280,11 @@ int must_end(int n) {
   if (n == 10) { new G4PVReplica("none", cell, mother, kZAxis, 0, 10); }
   if (n == 11) { new G4PVReplica("turned", cell, mother, kPhi, 10, 10); }
   if (n == 12) { new G4Trap("bent", 35, 0, 0, 30, 20, 30, 0, 25, 15, 25, 0); }
-  if (n > 12) { limits(n, w); }
+  if (n > 12 && n < 20) { limits(n, w); }
+  if (n == 20) {
+    const double z[3] = {0, 20, 10}, in[3] = {0, 15, 15}, out[3] = {30, 30, 18};
+    new G4PVPlacement(nullptr, {0, -400, 0}, new G4LogicalVolume(new G4Polycone("cup", 0, twopi, 3, z, in, out), geometry_case::matter(0), "cup"), "cup", w, false, 0);
+  }
   g4::flatten();
   std::printf("not refused\n");
   return 0;
@@ -283,12 +326,13 @@ int main(int argc, char** argv) {
     if (std::system((me + " compare " + std::to_string(part)).c_str()) != 0) { ++fails; }
   }
   if (const int bad = at_the_limit(); bad > 0) { fails += bad; } else { std::printf("on the limits: 11 rays, every surface met\n"); }
+  if (const int bad = from_above(); bad > 0) { fails += bad; } else { std::printf("planes from above: 12000 rays, the same solid as from below\n"); }
   if (const int bad = trapezoid_as_operand(); bad > 0) { ++fails; } else { std::printf("a trapezoid as an operand: 20000 rays, met where it stands\n"); }
   if (const int bad = volumes(); bad > 0) { fails += bad; } else { std::printf("volumes: 7 by formula, 5 sampled, as they are\n"); }
-  static const char* const says[19] = {"GeomVol0002", "GeomVol0002", "\"too thin\": its solid is not the cell", "\"too few\": its solid is not the cell", "\"rings\" along kRho with a volume in it",
+  static const char* const says[20] = {"GeomVol0002", "GeomVol0002", "\"too thin\": its solid is not the cell", "\"too few\": its solid is not the cell", "\"rings\" along kRho with a volume in it",
                                        "a nested parameterisation", "\"a phantom\" with more than 100000 copies", "GeomMgt0002", "GeomVol0002", "GeomVol0002", "\"turned\": its solid is not the cell", "GeomSolids0002", "\"drilled\": 5 boolean operations deep, and the engine follows 4", "\"row\": 5 boolean operations deep", "\"row\": 5 boolean operations deep",
-                                       "\"too wavy\": a line can cross its operands up to 130 times", "\"prism\": a G4Polyhedra of 13 sides", "\"prism\": a G4Polyhedra of 6 sides over 180 degrees", "\"with a prism\": its operand \"prism\": a G4Polyhedra of 17"};
-  for (int n = 1; n <= 19; ++n) {
+                                       "\"too wavy\": a line can cross its operands up to 130 times", "\"prism\": a G4Polyhedra of 13 sides", "\"prism\": a G4Polyhedra of 6 sides over 180 degrees", "\"with a prism\": its operand \"prism\": a G4Polyhedra of 17", "\"cup\": its z planes go up and down"};
+  for (int n = 1; n <= 20; ++n) {
     std::fflush(stdout);
     std::string all;
     FILE* const out = _popen((me + " " + std::to_string(n) + " 2>&1").c_str(), "r");

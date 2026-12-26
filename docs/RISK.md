@@ -27791,3 +27791,15 @@ boolean, one without a slope (its faces are upright), all other solids. The faul
 
 Found by comparing two ways to walk through 500 random booleans; the 32 solids of V1261's ray comparison had no G4Trd that was moved. **`test_geometry_api`**, `trapezoid_as_operand`, asks the same rays of a
 G4Trd by itself and as an operand, in 20 places.
+
+### V1272: a G4Polycone or G4Polyhedra whose planes are written from above was not there
+
+Geant4 takes the z planes of these solids from below or from above and makes the same solid. The engine kept them as given, and its routines look between a plane and the next one up. With falling z no
+point was inside, no ray met it, and nothing said so: the part was missing, in every version since 5 September 2026. `rising_planes` turns the list round now when the solid is made, radii with it, two
+planes at one z in turned order as well. The hybrid has Geant4's own solids.
+
+Planes that go up AND down (a cup; 0, 20, 10, 30 mm) are another matter. Geant4 11.1.1 takes them where the outline does not cross itself (tried: three of four such lists, the fourth is its
+GeomSolids0002). Here the pieces would lie over one another without a word: **refused by name** (`turning_planes`). The constructors from (r, z) corners are not in the port, a program with them does not compile.
+
+Found by 20,000 rays at each of 200 random polyhedra against Geant4's own class. **`test_geometry_api`**, `from_above`: polycone full, hollow and over 200 degrees, polyhedra full and hollow, each with a step,
+from above and from below: 12,000 rays with inside, way and safety, volume and limits, the same. As it was, all six fail; with the planes of equal z not turned, all six fail. Program 20 is the cup.
