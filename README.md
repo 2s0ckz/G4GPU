@@ -871,7 +871,8 @@ table did not join the two ionisation models at their boundary as Geant4 does, w
 - *Materials:* as many as you like up to 32,767; it was 32 (RISK V1139).
 - *Weighted primaries* count in the cells of voxel phantoms and are seen in step hooks too. `G4Track::SetWeight` in a step hook does not compile any more: it had no effect on any scorer (RISK V1209).
 - *Calls that stopped the compiler:* `SetNumberOfThreads` (the card does the work, and the run says so once), a global field of zero, `G4UIterminal` (RISK V1208, V1218). In a program that sets a seed in every
-  event, the first event's seed counts for the whole run; the events are independent of each other, and a second run with the same seeds is the first one again, as in Geant4.
+  event, the first event's seed counts for the whole run; the events are independent of each other, and a second run with the same seeds is the first one again, as in Geant4. Its steps are the same one by one; the
+  dose can differ in its sixteenth digit, because the card adds the deposits of an event in the order in which they arrive (RISK V1296).
 - *A `G4Trap` whose side faces are not flat* is refused, as in Geant4; before, it became another shape without a word (RISK V1211).
 
 **New in the version before it (2026-12-25):** weighted primaries and the biased sources of `G4GeneralParticleSource`, whose primaries are Geant4's to the last bit; the

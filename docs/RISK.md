@@ -28546,3 +28546,30 @@ With V1023 alone the 200,000 events finished on ba91 in 28,081 rounds and 749 re
 **Two checks of the test were changed after its first run.** (a) It asked for a proton among the named tracks; the first eight of the pool can be anything. (b) It asked that deposited and named energy together be the beam within 2%, and they were 2.2% short:
 3% of this beam never becomes dose, it leaves the block or goes into nuclei. Now the named energy must cover what the dose lacks against a full run and may not be more than the beam had left, which is the stricter statement.
 **Open:** a test in which the seats end a track, on the host's stand-in, comes with the next version.
+
+### V1296: the same run twice has the same steps and not the same sixteenth digit: the card adds an event's deposits in the order in which they arrive (P63 and P49, 2026-12-26)
+
+**Found** by `test_beam_pools` with the units of the version after 2026-12-26, before its gate. It asked for sums that are equal to the last bit: 20,000 protons of 200 MeV in water gave 2357984.2088006805 MeV after photons and as the first run of a
+second engine, and 2357984.2088006800 as its third run. One unit in the last place.
+
+**What differs** (the scores of every event, `G4GPU_EVENT_SCORES`; Titan V). In every pair of equal runs 838,869 steps and 4,008 reactions in both, and
+
+| pair | events that differ | worst, relative |
+|---|--:|--:|
+| protons, first and second engine | 504 to 625 of 20,000 | 6.1e-16 |
+| protons, before and after photons in one engine | 4,543 to 4,720 | 4.9e-16 |
+| protons, the same program started twice | 466 | 3.9e-16 |
+| photons of 6 MeV, no reaction and no pool at all | 1,287 to 17,166 of 200,000 | 6.7e-16 |
+| protons of 10 MeV, nearly always one track an event | 208 to 530 of 200,000 | 3.7e-16 |
+| protons, **the library of 2026-12-26** | 474 to 4,461 of 20,000 | 4.8e-16 |
+
+So nothing new came with this version: the old one did the same, and its 20,000 events only happened to have the same rounded sum. Nor does it hang on a unit or a switch: the same with P49's units with the explicit order of terms, with
+`G4GPU_CASCADE_FLAT=0`, `G4GPU_SORT_KEYS=0` and `G4GPU_STEP_STREAMS=0`.
+
+**Why, shown by P49** with every step recorded and sorted by event, track and step: 838,869 records before and after 200,000 photons, and not one differs in any bit of its deposit, energy, place or length. Added in the order of arrival these
+identical deposits give another sum in 2,586 events, by 4.4e-16 at most. Many tracks of an event add to its score at once with `atomicAdd`, and floating-point sums hang on the order.
+
+**The test now** compares event by event: the deposits within 1e-13, a thousand times the rounding of a sum, **and exactly the same number of steps and of reactions**, so that another history does not pass. With `-wrong` one event of 20,000 is changed by
+1e-12 of itself, and the test fails. Passed on the card with the units of the trial (host code of b03711f9).
+
+**Beside it:** `RunStats::interactions` counts from the start of an engine, or from the last time its pools were made or given back, and not from the start of the run. A program that prints it after a second run prints both. Not changed here.

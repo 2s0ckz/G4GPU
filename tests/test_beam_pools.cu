@@ -9,8 +9,13 @@
 // pools at all, the test took it for a small card and passed (V1215).
 #include <cuda_runtime.h>
 
+#include <process.h>
+
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <string>
 #include <vector>
@@ -100,14 +105,54 @@ struct Engine {
   int batch() { return rm->GetEngine().batch(); }
   bool shrunk() { return batch() < batch0; }
   double share() { return double(batch()) / batch0; }  ///< of the tracks' memory that the pools have left
+  /// What each event of a run left in the block, and how many steps and nuclear reactions the run had.
+  struct Record {
+    std::vector<double> events;
+    long long steps = 0, reactions = 0;
+  };
+  Record last;
   double run(int n, std::function<Shot(int)> shot) {
     gun->shot = shot;
     rm->SetRandomSeed(7u);  // and the stream back to its start, so equal beams have equal showers
     std::vector<double> sum, sum_sq;
-    rm->RunEvents(n, sum, sum_sq);
+    const std::string file = std::string(std::getenv("TEMP") != nullptr ? std::getenv("TEMP") : ".") + "/test_beam_pools_" + std::to_string(_getpid()) + ".bin";
+    const bool keep = n <= 200000;  // the longest runs are only compared by their sums
+    if (keep) { _putenv_s("G4GPU_EVENT_SCORES", file.c_str()); }
+    const auto st = rm->RunEvents(n, sum, sum_sq);
+    _putenv_s("G4GPU_EVENT_SCORES", "");
+    last.events.assign(keep ? n : 0, -1.0);
+    if (std::FILE* in = keep ? std::fopen(file.c_str(), "rb") : nullptr) {
+      if (std::fread(last.events.data(), sizeof(double), last.events.size(), in) != last.events.size()) { last.events.clear(); }
+      std::fclose(in);
+      std::remove(file.c_str());
+    } else {
+      last.events.clear();
+    }
+    last.steps = st.track_steps;
+    // The engine counts reactions from its start, or from the last time its pools were made or given back.
+    last.reactions = st.interactions >= reactions_before_ ? st.interactions - reactions_before_ : st.interactions;
+    reactions_before_ = st.interactions;
     return sum.empty() ? -1.0 : sum[0];
   }
+
+ private:
+  long long reactions_before_ = 0;
 };
+
+/// The same showers. An event's deposits are added on the card in the order in which its tracks come (atomicAdd), and that is another one in each run: in up to a
+/// quarter of the events the sum differs by one or two in its last digit, also for photons, and also between two runs of the same program (docs/RISK.md V1296). So the sums may
+/// differ by 1e-13 and no more. A reaction or a scattering that went another way changes an event by far more, and mostly the number of steps, which must be the same.
+bool Same(const char* what, const Engine::Record& a, const Engine::Record& b) {
+  double worst = a.events.empty() || a.events.size() != b.events.size() ? 1.0 : 0.0;
+  int differ = 0;
+  for (std::size_t i = 0; worst < 1.0 && i < a.events.size(); ++i) {
+    if (a.events[i] == b.events[i]) { continue; }
+    ++differ;
+    worst = std::max(worst, std::min(1.0, std::fabs(a.events[i] - b.events[i]) / std::max(std::fabs(a.events[i]), 1e-300)));
+  }
+  std::printf("  %s: %lld and %lld steps, %lld and %lld reactions, %d of %zu events differ, by %.1e at most\n", what, a.steps, b.steps, a.reactions, b.reactions, differ, a.events.size(), worst);
+  return a.steps > 0 && a.steps == b.steps && a.reactions == b.reactions && worst <= 1e-13;
+}
 
 std::size_t FreeBytes(std::size_t* total = nullptr) {
   std::size_t f = 0, t = 0;
@@ -120,9 +165,12 @@ Shot proton(int) { return {"proton", 200.0}; }
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
   std::printf("== several beams in one process ==\n\n");
+  // -wrong: one event of the last run is spoiled by 1e-12 of itself, less than anything that physics could do to it. The test has to fail then.
+  const bool wrong = argc > 1 && std::strcmp(argv[1], "-wrong") == 0;
   double ph[3], pr[3];
+  Engine::Record photons[3], protons[3];
   int first = 0, second = 0;
   // Asked before the first engine takes its part. With so much there is room (12 GB Titan V), and protons without pools are a fault. What the pools need at the least was not measured.
   constexpr double kEnough = 10.0;  // GB
@@ -133,22 +181,31 @@ int main() {
     Engine e;
     first = e.batch0;
     ph[0] = e.run(200000, photon);
+    photons[0] = e.last;
     Check(!e.shrunk(), "photons of 6 MeV leave the tracks their memory");
     pr[0] = e.run(20000, proton);
+    protons[0] = e.last;
     room = e.shrunk();
     ph[1] = e.run(200000, photon);
+    photons[1] = e.last;
   }
   {
     Engine e;
     second = e.batch0;
     pr[1] = e.run(20000, proton);
+    protons[1] = e.last;
     ph[2] = e.run(200000, photon);
+    photons[2] = e.last;
     pr[2] = e.run(20000, proton);
+    protons[2] = e.last;
   }
   std::printf("  photons %.10g %.10g %.10g MeV, protons %.10g %.10g %.10g MeV; first batches %d and %d\n", ph[0], ph[1], ph[2],
               pr[0], pr[1], pr[2], first, second);
-  Check(ph[0] > 0 && ph[1] == ph[0] && ph[2] == ph[0], "photons before, after and between protons deposit the same");
-  Check(pr[0] > 0 && pr[1] == pr[0] && pr[2] == pr[0], "protons after photons, first, and again deposit the same");
+  if (wrong && !protons[2].events.empty()) { protons[2].events[0] *= 1 + 1e-12; }
+  const bool same_photons = Same("photons, second", photons[0], photons[1]) & Same("photons, third", photons[0], photons[2]);
+  const bool same_protons = Same("protons, second", protons[0], protons[1]) & Same("protons, third", protons[0], protons[2]);
+  Check(ph[0] > 0 && same_photons, "photons before, after and between protons deposit the same");
+  Check(pr[0] > 0 && protons[0].reactions > 1000 && same_protons, "protons after photons, first, and again deposit the same");
   // Some memory stays with a process after its first engine, 2.5% of the batch on the Titan V; the pools would be 30%.
   Check(second > 0.9 * first, "a second engine has the first one's memory for its tracks");
   if (room) {
@@ -193,6 +250,7 @@ int main() {
       // Wider than a batch beside the pools: what was made for that batch would be written past its end.
       back[1] = a.run(one, soft);
       again = a.run(20000, proton);
+      protons[1] = a.last;
       Check(a.shrunk(), "protons after that: pools again");
     }
     {
@@ -203,7 +261,7 @@ int main() {
     std::printf("  photons of 1 MeV after the way back %.12g %.12g, in an engine without pools %.12g %.12g MeV; protons again %.12g\n", back[0], back[1], kept[0],
                 kept[1], again);
     Check(kept[0] > 0 && std::fabs(back[0] / kept[0] - 1) < 1e-10 && std::fabs(back[1] / kept[1] - 1) < 1e-10, "the same dose as in an engine that never had pools");
-    Check(again == pr[0], "protons after it as before it");
+    Check(again > 0 && Same("protons after the way back", protons[0], protons[1]), "protons after it as before it");
   }
   if (room) {
     // The unit for heavy targets has a pool of its own beside the others (docs/RISK.md V1025). A nucleon under 45 MeV makes no cascade, so for a beam of them
@@ -264,6 +322,6 @@ int main() {
     std::printf("  NOT CHECKED: no pools for protons of 200 MeV; %.1f GB of %.1f were free, and %.1f are enough. Which beam gets them cannot be seen\n", free_gb, total_bytes / 1e9, kEnough);
     Check(free_gb < kEnough, "not checked for want of room");
   }
-  std::printf("\n%s (%d failures)\n", g_fails == 0 ? "PASSED" : "FAILED", g_fails);
+  std::printf("\ntest_beam_pools: %s (%d failures)\n", g_fails == 0 ? "PASSED" : "FAILED", g_fails);
   return g_fails == 0 ? 0 : 1;
 }
