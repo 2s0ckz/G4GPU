@@ -70,6 +70,27 @@ tables](#physics) below say exactly what is there and what is not.
 | **Electron shower**, 100k e− of 1 GeV in 4 m of water, R80 | 1,079.26 mm | 1,081.70 mm | **+2.44 mm** |
 | energy contained in the phantom | 97.6448% | 97.8498% | +0.21% |
 
+**New in this version (@ba92 date), in short.** Details are below or under the number in [docs/RISK.md](docs/RISK.md).
+
+*Doses that change. Run a result again if it is one of these:*
+- a source exactly on a face of a solid: the solid could get 1.3 to 2.6 times its dose (V1271)
+- a very large run of heavy ions: no limit of rounds any more that ends it with too low a dose (V1033)
+- electrons in and beside copies (`G4PVReplica`, `G4PVParameterised`): 1.3% in a row of thin discs (V1270)
+- protons, muons, pions, kaons and ions: they end up to 1.4 mm less deep than in Geant4 as released, because its error with short steps is repaired by default (V1245)
+- half spheres: all particles meet the flat face now. This too is a fault of Geant4 that is repaired by default (V1274)
+
+*Runs that end with an error now, and did not before:*
+- solids that Geant4 refuses, such as a box of no thickness or a tube with its inner radius outside (V1275)
+- a run that gives up particles with more than a hundred-thousandth of the beam's energy (V1033)
+
+*Speed:*
+- hadron beams on nuclei of more than 64 nucleons run 1.0 to 1.6 times as fast on a card of 12 GB (V1025); cards of 5 to 8 GB gain too (V1028)
+- a primary takes 64 ns on the processor instead of 109, one of carbon 38 instead of 133, measured beside other programs (V1246). In whole runs: @ba92 photons 6 MeV
+- a run of a hadron beam begins about 0.3 s earlier (V1026)
+- slower: carbon on lead on a card of 6 GB, by 12% (V1028)
+
+*Compiling:* the engine has one more unit, which needs 7 GB of memory. A build that finds less than 8 GB free leaves it out and says so (V1031).
+
 **Doses were wrong in some geometries in every version before that of 2026-12-25** (RISK V1207). Run a result of an earlier version again if its
 geometry has one of these:
 
@@ -233,6 +254,8 @@ only, a `G4Sphere` that begins at exactly 180 degrees of theta, in which there i
 
 **Known faults of this version:**
 
+- *`GetLastRunStats()` of a second run* has the nuclear reactions of all runs so far in `interactions` and `interaction_chunks`, and the largest of them in `max_queued_per_launch`. Its other numbers are the last run's alone. Take the difference until
+  the next version, which repairs it (RISK V1297).
 - *Volumes that overlap*, which is an error in the geometry in Geant4 too, do not limit each other's multiple scattering any more. The overlap check of the builder names them.
 
 **Chains of boolean solids, and some G4Polyhedra, were wrong in every version before that of 2026-12-26.** What is beyond the limits is refused by name before the run now (RISK V1260 to V1262). Run a result
@@ -451,7 +474,21 @@ The dose of both in depth, where they stop and before and behind it, agrees too:
 Geant4 11.1.1 with ten threads, one a core, photons, electrons and muons are faster in every row (3.9 to 18 times in the table below), protons up to 1 GeV in water and bone 1.8 to 6 times. **Many hadron and ion beams are slower than those ten threads:** 298 of 700 rows,
 most of all in lead (47 of 70 rows, 0.27 times at the worst), at 1 GeV per nucleon and above, and stopping pi-, K-, antiprotons and antineutrons, which came to 0.4 to 0.5 times.
 
-**This version, timed on a quiet machine** (2026-12-26, two runs of each beam that differ by 1.2% at most, one run of Fe56 at 1 GeV/n; Titan V at 1335 MHz and 38 to 53 °C, never throttled; as it ships, all repairs on).
+**This version, timed on a quiet machine** (@ba92 date and conditions, two runs of each beam that differ by @ba92% at most; the version of 2026-12-26 beside it, from the table below). Events per second:
+
+| beam in B1 | events a run | version of 2026-12-26 | this version | | card against ten threads |
+|---|--:|--:|--:|--:|--:|
+| photons 6 MeV, B1 as it ships | 32,000,000 | 2,750,000 | @ba92 | @ba92 | |
+| photons 6 MeV, lead | 32,000,000 | 2,220,000 | @ba92 | @ba92 | @ba92 |
+| photons 1 GeV, bone | 8,000,000 | 451,600 | @ba92 | @ba92 | @ba92 |
+| e- 1 GeV, bone | 1,000,000 | 162,900 | @ba92 | @ba92 | @ba92 |
+| p 100 MeV, water | 3,200,000 | 432,700 | @ba92 | @ba92 | @ba92 |
+| p 1 GeV, bone | 800,000 | 43,400 | @ba92 | @ba92 | @ba92 |
+| C12 300 MeV/n, water | 200,000 | 9,990 | @ba92 | @ba92 | @ba92 |
+
+What 100 volumes in one mother cost against 10, the same beam: @ba92 (photons), @ba92 (electrons).
+
+**The version of 2026-12-26, timed the same way** (2026-12-26, two runs of each beam that differ by 1.2% at most, one run of Fe56 at 1 GeV/n; Titan V at 1335 MHz and 38 to 53 °C, never throttled; as it ships, all repairs on).
 The run sizes are those at which the older version was fastest; pi- and K- were slower with twice as many events there, so other sizes give other rates. Geant4's rates are ten threads on the i9-10850K: for lead from the same hour, for
 the others from the sweep below (November). Events per second:
 
