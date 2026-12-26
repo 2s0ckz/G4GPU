@@ -50,7 +50,7 @@ THE RULE ON "COMMON", MADE FULL on 2026-12-24 at 21:58, still before any of rows
 The three photon rows, fixed on 2026-12-25 at 13:37 from two pilots (seeds 771 and 776, not used again): 1 MeV 33M, 6 MeV 34M, 100 MeV 15M events on each side; Geant4 seeds
 (5151, 5152, 5153; 2612), one run each; port seed factors 240, 241, 242, G4GPU_LOSS_TABLES=11.1.1, G4GPU_NEUTRONS=11.1.1 against plain 11.1.1.
 THE ENGINE CHANGES WITH THE NEXT ROW, written on 2026-12-26 at 05:55, 111 rows compared, no row run on ba91; the lead decided it:
-  Which rows    the 193 rows left (304 less 111) and three repeats run on ba91 as published, md5 written here before the first run.
+  Which rows    the 193 rows left (304 less 111) and three repeats run on ba91 as published, exe D:\g4gpu\out\lead\ba91\exampleB1.exe, md5 1c92fa31 (first 8), the gate ba91f's.
   Why           the README is to describe what is published. ba89 has no radiation of fast pions, kaons and protons (V1072), which 10 GeV pion rows can need, and its safety
                 was crude for solids that B1 does not have (V1270). Nothing in the results of the 111 rows is a reason: mean +0.019 +- 0.027 %, chi2 122.5 for 110.
   Old rows      108 stay as they are, since no change after ff638c6 known to us moves them by an amount they could show. That is a reading of the changes, not a measurement.

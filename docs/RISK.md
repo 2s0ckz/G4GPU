@@ -23576,7 +23576,7 @@ photons a run; kernels of ccbbb488, before the repair of the solids' safety (V12
 
 Program, list with seeds, every run's numbers and the comparison: `docs/sweep/p58/box_behind/` (port seeds are the listed ones + 1000; the 4 runs of box + box have 5801 to 5804 and
 6801 to 6804 and were made with P61's own program).
-### V1094: a run cut short at the drain loop's 20,000 rounds looks like a good one: half the dose, an error bar of 0.2%, one line of warning that only B1's own RunAction prints (P58, 2026-12-26, OPEN)
+### V1094: a run cut short at the drain loop's 20,000 rounds looks like a good one: half the dose, an error bar of 0.2%, one line of warning that only B1's own RunAction prints (P58, 2026-12-26, the run is right on ba91, the limit is OPEN)
 
 Fe56 of 10 GeV/n in B1's phantom of aluminium on ba89, the same seed, only the number of events differs:
 
@@ -23598,9 +23598,28 @@ room, a NaN and a stuck track of the seats all end the run with exit code 3; thi
 The bound counts from the last seeding since P32, which did nothing here: one seeding, at round 0. The next nearest run of the sweep, Fe56 of 10 GeV/n in air, 100,000 events, needed 13,693 rounds.
 
 **What would leave nothing behind.** (1) V1023 (in ba91, not in ba89) holds what is in flight to what can step: by its formula 105,832 here, the rest seeded as places come free, each
-seeding starting the 20,000 anew. That should finish this run; it is calculated and not run, and it is no guarantee. (2) The bound itself: rounds are the wrong measure while steps are
+seeding starting the 20,000 anew. RUN on ba91 (1c92fa31), the same seeds: 297.9 pGy +- 0.21%, none abandoned, 98,303 in flight, 101,697 seeded in 749 refills, 28,081 rounds; against Geant4 -0.7 +- 0.9%.
+It is no guarantee for other runs. (2) The bound itself: rounds are the wrong measure while steps are
 put off. The seats have the right rule, per track: only one found again at the same place with the same energy is stuck. They do not take hadrons by default yet. In the two-copy loop the
 same test, or the bound held only while nothing is put off, would do it (P49). (3) Whatever is left then has to end the run as the dropped tracks do, in the ENGINE and not in an example: number, kinetic energy lost and its
-share of the beam, no dose, exit code 3. The energy needs one sum over the pool's live tracks at that place; today nobody knows it. For the one or two tracks that some runs leave, a rule must be written
-first: they may not vanish either. Nothing is changed yet.
+share of the beam, no dose, exit code 3. The energy needs one sum over the pool's live tracks at that place; today nobody knows it. The lead's rule (2026-12-26, before any run was looked at): always
+named with number, energy and share; above 1e-5 of the beam's energy the run ends without a dose. P49 writes it.
+
+### V1095: B1's printed errors are the spread of independent runs, for oxygen and iron of 3 and 10 GeV/n too; one row's first run of Geant4 was a rare one (P58, 2026-12-26)
+
+Asked because O16 of 10 GeV/n in bone stood at -3.5 sigma, Geant4's second run gave 1.9% less than its first, and the ion rows had chi2 30.7 for 17. Geant4 11.1.1, bone, neutrons repaired, one thread,
+seeds of its own for every run (docs/sweep/p58/spread/):
+
+| row | runs | events each | printed error | spread | ratio | chi2 |
+|---|--:|--:|--:|--:|--:|--:|
+| O16 3 GeV/n | 24 | 5,000 | 1.19% | 1.23% | 1.03 +- 0.15 | 24.7/23 |
+| O16 10 GeV/n | 24 | 5,000 | 1.10% | 1.21% | 1.10 +- 0.16 | 28.0/23 |
+| O16 10 GeV/n, the row's own size | 20 | 24,160 | 0.50% | 0.55% | 1.11 +- 0.18 | 23.4/19 |
+| Fe56 3 GeV/n | 24 | 1,000 | 3.39% | 3.34% | 0.98 +- 0.15 | 22.5/23 |
+| Fe56 10 GeV/n | 24 | 1,000 | 3.12% | 2.93% | 0.94 +- 0.14 | 21.4/23 |
+
+Together 120.0 for 111. The first run (7.087e-11 Gy an event) lies 3.8 sigma from these runs' mean, 6.951e-11 +- 0.12%; the 120,000 events of the repeat gave 6.951e-11. Run again with its first seeds it gives the same dose and
+error to every digit, and so does Fe56 of 3 GeV/n. No two events of a long run share their seeds: read in `G4MTRunManager::RefillSeeds` and `G4TemplateRNGHelper`. Not explained by any of this: the first runs of the other three
+rows have chi2 12.8 for 3 against the new means (0.5%), taken as chance. The port: stored runs with own seeds of light hadrons and antinuclei, 84.3 for 84; its ions are not tested yet.
+
 
