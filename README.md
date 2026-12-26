@@ -174,16 +174,33 @@ are exact, and those of booleans are sampled in the box round them, to about 0.0
 A beam from +x met it as it should, the same beam from -x passed as if it were not there; over random directions a third of the rays missed it. A tapered hole in a plate was filled for them, a tapered piece joined to a body was missing. Run such
 a result again. A `G4Trd` by itself, as the first solid, or with two ends of the same size was right, and so were all other solids.
 
-**Known faults of this version**, all of them older than it. The next version is to repair the first four:
+**Nuclei heavier than the heaviest element of the geometry had no known levels in the versions before this one** (repaired here, RISK V1277). A reaction can leave such a nucleus: a proton on lead leaves bismuth, and so can a K- captured in lead. Its last photons were then drawn from a smooth
+spectrum instead of its known lines, so their number and energies were wrong: 25.5 instead of 24.7 products for each K- captured in lead. The levels of the elements up to calcium were always there. Geant4 reads a missing nucleus from its data when it first needs it; now all of them are loaded at the
+start, in the same time as before for water and with 9 MB more memory on the card.
+
+**A `G4Polycone` or `G4Polyhedra` whose z planes are listed from above (z falling) was not there for the particles in every version before this one**, and nothing said so (repaired here, RISK V1272). Geant4 takes the list in either order. Run a
+result again if your geometry has one. Planes that go up and down again, which Geant4 takes in some cases, are refused by name now.
+
+**Four more descriptions that Geant4 puts right without a word made a wrong solid here** (repaired in this version, RISK V1273). They were found by the same 176 constructor calls in Geant4 11.1.1 and in the port, 20,000 rays each; all others that Geant4 takes agree:
+
+- a `G4Sphere` whose start plus delta theta is more than 180 degrees: "from 90 over 180 degrees", often written for half a ball, was not there at all, and "from 1 rad over 180 degrees" lacked 30%;
+- a `G4Polycone` with a delta phi of 0 or less, which is the full circle in Geant4, was not there;
+- a `G4EllipticalCone` with its cut above its tip had a second cone on top;
+- a `G4Torus` over more than 360 degrees had a mass too large by the ratio, and so a dose in Gy too small.
+
+**Known faults of this version**, all of them older than it. The next version is to repair the first five:
 
 - *A source exactly on a face of a solid with a hollow or a cut:* some particles go a wrong way at first. Of an isotropic source on the face it is 32 to 33% on a full `G4Cons`, 11% on an imported mesh, 3% on a box with a hole, and 0.6 to 4.6% on a hollow or cut
   `G4Tubs`, `G4Cons`, `G4Sphere`, `G4Torus`, `G4Polycone` and on `G4Polyhedra`, 14% on the inner wall of a full `G4Tubs`. **The dose can be far off:** with the source on the side of B1's cone, the cone got 1.7 times too much from electrons of
-  3 MeV and 2.6 times too much from photons of 1 MeV; on the wall of the tube electrons of 3 MeV gave the right dose within 0.1%, photons are being measured. Box, `G4Trd`, full `G4Tubs`, `G4Orb`, `G4Para`, `G4Ellipsoid` and `G4EllipticalTube` are right. Until then, start the particles 1e-6 mm or a little more off the face.
+  3 MeV and 2.6 times too much from photons of 1 MeV; on the inner wall of a tube of 5 mm of bone photons of 1 MeV gave 35% too much and electrons of 3 MeV the right dose within 0.1%. Box, `G4Trd`, full `G4Tubs`, `G4Orb`, `G4Para`, `G4Ellipsoid` and `G4EllipticalTube` are right. Until then, start the particles 1e-6 mm or a little more off the face.
 - *Protons, muons, pions and ions stop too deep where steps are short*, as in Geant4 itself, 11.1.1 and 11.5.0, whose tables of the energy loss are too coarse for it: 150 MeV protons in water by 0.3 mm in one box and by 1.0 mm in cells of 2 mm, 230 MeV by 0.7 and 1.4 mm.
   This version copies it. The next one repairs it by default, with a switch back to 11.1.1.
 - *A copy or parameterised volume that is not a voxel phantom* (`G4PVParameterised` in a mother without a regular structure): electrons there keep a little more sideways displacement than in Geant4. In thin discs with 3 MeV electrons
   we expect about 1.3% more dose, from Geant4 run in both ways; the port itself has not been measured.
 - *A track that creeps:* a photon or neutron that meets a slanted face almost along it can advance by a ten-millionth of a millimetre a step. It is then given up after 20,000 steps and counted at the end of the run. About one in a million of the tracks scattered at a face of a `G4Trd`, far fewer elsewhere.
+- *Half spheres*, a `G4Sphere` with a theta edge at exactly 90 degrees: a third of the particles that come in through the flat face from outside do not see it, in Geant4 11.1.1 and 11.5.0 as here (`G4Sphere.cc` lists it among its known failure cases). Which ones hangs on rounding, so a parallel beam
+  can miss it as a whole: in Geant4 a half ball of water in vacuum got 0% of its dose from a parallel beam 50 mm above it, and 60 to 65% from mixed directions (RISK V1273). A `G4Ellipsoid` with three equal axes and a cut at z = 0 is the same half ball without the fault; with an inner radius, take
+  90 degrees minus 1e-6 radian as the edge. The next version repairs it by default, with a switch back to 11.1.1.
 - *Volumes that overlap*, which is an error in the geometry in Geant4 too, do not limit each other's multiple scattering any more. The overlap check of the builder names them.
 
 **Chains of boolean solids, and some G4Polyhedra, were wrong in every version before this one.** What is beyond the limits is refused by name before the run now (RISK V1260 to V1262). Run a result

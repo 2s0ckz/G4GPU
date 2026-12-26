@@ -217,7 +217,7 @@ int main() {
 
   // ---- 1. read and upload.
   data::LevelTableStorage storage;
-  auto owner = host::upload_level_data(storage, data::kLevelZMax, /*verbose=*/true);
+  auto owner = host::upload_level_data(storage, /*verbose=*/true);
   if (owner.view.managers == nullptr) {
     fail("the level table did not upload - G4LEVELGAMMADATA could not be resolved");
     std::printf("\nFAILED (%d failures)\n", g_fails);

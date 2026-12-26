@@ -348,8 +348,8 @@ __host__ inline SolidBox<real_t> solid_box(const SolidStore<real_t>& st, const S
     case SolidType::kTrap:
     case SolidType::kTet: {
       if (st.aux == nullptr) { break; }
-      const real_t far = kInfinity<real_t>();
-      SolidBox<real_t> b{{far, far, far}, {-far, -far, -far}};
+      const real_t beyond = kInfinity<real_t>();  // not `far`: windows.h makes that word empty, and the viewer includes it
+      SolidBox<real_t> b{{beyond, beyond, beyond}, {-beyond, -beyond, -beyond}};
       for (int i = 0; i < s.b; ++i) {
         corners_on(st.aux + s.a, s.b, i, [&b](const Vec3<real_t>& x) {
           const real_t at[3] = {x.x, x.y, x.z};
