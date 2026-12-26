@@ -15,6 +15,10 @@
 //
 // -fault <flat unit>: a fault on the card in that unit's drain, which must end the program with code 1; the test runs itself so for both.
 //
+// Bertini's kernel plays 8 rounds of a reaction and puts one that needs more on a list, which `bertini_rounds_drain` plays with all slots (docs/RISK.md V1183): 4 of 10
+// pi+ of 1 GeV on aluminium. Such a reaction has written nothing to its slot, and this test took the slot's earlier contents for its answer (V1293). So the unit runs
+// twice: with all rounds in the first kernel, whose slots are held against the host, and as the engine runs it, whose tracks must be those of the first to the last bit.
+//
 // Units: bertini binary ftfp lightion atrest photonuclear leptonuclear binary_flat lightion_flat; none named: all. -to runs the card alone and keeps its
 // results, -from compares them without a card, -host-to keeps the host's own, -list prints the first difference of each other event. The last three see no
 // card at all: the driver would otherwise open a context on the first one, which may be somebody's desktop.
@@ -38,11 +42,13 @@
 #include <cstring>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #define G4GPU_DEFINES_LAYOUT  // linked without transport_run.cu (core/layout_tag.cuh)
 #define G4GPU_ENGINE_KERNELS_ONLY  // the kernels' declarations, no engine
 #include "host/transport_run_impl.cuh"
+#include "host/bertini_rounds.cuh"
 #include "host/flat_drain.cuh"
 #include "host/hadronic_upload.cuh"
 #include "host/interaction_pool_build.cuh"
@@ -317,6 +323,18 @@ struct Card {
     std::sort(v.begin(), v.end());
     return v;
   }
+  /// How many rounds Bertini's kernel plays itself.
+  void bertini_first(int n) {
+    G4GPU_CUDA_CHECK(cudaMemcpy(reinterpret_cast<char*>(const_cast<had::InteractionPool<real_t>*>(pool.d_pool)) + offsetof(had::InteractionPool<real_t>, bertini_first), &n, sizeof n, cudaMemcpyHostToDevice));
+  }
+  /// What waits on Bertini's list.
+  int bertini_left() {
+    had::InteractionPool<real_t> view;
+    int n = 0;
+    G4GPU_CUDA_CHECK(cudaMemcpy(&view, pool.d_pool, sizeof view, cudaMemcpyDeviceToHost));
+    G4GPU_CUDA_CHECK(cudaMemcpy(&n, view.bertini_n_left, sizeof n, cudaMemcpyDeviceToHost));
+    return n;
+  }
   /// The drains of the photons and leptons take what their queue holds, thread i the entry i: here `kSlots` entries from `base` on.
   template <Bucket kB>
   void launch_emx(int base) {
@@ -334,6 +352,8 @@ struct Card {
     G4GPU_CUDA_CHECK(cudaDeviceSynchronize());
   }
 };
+
+char g_msg[300];
 
 /// Where two events part: the first secondary that is another one.
 void print_first(const Filled& a, const Filled& b, int event, double scale) {
@@ -374,6 +394,7 @@ void replay(const char* name, Card& c, HostSide& h, const std::vector<Entry>& q,
   }
   std::vector<Filled> card(kN), here(kN);
   char* first = static_cast<char*>(c.pool.slots) + offsetof(Slot, filled);
+  if (kB == Bucket::kBertini && from == nullptr) { c.bertini_first(physics::hadronic::bert::kRounds); }
   double t0 = seconds();
   for (int base = 0; from == nullptr && base < kN; base += kSlots) {
     // -1 in every byte of the count, so that an entry that fills nothing is seen to.
@@ -388,6 +409,10 @@ void replay(const char* name, Card& c, HostSide& h, const std::vector<Entry>& q,
                                   cudaMemcpyDeviceToHost));
   }
   const double t_card = seconds() - t0;
+  if (const int left = from == nullptr ? c.bertini_left() : 0) {
+    std::snprintf(g_msg, sizeof g_msg, "%s: %d reactions are left on the list of Bertini's rounds, and what their slots hold is another reaction's", name, left);
+    check(false, g_msg);
+  }
   if (to != nullptr) { file(to, "wb", card); std::printf("%s: %.1f s, kept\n", name, t_card); return; }
   if (from != nullptr) { file(from, "rb", card); }
   t0 = seconds();
@@ -449,6 +474,49 @@ void replay(const char* name, Card& c, HostSide& h, const std::vector<Entry>& q,
   std::fflush(stdout);
 }
 
+/// Two sets of tracks, event by event: a track more in one of them must not shift all that follow. How many events are other ones, and how many differ in last digits.
+std::pair<int, int> compare(const std::vector<Track>& p, const std::vector<Track>& q) {
+  std::vector<std::vector<Track>> a(kN), b(kN);
+  for (const Track& x : p) { a[static_cast<std::size_t>(x.event)].push_back(x); }
+  for (const Track& x : q) { b[static_cast<std::size_t>(x.event)].push_back(x); }
+  int other = 0, rounded = 0;
+  for (int e = 0; e < kN; ++e) {
+    bool same = a[e].size() == b[e].size(), exact = same;
+    for (std::size_t k = 0; same && k < a[e].size(); ++k) {
+      const Track &x = a[e][k], &y = b[e][k];
+      same = x.species == y.species && x.za == y.za && x.key == y.key && std::fabs(x.ekin - y.ekin) <= 1e-9 * (1 + x.ekin)
+             && std::fabs(x.dx - y.dx) + std::fabs(x.dy - y.dy) + std::fabs(x.dz - y.dz) <= 1e-6;
+      exact = exact && x.ekin == y.ekin && x.dx == y.dx && x.dy == y.dy && x.dz == y.dz;
+    }
+    other += !same;
+    rounded += same && !exact;
+  }
+  return {other, rounded};
+}
+
+/// Bertini as the engine runs it, 8 rounds and then the list, against all rounds in the first kernel, which `replay` has held against the host.
+void replay_list(Card& c) {
+  std::vector<Track> of[2];
+  host::BertiniRoundsStats st;
+  int listed = 0;
+  for (int pass = 0; pass < 2; ++pass) {
+    c.bertini_first(pass == 0 ? physics::hadronic::bert::kRounds : 8);
+    c.clear();
+    c.launch<Bucket::kBertini>(c.idx, kN, 0, kSlots);
+    if (pass == 1) {
+      listed = host::bertini_rounds_drain(c.scene, c.items, c.out, kN, nullptr, nullptr, c.wiring, c.pool.d_pool, kSlots, vis::TrajectoryBuffer{}, nullptr,
+                                          SecondaryArena{}, EmitterBooks{}, StepTap<double>{}, st);
+      G4GPU_CUDA_CHECK(cudaDeviceSynchronize());
+    }
+    of[pass] = c.tracks();
+  }
+  const auto [other, rounded] = compare(of[0], of[1]);
+  std::snprintf(g_msg, sizeof g_msg, "bertini's list: %d of %d reactions on it, last round %d; %zu tracks, one thread's %zu; %d other events, %d differ in last digits", listed, kN,
+                st.last_round, of[1].size(), of[0].size(), other, rounded);
+  check(listed > 50 && c.bertini_left() == 0 && other == 0 && rounded == 0, g_msg);
+  std::fflush(stdout);
+}
+
 /// One flat unit against the plain one: the same entries, all at once.
 template <Bucket kB>
 void replay_flat(const char* name, Card& c) {
@@ -479,22 +547,7 @@ void replay_flat(const char* name, Card& c) {
   if (back > 0) { c.launch<kB>(static_cast<const int*>(fp.strag), back, 0, std::min(back, kSlots)); }
   const std::vector<Track> flat = c.tracks();
   ion ? host::flat_ion_pool_free(fp) : host::flat_binary_pool_free(fp);
-  // Event by event: a track more in one of them must not shift all that follow.
-  std::vector<std::vector<Track>> a(kN), b(kN);
-  for (const Track& x : plain) { a[static_cast<std::size_t>(x.event)].push_back(x); }
-  for (const Track& x : flat) { b[static_cast<std::size_t>(x.event)].push_back(x); }
-  int other = 0, rounded = 0;
-  for (int e = 0; e < kN; ++e) {
-    bool same = a[e].size() == b[e].size(), exact = same;
-    for (std::size_t k = 0; same && k < a[e].size(); ++k) {
-      const Track &x = a[e][k], &y = b[e][k];
-      same = x.species == y.species && x.za == y.za && x.key == y.key && std::fabs(x.ekin - y.ekin) <= 1e-9 * (1 + x.ekin)
-             && std::fabs(x.dx - y.dx) + std::fabs(x.dy - y.dy) + std::fabs(x.dz - y.dz) <= 1e-6;
-      exact = exact && x.ekin == y.ekin && x.dx == y.dx && x.dy == y.dy && x.dz == y.dz;
-    }
-    other += !same;
-    rounded += same && !exact;
-  }
+  const auto [other, rounded] = compare(plain, flat);
   char msg[300];
   std::snprintf(msg, sizeof msg, "%s: %d reactions, %d handed back, %.1f s; %zu tracks, the plain kernel's %zu; %d other events, %d differ in last digits",
                 name, kN, back, t, flat.size(), plain.size(), other, rounded);
@@ -602,7 +655,7 @@ int main(int argc, char** argv) {
     if (card) { G4GPU_CUDA_CHECK(cudaMemcpy(c.items, q.data(), sizeof(Entry) * kN, cudaMemcpyHostToDevice)); }
     return q;
   };
-  if (wanted("bertini")) { replay<Bucket::kBertini>("bertini", c, h, fill(Bucket::kBertini, kBertini, 1u), kBertini, n_threads); }
+  if (wanted("bertini")) { replay<Bucket::kBertini>("bertini", c, h, fill(Bucket::kBertini, kBertini, 1u), kBertini, n_threads); if (card && to == nullptr) { replay_list(c); } }
   if (wanted("binary")) { replay<Bucket::kBinary>("binary", c, h, fill(Bucket::kBinary, kBinary, 5000u), kBinary, n_threads); }
   if (wanted("ftfp")) { replay<Bucket::kFtfp>("ftfp", c, h, fill(Bucket::kFtfp, kFtfp, 10000u), kFtfp, n_threads); }
   if (wanted("lightion")) { replay<Bucket::kLightIon>("lightion", c, h, fill(Bucket::kLightIon, kLightIon, 15000u), kLightIon, n_threads); }
