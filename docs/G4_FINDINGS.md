@@ -13,6 +13,7 @@ the program was run on that version; "read" that only its source was compared.
 | 26 | `G4RegularNavigation`, `G4PhantomParameterisation` | 11.1.1 and 11.5.0 run, 11.4.2 read | electrons in a phantom of equal cells: 2% too much energy in it, 27% too little behind it |
 | 27 | `G4VEnergyLossProcess`, `G4LossTableBuilder` | 11.1.1 and 11.5.0 run, 11.4.2 read | protons in cells of 1 to 3 mm stop 0.2 to 0.8 mm deeper than in one box, and there up to 0.7 mm too deep |
 | 28 | `G4PhantomParameterisation` | 11.1.1 and 11.5.0 run, 11.4.2 read | cells below 1.41 mm: tracks stand still ten steps at a wall, and some runs do not end |
+| 29 | `G4VEnergyLossProcess`, `G4EmTableUtil` | 11.1.1 and 11.5.0 run | too few delta rays just above their threshold; protons of 230 MeV stop 0.2 mm too deep for it |
 
 ## 1. A forced decay of an unbound residual rebuilds its momentum
 
@@ -203,6 +204,38 @@ The third prints what was taken: "Number of bins per decade of a table 50" and "
 beams in 2 mm cells and in the box agree: +0.036(20) mm at 150 MeV and -0.021(41) at 230 MeV, three seeds. The 80% depth in 2 mm cells then lies 0.96 mm and 1.41 mm less deep than with the settings as they come. It does not cure alphas and ions, which keep the 0.02 of `G4ionIonisation` and with it (b). For option 4 the second line alone leaves 0.15 mm with steps of 1 mm and
 0.74 mm with 0.2 mm at 230 MeV; both lines give the same 0.021 mm. What the 50 points cost in time has not been measured.
 
+*The better cure, a physics constructor.* `ref/findings/step_range_physics.hh`, one line in a program: `physicsList->RegisterPhysics(new StepRangePhysics)`. It asks each process itself, so it reaches alphas and ions, leaves
+electrons alone, and with `SetSpline(true)` cures problem 2531 of the negative particles in 11.1.1 too. Tracked one by one in 11.1.1 and 11.5.0 with steps from none to 0.2 mm, protons, mu-, pi+, pi-, K+, antiprotons, deuterons
+and tritons end within 0.023 mm of the integral. In 11.1.1 and 11.5.0 it works in one thread and in two; the same loop in `main()` after `Initialize()` changes nothing in threads, whose processes are their own
+(`step_range_threads.cc`). It leaves no. 29, which `/process/em/binsPerDecade 50` beside it cures.
+
+Beams of 11.1.1 in water, four seeds of 20,000 protons each, less the depth in one block with both; errors 0.01 to 0.05 mm:
+
+| 80% depth, mm too deep | | as released | with `StepRangePhysics` | and the command |
+|---|---|--:|--:|--:|
+| 100 MeV | one block | +0.08 | 0.00 | 0 |
+| | 2 mm cells | +0.39 | +0.01 | +0.01 |
+| 150 MeV | one block | +0.29 | +0.08 | 0 |
+| | 2 mm cells | +0.99 | +0.12 | +0.05 |
+| 200 MeV | one block | +0.53 | +0.17 | 0 |
+| | 2 mm cells | +1.37 | +0.25 | +0.08 |
+| 230 MeV | one block | +0.69 | +0.18 | 0 |
+| | 2 mm cells | +1.42 | +0.25 | +0.02 |
+
+The first column less the second is the length of the steps: 0.08, 0.21, 0.35 and 0.51 mm in one block, 0.38, 0.88, 1.11 and 1.18 in cells. The second less the third is no. 29.
+
+What is left between block and cells, 0.05(2) mm at 150 and 0.08(2) at 200 MeV, is not the range but its spread. 200,000 protons of 200 MeV without secondaries and nuclear reactions, constructor and command, where they end, mm:
+
+| | mean way | its spread | mean depth |
+|---|--:|--:|--:|
+| one block, 31 steps | 260.750(7) | **2.953** | 260.491(7) |
+| cells of 2 mm, 151 steps | 260.751(6) | 2.716 | 260.472(6) |
+| one block, no step over 2 mm, 142 steps | 260.755(6) | 2.722 | 260.475(6) |
+
+They go equally far. In long steps the energy straggles more: 9% more spread, without multiple scattering too (2.950 and 2.713), and the same spread when the fluctuations are off as well (1.233). A wider peak falls to 80% elsewhere: in the beams
+the difference is 0.16 mm at 90% and 0.08 at 80%, and without fluctuations -0.03(2) at 80%. So a peak in one block is a little too wide or the one in cells too narrow. It is another dependence on the step, of the fluctuation
+model, and stays as it is. Open: which width is right. The spread with ever shorter steps, or Bohr's variance summed along the way, would tell.
+
 *Known?* In kind. Slides of a CERN summer student on Geant4 9.0 (M. Vladymyrov, "GEANT4 energy loss of protons, electrons and magnetic monopole", indico.cern.ch/event/10311) show waves in a proton's dose when
 `linLossLimit` is low, cured by more points, and give the peak of 100 MeV 0.5 mm of accuracy. Grevillot et al. (NIM B 268, 2010, Geant4 9.2) saw the range move with the cut and the step. The release notes of 11.4 and
 11.5 and the History of the package name no repair. A report of the size in cells at today's settings was not found in a few searches, which proves nothing.
@@ -213,7 +246,7 @@ What remains is the same for all steps, 0.02 mm at 230 MeV from the quadrature t
 exact inverse: 203 points per decade are within 0.001 mm of Newton's, 105 within 0.013, 49 only within 0.27 at steps of 0.02 mm. A step then costs what it costs now, one look-up of the energy from a longer table, and
 more steps make it; that is an estimate, not measured. Straggling is laid around the mean loss as before; only that mean moves, by up to 41 keV a step. Protons and ions, and by the same code muons and other hadrons, stop less deep; electrons do not move. For ions the 0.02 has to go too.
 
-The port has the same tables and rule, the 0.02 of the ions included. Worked out from its own tables the paths of protons and alphas are Geant4's to 0.001 mm (host).
+The port had the same tables and rule. Since V1245 (docs/RISK.md) it has by default what Geant4 has with 50 points, a limit of 1e-6 and 50 points for the delta rays; `G4GPU_STEP_RANGE=11.1.1` brings Geant4's back.
 
 ## 28. A phantom with cells below 1.41 mm holds tracks on its walls
 
@@ -238,3 +271,27 @@ through. The energy in the water is the same, 12.496 +- 0.044 against 12.548 +- 
 133, without a warning (the default has no. 26 instead).
 
 The cure is `(fx - nx) * 2 * fVoxelHalfX < 2 * kCarTolerance`; `GetReplicaNo` is virtual, and the program has it as a derived class. The port has a grid of its own.
+
+## 29. Too few delta rays just above their threshold
+
+`G4VEnergyLossProcess::BuildLambdaTable`, G4VEnergyLossProcess.cc:444 (11.1.1), with `G4EmTableUtil::BuildLambdaTable`. Known: not looked for.
+
+The rate of the delta rays above the production cut is a table of 7 points per decade that begins with 0 at the threshold. Behind it the rate rises within a few percent of the energy, and a spline over steps of 39% does not
+follow. In water with cuts of 0.7 mm (0.278 MeV) a proton's threshold is 118 MeV and the rate at 122 to 160 MeV is 9 to 50% too low. What a delta ray would have taken is missing nowhere else: dE/dx holds only the electrons
+below the cut. So the proton loses too little and stops deeper, whatever its steps are.
+
+`delta_rates` (`ref/findings/delta_rates.cc`), G4EmCalculator's table against the same model asked directly, on the whole way of a particle in water, 11.1.1; protons and mu- in 11.5.0 the same:
+
+| | delta rays, table | model | not lost | deeper |
+|---|--:|--:|--:|--:|
+| proton 150 MeV | 0.495 | 0.641 (-23%) | 44 keV | 0.076 mm |
+| proton 200 MeV | 3.196 | 3.436 (-7.0%) | 75 keV | 0.140 mm |
+| proton 230 MeV | 5.442 | 5.717 (-4.8%) | 88 keV | 0.170 mm |
+| alpha 220 MeV/u | 19.11 | 20.17 (-5.3%) | 339 keV | 0.164 mm |
+| mu- 100 MeV | 9.447 | 9.478 (-0.3%) | 10 keV | 0.019 mm |
+
+Beams show it: 0.08(2), 0.17(3) and 0.18(4) mm in one block at 150, 200 and 230 MeV, 0.07(1), 0.17(2) and 0.22(4) in 2 mm cells (the table of no. 27). At 100 MeV there are no delta rays and no shift.
+
+*What a user can do.* `/process/em/binsPerDecade 50` before `/run/initialize`: 0.001 mm is left. With `StepRangePhysics` of no. 27 beside it; alone it leaves 0.2 to 0.4 mm of no. 27 in cells of 2 mm. No process has a setter for this table.
+
+The port has 50 points for this table by default, with no. 27 and under the same switch (docs/RISK.md V1245).

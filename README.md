@@ -184,7 +184,7 @@ sideways spread in water, nuclear interactions off on both sides, as a differenc
 | | 127.1 mm | 2.092 mm | −4.1 ± 0.4% | +0.3 ± 0.5% |
 | | 154.1 mm | 3.015 mm | −2.7 ± 0.3% | +0.5 ± 0.3% |
 
-**Three faults of Geant4 11.1.1 are repaired here by default, and only these.** Each can be switched
+**Four faults of Geant4 11.1.1 are repaired here by default, and only these.** Each can be switched
 back, every run they concern prints which form it used, and the gate compares with 11.1.1 through the switches.
 
 - *The range table of μ⁻, π⁻, K⁻ and the antiproton* (Geant4's problem 2531, repaired in 11.1.2).
@@ -201,6 +201,35 @@ back, every run they concern prints which form it used, and the gate compares wi
 
   The muon stops in the trapezoid, so its dose hangs on the range: 11.1.1 as released is 12.4% below 11.5.0 here, and G4GPU
   as delivered agrees with 11.5.0 (+0.09 ± 0.07%).
+
+- *The depth of protons and ions depends on the length of their steps*, in all versions of Geant4 to 11.5.0. A proton goes deeper in a voxel phantom
+  than in one block of the same water, and in the block deeper than its stopping power says. Muons, pions, kaons, alphas and heavier ions have
+  it too; electrons do not. A second, smaller part comes from too few delta rays. Both are repaired here for all of them;
+  `G4GPU_STEP_RANGE=11.1.1` brings Geant4's back (RISK V1245; nos. 27 and 29 of [docs/G4_FINDINGS.md](docs/G4_FINDINGS.md)).
+
+  Protons in water, Geant4 11.1.1, depth where the dose has fallen to 80% behind the peak, mm deeper than in one block with both parts cured (errors 0.01 to 0.05):
+
+  | | | as released | with the class below | and the command |
+  |---|---|--:|--:|--:|
+  | 100 MeV | one block | 0.08 | 0.00 | 0 |
+  | | cells of 2 mm | 0.39 | 0.01 | 0.01 |
+  | 150 MeV | one block | 0.29 | 0.08 | 0 |
+  | | cells of 2 mm | 0.99 | 0.12 | 0.05 |
+  | 200 MeV | one block | 0.53 | 0.17 | 0 |
+  | | cells of 2 mm | 1.37 | 0.25 | 0.08 |
+  | 230 MeV | one block | 0.69 | 0.18 | 0 |
+  | | cells of 2 mm | 1.42 | 0.25 | 0.02 |
+
+  **What you see: compared with Geant4 as released, protons here stop earlier by about the first column.** To have the same in your own Geant4, copy
+  [ref/findings/step_range_physics.hh](ref/findings/step_range_physics.hh) and write
+
+  ```cpp
+  physicsList->RegisterPhysics(new StepRangePhysics);  // last, before SetUserInitialization(physicsList)
+  ```
+
+  and `/process/em/binsPerDecade 50` before `/run/initialize`. The command also refines Geant4's other tables, which stay here as they are.
+  The 0.05 and 0.08 mm that stay in cells are no difference in range: in long steps the energy straggles more and the peak is 9% wider at its end, here as in Geant4.
+  Not for steps of 0.02 mm along the whole way: they go 0.27 mm too deep at 230 MeV, and need more points.
 
 - *Neutrons below 1 keV* were captured at the rate they have at 1 keV, 200 times too rarely at thermal energy.
 - *Neutrons behind a boundary*: the step up to it was charged with the next material's mean free path, so too many

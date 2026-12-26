@@ -27701,45 +27701,53 @@ of 40,000 events came to a detector on the cells with a deposit that is no numbe
 **So the port is compared with `SetSkipEqualMaterials(false)`.** The DICOM example does the same: `DicomPhantomParameterisationColour` sets it in its constructor, and the scorer is `G4PSDoseDeposit3D`.
 `G4PSDoseDeposit_RegNav` stands in its README alone, not in the code of 11.1.1.
 
-### V1245: a repair for the range that depends on the step length, prepared and not made (P52, 2026-12-25)
+### V1245: the depth of protons, muons, hadrons and ions depended on the length of their steps, as in Geant4; now it does not (P52, 2026-12-25)
 
-No. 27 of docs/G4_FINDINGS.md: protons and ions go deeper the shorter their steps are, because E(R) is not the inverse of R(E) and because short steps take dE/dx at their beginning. The port has it as Geant4 has it:
-its tables give the same paths to 0.001 mm. This is what a repair would be. **Nothing of it is in the code; whether it becomes the default is the user's decision.**
+Nos. 27 and 29 of docs/G4_FINDINGS.md. **The user decided on 2026-12-25: repaired by default.** `G4GPU_STEP_RANGE=11.1.1` brings Geant4's back, all versions to 11.5.0 have it so. Three numbers:
 
-**What changes: two numbers.** `kHadronRangeBinsPerDecade` 7 -> 50 for dE/dx, R(E) and E(R), and the limit of the long rule in `step_hadron`, 0.01 (ions 0.02) -> 1e-6 for all. That is Geant4 with
-`/process/em/binsPerDecade 50` and `/process/eLoss/linLossLimit 1e-6`, so Geant4 itself stays the standard for each number of it. The limit must not become 0: in vacuum R - s is R in double (V84).
+| | Geant4 | repaired |
+|---|--:|--:|
+| points per decade of dE/dx, R(E) and E(R) | 7 | 50 |
+| share of the energy above which a step's loss comes from the ranges | 0.01, ions 0.02 | 1e-6 |
+| points per decade of the delta rays' rate | 7 | 50 |
 
-| mm too deep, calculated from Geant4's tables | 2 mm steps | 0.2 mm | 0.02 mm |
+for muons, charged hadrons and ions. Electrons, bremsstrahlung, pairs, CoulombScat, multiple scattering and the hadronic cross sections are as before. It is what Geant4 has with `SetDEDXBinning(600)` and
+`SetLinearLossLimit(1e-6)` on each of these processes and the third table made with `/process/em/binsPerDecade 50`, so Geant4 stays the standard for each number. The limit must not be 0: in vacuum R - s is R in double (V84).
+
+*One proton stops too deep, mm* (calculated, water, 230 MeV):
+
+| steps | 2 mm | 0.2 mm | 0.02 mm |
 |---|--:|--:|--:|
-| 230 MeV protons, as now | 1.18 | 0.23 | 0.03 |
-| 50 points, 1e-6 (49 for 0.02 mm) | 0.002 | 0.021 | 0.27 |
-| E(R) alone finer, 203 points, each the exact inverse of today's R(E) | 0.000 | 0.000 | 0.001 |
-| today's E(R) and two Newton steps on R(E) | 0.000 | 0.000 | 0.000 |
+| as Geant4 | 1.18 | 0.23 | 0.03 |
+| repaired | 0.002 | 0.021 | **0.27** |
 
-The last two are exact at every step length, but Geant4 has no setting to compare them with, and they keep the 7 points of dE/dx, which are 0.07 mm at 230 MeV. If steps of 0.02 mm matter, more points do it too:
-Geant4 takes any number from 5 on.
+**Steps of 0.02 mm along the whole way are worse than before.** Whoever needs them takes more points (`kHadronRangeFineBinsPerDecade`).
 
-**Tables.** A row of a material has 7 arrays of 85 numbers for 10 species, 48 kB; with 601 points it is 337 kB, 10 MB for 30 materials. The two radiative tables of P53 stay. `spline_bin` searches 10 times where it searches 7.
-The arrays have a fixed length now, and the way back needs both: `n` points and the two limits go into the table's head, and the kernels read them there. One build of all stepping units for hadrons, muons and ions; the
-electrons' own table stays, E(R(E)) - E is 0.04 keV at most there.
+**Where it is.** `StepRange` and `kStepRangeDefault`, `HadronRangeTable::n_bins`, `loss_limit`, `loss_limit_ion` and `mean_loss` in em/hadron_range.cuh; `IoniLamVec` in em/hadron_lambda.cuh. The numbers stand in the tables, so one
+build has both. A table nobody has filled begins with Geant4's (the hybrid). A run with such a particle says at its end which one it had.
 
-**Other users of E(R)** in `step_hadron`: the step conversions of Urban and WentzelVI (stepper.cuh:281, :297, :341), as in Geant4. They get the finer table with it. Geant4's setting refines its other tables as well (cross
-sections, msc): the port's have 7 points there. How much that moves is to be measured in Geant4 before a comparison is called exact.
+**Checked, host.**
 
-**The switch**: `G4GPU_STEP_RANGE=11.1.1`, as `G4GPU_LOSS_TABLES` and `G4GPU_NEUTRONS`, named in the first lines of a run. It must be possible together with each of them.
+| | compared | off |
+|---|---|---|
+| dE/dx, R, E(R) of 16 particles in 3 materials against Geant4 so set, between the nodes | 8,496 energies | 7.6e-9 at most |
+| the delta rays' rate against Geant4 with the command | 30 tables | 3.6e-7 at most, an alpha in bone, from the ninth digit of the cut |
+| whole steps against Geant4 so set, 1 keV and below included | 52,992 + 15,908 | 0 |
+| `G4GPU_STEP_RANGE=11.1.1`: all recordings of 11.1.1 (V1064 to V1079, V1243) | as before | 0 |
+| the same, seven protons that Geant4 11.1.1 tracked | 35 paths | 0.0005 mm at most |
+| one particle without straggling, 16 beams, 3 materials, steps of any length to 0.2 mm, against the integral of dE/dx | 240 paths | 0.028 mm at most; 7 points 1.67 |
 
-**What it does to a run.** Nothing in the number of steps. The loss of every step now needs one look-up of E(R) in place of one of dE/dx for most; straggling is laid around the new mean. Mean energies move by up to 41 keV a
-step. The price is to be measured on a quiet card, protons of 150 MeV in 2 mm cells first.
+In two steps the position is 3.8e-7 and 1.2e-6 mm off after 16 and 196 mm; the test allows 5e-8 of the path there. One step without length within Geant4's tolerance of a face, nearly along it, is left out like the others of V1078.
 
-**What the gates need**
-1. All stored rows are 11.1.1's: they run with the switch, unchanged. The recorded steps (V1064 to V1079, V1243) too.
-2. New: Geant4's tables with 50 points for the 10 species against the port's, to rounding, and the recorded steps of protons, pi+, muons, deuterons once more from Geant4 with the two lines set. Alphas and ions need one call
-   in the recorder, `SetLinearLossLimit(1e-6)` on `G4ionIonisation`; the command does not reach them. Negative ones need the repaired tables of problem 2531 (`G4GPU_LOSS_TABLES`), so 11.1.2 or later, or P62's build.
-3. New rows, both sides with the two lines: protons of 100, 150, 200 and 230 MeV, alphas of 150 MeV/u and C12 of 290 MeV/u, in one box and in 2 mm cells: 80% depth and dose in slices.
-4. A test that cannot be passed by accident: one proton without straggling must stop at the same depth with steps of 5, 2, 1 and 0.2 mm, within 0.03 mm. With either half taken out it fails (0.4 mm and more).
-5. The rows already in the README that hold protons or ions in slices move by what the table of no. 27 says; each is to be run again before it is written as the default's.
+*With a piece taken out*: the long rule from 0.01 on, 19,089 of 52,992 steps are not Geant4's and one proton is 0.48 mm off; 7 points for the losses, 49,511 steps; 7 points for the delta rays, 17,058 steps, and the 30 tables fail.
 
-**The judge.** Geant4's integral of dE/dx is PSTAR's CSDA range to 0.04% when water has PSTAR's 75 eV (no. 27). Repaired, the port's steps end on that integral.
+**Memory.** 512 kB a material where it was 102, for the materials a run has: 2 MB for example B1, 51 MB for 100, 1.5 GB for 3,000. `HostTable::bytes()` says how much. The tables are on the card before the tracks and the flat pools ask what
+is free, so those get less. Where they do not fit the run stops and says how many materials and MB (`upload_rows`). Run once on a Titan V filled up to 200 MB: 100 materials go up, 1,000 stop with "take 325 MB, and the card has 200 MB left of 12288". Making them takes 0.09 s a material on one thread and took 0.07.
+
+**What stays.** Straggling is wider in long steps, as in Geant4: 200 MeV protons end 2.95 mm apart in one block and 2.72 in cells of 2 mm, equally deep in the mean. That moves the 80% depth of a beam by 0.05 to 0.08 mm.
+
+**Not done.** Nothing has run on a card: no dose, no speed. The rows of README.md with protons, muons or ions in slices were made with Geant4's steps and move by up to what no. 27 says; the gate's doses are compared with 11.1.1 and set the
+switch. Electrons and multiple scattering with a free number of points, and room by the run, come with the hybrid's next interface.
 
 ### V1270: the safety of most solids was zero or a crude bound, and multiple scattering made another dose of it (P63, 2026-12-25)
 
