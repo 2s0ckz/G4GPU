@@ -48,7 +48,7 @@ __host__ inline void print_step_range(const int* peak_live, std::FILE* out = std
     if (sp < 0 || peak_live[sp] <= 0 || type == ParticleType::kElectron || type == ParticleType::kPositron || particle_def<real_t>(type).charge == real_t(0)) { continue; }
     std::fprintf(out, "energy loss of muons, hadrons and ions: %s\n",
                  em::step_range_choice() == em::StepRange::kRepaired
-                     ? "50 points per decade, linLossLimit 1e-6 (G4GPU_STEP_RANGE=11.1.1 for Geant4's 7 and 0.01)"
+                     ? "50 points per decade, linLossLimit 5e-4 (G4GPU_STEP_RANGE=11.1.1 for Geant4's 7 and 0.01)"
                      : "7 points per decade as in Geant4, short steps go up to 1.4 mm too deep (G4GPU_STEP_RANGE=repaired)");
     return;
   }

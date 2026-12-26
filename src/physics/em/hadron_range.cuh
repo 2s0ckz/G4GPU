@@ -351,8 +351,10 @@ __host__ inline LossTables& loss_tables_choice() {
 }
 /// **The depth and the length of the steps (docs/G4_FINDINGS.md no. 27, docs/RISK.md V1245).** With 7 points per decade E(R) is not the inverse of R(E) between them, and a step that loses less than
 /// `linLossLimit` of the energy takes dE/dx where it begins: a proton goes the deeper the shorter its steps are, 1.2 mm at 230 MeV with steps of 2 mm. In all versions of Geant4 to 11.5.0.
-/// `kRepaired` is Geant4 with two settings of its own, `SetDEDXBinning(600)` and `SetLinearLossLimit(1e-6)` on the ionisation of every muon, hadron and ion: 50 points per decade and the long rule for
-/// all but the shortest steps. The cross sections and multiple scattering keep their tables. `G4GPU_STEP_RANGE` names one of the two.
+/// `kRepaired` is Geant4 with two settings of its own, `SetDEDXBinning(600)` and `SetLinearLossLimit(5e-4)` on the ionisation of every muon, hadron and ion: 50 points per decade and the long rule for
+/// all but short steps. The limit has a floor: R(E) and E(R) are two splines that miss each other by up to 2e-6 of the energy, and a loss from their difference is wrong by that much. With 1e-6, this port's
+/// number for one day, protons lost up to 9% too little in half a millimetre of air and went deeper than in 11.1.1 through layers of 0.01 mm of water. 5e-4 has the smallest error of eleven limits from 1e-6 to 3e-3.
+/// The cross sections and multiple scattering keep their tables. `G4GPU_STEP_RANGE` names one of the two.
 enum class StepRange : int { k11_1_1, kRepaired };
 
 /// What a run has when nothing is named. The one place that decides it.
@@ -911,8 +913,8 @@ __host__ inline void build_hadron_range_table(const data::Material<real_t>* mats
   const int per_decade = fine ? kHadronRangeFineBinsPerDecade : kHadronRangeBinsPerDecade;
   const int bins = 12 * per_decade + 1;
   t.n_bins = bins;
-  t.loss_limit = real_t(fine ? 1e-6 : 0.01);      // G4EmParameters::LinearLossLimit
-  t.loss_limit_ion = real_t(fine ? 1e-6 : 0.02);  // G4ionIonisation.cc:85
+  t.loss_limit = real_t(fine ? 5e-4 : 0.01);      // G4EmParameters::LinearLossLimit
+  t.loss_limit_ion = real_t(fine ? 5e-4 : 0.02);  // G4ionIonisation.cc:85
   for (int r = 0; r < kNumRadiativeRows; ++r) {
     build_mu_pair_sampling_table<real_t>(t.pair_sampling[r],
                                          static_cast<double>(particle_def<real_t>(radiative_row_species(r)).mass));
