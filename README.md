@@ -111,12 +111,12 @@ commit f7a4888 this was not so: seeds that differ only in their low bits ran the
 another order, and the second number was ignored. A single run and its error bar were not affected;
 an average over such seeds was, because its error bar came out too small (RISK V363, V1122).
 
-**A very large run of heavy ions could print a dose that is far too low**, in every version before that of 2026-12-26. A run whose particles are still flying 20,000 rounds after the last
-primary was started ends there, and its dose is too low by what they still carried. The case we knew, 200,000 iron nuclei of 10 GeV per nucleon in the aluminium of example B1, gave 135.0 pGy a primary with a
-printed error of 0.2%. It is right since then, 297.9 pGy (-0.7 ± 0.9% against Geant4 11.1.1, no particle given up), because fewer nuclei are in flight at once. **Known fault: the limit itself is still
-there, and the exit code is 0.** Every program now prints a line `ABANDONED at the iteration limit` for each particle that was given up, eight at most, with its energy; before, only example B1 said anything.
-If it appears, dose is missing (`GetLastRunStats().abandoned` has the number), and the run should be repeated in smaller pieces with different seeds. In a comparison of 111 beams with Geant4, protons to iron, no
-other run gave up a particle. A coming version ends such a run with an error (RISK V1094).
+**A very large run of heavy ions could print a dose that is far too low**, in every version before this one (repaired here, RISK V1033). A run whose particles were still flying 20,000 rounds after the last
+primary was started ended there, and its dose lacked what they still carried. The case we know, 200,000 iron nuclei of 10 GeV per nucleon in the aluminium of example B1, gave 135.0 pGy a primary with a
+printed error of 0.2%; Geant4 11.1.1 gives 298. In a comparison of 111 beams with Geant4, protons to iron, no other run gave up a particle. The version of 2026-12-26 gives 297.9 pGy (-0.7 ± 0.9%) for this beam because
+fewer nuclei are in flight at once, but its limit is still there. **Now there is no such limit.** A long run says from time to time how far it is and goes on. A smaller iron run needed 35,393 rounds in a small pool and gave the
+same dose as in 7,528 rounds in a large one; the run of 200,000 has not been repeated with this version yet. Only particles that get nowhere are given up: up to eight are named with their energy, and if all of them together could
+still give more than a hundred-thousandth of the beam's energy, the run ends with exit code 3 and prints no dose.
 
 **The dose in Gy of voxel phantoms and of volumes with daughters was wrong in every version before that of 2026-12-26** (repaired there, RISK V1217). The deposited energy was
 right, but it was divided by a wrong mass:
@@ -222,7 +222,7 @@ The size in dose: isotropic sources exactly on the face of a solid of compact bo
 
 *Tracks that crept along a face* (RISK V1030, V1032). A particle scattered at a face and leaving almost along it could advance by a ten-millionth of a millimetre a step. After 20,000 steps it was given up, and the run gave only the number of
 such tracks. It was about one in a million of the tracks scattered at a face of a `G4Trd`, and some in a billion on other solids. They leave in a few steps now. No dose is in doubt for it: the case that was found, one photon in 500,000 neutrons on lead,
-had at most a ten-millionth of the dose. On an imported mesh about 2 in a billion still creep. If a track gets nowhere, it is ended, and the run prints its kind, energy and place and how much energy the dose lacks for it.
+had at most a ten-millionth of the dose. On an imported mesh about 2 in a billion still creep. If a track gets nowhere, it is ended, and the run prints its kind, energy and place; above a hundred-thousandth of the beam's energy in all, it stops without a dose (RISK V1033).
 
 *Copies* (`G4PVReplica`, and `G4PVParameterised` that is not a voxel phantom; RISK V1270). The distance to the nearest copy, which limits the sideways displacement of electrons, was not Geant4's. In a row of eight thin discs with electrons of 3 MeV
 the difference is 1.3% of the dose in the discs: that is Geant4 against itself, with its own distance and with ours of before. The steps are Geant4's now, and the dose is: 1.0121 ± 0.0002 MeV for each electron against Geant4's 1.0124 ± 0.0007. It was 1.0251 before.
@@ -1255,7 +1255,7 @@ not 0:
 |--:|---|
 | 1 | the card or CUDA reported an error; "the card stopped without a reason (719)" is one of these |
 | 2 | the input was refused: a geometry, a setting or a data file the engine cannot take |
-| 3 | tracks were lost or could not be followed: the track pool overflowed, a particle has no kernel, or a physics table is missing |
+| 3 | tracks were lost or could not be followed: the track pool overflowed, tracks that got nowhere were given up with more than 1e-5 of the beam's energy, a particle has no kernel, or a physics table is missing |
 | 4 | a number was not finite (NaN or infinite); the event is named, so it can be run again |
 | 5 | a random stream was used up, which means a loop that does not end; event and track are named |
 
