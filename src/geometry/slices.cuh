@@ -71,7 +71,7 @@ struct SeenDaughters {
 /// @param least   the safety so far
 template <int kLevel, typename S, typename real_t, typename Ask>
 __host__ __device__ inline real_t placed_safety(const S& g, int header, const real_t (&x)[3], real_t upper2, real_t least, real_t most, SeenDaughters& seen, const Ask& ask) {
-  constexpr real_t kFar = real_t(1e30);
+  [[maybe_unused]] constexpr real_t kFar = real_t(1e30);
   if constexpr (kLevel >= kSliceLevels) {
     return real_t(0);
   } else {

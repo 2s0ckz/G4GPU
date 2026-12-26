@@ -47,7 +47,7 @@ if "%G4GPU_FORM%"=="parts" (
   > "%OUTDIR%\%UNIT%.rc" echo 1
   exit /b 1
 )
-nvcc -std=c++17 -O2 %G4GPU_ARCH% %G4GPU_FORM_FLAGS% -I "%~dp0src" -I "%~dp0src\g4" -Xptxas -v -c -MD -MF "%OUTDIR%\%UNIT%.d" ^
+nvcc -std=c++17 -O2 -Werror cross-execution-space-call %G4GPU_ARCH% %G4GPU_FORM_FLAGS% -I "%~dp0src" -I "%~dp0src\g4" -Xptxas -v -c -MD -MF "%OUTDIR%\%UNIT%.d" ^
   -o "%OUTDIR%\%UNIT%.obj" "%~1" > "%OUTDIR%\%UNIT%.log" 2>&1
 
 rem ---------------------------------------------------------------- the -O1 retry, and why
@@ -92,7 +92,7 @@ if errorlevel 1 (
     copy /y "%OUTDIR%\%UNIT%.log" "%OUTDIR%\%UNIT%.O3.log" >nul
     for %%L in (2 1 0) do (
       echo   %UNIT%: ptxas died with an access violation above -O%%L; retrying at -Xptxas -O%%L ^(docs/RISK.md V63, V195^)
-      nvcc -std=c++17 -O2 %G4GPU_ARCH% -Xptxas -O%%L -I "%~dp0src" -I "%~dp0src\g4" -Xptxas -v -c -MD -MF "%OUTDIR%\%UNIT%.d" ^
+      nvcc -std=c++17 -O2 -Werror cross-execution-space-call %G4GPU_ARCH% -Xptxas -O%%L -I "%~dp0src" -I "%~dp0src\g4" -Xptxas -v -c -MD -MF "%OUTDIR%\%UNIT%.d" ^
         -o "%OUTDIR%\%UNIT%.obj" "%~1" > "%OUTDIR%\%UNIT%.log" 2>&1
       if not errorlevel 1 (
         call :traps || exit /b 1
@@ -148,7 +148,9 @@ set PT=%OUTDIR%\%UNIT%.tmp
 if exist "%PT%" rmdir /s /q "%PT%"
 mkdir "%PT%"
 if exist "%OUTDIR%\%UNIT%.obj" del /q "%OUTDIR%\%UNIT%.obj"
-set NVF=-std=c++17 -O2 %G4GPU_ARCH% -I "%~dp0src" -I "%~dp0src\g4"
+rem A function of the host called in a kernel is only a warning to nvcc, and the call gives nothing of use: std::isfinite answered no to every question
+rem of a kernel for weeks (docs/RISK.md V1278). Here it is an error, in all three ways a unit is compiled.
+set NVF=-std=c++17 -O2 -Werror cross-execution-space-call %G4GPU_ARCH% -I "%~dp0src" -I "%~dp0src\g4"
 nvcc %NVF% -M -o "%OUTDIR%\%UNIT%.d" "%~1" > "%OUTDIR%\%UNIT%.log" 2>&1 || exit /b 1
 set TEMP=%PT%
 set TMP=%PT%
