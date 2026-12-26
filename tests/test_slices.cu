@@ -67,6 +67,7 @@ int against(FILE* in) {
       g.daughter = s.daughter.data(); g.slices = s.slices.view();
       const slice_case::Print p = print_of(s, false);
       ++scenes;
+      if (s.lost_table() != -1) { ++other; std::printf("  FAIL scene %d %d: volume %d is said to have lost its daughters or slices\n", kind, number, s.lost_table()); }
       refined += p.headers > 1;
       if (p.h != h || p.headers != headers || p.nodes != nodes || p.held != held) {
         if (++other <= 10) { std::printf("  FAIL scene %d %d of seed %d: %d headers, %d nodes, %d daughters in them; 11.1.1 has %d, %d, %d\n", kind, number, seed, p.headers, p.nodes, p.held, headers, nodes, held); }
@@ -98,7 +99,32 @@ int against(FILE* in) {
 }
 }  // namespace
 
+/// A scene that lost its tables on the way: the look before the upload names the volume, and on the host the safety itself stops the program.
+int forgotten(const char* self) {
+  int bad = 0;
+  for (int i = 0; i < 4; ++i) {
+    g4::FlatScene s = flat(0, 0, 1);
+    if (s.volumes[static_cast<std::size_t>(s.world)].slices < 0) { std::printf("  FAIL the scene has no slices to lose\n"); ++bad; }
+    if (i == 0) { s.daughter.clear(); }
+    if (i == 1) { s.slices.header.clear(); }
+    if (i == 2) { s.daughter.front() = s.world; }  // no daughter of the world
+    if (i == 3) { s.volumes[static_cast<std::size_t>(s.world)].n_daughters = -1; }
+    if (s.lost_table() < 0) { std::printf("  FAIL way %d of losing a table is not seen\n", i); ++bad; }
+  }
+  for (const char* what : {"daughters", "slices"}) {
+    std::fflush(stdout);
+    if (std::system((std::string("\"") + self + "\" lose " + what).c_str()) != 2) { std::printf("  FAIL a Geometry without its %s gives a safety\n", what); ++bad; }
+  }
+  return bad;
+}
 int main(int argc, char** argv) {
+  if (argc > 2 && std::string(argv[1]) == "lose") {
+    const g4::FlatScene s = flat(0, 0, 1);
+    geom::Geometry<double> g{s.volumes.data(), static_cast<int>(s.volumes.size()), s.world, s.pool.store()};
+    if (std::string(argv[2]) != "daughters") { g.daughter = s.daughter.data(); }
+    std::printf("%g\n", geom::compute_safety(g, s.world, Vec3<double>{1, 2, 3}));
+    return 0;
+  }
   if (argc > 4 && std::string(argv[1]) == "show") {
     const g4::FlatScene s = flat(std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]));
     const slice_case::Print p = print_of(s, true);
@@ -108,7 +134,7 @@ int main(int argc, char** argv) {
   if (argc > 1 && std::string(argv[1]) == "-") { return against(stdin); }
   FILE* const in = std::fopen("ref/safety/g4_slices.txt", "r");
   if (in == nullptr) { std::printf("FAIL: no ref/safety/g4_slices.txt\n"); return 1; }
-  const int rc = against(in);
+  const int rc = against(in) + forgotten(argv[0]);
   std::fclose(in);
   std::printf(rc == 0 ? "PASS\n" : "FAIL\n");
   return rc;

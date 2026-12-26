@@ -10,6 +10,8 @@
 // place. tests/test_safety.cu holds the two equal point by point.
 #pragma once
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include "geometry/navigator.cuh"
 #include "geometry/solids.cuh"
 
@@ -742,6 +744,14 @@ __host__ __device__ inline real_t compute_safety(const Geometry<real_t>& g, int 
                                                  real_t most = real_t(1e30)) {
   if (vol < 0) { return real_t(0); }
   const Volume<real_t>& v = g.volumes[vol];
+#ifndef __CUDA_ARCH__
+  // A Geometry put together by hand that forgets the two tables would get another answer than Geant4's, and nothing would say so. The engine's own are
+  // looked at before the upload (FlatScene::lost_table).
+  if ((v.n_daughters > 0 && g.daughter == nullptr) || (v.slices >= 0 && g.slices.header == nullptr)) {
+    std::printf("FATAL: compute_safety: volume %d has daughters or slices, and the Geometry was given no Geometry::daughter or ::slices\n", vol);
+    std::exit(2);
+  }
+#endif
   const Vec3<real_t> here = to_local(v.xform, p);
   real_t s = safety_out(g.store, v.solid, here);
   if (v.n_daughters >= 0 && g.daughter != nullptr) { return fmax(real_t(0), fmin(s, daughters_safety(g, v, p, here, s, most))); }

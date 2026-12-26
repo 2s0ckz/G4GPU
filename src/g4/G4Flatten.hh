@@ -35,6 +35,24 @@ struct FlatScene {
   std::vector<geom::Volume<G4double>> volumes;
   std::vector<int> daughter;  ///< geom::Volume::daughters
   SliceTables slices;
+  /// The first volume whose daughters or slices are not in the two tables above, -1: all are. A scene copied without them would be navigated the same and
+  /// scatter otherwise, and no number would say so.
+  int lost_table() const {
+    const int n = static_cast<int>(volumes.size());
+    for (int i = 0; i < n; ++i) {
+      const auto& v = volumes[static_cast<std::size_t>(i)];
+      bool lost = (v.mother != geom::kNoMother && v.n_daughters < 0) || v.slices >= static_cast<int>(slices.header.size());
+      if (v.n_daughters > 0) {
+        lost = lost || v.daughters < 0 || v.daughters + v.n_daughters > static_cast<int>(daughter.size());
+        for (int k = 0; k < v.n_daughters && !lost; ++k) {
+          const int d = daughter[static_cast<std::size_t>(v.daughters + k)];
+          lost = d < 0 || d >= n || d == i || volumes[static_cast<std::size_t>(d)].mother != i;
+        }
+      }
+      if (lost) { return i; }
+    }
+    return -1;
+  }
   SolidPool pool;
   data::MaterialTable<G4double> materials;
   int world = 0;

@@ -27578,6 +27578,10 @@ Two rules of 11.1.1 that only the slices show. The constructor of a `G4Cons` ope
 11.1.1, to the last bit. 1,844 safeties: 0 off beyond 1e-9 mm, the worst 5.7e-14; Geant4's number is longer than the way to the nearest wall in 43 of them, shorter in 487. Taken out one by
 one, each fails it: the length (43 off), the slices (549), the torus (12), the cone (1 mother cut otherwise).
 
+**A Geometry that was not given the tables** made the old number and nothing said so: the scene of the joint recordings (`tests/solid_scene.cuh`) was one. Now `compute_safety` on the host
+stops the program (`Geometry::daughter`, `Geometry::slices`), and the engine looks at the scene before the upload and names the volume (`FlatScene::lost_table`). Geometries of volumes made by
+hand that name no mother are what they were.
+
 **In the steps.** Recorded for this: 11,621 steps of e- and e+ and 7,354 of muons, hadrons and ions in two boxes of water with 32 daughters of bone each. Without slices 469 steps of electrons were
 not Geant4's (4%), with them 88 (0.8%); all of muons, hadrons and ions agree, before and after. The 88 have two causes, both seen by a run and both left:
 
