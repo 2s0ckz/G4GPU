@@ -116,7 +116,7 @@ primary was started ended there, and its dose lacked what they still carried. Th
 printed error of 0.2%; Geant4 11.1.1 gives 298. In a comparison of 111 beams with Geant4, protons to iron, no other run gave up a particle. The version of 2026-12-26 gives 297.9 pGy (-0.7 ± 0.9%) for this beam because
 fewer nuclei are in flight at once, but its limit is still there. **Now there is no such limit.** A long run says from time to time how far it is and goes on. A smaller iron run needed 35,393 rounds in a small pool and gave the
 same dose as in 7,528 rounds in a large one; the run of 200,000 has not been repeated with this version yet. Only particles that get nowhere are given up: up to eight are named with their energy, and if all of them together could
-still give more than a hundred-thousandth of the beam's energy, the run ends with exit code 3 and prints no dose.
+still give more than a hundred-thousandth of the beam's energy, the run ends with exit code 3 and prints no dose, unless the program calls `AllowDroppedTracks(true)`.
 
 **The dose in Gy of voxel phantoms and of volumes with daughters was wrong in every version before that of 2026-12-26** (repaired there, RISK V1217). The deposited energy was
 right, but it was divided by a wrong mass:
@@ -548,8 +548,9 @@ face" is tier 4's `/B1/gun/z 39.999 mm`, 1 um upstream of the trapezoid.
 | n 150 MeV on lead | 60,000 | 19.5 s | 15.8 s | 1.23 |
 | pi- 100 MeV on lead | 40,000 | 22.1 s | 21.4 s | 1.03 |
 
-Carbon, electrons and photons did not change, nor did anything in water, tissue or air. Cards of 6 to 8 GB gain too: 4,000 protons of 1 GeV on lead took 9.3 s with the memory
-of a card of 8 GB and take 7.0 s now, one run each (RISK V1028; the Titan V was told to use no more than such a card has, a card of that size has not been tried). The compile of this part needs about 7 GB of memory. **A build
+On this card, with 12 GB, carbon, electrons and photons did not change, nor did anything in water, tissue or air. Cards of 6 to 8 GB gain too: 4,000 protons of 1 GeV on lead took 9.3 s with the memory
+of a card of 8 GB and take 7.0 s now, one run each (RISK V1028; the Titan V was told to use no more than such a card has, a card of that size has not been tried). On 6 GB a carbon beam on lead is
+12% slower than before (290 MeV per nucleon, 8.2 s for 7.3 s, one run each), because the memory for the new part comes from places that such beams use. The compile of this part needs about 7 GB of memory. **A build
 that finds less than 8 GB free leaves it out and says so**, and the program says it again: the physics is the same, and such runs take 1.6 to 4 times as long (RISK V1031).
 
 **The history, kept as measured.** The first three rows are of an RTX 3070 (double precision, best of three), the others name the Titan V; none is a rate of the version of 2026-12-26 or later. Events per second in real time, excluding initialisation - geometry, physics tables, data
