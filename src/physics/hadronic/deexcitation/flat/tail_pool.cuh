@@ -207,11 +207,17 @@ inline BigWorkspaces give_back(const BigWorkspaces& b) {
   cudaFree(b.busy);
   return BigWorkspaces{};
 }
+/// The arrays of one workspace: evaporation list, results, step, products twice.
+namespace big_workspace {
+inline constexpr int kE = 4096, kR = 1024, kS = 512, kD = 1024, kQ = 1024;
+inline constexpr std::size_t kBytes = sizeof(Fragment) * (kE + kR + kS) + sizeof(DeexProduct) * (kD + kQ);
+}  // namespace big_workspace
+/// What `build_big_workspaces` allocates.
+inline std::size_t big_workspaces_bytes(int n) { return n > 0 ? (big_workspace::kBytes + sizeof(preco::PrecoWorkspace) + sizeof(int)) * static_cast<std::size_t>(n) + sizeof(int) : 0; }
 inline BigWorkspaces build_big_workspaces(int n) {
   BigWorkspaces b;
-  constexpr int kE = 4096, kR = 1024, kS = 512, kD = 1024, kQ = 1024;
-  const std::size_t one =
-      sizeof(Fragment) * (kE + kR + kS) + sizeof(DeexProduct) * (kD + kQ);
+  using namespace big_workspace;
+  const std::size_t one = kBytes;
   if (n <= 0 || cudaMalloc(&b.arrays, one * n) != cudaSuccess ||
       cudaMalloc(&b.views, sizeof(preco::PrecoWorkspace) * n) != cudaSuccess ||
       cudaMalloc(&b.busy, sizeof(int) * (n + 1)) != cudaSuccess) {
@@ -238,7 +244,7 @@ inline BigWorkspaces build_big_workspaces(int n) {
   delete[] v;
   if (!filled) { return give_back(b); }
   b.n = n;
-  b.bytes = one * n + (sizeof(preco::PrecoWorkspace) + sizeof(int)) * n + sizeof(int);
+  b.bytes = big_workspaces_bytes(n);
   return b;
 }
 inline bic::flat::TailFallback fallback_of(const BigWorkspaces& b) {

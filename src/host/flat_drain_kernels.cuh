@@ -28,6 +28,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "host/card_memory.hh"
 #include "host/flat_drain.cuh"
 #include "host/transport_run_int_impl.cuh"
 #include "physics/hadronic/bic/flat/ion_flat.cuh"
@@ -83,8 +84,45 @@ struct FlatEntry {
   int target_z = 0, target_a = 0;
 };
 
+/// A policy with `kHeavy` holds nuclei of more than 64 nucleons (docs/RISK.md V1025), and differs in three things.
+///
+/// ITS ARRAYS ARE A LANE'S OWN PLACE IN DEVICE MEMORY and not on the thread's frame, which the deepest frame of any unit sets for the
+/// whole device (V1181): with 240 nucleons and 384 tracks they are three times the light ones'.
+///
+/// ITS NUCLEI ARE BUILT ON THE LANE, by the generator of the cascade, because the factory's requests end at A = 64. That makes a
+/// hand-back an exact rerun from the key, so its stragglers go to the thread path and there is no `flat_solo` for it.
+///
+/// A WARP SERVES EACH LANE in the two stages that hold up a launch: the search for the collisions of a new track (`flat_post_crew`)
+/// and the widths of the de-excitation (`flat_tail_pool_crew`).
+template <class P, class = void>
+struct IsHeavy : std::false_type {};
+template <class P>
+struct IsHeavy<P, std::enable_if_t<P::kHeavy>> : std::true_type {};
 template <class Pol>
-struct FlatArgs {
+const char* model_name() {
+  if (IsHeavy<Pol>::value) { return "Binary (heavy targets)"; }
+  return (Pol::kModel == had::InelasticModel::kBinary) ? "Binary" : "light-ion";
+}
+
+template <class Pol>
+struct FlatSide {
+  deex::Vec3d mom[Pol::kN];
+  double fermi_p[Pol::kN];
+  bic::NucleusSortEntry sums[Pol::kN];
+  double flat_block[bic::kFlatBlock];
+  bf::FlatScratch<Pol::kN, Pol::kP> scr;
+  double absorb_time[Pol::kP], scatter_time[Pol::kP];  ///< `bf::SearchTask`'s answers
+  int partner[Pol::kP];
+};
+template <class Pol, bool = IsHeavy<Pol>::value>
+struct SideArgs {};
+template <class Pol>
+struct SideArgs<Pol, true> {
+  FlatSide<Pol>* side;
+};
+
+template <class Pol>
+struct FlatArgs : SideArgs<Pol> {
   typename Pol::Rec* rec;
   FlatEntry* ent;
   bic::CascadeBuffers* buffers;
@@ -127,6 +165,20 @@ __device__ __forceinline__ bf::FlatEnv flat_env(const FlatArgs<Pol>& a,
   e.grow = a.grow;
   return e;
 }
+
+/// The scratch of a step: the thread's own, or the lane's place in device memory.
+template <class Pol, bool = IsHeavy<Pol>::value>
+struct StepScratch {
+  bf::FlatScratch<Pol::kN, Pol::kP> own;
+  __device__ __forceinline__ StepScratch(const FlatArgs<Pol>&, int) {}
+  __device__ __forceinline__ bf::FlatScratch<Pol::kN, Pol::kP>& get() { return own; }
+};
+template <class Pol>
+struct StepScratch<Pol, true> {
+  bf::FlatScratch<Pol::kN, Pol::kP>& at;
+  __device__ __forceinline__ StepScratch(const FlatArgs<Pol>& a, int lane) : at(a.side[lane].scr) {}
+  __device__ __forceinline__ bf::FlatScratch<Pol::kN, Pol::kP>& get() { return at; }
+};
 
 /// P42: does the policy carry a larger record (`Pol::Big`) to continue overflows on?
 template <class P, class = void>
@@ -247,20 +299,31 @@ __device__ __forceinline__ void flat_setup_lane(FlatArgs<Pol> a,
   const int steps_before = c.steps;
   atomicAdd(&a.ctr[kFcSetupNuc], 1);
   if (steps_before > 0) { atomicAdd(&a.ctr[kFcSetupRetry], 1); }
-  // The nucleus's set-up scratch, on this thread's frame: `kN` nucleons' worth - the fall-back's
-  // (`G4GPU_FLAT_FACTORY=0`, or a request the factory could not take).
-  deex::Vec3d mom[Pol::kN];
-  double fermi_p[Pol::kN];
-  bic::NucleusSortEntry sums[Pol::kN];
-  double flat_block[bic::kFlatBlock];
-  bic::Nucleus3DScratch nsc;
-  nsc.momentum = mom;
-  nsc.fermi_p = fermi_p;
-  nsc.test_sums = sums;
-  nsc.flat_block = flat_block;
-  nsc.capacity = Pol::kN;
-  bf::FlatScratch<Pol::kN, Pol::kP> scr;
-  flat_nucleus<Pol>(r, flat_env(a, *pool_ptr), nsc, scr, points);
+  if constexpr (IsHeavy<Pol>::value) {
+    FlatSide<Pol>& s = a.side[lane];
+    bic::Nucleus3DScratch nsc;
+    nsc.momentum = s.mom;
+    nsc.fermi_p = s.fermi_p;
+    nsc.test_sums = s.sums;
+    nsc.flat_block = s.flat_block;
+    nsc.capacity = Pol::kN;
+    flat_nucleus<Pol>(r, flat_env(a, *pool_ptr), nsc, s.scr, points);
+  } else {
+    // The nucleus's set-up scratch, on this thread's frame: `kN` nucleons' worth - the fall-back's
+    // (`G4GPU_FLAT_FACTORY=0`, or a request the factory could not take).
+    deex::Vec3d mom[Pol::kN];
+    double fermi_p[Pol::kN];
+    bic::NucleusSortEntry sums[Pol::kN];
+    double flat_block[bic::kFlatBlock];
+    bic::Nucleus3DScratch nsc;
+    nsc.momentum = mom;
+    nsc.fermi_p = fermi_p;
+    nsc.test_sums = sums;
+    nsc.flat_block = flat_block;
+    nsc.capacity = Pol::kN;
+    bf::FlatScratch<Pol::kN, Pol::kP> scr;
+    flat_nucleus<Pol>(r, flat_env(a, *pool_ptr), nsc, scr, points);
+  }
   atomicAdd(&a.ctr[kFcNuclei], (c.steps - steps_before) * Pol::kNucleiPerTry);
 }
 template <class Pol>
@@ -364,8 +427,8 @@ __global__ void flat_pre(FlatArgs<Pol> a, const had::InteractionPool<double>* po
   bf::FlatCascade<Pol::kN, Pol::kP, Pol::kC>& c = Pol::core(a.rec[lane]);
   if (c.stage != bf::kStStep && c.stage != bf::kStStepOut) { return; }
   if (c.solo || c.grow) { return; }  // P39: a straggler waits for `flat_solo`; P42 a grower
-  bf::FlatScratch<Pol::kN, Pol::kP> scr;
-  bf::stage_pre(c, flat_env(a, *pool_ptr), scr);
+  StepScratch<Pol> scr(a, lane);
+  bf::stage_pre(c, flat_env(a, *pool_ptr), scr.get());
   if (!c.stepping) { return; }
   int n_sec = 0;
   for (int i = 0; i < c.st.lists.n_pool; ++i) { n_sec += (c.prestate[i] >= 0) ? 1 : 0; }
@@ -398,8 +461,29 @@ __global__ void flat_post(FlatArgs<Pol> a, const had::InteractionPool<double>* p
   bf::FlatCascade<Pol::kN, Pol::kP, Pol::kC>& c = Pol::core(a.rec[lane]);
   if (c.stage != bf::kStStep && c.stage != bf::kStStepOut) { return; }
   if (c.solo || c.grow) { return; }  // P39: a straggler waits for `flat_solo`; P42 a grower
-  bf::FlatScratch<Pol::kN, Pol::kP> scr;
-  bf::stage_post(c, flat_env(a, *pool_ptr), scr);
+  StepScratch<Pol> scr(a, lane);
+  bf::stage_post(c, flat_env(a, *pool_ptr), scr.get());
+}
+/// A warp a cascade: lane 0 is `flat_post`'s lane, and the search for the collisions of each track it makes is every lane's
+/// (bic/flat/collision_search.cuh, docs/RISK.md V1025).
+template <class Pol>
+__global__ void flat_post_crew(FlatArgs<Pol> a, const had::InteractionPool<double>* pool_ptr) {
+  __shared__ bf::SearchCrew crew;
+  const int lane = blockIdx.x;
+  if (lane >= a.lanes) { return; }
+  bf::FlatCascade<Pol::kN, Pol::kP, Pol::kC>& c = Pol::core(a.rec[lane]);
+  const bool mine = (c.stage == bf::kStStep || c.stage == bf::kStStepOut) && !c.solo && !c.grow;
+  // All lanes have read the stage before lane 0 can change it, or some would leave and lane 0 wait for them for ever.
+  __syncwarp();
+  if (!mine) { return; }
+  FlatSide<Pol>& s = a.side[lane];
+  const bf::SearchWarp search{&crew, s.absorb_time, s.scatter_time, s.partner};
+  if (threadIdx.x != 0) {
+    search.serve(threadIdx.x);
+    return;
+  }
+  bf::stage_post(c, flat_env(a, *pool_ptr), s.scr, search);
+  search.dismiss();
 }
 
 // ---- finish
@@ -410,8 +494,8 @@ __global__ void flat_finish(FlatArgs<Pol> a, const had::InteractionPool<double>*
   bf::FlatCascade<Pol::kN, Pol::kP, Pol::kC>& c = Pol::core(a.rec[lane]);
   if (c.solo || c.grow) { return; }  // P39: a straggler waits for `flat_solo`; P42 a grower
   if (c.stage == bf::kStFinishA) {
-    bf::FlatScratch<Pol::kN, Pol::kP> scr;
-    bf::stage_finish_a(c, flat_env(a, *pool_ptr), scr);
+    StepScratch<Pol> scr(a, lane);
+    bf::stage_finish_a(c, flat_env(a, *pool_ptr), scr.get());
   } else if (c.stage == bf::kStFinishB) {
     bf::stage_finish_b(c);
   }
@@ -811,11 +895,11 @@ __global__ void flat_tail_gather(FlatArgs<Pol> a, TailArgs<Pol> t, TailOrder o) 
 }
 
 // ---- tail on a POOL ENTRY: lane `order[k]` on entry `k`.
-template <class Pol>
-__global__ void flat_tail_pool(FlatArgs<Pol> a, TailArgs<Pol> t, had::HadronicWiring<double> had,
-                               const had::InteractionPool<double>* pool_ptr, int n_run) {
-  const int k = blockIdx.x * blockDim.x + threadIdx.x;
-  if (k >= n_run) { return; }
+template <class Pol, class Widths>
+__device__ __forceinline__ void flat_tail_entry(const FlatArgs<Pol>& a, const TailArgs<Pol>& t,
+                                                const had::HadronicWiring<double>& had,
+                                                const had::InteractionPool<double>* pool_ptr, int k,
+                                                const Widths& widths) {
   typename Pol::Tail& e = t.entries[k];
   const int lane = t.order[k];
   e.lane = lane;
@@ -834,7 +918,7 @@ __global__ void flat_tail_pool(FlatArgs<Pol> a, TailArgs<Pol> t, had::HadronicWi
   if constexpr (Pol::kModel == had::InelasticModel::kBinary) {
     if (c.tail_work == bf::kTailPrecompound) {
       e.model_fs.clear();
-      if (!bf::flat_tail_precompound(c, had.level_data, pool.fermi, pws, e.model_fs, &t.fb)) {
+      if (!bf::flat_tail_precompound(c, had.level_data, pool.fermi, pws, e.model_fs, &t.fb, widths)) {
         return;
       }
       packed = true;
@@ -843,7 +927,7 @@ __global__ void flat_tail_pool(FlatArgs<Pol> a, TailArgs<Pol> t, had::HadronicWi
   if (!packed) {
     const bic::CascadeWorkspace ws = deex::flat::tail_cascade_view(e);
     if (!bf::stage_tail(c, ws, deex::flat::tail_decay_list(e), Pol::Tail::caps::kDecay,
-                        had.level_data, pool.fermi, pws, &t.fb, a.grow) ||
+                        had.level_data, pool.fermi, pws, &t.fb, a.grow, widths) ||
         !Pol::pack_entry(r, e, pool, had.level_data, pws, &t.fb)) {
       return;  // back to the flat stages, to a larger record (P42), or to the thread path
     }
@@ -858,6 +942,28 @@ __global__ void flat_tail_pool(FlatArgs<Pol> a, TailArgs<Pol> t, had::HadronicWi
     return;
   }
   e.ready = deex::flat::kTailFinalState;
+}
+template <class Pol>
+__global__ void flat_tail_pool(FlatArgs<Pol> a, TailArgs<Pol> t, had::HadronicWiring<double> had,
+                               const had::InteractionPool<double>* pool_ptr, int n_run) {
+  const int k = blockIdx.x * blockDim.x + threadIdx.x;
+  if (k >= n_run) { return; }
+  flat_tail_entry<Pol>(a, t, had, pool_ptr, k, bf::WidthsAlone{});
+}
+/// A warp an entry: lane 0 is `flat_tail_pool`'s, the widths of its evaporation steps are every lane's (deex::WidthCrew).
+template <class Pol>
+__global__ void flat_tail_pool_crew(FlatArgs<Pol> a, TailArgs<Pol> t, had::HadronicWiring<double> had,
+                                    const had::InteractionPool<double>* pool_ptr, int n_run) {
+  __shared__ __align__(8) char room[sizeof(deex::WidthCrew)];
+  deex::WidthCrew& crew = *reinterpret_cast<deex::WidthCrew*>(room);
+  const int k = blockIdx.x;
+  if (k >= n_run) { return; }
+  if (threadIdx.x != 0) {
+    crew.serve(threadIdx.x, had.level_data);
+    return;
+  }
+  flat_tail_entry<Pol>(a, t, had, pool_ptr, k, bf::WidthsByWarp{&crew});
+  crew.dismiss();
 }
 
 // ---- emit: the pool's finished entries into the track buffer, `emit_width` threads striding.
@@ -991,8 +1097,12 @@ inline std::size_t largest_stack(const char** kernel) {
     if (a.localSizeBytes > most) { most = a.localSizeBytes; *kernel = name; }
   };
   ask(flat_claim<Pol>, "flat_claim");
-  ask(flat_request<Pol>, "flat_request");
-  if constexpr (HasPointCrew<Pol>::value) {
+  if constexpr (!IsHeavy<Pol>::value) { ask(flat_request<Pol>, "flat_request"); }
+  if constexpr (IsHeavy<Pol>::value) {
+    ask(flat_setup_crew<Pol>, "flat_setup_crew");
+    ask(flat_post_crew<Pol>, "flat_post_crew");
+    ask(flat_tail_pool_crew<Pol>, "flat_tail_pool_crew");
+  } else if constexpr (HasPointCrew<Pol>::value) {
     ask(flat_setup_crew<Pol>, "flat_setup_crew");
     ask(flat_solo_crew<Pol>, "flat_solo_crew");
   } else {
@@ -1001,11 +1111,13 @@ inline std::size_t largest_stack(const char** kernel) {
   }
   ask(flat_pre<Pol>, "flat_pre");
   ask(flat_move<Pol>, "flat_move");
-  ask(flat_post<Pol>, "flat_post");
+  if constexpr (!IsHeavy<Pol>::value) {
+    ask(flat_post<Pol>, "flat_post");
+    ask(flat_tail_pool<Pol>, "flat_tail_pool");
+  }
   ask(flat_finish<Pol>, "flat_finish");
   ask(flat_tail<Pol>, "flat_tail");
   ask(flat_tail_gather<Pol>, "flat_tail_gather");
-  ask(flat_tail_pool<Pol>, "flat_tail_pool");
   ask(flat_tail_emit<Pol>, "flat_tail_emit");
   ask(flat_tail_init<Pol>, "flat_tail_init");
   ask(flat_reap<Pol>, "flat_reap");
@@ -1031,6 +1143,7 @@ inline void pool_free(FlatPool& p) {
   cudaFree(p.tail_big_ws);
   cudaFree(p.tail_big_busy);
   cudaFree(p.big);
+  cudaFree(p.side);
   p = FlatPool{};
 }
 
@@ -1046,6 +1159,7 @@ inline void pool_free(FlatPool& p) {
 /// the lane and its capacity hand-backs exact reruns - V330's digits.
 template <class Pol>
 bool factory_enabled() {
+  if constexpr (IsHeavy<Pol>::value) { return false; }
   static const bool on = [] {
     const char* v = std::getenv("G4GPU_FLAT_FACTORY");
     if (v != nullptr && v[0] == '0') { return false; }
@@ -1060,12 +1174,50 @@ bool factory_enabled() {
 
 template <class Pol>
 std::size_t lane_bytes() {
-  return sizeof(typename Pol::Rec) + sizeof(FlatEntry) +
-         2 * Pol::kNucleiPerTry * sizeof(npool::FactoryRequest);
+  std::size_t b = sizeof(typename Pol::Rec) + sizeof(FlatEntry) +
+                  2 * Pol::kNucleiPerTry * sizeof(npool::FactoryRequest);
+  if constexpr (IsHeavy<Pol>::value) { b += sizeof(FlatSide<Pol>); }
+  return b;
+}
+
+/// The numbers that the variables or the model give: tail entries, emission buffers, continuation workspaces, larger records.
+template <class Pol>
+struct PoolCounts {
+  int tail = 0, emit = 0, workspaces = 32, big = 0;
+  explicit PoolCounts(int tail_width) {
+    const auto of = [](const char* name, int least, int otherwise) {
+      const char* v = std::getenv(name);
+      return v ? std::max(least, std::atoi(v)) : otherwise;
+    };
+    tail = of("G4GPU_FLAT_TAIL_WIDTH", 0, tail_width > 0 ? tail_width : Pol::kTailWidth);
+    emit = std::min(tail, of("G4GPU_FLAT_TAIL_EMIT", 1, Pol::kTailEmitWidth));
+    workspaces = of("G4GPU_FLAT_TAIL_BIG", 1, 32);
+    if constexpr (HasGrow<Pol>::value) {
+      if (factory_enabled<Pol>()) { big = of("G4GPU_FLAT_GROW_RECORDS", 1, Pol::kBigRecords); }
+    }
+  }
+};
+
+/// All that `pool_build` allocates. What is added there is added here: the engine shares the card out by this, and with 4 MB too little it gave every pool
+/// back (docs/RISK.md V1025).
+template <class Pol>
+std::size_t pool_bytes(int lanes, int strag_capacity, int tail_width) {
+  if (lanes <= 0) { return 0; }
+  const PoolCounts<Pol> n(tail_width);
+  const std::size_t l = static_cast<std::size_t>(lanes);
+  std::size_t b = lane_bytes<Pol>() * l + sizeof(bic::CascadeBuffers) + sizeof(int) * kFcNum + sizeof(int) * (static_cast<std::size_t>(Pol::kP) + 4) * l +
+                  sizeof(int) * static_cast<std::size_t>(strag_capacity) + 2 * sizeof(int);
+  if constexpr (HasGrow<Pol>::value) { b += sizeof(typename Pol::Big) * static_cast<std::size_t>(n.big); }
+  if (n.tail > 0) {
+    b += (sizeof(typename Pol::Tail) + sizeof(int)) * static_cast<std::size_t>(n.tail) + sizeof(int) * kTailBins * l +
+         sizeof(physics::hadronic::HadronicStepResult<double, had::kInteractionSecondaryCap>) * static_cast<std::size_t>(n.emit);
+    b += deex::flat::big_workspaces_bytes(n.workspaces);
+  }
+  return b;
 }
 
 template <class Pol>
-FlatPool pool_build(int lanes, int k_steps, int strag_capacity) {
+FlatPool pool_build(int lanes, int k_steps, int strag_capacity, int tail_width = 0) {
   FlatPool p;
   if (lanes <= 0) { return p; }
   p.lanes = lanes;
@@ -1095,6 +1247,15 @@ FlatPool pool_build(int lanes, int k_steps, int strag_capacity) {
             sizeof(int) * (static_cast<std::size_t>(p.item_capacity) + 4 * static_cast<std::size_t>(lanes)) +
             sizeof(int) * static_cast<std::size_t>(strag_capacity) + req_bytes +
             2 * sizeof(int);
+  if constexpr (IsHeavy<Pol>::value) {
+    const std::size_t sb = sizeof(FlatSide<Pol>) * static_cast<std::size_t>(lanes);
+    if (cudaMalloc(&p.side, sb) != cudaSuccess) {
+      cudaGetLastError();
+      pool_free(p);
+      return FlatPool{};
+    }
+    p.bytes += sb;
+  }
   flat_init_records<Pol><<<(lanes + 127) / 128, 128>>>(static_cast<typename Pol::Rec*>(p.records),
                                                        lanes);
   G4GPU_CUDA_CHECK(cudaGetLastError());
@@ -1104,8 +1265,7 @@ FlatPool pool_build(int lanes, int k_steps, int strag_capacity) {
   // factory is on - with the factory off a capacity hand-back is an exact rerun (V310).
   if constexpr (HasGrow<Pol>::value) {
     if (factory_enabled<Pol>()) {
-      int nb = Pol::kBigRecords;
-      if (const char* v = std::getenv("G4GPU_FLAT_GROW_RECORDS")) { nb = std::max(1, std::atoi(v)); }
+      const int nb = PoolCounts<Pol>(tail_width).big;
       const std::size_t bb = sizeof(typename Pol::Big) * static_cast<std::size_t>(nb);
       if (cudaMalloc(&p.big, bb) == cudaSuccess) {
         p.n_big = nb;
@@ -1126,23 +1286,15 @@ FlatPool pool_build(int lanes, int k_steps, int strag_capacity) {
   // tail - if the card could not hold it with 1 GB to spare, since the pool is built before the
   // batch is sized and must not be what makes the run page.
   {
-    static const int w_env = [] {
-      const char* v = std::getenv("G4GPU_FLAT_TAIL_WIDTH");
-      return v ? std::max(0, std::atoi(v)) : -1;
-    }();
-    static const int e_env = [] {
-      const char* v = std::getenv("G4GPU_FLAT_TAIL_EMIT");
-      return v ? std::max(1, std::atoi(v)) : -1;
-    }();
-    const int w = (w_env >= 0) ? w_env : Pol::kTailWidth;
-    const int ew = std::min(w, (e_env > 0) ? e_env : Pol::kTailEmitWidth);
+    const PoolCounts<Pol> counts(tail_width);
+    const int w = counts.tail, ew = counts.emit;
     using Filled = physics::hadronic::HadronicStepResult<double, had::kInteractionSecondaryCap>;
     const std::size_t eb = sizeof(typename Pol::Tail) * static_cast<std::size_t>(w);
     const std::size_t bb = sizeof(int) * kTailBins * static_cast<std::size_t>(lanes);
     const std::size_t ob = sizeof(int) * static_cast<std::size_t>(w);
     const std::size_t fb = sizeof(Filled) * static_cast<std::size_t>(ew);
     size_t free_b = 0, total_b = 0;
-    cudaMemGetInfo(&free_b, &total_b);
+    host::card_memory(&free_b, &total_b);
     if (w > 0 && eb + bb + ob + fb + (std::size_t(1) << 30) < free_b) {
       if (cudaMalloc(&p.tail_entries, eb) != cudaSuccess ||
           cudaMalloc(&p.tail_bins, bb) != cudaSuccess ||
@@ -1172,9 +1324,7 @@ FlatPool pool_build(int lanes, int k_steps, int strag_capacity) {
         G4GPU_CUDA_CHECK(cudaDeviceSynchronize());
         // The continuation's workspaces (`bf::TailFallback`): `G4GPU_FLAT_TAIL_BIG` of them
         // (default 32) at the slot's capacities, 536,576 B each.
-        int nbig = 32;
-        if (const char* v = std::getenv("G4GPU_FLAT_TAIL_BIG")) { nbig = std::max(1, std::atoi(v)); }
-        const deex::flat::BigWorkspaces big = deex::flat::build_big_workspaces(nbig);
+        const deex::flat::BigWorkspaces big = deex::flat::build_big_workspaces(counts.workspaces);
         p.tail_big = big.arrays;
         p.tail_big_ws = big.views;
         p.tail_big_busy = big.busy;
@@ -1183,7 +1333,7 @@ FlatPool pool_build(int lanes, int k_steps, int strag_capacity) {
         p.bytes += big.bytes;
         std::printf("flat %s tail pool: %d entries of %zu B + %d emission buffers of %zu B + %d "
                     "continuation workspaces, %.1f MB (docs/RISK.md V326)\n",
-                    (Pol::kModel == had::InelasticModel::kBinary) ? "Binary" : "light-ion", w,
+                    model_name<Pol>(), w,
                     sizeof(typename Pol::Tail), ew, sizeof(Filled), big.n,
                     double(p.tail_bytes) / 1048576.0);
       }
@@ -1290,6 +1440,7 @@ FlatPool& fp, const Scene<double>& scene, const had::PendingInteraction<double>*
   FlatArgs<Pol> a;
   a.rec = static_cast<typename Pol::Rec*>(fp.records);
   a.ent = reinterpret_cast<FlatEntry*>(a.rec + fp.lanes);
+  if constexpr (IsHeavy<Pol>::value) { a.side = static_cast<FlatSide<Pol>*>(fp.side); }
   a.buffers = static_cast<bic::CascadeBuffers*>(fp.buffers);
   a.ctr = fp.counters;
   a.items = fp.items;
@@ -1349,12 +1500,12 @@ FlatPool& fp, const Scene<double>& scene, const had::PendingInteraction<double>*
   static TailStats tstat;
   static GrowStats gstat;
   if (a.grow) { gstat.used = true; }
-  tstat.model = (Pol::kModel == had::InelasticModel::kBinary) ? "Binary" : "light-ion";
+  tstat.model = model_name<Pol>();
   if (!clk.on) {
     const char* v = std::getenv("G4GPU_FLAT_PROFILE");
     if (v != nullptr && v[0] == '1') {
       clk.on = true;
-      clk.model = (Pol::kModel == had::InelasticModel::kBinary) ? "Binary" : "light-ion";
+      clk.model = model_name<Pol>();
       for (cudaEvent_t& e : ev) { cudaEventCreate(&e); }
       for (cudaEvent_t& e : tev) { cudaEventCreate(&e); }
       cudaEventCreate(&evp[0]);
@@ -1392,7 +1543,7 @@ FlatPool& fp, const Scene<double>& scene, const had::PendingInteraction<double>*
   // its Binary drains 1,536 -> 597 rounds, Fe56 5k 25.9 -> 21.7 s (a light-ion miss now costs a
   // set-up round, V322); a gate of 8 lanes sat between the two (22.5 s).
   const int setup_min = (setup_min_env >= 0) ? setup_min_env
-                        : factory_on          ? 1
+                        : (factory_on || IsHeavy<Pol>::value) ? 1
                                               : std::max(32, a.lanes / 16);
   const int tail_min = (tail_min_env >= 0) ? tail_min_env : std::max(1, n_tail_slots / 2);
   // P41: the pool's gate and block (docs/RISK.md V326, measured). The pool's tail launches when
@@ -1453,7 +1604,7 @@ FlatPool& fp, const Scene<double>& scene, const had::PendingInteraction<double>*
     const int n_setup = h[kFcSetupN], n_step = h[kFcStepN], n_tail = h[kFcTailN];
     const bool run_setup = n_setup > 0 && (n_setup >= setup_min || n_step == 0);
     const int sb = (setup_block > 0) ? setup_block : block_for(std::max(1, n_setup));
-    if (run_setup && factory_on) {
+    if constexpr (!IsHeavy<Pol>::value) { if (run_setup && factory_on) {
       // P39: the model's top and the requests over `setup_list`, then the factory over the
       // requests (a block a nucleus, a lane a nucleon), in this stream before the set-up that
       // reads them. The lists are reset each launch; their grids are sized from `n_setup`, an
@@ -1469,7 +1620,7 @@ FlatPool& fp, const Scene<double>& scene, const had::PendingInteraction<double>*
       npool::launch_nucleus_factory_list(lists.req32, lists.count, most, lists.req64,
                                          lists.count + 1, most, 0);
       stats.launches += 3;
-    }
+    } }
     tick(3);
     if (run_setup) {
       if constexpr (HasPointCrew<Pol>::value) {
@@ -1495,7 +1646,11 @@ FlatPool& fp, const Scene<double>& scene, const had::PendingInteraction<double>*
         flat_move<Pol><<<(est + mb - 1) / mb, mb>>>(a);
       }
       tick(6);
-      flat_post<Pol><<<blocks, kTh>>>(a, pool_ptr);
+      if constexpr (IsHeavy<Pol>::value) {
+        flat_post_crew<Pol><<<a.lanes, bf::kSearchLanes>>>(a, pool_ptr);
+      } else {
+        flat_post<Pol><<<blocks, kTh>>>(a, pool_ptr);
+      }
       tick(7);
       flat_finish<Pol><<<blocks, kTh>>>(a, pool_ptr);
       stats.launches += 4;
@@ -1525,8 +1680,12 @@ FlatPool& fp, const Scene<double>& scene, const had::PendingInteraction<double>*
       }
       o.off[kTailBins] = at;
       flat_tail_gather<Pol><<<(at + 255) / 256, 256, 0, s>>>(a, ta, o);
-      flat_tail_pool<Pol><<<(at + pool_block - 1) / pool_block, pool_block, 0, s>>>(
-          a, ta, had, pool_ptr, at);
+      if constexpr (IsHeavy<Pol>::value) {
+        flat_tail_pool_crew<Pol><<<at, deex::WidthCrew::kLanes, 0, s>>>(a, ta, had, pool_ptr, at);
+      } else {
+        flat_tail_pool<Pol><<<(at + pool_block - 1) / pool_block, pool_block, 0, s>>>(
+            a, ta, had, pool_ptr, at);
+      }
       if (clk.on) { cudaEventRecord(tev[1], s); }
       const int eb = 32;
       const int ew = std::min(ta.emit_width, ((at + eb - 1) / eb) * eb);
@@ -1565,7 +1724,7 @@ FlatPool& fp, const Scene<double>& scene, const had::PendingInteraction<double>*
     // path ran P36's hand-backs at the drain's end. They come back as ordinary records (a tail,
     // or the drain's next set-up) with their flag cleared.
     const int n_solo = h[kFcSoloN];
-    if (n_solo > 0 && idle && n_tail == 0 && n_pool == 0 && h[kFcNext] >= n) {
+    if constexpr (!IsHeavy<Pol>::value) if (n_solo > 0 && idle && n_tail == 0 && n_pool == 0 && h[kFcNext] >= n) {
       if constexpr (HasPointCrew<Pol>::value) {
         flat_solo_crew<Pol><<<n_solo, bf::kPointLanes>>>(a, pool_ptr, n_solo);
       } else {

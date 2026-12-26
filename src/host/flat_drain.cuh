@@ -81,15 +81,19 @@ struct FlatPool {
   // continued on (the light-ion reaction with its factory on), `n_big` of them, in `bytes`.
   void* big = nullptr;
   int n_big = 0;
+  void* side = nullptr;         ///< the heavy unit's arrays, a lane's own (`flatk::FlatSide`)
   bool ok() const { return records != nullptr && lanes > 0; }
 };
 
 /// The per-lane bytes the pool costs, so the engine can size it before building it.
 std::size_t flat_binary_lane_bytes();
+/// What `flat_binary_pool_build` allocates for the same arguments, to the byte: the engine plans all pools before it builds one (test_small_cards compares).
+std::size_t flat_binary_pool_bytes(int lanes, int strag_capacity, int tail_width);
 
 /// Builds the pool at `lanes` lanes (the buffers prebuilt on the device), or returns an empty
-/// one if the card cannot hold it. `k_steps` is the straggler bound.
-FlatPool flat_binary_pool_build(int lanes, int k_steps, int strag_capacity);
+/// one if the card cannot hold it. `k_steps` is the straggler bound. `tail_width` tail entries, 0 for
+/// the model's own number.
+FlatPool flat_binary_pool_build(int lanes, int k_steps, int strag_capacity, int tail_width = 0);
 /// The largest device stack a thread of any of this unit's kernels needs, and that kernel's name (docs/RISK.md V1181).
 std::size_t flat_binary_stack_bytes(const char** kernel);
 void flat_binary_pool_free(FlatPool& p);
@@ -122,9 +126,36 @@ int flat_binary_drain(FlatPool& pool, const Scene<double>& scene,
 const had::InteractionPool<double>* flat_pool_range(const had::InteractionPool<double>* d_pool,
                                                      int first, int count, bool with_ftf);
 
+/// The same cascade on targets of more than 64 nucleons (docs/RISK.md V1025), from transport_run_int_binary_heavy.cu: the same contract, for
+/// the list that `flat_binary_drain` handed back. What it leaves is in its own pool's `strag`.
+std::size_t flat_heavy_lane_bytes();
+std::size_t flat_heavy_pool_bytes(int lanes, int strag_capacity);
+FlatPool flat_heavy_pool_build(int lanes, int k_steps, int strag_capacity);
+/// How many cascades it keeps at once, 0.2 MB each. A drain of a beam has some 2,000 in the median: with 1,024 lanes they went through in waves, and
+/// neutrons of 150 MeV on lead were 11% slower than on the thread path, with 3,250 they are 1.24 times as fast (docs/RISK.md V1025).
+inline constexpr int kFlatHeavyDefaultLanes = 3250, kFlatHeavyFewestLanes = 2048;
+/// How far the engine goes down for want of room before it leaves a pool out: the Binary cascade's tail entries (4,096 otherwise), then the thread path's slots.
+inline constexpr int kFlatFewestTails = 1024, kFlatFewestSlots = 256;
+/// A program sets another number before `Upload`, and gets that or none; so does G4GPU_CASCADE_FLAT_HEAVY_LANES, which goes before it. The answers do not
+/// depend on it.
+inline int& flat_heavy_lanes() {
+  static int n = kFlatHeavyDefaultLanes;
+  return n;
+}
+std::size_t flat_heavy_stack_bytes(const char** kernel);
+void flat_heavy_pool_free(FlatPool& p);
+int flat_heavy_drain(FlatPool& pool, const Scene<double>& scene,
+                     const had::PendingInteraction<double>* items, const int* idx, int n, int base,
+                     TrackBuffer<double> out, int batch, double* score, double* voxel_score,
+                     const had::HadronicWiring<double>& had,
+                     const had::InteractionPool<double>* pool_ptr, int n_tail_slots,
+                     vis::TrajectoryBuffer traj, int* status_warn, SecondaryArena sec,
+                     EmitterBooks books, StepTap<double> hook, FlatStats& stats);
+
 /// The light-ion reaction's flat path (docs/RISK.md V310): the same contract for the kLightIon
 /// bucket, from transport_run_int_lightion_flat.cu.
 std::size_t flat_ion_lane_bytes();
+std::size_t flat_ion_pool_bytes(int lanes, int strag_capacity);
 FlatPool flat_ion_pool_build(int lanes, int k_steps, int strag_capacity);
 std::size_t flat_ion_stack_bytes(const char** kernel);
 void flat_ion_pool_free(FlatPool& p);

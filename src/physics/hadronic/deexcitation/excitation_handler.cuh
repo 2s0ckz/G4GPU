@@ -45,6 +45,7 @@
 #define G4GPU_DEEX_EXCITATION_HANDLER_CUH
 
 #include <cmath>
+#include <type_traits>
 
 #include "core/units.cuh"
 #include "data/level_data.cuh"
@@ -359,6 +360,78 @@ __host__ __device__ inline double deex_channel_probability(int i, const Fragment
 }
 
 // ---------------------------------------------------------------------------------------------
+// The widths of an evaporation step, by the lanes of a warp (docs/RISK.md V1018, V1025)
+// ---------------------------------------------------------------------------------------------
+
+/// WHY. Of the de-excitation of a residual of lead 92% is the probabilities of its up to 68 channels, and the residuals of a launch
+/// all wait for the slowest. A probability draws nothing and reads only the fragment and the tables, so the lanes of a warp can each
+/// take some. Channel 0, photon evaporation, keeps a state over the whole de-excitation: it is lane 0's own.
+///
+/// THE CREW is bic/flat/impact_points.cuh's: lane 0 runs `deexcite`, the others wait in `serve`, and this lies in memory every lane
+/// can reach (the block's shared memory). It travels with the GENERATOR'S TYPE, because every function between the tail of a cascade and
+/// the evaporation step is a template on that, so that no other unit has a branch, a field or an argument for it.
+struct WidthCrew {
+  static constexpr int kLanes = 32;
+  int go;
+  Fragment frag;
+  double prob[kNumDeexChannels];
+
+  __host__ __device__ static void meet() {
+#ifdef __CUDA_ARCH__
+    __syncwarp();
+#endif
+  }
+  /// Fission and the six light ejectiles a lane each, then the GEM channels, so that the lanes are in the same function together.
+  __host__ __device__ void share(int lane, const data::LevelTable& levels) {
+    ChannelState cs;
+    if (lane >= kChannelFission && lane < kChannelFirstGem) {
+      PhotonEvaporationState none;
+      prob[lane] = deex_channel_probability(lane, frag, levels, none, cs);
+    }
+    for (int i = kChannelFirstGem + lane; i < kNumDeexChannels; i += kLanes) {
+      cs.gem.ch = i - kChannelFirstGem;
+      prob[i] = gem_channel_emission_probability(cs.gem, frag, levels);
+    }
+  }
+  /// Lane 0: all widths of @p nucleus into `prob`. On the host one lane after another.
+  __host__ __device__ void work(const Fragment& nucleus, PhotonEvaporationState& ps, const data::LevelTable& levels) {
+    frag = nucleus;
+    go = 1;
+    meet();
+    prob[kChannelPhoton] = photon_emission_probability(ps, nucleus, levels);
+    share(0, levels);
+#ifndef __CUDA_ARCH__
+    for (int lane = 1; lane < kLanes; ++lane) { share(lane, levels); }
+#endif
+    meet();
+  }
+  /// Lanes 1 to 31, until `dismiss`.
+  __host__ __device__ void serve(int lane, const data::LevelTable& levels) {
+    for (;;) {
+      meet();
+      if (go == 0) { return; }
+      share(lane, levels);
+      meet();
+    }
+  }
+  __host__ __device__ void dismiss() {
+    go = 0;
+    meet();
+  }
+};
+
+/// The generator of a cascade together with its crew. Every draw is the base's.
+template <typename Base>
+struct CrewRng : Base {
+  WidthCrew* crew;
+  __host__ __device__ CrewRng(const Base& rng, WidthCrew* c) : Base(rng), crew(c) {}
+};
+template <class Rng>
+struct HasWidthCrew : std::false_type {};
+template <class Base>
+struct HasWidthCrew<CrewRng<Base>> : std::true_type {};
+
+// ---------------------------------------------------------------------------------------------
 // G4Evaporation::BreakFragment
 // ---------------------------------------------------------------------------------------------
 
@@ -408,6 +481,9 @@ __host__ __device__ inline void photon_break_up_chain(PhotonEvaporationState& ps
 ///   * `probabilities[0] == totprob` is an exact double comparison, and it is how "photon
 ///     evaporation is the only open channel" is detected. Adding a tolerance would start
 ///     gamma cascades for fragments Geant4 evaporates a nucleon from.
+///
+/// A generator of type `CrewRng` brings the lanes of a warp, and they work out the widths (above). The sum, its early exit and the
+/// choice stay lane 0's and are the loop below, so the channel chosen is the same.
 template <typename Rng>
 __host__ __device__ inline void evaporation_break_fragment(Fragment& nucleus, FragmentList& out,
                                                             const data::LevelTable& lt,
@@ -433,8 +509,14 @@ __host__ __device__ inline void evaporation_break_fragment(Fragment& nucleus, Fr
     double totprob = 0.0;
     int maxchannel = kNumDeexChannels;
     ChannelState cs;
+    if constexpr (HasWidthCrew<Rng>::value) { rng.crew->work(nucleus, ps, lt); }
     for (int i = 0; i < kNumDeexChannels; ++i) {
-      const double prob = deex_channel_probability(i, nucleus, lt, ps, cs);
+      double prob;
+      if constexpr (HasWidthCrew<Rng>::value) {
+        prob = rng.crew->prob[i];
+      } else {
+        prob = deex_channel_probability(i, nucleus, lt, ps, cs);
+      }
       totprob += prob;
       probabilities[i] = totprob;
       if (i >= 8 && prob > 0.0) {

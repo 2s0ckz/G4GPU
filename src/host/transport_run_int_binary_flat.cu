@@ -82,8 +82,10 @@ struct BinaryPolicy {
 
 std::size_t flat_binary_lane_bytes() { return flatk::lane_bytes<BinaryPolicy>(); }
 
-FlatPool flat_binary_pool_build(int lanes, int k_steps, int strag_capacity) {
-  return flatk::pool_build<BinaryPolicy>(lanes, k_steps, strag_capacity);
+std::size_t flat_binary_pool_bytes(int lanes, int strag_capacity, int tail_width) { return flatk::pool_bytes<BinaryPolicy>(lanes, strag_capacity, tail_width); }
+
+FlatPool flat_binary_pool_build(int lanes, int k_steps, int strag_capacity, int tail_width) {
+  return flatk::pool_build<BinaryPolicy>(lanes, k_steps, strag_capacity, tail_width);
 }
 
 void flat_binary_pool_free(FlatPool& p) { flatk::pool_free(p); }

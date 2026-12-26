@@ -17,6 +17,7 @@
 
 #include "host/transport_run_impl.cuh"
 #include "host/bertini_rounds.cuh"
+#include "host/card_memory.hh"
 #include "host/flat_drain.cuh"
 #include "host/neutron_repair.cuh"
 #include "host/score_room.hh"
@@ -38,6 +39,9 @@ inline constexpr int kFlatDefaultWide = 8192;
 // steps and 16 secondaries in flight each, at most 149 steps, so K = 160 hands none back.
 inline constexpr int kFlatIonDefaultLanes = 2048;
 inline constexpr int kFlatIonDefaultK = 160;
+// V1025: the heavy targets' pool. A drain of 1 GeV protons in lead has 350 to 1,530 of them, a lane is 0.3 MB. The longest cascade
+// seen has 252 steps, and one past K is run again on the thread path from its key.
+inline constexpr int kFlatHeavyDefaultK = 1024;
 
 // P36 (docs/RISK.md V308-V311): the flat Binary cascade's pool and its run totals. Process
 // statics rather than members, so that the engine class - and with it transport_run.cuh, which
@@ -49,6 +53,57 @@ inline FlatPool& flat_pool_() {
 inline FlatPool& flat_ion_pool_() {
   static FlatPool p;
   return p;
+}
+inline FlatPool& flat_heavy_pool_() {
+  static FlatPool p;
+  return p;
+}
+inline FlatStats& flat_heavy_stats_() {
+  static FlatStats s;
+  return s;
+}
+/// Seconds the heavy targets took of the drain, beside the flat unit's own.
+inline double& flat_heavy_seconds_() {
+  static double s = 0.0;
+  return s;
+}
+/// Width and milliseconds of each of its rounds: what the unit gains hangs on the width (docs/RISK.md V1025). Kept only for the loop's profile.
+struct HeavyRound {
+  int n;
+  double ms;
+};
+inline std::vector<HeavyRound>& flat_heavy_widths_() {
+  static std::vector<HeavyRound> v;
+  return v;
+}
+/// Can a target of more than 64 nucleons occur in this geometry, and is their pool allowed (`G4GPU_CASCADE_FLAT_HEAVY=0` is the
+/// thread path)? Set by `BeamOn` before it plans the memory and the stack.
+inline bool& flat_heavy_wanted_() {
+  static bool v = false;
+  return v;
+}
+template <typename Mats>
+inline bool heavy_target_in_(const Mats& mats) {
+  const char* e = std::getenv("G4GPU_CASCADE_FLAT_HEAVY");
+  if (e != nullptr && e[0] == '0') { return false; }
+  for (const auto& m : mats) {
+    // Copper-65 is the first nuclide in nature with more than 64 nucleons (nickel ends at 64).
+    for (int i = 0; i < m.n_elements; ++i) { if (m.z[i] > 28.5) { return true; } }
+  }
+  return false;
+}
+/// Their unit's code, 15.9 MB by its ELF header (docs/RISK.md V1025), beside `kFlatCodeBytes`, which the other flat units need for themselves.
+inline std::size_t flat_heavy_code_bytes_() { return flat_heavy_wanted_() ? std::size_t(24) << 20 : 0; }
+/// What the plan of the last PreparePools said that they would take; test_small_cards compares.
+inline std::size_t& flat_planned_bytes_() {
+  static std::size_t b = 0;
+  return b;
+}
+inline std::size_t flat_pools_bytes_() { return flat_pool_().bytes + flat_ion_pool_().bytes + flat_heavy_pool_().bytes; }
+inline void flat_pools_free_() {
+  if (flat_pool_().ok()) { flat_binary_pool_free(flat_pool_()); }
+  if (flat_ion_pool_().ok()) { flat_ion_pool_free(flat_ion_pool_()); }
+  if (flat_heavy_pool_().ok()) { flat_heavy_pool_free(flat_heavy_pool_()); }
 }
 inline BertiniRoundsStats& bertini_rounds_stats_() {
   static BertiniRoundsStats s;
@@ -93,7 +148,7 @@ inline std::size_t& free_at_raise_() {
 inline void first_drain_took_(std::size_t planned) {
   if (free_at_raise_() == 0) { return; }
   std::size_t f = 0, t = 0;
-  cudaMemGetInfo(&f, &t);
+  host::card_memory(&f, &t);
   const std::size_t was = free_at_raise_();
   free_at_raise_() = 0;
   if (was > f + planned) {
@@ -125,59 +180,97 @@ inline bool flat_requested_() {
   return !(v != nullptr && v[0] == '0');
 }
 
-/// The flat Binary cascade's and the light-ion reaction's pools, as wide as the variables say. P36's code, out of
-/// Upload. Builds none where the lanes alone need more than @p room bytes.
-inline void flat_pools_build_(std::size_t room, int queue_capacity) {
-  // Every reaction of a drain may be handed back. Beyond 16 GB of card one queue can hold more than kFlatStragCap (V1184).
-  const int hand_back = std::max(kFlatStragCap, queue_capacity);
-  int lanes = kFlatDefaultLanes;
-  int k = kFlatDefaultK;
-  if (const char* v = std::getenv("G4GPU_CASCADE_FLAT_LANES")) { lanes = std::atoi(v); }
+/// The flat pools of a run: how wide each is, and what they take together. `heavy_asked`: the number of lanes on heavy targets is somebody's, not the default.
+struct FlatPlan {
+  int binary = 0, tails = 0, ion = 0, heavy = 0;  ///< lanes, and the Binary cascade's tail entries (0: its own number)
+  bool heavy_asked = false;
+  std::size_t bytes = 0;
+};
+/// Every reaction of a drain may be handed back. Beyond 16 GB of card one queue can hold more than kFlatStragCap (V1184).
+inline int flat_hand_back_(int queue_capacity) { return std::max(kFlatStragCap, queue_capacity); }
+
+/// The widest pools of this kind that @p room bytes hold, or none: with @p heavy the heavy targets' too, 2,048 lanes at the least, because with fewer some
+/// beams are slower than on the thread path (docs/RISK.md V1025).
+inline FlatPlan flat_plan_(std::size_t room, int hand_back, int tails, bool heavy) {
+  const auto of = [](const char* name, int otherwise) {
+    const char* v = std::getenv(name);
+    return v ? std::atoi(v) : otherwise;
+  };
+  FlatPlan p;
+  p.binary = of("G4GPU_CASCADE_FLAT_LANES", kFlatDefaultLanes);
+  p.ion = std::max(0, of("G4GPU_CASCADE_FLAT_ION_LANES", kFlatIonDefaultLanes));
+  p.tails = tails;
+  if (p.binary <= 0) { return FlatPlan{}; }
+  p.bytes = flat_binary_pool_bytes(p.binary, hand_back, tails) + flat_ion_pool_bytes(p.ion, hand_back);
+  if (p.bytes > room) { return FlatPlan{}; }
+  if (!heavy) { return p; }
+  const int want = std::max(1, of("G4GPU_CASCADE_FLAT_HEAVY_LANES", flat_heavy_lanes()));
+  p.heavy_asked = want != kFlatHeavyDefaultLanes;
+  const int least = p.heavy_asked ? want : kFlatHeavyFewestLanes;
+  const auto fits = [&](int lanes) { return p.bytes + flat_heavy_pool_bytes(lanes, hand_back) <= room; };
+  if (!fits(least)) { return FlatPlan{}; }
+  int lo = least, hi = want;
+  while (lo < hi) {
+    const int mid = lo + (hi - lo + 1) / 2;
+    if (fits(mid)) { lo = mid; } else { hi = mid - 1; }
+  }
+  p.heavy = lo;
+  p.bytes += flat_heavy_pool_bytes(lo, hand_back);
+  return p;
+}
+
+/// Builds the pools of @p plan. P36's code, out of Upload.
+inline void flat_pools_build_(const FlatPlan& plan, int hand_back) {
+  int k = kFlatDefaultK, ik = kFlatIonDefaultK;
   if (const char* v = std::getenv("G4GPU_CASCADE_FLAT_K")) { k = std::atoi(v); }
-  if (lanes > 0) {
-    const std::size_t want = flat_binary_lane_bytes() * static_cast<std::size_t>(lanes);
-    if (want + flat_ion_lane_bytes() * static_cast<std::size_t>(kFlatIonDefaultLanes) > room) { return; }
-    size_t ff = 0, ft = 0;
-    cudaMemGetInfo(&ff, &ft);
-    host::PagingRequest r;
-    r.what = "the flat Binary cascade's pool";
-    r.asked = want;
-    r.free_bytes = ff;
-    r.total_bytes = ft;
-    r.card = host::select_device().prop.name;
-    host::refuse_if_paging(r);
-    flat_pool_() = flat_binary_pool_build(lanes, k, hand_back);
-    {
-      int il = kFlatIonDefaultLanes;
-      int ik = kFlatIonDefaultK;
-      if (const char* v = std::getenv("G4GPU_CASCADE_FLAT_ION_LANES")) { il = std::atoi(v); }
-      if (const char* v = std::getenv("G4GPU_CASCADE_FLAT_ION_K")) { ik = std::atoi(v); }
-      if (il > 0) {
-        size_t f2 = 0, t2 = 0;
-        cudaMemGetInfo(&f2, &t2);
-        host::PagingRequest r2;
-        r2.what = "the flat light-ion reaction's pool";
-        r2.asked = flat_ion_lane_bytes() * static_cast<std::size_t>(il);
-        r2.free_bytes = f2;
-        r2.total_bytes = t2;
-        r2.card = host::select_device().prop.name;
-        host::refuse_if_paging(r2);
-        flat_ion_pool_() = flat_ion_pool_build(il, ik, hand_back);
-        if (flat_ion_pool_().ok()) {
-          std::printf("flat light-ion reaction: %d lanes of %zu B, %.1f MB, K = %d "
-                      "(docs/RISK.md V310)\n",
-                      il, flat_ion_lane_bytes(), double(flat_ion_pool_().bytes) / 1048576.0,
-                      ik);
-        }
-      }
-    }
-    if (flat_pool_().ok()) {
-      std::printf("flat Binary cascade: %d lanes of %zu B (a record %zu B), %.1f MB, K = %d "
-                  "time steps (docs/RISK.md V308)\n",
-                  lanes, flat_binary_lane_bytes(), flat_pool_().record_bytes,
-                  double(flat_pool_().bytes) / 1048576.0, k);
+  if (const char* v = std::getenv("G4GPU_CASCADE_FLAT_ION_K")) { ik = std::atoi(v); }
+  if (plan.binary <= 0) { return; }
+  host::PagingRequest r;
+  r.what = "the flat cascade pools";
+  r.asked = plan.bytes;
+  host::card_memory(&r.free_bytes, &r.total_bytes);
+  r.card = host::select_device().prop.name;
+  host::refuse_if_paging(r);
+  flat_pool_() = flat_binary_pool_build(plan.binary, k, hand_back, plan.tails);
+  if (plan.ion > 0) {
+    flat_ion_pool_() = flat_ion_pool_build(plan.ion, ik, hand_back);
+    if (flat_ion_pool_().ok()) {
+      std::printf("flat light-ion reaction: %d lanes of %zu B, %.1f MB, K = %d (docs/RISK.md V310)\n", plan.ion, flat_ion_lane_bytes(),
+                  double(flat_ion_pool_().bytes) / 1048576.0, ik);
     }
   }
+  if (plan.heavy > 0) {
+    flat_heavy_pool_() = flat_heavy_pool_build(plan.heavy, kFlatHeavyDefaultK, hand_back);
+    if (flat_heavy_pool_().ok()) {
+      std::printf("flat Binary cascade on heavy targets: %d lanes of %zu B, %.1f MB (docs/RISK.md V1025)\n", plan.heavy, flat_heavy_lane_bytes(),
+                  double(flat_heavy_pool_().bytes) / 1048576.0);
+    }
+  }
+  if (flat_pool_().ok()) {
+    std::printf("flat Binary cascade: %d lanes of %zu B (a record %zu B), %.1f MB, K = %d time steps (docs/RISK.md V308)\n", plan.binary, flat_binary_lane_bytes(),
+                flat_pool_().record_bytes, double(flat_pool_().bytes) / 1048576.0, k);
+  }
+}
+
+/// What the flat Binary drain handed back, after the heavy targets among it have had their own (docs/RISK.md V1025): how many are left for the
+/// thread path, and their list.
+struct FlatLeft {
+  int n;
+  const int* list;
+};
+inline FlatLeft flat_heavy_after_(int n, const Scene<double>& scene, const had::PendingInteraction<double>* items, TrackBuffer<double> out,
+                                  int batch, double* score, double* voxel_score, const had::HadronicWiring<double>& had,
+                                  const had::InteractionPool<double>* pool_ptr, int n_slots, vis::TrajectoryBuffer traj, int* status_warn,
+                                  SecondaryArena sec, EmitterBooks books, StepTap<double> hook) {
+  if (n <= 0 || !flat_heavy_pool_().ok()) { return {n, flat_pool_().strag}; }
+  const auto t0 = std::chrono::steady_clock::now();
+  const int left = flat_heavy_drain(flat_heavy_pool_(), scene, items, flat_pool_().strag, n, 0, out, batch, score, voxel_score, had, pool_ptr,
+                                    n_slots, traj, status_warn, sec, books, hook, flat_heavy_stats_());
+  const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  flat_heavy_seconds_() += took;
+  static const bool keep = std::getenv("G4GPU_LOOP_PROFILE") != nullptr;
+  if (keep) { flat_heavy_widths_().push_back({n, 1e3 * took}); }
+  return {left, flat_heavy_pool_().strag};
 }
 
 /// Whether a beam with this primary gains by the flat pools. A RULE OF SPEED AND NOT OF PHYSICS: without them a Binary
@@ -203,6 +296,19 @@ inline bool primary_wants_flat_pools_(ParticleType p, double ekin) {
     default:
       return true;
   }
+}
+
+/// Can a beam with this primary bring a reaction to the unit for heavy targets (docs/RISK.md V1025)? Under 45 MeV `G4BinaryCascade` hands a nucleon to the
+/// pre-compound model (`theBCminP`), which the flat unit does itself, and what such a nucleon sets free seldom has more energy. Every other
+/// primary is let through: a pion makes a cascade at any energy, an ion or a kaon makes pions and fast nucleons. A RULE OF MEMORY AND NOT OF PHYSICS:
+/// a reaction that comes all the same runs on the thread path.
+inline bool primary_reaches_heavy_unit_(ParticleType p, double ekin) {
+  return (p != ParticleType::kNeutron && p != ParticleType::kProton) || ekin >= 45.0;
+}
+/// The pools stand without the heavy unit's because no primary could reach it. A later beam that can has them made again.
+inline bool& flat_heavy_left_out_() {
+  static bool v = false;
+  return v;
 }
 
 /// P40's rule: only a run in the final hadronic stage has them, unless `G4GPU_CASCADE_FLAT_STAGE1=1` asks.
@@ -309,6 +415,11 @@ inline void p41_drain_lanes_free_() {
 // entries (16,384 x 408 B = 6.7 MB, inside Upload's 512 MB margin).
 inline constexpr int kDeferIterations = 256;
 inline constexpr int kPendingCap = 16384;
+/// `G4GPU_PENDING_RING=n` asks for another ring. Its size bounds how many reactions a drain has, and the memory plan counts it.
+inline int pending_ring_() {
+  const char* v = std::getenv("G4GPU_PENDING_RING");
+  return v != nullptr ? std::max(1, std::atoi(v)) : kPendingCap;
+}
 
 // ---------------------------------------------------------------- the loop's own kernels
 //
@@ -638,9 +749,10 @@ std::size_t TransportEngine<real_t, StepHook>::InteractionStackBytes(std::size_t
   // exactly, and `stack_must_hold_` looks after every drain.
   if constexpr (std::is_same<StepHook, StepTap<double>>::value && std::is_same<real_t, double>::value) {
     if (flat_stack_planned_()) {
-      const char* names[2] = {"", ""};
-      const std::size_t flat[2] = {flat_binary_stack_bytes(&names[0]), flat_ion_stack_bytes(&names[1])};
-      for (int i = 0; i < 2; ++i) {
+      const char* names[3] = {"", "", ""};
+      const std::size_t flat[3] = {flat_binary_stack_bytes(&names[0]), flat_ion_stack_bytes(&names[1]),
+                                   flat_heavy_wanted_() ? flat_heavy_stack_bytes(&names[2]) : 0};
+      for (int i = 0; i < 3; ++i) {
         const std::size_t w = ((flat[i] + 1023u) / 1024u) * 1024u;
         if (w > want) { want = w; need = flat[i]; stack_kernel_ = names[i]; }
       }
@@ -691,9 +803,9 @@ inline void load_step_code() {
 template <typename real_t, typename StepHook>
 void TransportEngine<real_t, StepHook>::CheckStepCode() {
   std::size_t before = 0, after = 0, total = 0;
-  cudaMemGetInfo(&before, &total);
+  host::card_memory(&before, &total);
   load_step_code<real_t, StepHook>();
-  cudaMemGetInfo(&after, &total);
+  host::card_memory(&after, &total);
   const double used = static_cast<double>(before - after) / 1048576.0, plan = kStepCodeBytes / 1048576.0;
   std::printf("kernel code: the stepping kernels take %.0f MB of the %.0f planned for them\n", used, plan);
   if (used > plan - 16.0) {
@@ -708,7 +820,7 @@ inline void memory_mark(const char* where) {
   static const bool on = std::getenv("G4GPU_MEMORY_MARKS") != nullptr;
   if (!on) { return; }
   std::size_t f = 0, t = 0;
-  cudaMemGetInfo(&f, &t);
+  host::card_memory(&f, &t);
   static const auto t0 = std::chrono::steady_clock::now();
   std::printf("  memory: %.1f MB free %s, %.1f ms\n", static_cast<double>(f) / 1048576.0, where,
               std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
@@ -719,9 +831,7 @@ std::size_t TransportEngine<real_t, StepHook>::StackRaiseBytes() {
   std::size_t have = 0;
   cudaDeviceGetLimit(&have, cudaLimitStackSize);
   const std::size_t want = InteractionStackBytes(nullptr);
-  const cudaDeviceProp& p = host::select_device().prop;
-  return (want > have ? want - have : 0) * static_cast<std::size_t>(p.multiProcessorCount)
-         * static_cast<std::size_t>(p.maxThreadsPerMultiProcessor);
+  return (want > have ? want - have : 0) * host::card_threads();
 }
 
 template <typename real_t, typename StepHook>
@@ -746,19 +856,18 @@ void TransportEngine<real_t, StepHook>::RaiseStackForInteractions() {
   // call, against what is free now that the pools and the queues are allocated.
   {
     const host::SelectedDevice& dev = host::select_device();
-    const long long threads = static_cast<long long>(dev.prop.multiProcessorCount) *
-                              static_cast<long long>(dev.prop.maxThreadsPerMultiProcessor);
+    const long long threads = static_cast<long long>(host::card_threads());
     host::PagingRequest r;
     r.what = "the device stack raise for the interaction kernels";
     r.asked = (want - have) * static_cast<std::size_t>(threads);
     size_t f0 = 0, t0 = 0;
-    cudaMemGetInfo(&f0, &t0);
+    host::card_memory(&f0, &t0);
     // CUDA loads a kernel's code at its first launch and asks nobody: what the raise leaves must hold it, or Windows pages.
     // Where that is not certain the code is loaded now, which takes half a second once, and the free memory read again.
-    const std::size_t flat_code = flat_pool_().ok() ? kFlatCodeBytes : 0;
+    const std::size_t flat_code = flat_pool_().ok() ? kFlatCodeBytes + flat_heavy_code_bytes_() : 0;
     if (f0 >= r.asked && f0 < r.asked + kStepCodeBytes + flat_code) {
       load_step_code<real_t, StepHook>();
-      cudaMemGetInfo(&f0, &t0);
+      host::card_memory(&f0, &t0);
       r.asked += flat_code;
     }
     r.free_bytes = f0;
@@ -791,7 +900,7 @@ void TransportEngine<real_t, StepHook>::RaiseStackForInteractions() {
   }
   const cudaError_t e = cudaDeviceSetLimit(cudaLimitStackSize, want);
   size_t f = 0, t = 0;
-  cudaMemGetInfo(&f, &t);
+  host::card_memory(&f, &t);
   if (e != cudaSuccess) {
     std::printf("\nFATAL: the first hadron of this run needs %zu bytes of device stack a\n"
                 "       thread - %s's frame is %zu - and the driver refused: %s.\n"
@@ -900,12 +1009,12 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
       const std::size_t want = with_solids(stepping_stack_bytes());
       if (levels > 0) {
         const cudaDeviceProp& p = host::select_device().prop;
-        const std::size_t threads = static_cast<std::size_t>(p.multiProcessorCount) * static_cast<std::size_t>(p.maxThreadsPerMultiProcessor);
+        const std::size_t threads = host::card_threads();
         std::size_t have = 0;
         host::PagingRequest r;
         r.what = "the device stack for the scene's nested boolean solids";
         G4GPU_CUDA_CHECK(cudaDeviceGetLimit(&have, cudaLimitStackSize));
-        G4GPU_CUDA_CHECK(cudaMemGetInfo(&r.free_bytes, &r.total_bytes));
+        G4GPU_CUDA_CHECK(host::card_memory(&r.free_bytes, &r.total_bytes));
         r.asked = want > have ? (want - have) * threads : 0;
         r.card = p.name;
         std::printf("solids: booleans up to %d deep take %zu B of stack for each of the card's %zu threads, %.2f GB in place of %.2f (docs/RISK.md V1262)\n",
@@ -1179,8 +1288,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     // that this one sizes its batch from the same memory as the first.
     if constexpr (std::is_same<StepHook, StepTap<double>>::value &&
                   std::is_same<real_t, double>::value) {
-      if (flat_pool_().ok()) { flat_binary_pool_free(flat_pool_()); }
-      if (flat_ion_pool_().ok()) { flat_ion_pool_free(flat_ion_pool_()); }
+      flat_pools_free_();
       p41_drain_lanes_free_();
       flat_stack_planned_() = false;
       pools_asked_ = pools_said_ = pools_refused_ = false;
@@ -1200,7 +1308,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     int first_slots = 128;  // the interaction pool as first built; fewer where the card is short of memory
     {
       size_t free_b = 0, total_b = 0;
-      const cudaError_t mem_err = cudaMemGetInfo(&free_b, &total_b);
+      const cudaError_t mem_err = host::card_memory(&free_b, &total_b);
 
       const auto largest = [&](const auto& fits) {
         long long lo = 1024, hi = 4194304;
@@ -1224,7 +1332,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
       constexpr int kFewSlots = 32;
       const auto beside_the_batch = [&](int slots) {
         return StackRaiseBytes() + kStepCodeBytes + (std::size_t(192) << 20)
-               + sizeof(had::PendingInteraction<real_t>) * static_cast<std::size_t>(kPendingCap + 2048)
+               + sizeof(had::PendingInteraction<real_t>) * static_cast<std::size_t>(pending_ring_() + 2048)
                + static_cast<std::size_t>(slots) * 2350000u + grid;
       };
       // Slots named by the caller are counted, not chosen.
@@ -1325,7 +1433,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
           // See SetMemoryFraction for why this is a share of free memory rather than all of it.
           // P36 (docs/RISK.md V308): the flat pool's bytes come out of the track buffers' share,
           // so the interaction slots below are sized from the same free memory as before.
-          const size_t flat_b = flat_pool_().bytes + flat_ion_pool_().bytes;
+          const size_t flat_b = flat_pools_bytes_();
           // The stepping kernels' code comes out of it too, so that the slots and the event window keep their room:
           // without a window a run of more than a batch has no refill, and 3,000,000 photons took 9% longer.
           const double share =
@@ -1613,7 +1721,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
       // `had::build_interaction_pool`, which knows its bytes.
       {
         size_t qf = 0, qt = 0;
-        cudaMemGetInfo(&qf, &qt);
+        host::card_memory(&qf, &qt);
         host::PagingRequest r;
         r.what = "the interaction queue";
         r.asked = q_bytes + sizeof(int) * (1 + static_cast<std::size_t>(queue_capacity_));
@@ -1685,14 +1793,12 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
         // A slot's bytes and nothing for FTFP: its workspaces stay at the count set below.
         const std::size_t per_slot = interaction_pool_.slot_bytes;
         const std::size_t want = InteractionStackBytes(nullptr);
-        const host::SelectedDevice& dev = host::select_device();
-        const std::size_t threads = static_cast<std::size_t>(dev.prop.multiProcessorCount) *
-                                    static_cast<std::size_t>(dev.prop.maxThreadsPerMultiProcessor);
+        const std::size_t threads = host::card_threads();
         const std::size_t raise = StackRaiseBytes();
         constexpr std::size_t kMargin = std::size_t(512) << 20;
         constexpr int kMaxAutoSlots = 2048;
         size_t pf = 0, pt = 0;
-        cudaMemGetInfo(&pf, &pt);
+        host::card_memory(&pf, &pt);
         const std::size_t reserve = raise + kMargin + kStepCodeBytes;
         const long long extra =
             (pf > reserve && per_slot > 0) ? static_cast<long long>((pf - reserve) / per_slot) : 0;
@@ -1762,7 +1868,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
           sizeof(had::PendingInteraction<real_t>) * static_cast<std::size_t>(emx_queue_capacity_);
       {
         size_t ef = 0, et = 0;
-        cudaMemGetInfo(&ef, &et);
+        host::card_memory(&ef, &et);
         host::PagingRequest r;
         r.what = "the photo-/lepto-nuclear queue";
         r.asked = e_bytes + sizeof(int);
@@ -2280,24 +2386,26 @@ void TransportEngine<real_t, StepHook>::rebuild_interaction_slots_(int n) {
 /// the interaction slots comes on top, for some 2% of the tracks: Upload gave a run with pools as many, and without them Fe56 at 1 GeV per nucleon took 1.3%
 /// longer. A card with no room keeps the thread path.
 template <typename real_t, typename StepHook>
-void TransportEngine<real_t, StepHook>::flat_pools_in_(const char* beam) {
+void TransportEngine<real_t, StepHook>::flat_pools_in_(const char* beam, bool heavy) {
   if constexpr (std::is_same<StepHook, StepTap<double>>::value && std::is_same<real_t, double>::value) {
     size_t before = 0, total = 0;
-    cudaMemGetInfo(&before, &total);
+    host::card_memory(&before, &total);
     const std::size_t arena = arena_half_ * 2;
     const std::size_t reserve =
-        StackRaiseBytes() + sizeof(had::PendingInteraction<real_t>) * static_cast<std::size_t>(kPendingCap)
+        StackRaiseBytes() + sizeof(had::PendingInteraction<real_t>) * static_cast<std::size_t>(pending_ring_())
         + (std::size_t(768) << 20);  // the score window's 256 MB and Upload's own margin of 512
     // What their kernels' stack takes beyond the one that Upload planned with. The interaction slots were sized without
     // it and give it back, down to the 128 a pool is first built with, so that the tracks keep theirs (V1181).
     const std::size_t thread_path = StackRaiseBytes();
     flat_stack_planned_() = true;
+    const bool target = heavy_target_in_(h_mats_);
+    flat_heavy_wanted_() = target && heavy;
+    flat_heavy_left_out_() = target && !heavy;
     const std::size_t deeper = StackRaiseBytes() - thread_path;
     free_track_arena_();
     const int full = batch_;
     // The code of these kernels stays loaded, so a second time takes no room for it.
-    const std::size_t code = flat_stack_reserved_() ? 0 : kFlatCodeBytes;
-    pools_from_ = {batch_, n_interaction_slots_, pool_, deeper + code};
+    std::size_t code = flat_stack_reserved_() ? 0 : kFlatCodeBytes + flat_heavy_code_bytes_();
     const bool slots_by_caller =
         interaction_slots_request_ > 0 || std::getenv("G4GPU_INTERACTION_SLOTS") != nullptr;
     const int slots_were = n_interaction_slots_;
@@ -2306,18 +2414,47 @@ void TransportEngine<real_t, StepHook>::flat_pools_in_(const char* beam) {
     if (!slots_by_caller && interaction_pool_.ok && per_slot > 0) {
       given = std::min(static_cast<int>((deeper + per_slot - 1) / per_slot), std::max(slots_were - 128, 0));
     }
-    const std::size_t have = before + arena + static_cast<std::size_t>(given) * per_slot;
     const std::size_t free_kept = std::min(before, reserve) + deeper;
-    const std::size_t spoken = free_kept + arena / 4;  // a quarter of the tracks at the least
-    if (given > 0) { rebuild_interaction_slots_(slots_were - given); }
-    flat_pools_build_(have > spoken ? have - spoken : 0, queue_capacity_);
-    const std::size_t flat_b = flat_pool_().bytes + flat_ion_pool_().bytes;
-    int slots = n_interaction_slots_;
-    if (!slots_by_caller && interaction_pool_.ok) { slots = std::min(slots + slots / 10, 2048); }
-    const std::size_t slots_b =
-        static_cast<std::size_t>(std::max(slots - n_interaction_slots_, 0)) * interaction_pool_.slot_bytes;
-    // Their code is loaded at the first cascade, when the stack has been raised (V1006).
-    const std::size_t kept = flat_b + slots_b + free_kept + code;
+    const int hand_back = flat_hand_back_(queue_capacity_);
+    // With a tenth more than are left, see above.
+    const auto slots_after = [&](int back) {
+      const int left = slots_were - back;
+      return slots_by_caller || !interaction_pool_.ok ? left : std::max(left, std::min(left + left / 10, 2048));
+    };
+    // What the pools may take when `back` slots are given back: a quarter of the tracks stays at the least, and the pools' code comes at the first cascade, when
+    // the stack has been raised (V1006). Each tail pool is only built with 1 GB to spare.
+    const auto room = [&](int back) {
+      const std::size_t have = before + arena + static_cast<std::size_t>(back) * per_slot;
+      const std::size_t more = static_cast<std::size_t>(slots_after(back) - (slots_were - back)) * per_slot;
+      const std::size_t spoken = free_kept + arena / 4 + code + more, spare = (std::size_t(1) << 30) + more;
+      return std::min(have > spoken ? have - spoken : 0, have > spare ? have - spare : 0);
+    };
+    // ON A SMALL CARD the tails and the slots make room, in this order, before a pool is left out; the heavy targets' before the others (docs/RISK.md V1028).
+    FlatPlan plan;
+    int back = given;
+    for (const bool with_heavy : {true, false}) {
+      if (plan.binary > 0 || (with_heavy && !flat_heavy_wanted_())) { continue; }
+      if (!with_heavy && flat_heavy_wanted_()) {
+        std::printf("flat Binary cascade on heavy targets: no room for it beside the tracks on this card; they run one a thread, which is slower and the same physics\n");
+        code -= std::min(code, flat_heavy_code_bytes_());
+        flat_heavy_wanted_() = false;
+      }
+      back = given;
+      plan = flat_plan_(room(back), hand_back, 0, with_heavy);
+      if (plan.binary <= 0) { plan = flat_plan_(room(back), hand_back, kFlatFewestTails, with_heavy); }
+      while (plan.binary <= 0 && !slots_by_caller && interaction_pool_.ok && slots_were - back > kFlatFewestSlots) {
+        back = std::min(back + 16, slots_were - kFlatFewestSlots);
+        plan = flat_plan_(room(back), hand_back, kFlatFewestTails, with_heavy);
+      }
+    }
+    pools_from_ = {batch_, slots_were, pool_, deeper + code};
+    // Once, for each build sends every slot over the bus (docs/RISK.md V1026).
+    const int slots = plan.binary > 0 ? slots_after(back) : slots_were;
+    if (slots != slots_were) { rebuild_interaction_slots_(slots); }
+    flat_pools_build_(plan, hand_back);
+    flat_planned_bytes_() = plan.bytes;
+    const std::size_t have = before + arena + static_cast<std::size_t>(slots_were) * per_slot;
+    const std::size_t kept = static_cast<std::size_t>(slots) * per_slot + free_kept + code + flat_pools_bytes_();
     const std::size_t budget = std::min(arena, have > kept ? have - kept : 0);
     const bool seats = seats_selected();  // P49: the seats' table takes the arena as it is, whatever the batch
     if (flat_pool_().ok() && budget >= arena / 4) {
@@ -2339,14 +2476,12 @@ void TransportEngine<real_t, StepHook>::flat_pools_in_(const char* beam) {
         }
       }
       batch_ = lo;
-      if (slots > n_interaction_slots_) { rebuild_interaction_slots_(slots); }
       std::printf("flat cascade pools: built for %s; batch %d events instead of %d, %.2f GB of "
                   "track buffers, %d interaction slots\n",
                   beam, batch_, full,
                   double(budget) / 1073741824.0, n_interaction_slots_);
     } else {
-      if (flat_pool_().ok()) { flat_binary_pool_free(flat_pool_()); }
-      if (flat_ion_pool_().ok()) { flat_ion_pool_free(flat_ion_pool_()); }
+      flat_pools_free_();
       flat_stack_planned_() = false;
       if (n_interaction_slots_ != slots_were) { rebuild_interaction_slots_(slots_were); }
       pools_refused_ = true;
@@ -2362,13 +2497,12 @@ void TransportEngine<real_t, StepHook>::flat_pools_in_(const char* beam) {
 /// tracks. So does what was kept free for their stack and code, unless a reaction has come: then the stack is raised, and it does not come down before Upload.
 /// Never more tracks than before the pools, because the scores are as wide as that. The primaries' array may have been made for the smaller batch: made again.
 template <typename real_t, typename StepHook>
-void TransportEngine<real_t, StepHook>::flat_pools_out_(const char* beam) {
+void TransportEngine<real_t, StepHook>::flat_pools_out_(const char* beam, const char* why) {
   if constexpr (std::is_same<StepHook, StepTap<double>>::value && std::is_same<real_t, double>::value) {
     const bool raised = flat_stack_reserved_();
-    std::size_t budget = arena_half_ * 2 + flat_pool_().bytes + flat_ion_pool_().bytes + (raised ? 0 : pools_from_.kept_free) + interaction_pool_.bytes;
+    std::size_t budget = arena_half_ * 2 + flat_pools_bytes_() + (raised ? 0 : pools_from_.kept_free) + interaction_pool_.bytes;
     free_track_arena_();
-    if (flat_pool_().ok()) { flat_binary_pool_free(flat_pool_()); }
-    if (flat_ion_pool_().ok()) { flat_ion_pool_free(flat_ion_pool_()); }
+    flat_pools_free_();
     p41_drain_lanes_free_();  // views of the interaction pool
     flat_stack_planned_() = false;
     if (n_interaction_slots_ > pools_from_.slots || (!raised && n_interaction_slots_ != pools_from_.slots)) { rebuild_interaction_slots_(pools_from_.slots); }
@@ -2391,7 +2525,7 @@ void TransportEngine<real_t, StepHook>::flat_pools_out_(const char* beam) {
     }
     if (d_primaries_ != nullptr) { cudaFree(d_primaries_); d_primaries_ = nullptr; }
     make_track_arena_();
-    std::printf("flat cascade pools: given back, %s makes too few nuclear reactions to gain by them; batch %d events, %.2f GB of track buffers\n", beam, batch_,
+    std::printf("flat cascade pools: given back, %s %s; batch %d events, %.2f GB of track buffers\n", beam, why, batch_,
                 double(arena_half_ * 2) / 1073741824.0);
   }
 }
@@ -2415,12 +2549,15 @@ void TransportEngine<real_t, StepHook>::PreparePools(const Primary<real_t>* prim
       const Primary<real_t>& p = primaries[std::max(who, 0)];
       std::snprintf(beam, sizeof beam, "this beam (%s of %g MeV)", particle_name(p.particle), static_cast<double>(p.ekin));
     }
+    bool heavy = primaries == nullptr;
+    for (int i = 0; i < n && !heavy; ++i) { heavy = primary_reaches_heavy_unit_(primaries[i].particle, primaries[i].ekin); }
     if (who >= 0) {
-      if (!flat_pool_().ok() && !pools_refused_) { flat_pools_in_(beam); }
+      if (flat_pool_().ok() && heavy && flat_heavy_left_out_()) { flat_pools_out_(beam, "can reach the unit for heavy targets, and they were made without it"); }
+      if (!flat_pool_().ok() && !pools_refused_) { flat_pools_in_(beam, heavy); }
     } else if (flat_pool_().ok()) {
       // It costs 0.4 s, and as much again when a beam of hadrons comes back. The tracks give 5% (V1126), and nothing to a run that is one batch.
       if (run_events > 10LL * batch_) {
-        flat_pools_out_(beam);
+        flat_pools_out_(beam, "makes too few nuclear reactions to gain by them");
       } else if (!pools_said_) {
         std::printf("flat cascade pools: they stay from an earlier beam, though %s has little use for them; a run of more than %lld events gives them back\n", beam,
                     10LL * batch_);
@@ -2432,6 +2569,11 @@ void TransportEngine<real_t, StepHook>::PreparePools(const Primary<real_t>* prim
     }
     if (who >= 0) { pools_said_ = false; }
   }
+}
+
+template <typename real_t, typename StepHook>
+FlatPoolsBuilt TransportEngine<real_t, StepHook>::flat_pools_built() {
+  return {flat_pool_().lanes, flat_ion_pool_().lanes, flat_heavy_pool_().lanes, n_interaction_slots_, pool_, StackRaiseBytes(), flat_pools_bytes_(), flat_planned_bytes_()};
 }
 
 /// One line where a reaction that the flat pools are for comes up in the final stage and PreparePools was never asked. The physics is the same.
@@ -2659,7 +2801,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
                                     + sizeof(Primary<real_t>);
       memory_mark("before the event window");
       size_t wf = 0, wt = 0;
-      cudaMemGetInfo(&wf, &wt);
+      host::card_memory(&wf, &wt);
       std::size_t budget = std::min<std::size_t>(std::size_t(256) << 20, wf / 8);
       // AND NOT WHAT THE INTERACTION KERNELS' STACK WILL NEED (P49). The first hadron of the run raises it, after
       // this allocation, and a raise that does not fit ends the run: in sixteen of P59's rows it was 2 to 30 MB
@@ -2670,9 +2812,9 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       // cannot tell how much; it may have the window an earlier one had, where an eighth of what the raise has left gave it
       // none and with that no refill.
       const std::size_t later = StackRaiseBytes()
-                                + sizeof(had::PendingInteraction<real_t>) * static_cast<std::size_t>(kPendingCap)
+                                + sizeof(had::PendingInteraction<real_t>) * static_cast<std::size_t>(pending_ring_())
                                 + (std::size_t(16) << 20) + kStepCodeBytes
-                                + (flat_pool_().ok() ? kFlatCodeBytes : 0);
+                                + (flat_pool_().ok() ? kFlatCodeBytes + flat_heavy_code_bytes_() : 0);
       if (wf > later) { budget = std::min(budget, wf - later); }
       if (window_kept_ + (std::size_t(16) << 20) <= wf) { budget = std::max(budget, window_kept_); }
       const long long fit = static_cast<long long>(budget / per_event);
@@ -2768,7 +2910,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
     int pending_n = 0, pending_from = 0, pending_cap = 0;
     long long deferred_drains = 0, deferred_entries = 0;
     if (defer > 0 && d_queue_ != nullptr && interaction_pool_.ok) {
-      pending_cap = std::min(kPendingCap, queue_capacity_);
+      pending_cap = std::min(pending_ring_(), queue_capacity_);
       G4GPU_CUDA_CHECK(
           cudaMalloc(&d_pending, sizeof(had::PendingInteraction<real_t>) * pending_cap));
     }
@@ -2910,11 +3052,13 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
                   flat_pool_(), scene, items, d_qidx_, nb[bb_], qoff.base[bb_], out, stride,
                   d_win_score, d_voxel_score_, wiring, L.flat, L.n_flat, traj, d_status_warn_,
                   sec_, bk, hook_, flat_stats_());
-              flat_done += nb[bb_] - ns_;
-              if (ns_ > 0) {
-                const int w_ = (ns_ < L.n_flat) ? ns_ : L.n_flat;
+              const FlatLeft left_ = flat_heavy_after_(ns_, scene, items, out, stride, d_win_score, d_voxel_score_, wiring, L.flat,
+                                                       L.n_flat, traj, d_status_warn_, sec_, bk, hook_);
+              flat_done += nb[bb_] - left_.n;
+              if (left_.n > 0) {
+                const int w_ = (left_.n < L.n_flat) ? left_.n : L.n_flat;
                 run_interaction<real_t, had::InteractionBucket::kBinary><<<w_, 1>>>(
-                    scene, items, flat_pool_().strag, ns_, 0, out, stride, d_win_score,
+                    scene, items, left_.list, left_.n, 0, out, stride, d_win_score,
                     d_voxel_score_, wiring, L.flat, traj, d_status_warn_, sec_, bk, hook_);
                 ++interaction_chunks_;
               }
@@ -2967,11 +3111,13 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
               flat_pool_(), scene, items, d_qidx_, nb[bb_], qoff.base[bb_], out, stride,
               d_win_score, d_voxel_score_, wiring, interaction_pool_.d_pool,
               n_interaction_slots_, traj, d_status_warn_, sec_, bk, hook_, flat_stats_());
-          flat_done += nb[bb_] - ns_;
-          if (ns_ > 0) {
-            const int w_ = (ns_ < n_interaction_slots_) ? ns_ : n_interaction_slots_;
+          const FlatLeft left_ = flat_heavy_after_(ns_, scene, items, out, stride, d_win_score, d_voxel_score_, wiring,
+                                                   interaction_pool_.d_pool, n_interaction_slots_, traj, d_status_warn_, sec_, bk, hook_);
+          flat_done += nb[bb_] - left_.n;
+          if (left_.n > 0) {
+            const int w_ = (left_.n < n_interaction_slots_) ? left_.n : n_interaction_slots_;
             run_interaction<real_t, had::InteractionBucket::kBinary><<<w_, 1>>>(
-                scene, items, flat_pool_().strag, ns_, 0, out, stride, d_win_score,
+                scene, items, left_.list, left_.n, 0, out, stride, d_win_score,
                 d_voxel_score_, wiring, interaction_pool_.d_pool, traj, d_status_warn_, sec_,
                 bk, hook_);
             ++interaction_chunks_;
@@ -3041,13 +3187,28 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
                     listed, done);
         seats::leave(2);
       }
-      first_drain_took_(kStepCodeBytes + (flat_pool_().ok() ? kFlatCodeBytes : 0));
+      first_drain_took_(kStepCodeBytes + (flat_pool_().ok() ? kFlatCodeBytes + flat_heavy_code_bytes_() : 0));
     };
+    // Why the ring was drained and what flew meanwhile, for the loop's profile. Nothing steps during a drain; with nothing in flight there is
+    // nothing that could, and that is the price of waiting longer for a wider drain (docs/RISK.md V1025).
+    enum DrainWhy { kDrainWide, kDrainAged, kDrainRoom, kDrainAlone, kNumDrainWhy };
+    struct DrainNote {
+      int why, n, live;
+      double ms;
+    };
+    std::vector<DrainNote> drain_notes;
+    static const bool note_drains = std::getenv("G4GPU_LOOP_PROFILE") != nullptr;
     // The pending ring, drained into `out`, emptied.
     auto drain_pending = [&](TrackBuffer<real_t> out, const had::HadronicWiring<real_t>& wiring,
-                             const EmitterBooks& bk) {
+                             const EmitterBooks& bk, DrainWhy why, int live) {
       if (pending_n <= 0) { return; }
+      if (note_drains) { G4GPU_CUDA_CHECK(cudaDeviceSynchronize()); }
+      const auto drain_t0 = std::chrono::steady_clock::now();
       drain_interactions(scene_, d_pending, pending_n, out, wiring, bk);
+      if (note_drains) {
+        G4GPU_CUDA_CHECK(cudaDeviceSynchronize());
+        drain_notes.push_back({why, pending_n, live, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - drain_t0).count()});
+      }
       ++deferred_drains;
       pending_n = 0;
     };
@@ -3157,7 +3318,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
           places += (sp >= 0) ? max_secondaries_per_step(sp) : 0;
           ++looked;
         }
-        in_flight = seats::tracks_in_flight(tracks_[0].view.capacity, try_batch, places / looked, kPendingCap);
+        in_flight = seats::tracks_in_flight(tracks_[0].view.capacity, try_batch, places / looked, pending_ring_());
         if (in_flight < try_batch && base == 0) {
           std::printf("tracks in flight: %d at most, not %d, because the pool of %d has room to step no more of this beam at once (docs/RISK.md V1023)\n",
                       in_flight, try_batch, tracks_[0].view.capacity);
@@ -3273,7 +3434,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
             && (n_live == 0
                 || static_cast<long long>(pending_n) * max_secondaries_per_step(kSpeciesProton)
                        > (static_cast<long long>(tracks_[nxt].view.capacity) - n_live) / 2)) {
-          drain_pending(tracks_[cur].view, last_wiring, last_books);
+          drain_pending(tracks_[cur].view, last_wiring, last_books, n_live == 0 ? kDrainAlone : kDrainRoom, n_live);
           n_live = live_count(tracks_[cur]);
           prof.sync();
         }
@@ -3767,7 +3928,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
             // P36: a full-width drain is the flat pool's width when it runs the Binary bucket.
             const int width_ = flat_pool_().ok()
                                    ? std::max(n_interaction_slots_,
-                                              std::min(flat_pool_().lanes, flat_wide_cap_()))
+                                              std::min(std::max(flat_pool_().lanes, pending_cap), flat_wide_cap_()))
                                    : n_interaction_slots_;
             const bool wide = total >= width_;
             const bool aged = pending_n > 0 && iteration - pending_from >= defer;
@@ -3782,9 +3943,9 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
                       cudaMemcpyDeviceToDevice));
                   pending_n += n_queued;
                 }
-                drain_pending(tracks_[nxt].view, had_wiring, books);
+                drain_pending(tracks_[nxt].view, had_wiring, books, wide ? kDrainWide : kDrainAged, n_live);
               } else {
-                drain_pending(tracks_[nxt].view, had_wiring, books);
+                drain_pending(tracks_[nxt].view, had_wiring, books, kDrainWide, n_live);
                 drain_interactions(scene_, d_queue_, n_queued, tracks_[nxt].view, had_wiring, books);
               }
             } else if (n_queued > 0) {
@@ -3798,7 +3959,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
           }
         } else if (pending_n > 0 && iteration - pending_from >= defer) {
           // No hadron stepped this iteration, so nothing was queued; the ring still ages.
-          drain_pending(tracks_[nxt].view, had_wiring, books);
+          drain_pending(tracks_[nxt].view, had_wiring, books, kDrainAged, n_live);
         }
 
         // ---- P19: drain the photo- and lepto-nuclear queue, ON THE DEVICE.
@@ -3864,7 +4025,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       // runs them, so their deposits are scored, and abandons what they give back with the rest.
       if (pending_n > 0) {
         const int before = tracks_[cur].count();
-        drain_pending(tracks_[cur].view, last_wiring, last_books);
+        drain_pending(tracks_[cur].view, last_wiring, last_books, kDrainAlone, 0);
         leftover += tracks_[cur].count() - before;
       }
       st.abandoned += leftover;
@@ -4067,6 +4228,20 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
         std::printf("deferred drain: %lld interactions waited, drained in %lld launches of the "
                     "pending ring (at most %d iterations, %d entries; docs/RISK.md V294)\n",
                     deferred_entries, deferred_drains, defer, pending_cap);
+        const char* const names[kNumDrainWhy] = {"wide enough", "waited long enough", "to make room", "nothing else alive"};
+        double all_ms = 0.0, idle_ms = 0.0;
+        for (const DrainNote& d : drain_notes) { all_ms += d.ms, idle_ms += d.live == 0 ? d.ms : 0.0; }
+        for (int k = 0; k < kNumDrainWhy; ++k) {
+          long long n = 0, sum = 0, live = 0;
+          double ms = 0.0;
+          for (const DrainNote& d : drain_notes) {
+            if (d.why == k) { ++n, sum += d.n, live += d.live, ms += d.ms; }
+          }
+          if (n > 0) {
+            std::printf("  drained, %s: %lld times, %lld reactions and %lld tracks in flight in the mean, %.0f ms\n", names[k], n, sum / n, live / n, ms);
+          }
+        }
+        if (!drain_notes.empty()) { std::printf("  the drains took %.0f ms, %.0f ms of it with nothing to step\n", all_ms, idle_ms); }
       }
       cudaFree(d_pending);
     }
@@ -4289,6 +4464,33 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
                   fs.entries, fs.finished, flat_pool_().lanes, fs.rounds, fs.launches,
                   fs.handed[1], fs.handed[2], fs.handed[3], fs.handed[4], fs.handed[5],
                   fs.handed[6], fs.tail_waits);
+    }
+    if (flat_heavy_stats_().entries > 0) {
+      const FlatStats& fs = flat_heavy_stats_();
+      std::printf("  of what it handed on, %lld entries: %lld finished on the %d lanes for heavy targets in %lld rounds (%lld launches), %.2f s; "
+                  "handed to the thread path: %lld straggler, %lld capacity, %lld light, slow or refused, %lld re-entry (docs/RISK.md V1025)\n",
+                  fs.entries, fs.finished, flat_heavy_pool_().lanes, fs.rounds, fs.launches, flat_heavy_seconds_(), fs.handed[1], fs.handed[2], fs.handed[3],
+                  fs.handed[6]);
+      std::vector<HeavyRound> w = flat_heavy_widths_();
+      if (!w.empty()) {
+        std::sort(w.begin(), w.end(), [](const HeavyRound& a, const HeavyRound& b) { return a.n < b.n; });
+        // Half of the reactions are in drains wider than this one: what the average reaction sees, which few wide drains among many narrow ones decide.
+        long long all = 0, sum = 0;
+        for (const HeavyRound& r : w) { all += r.n; }
+        std::size_t h = 0;
+        while (h + 1 < w.size() && 2 * (sum += w[h].n) < all) { ++h; }
+        std::printf("  heavy targets a drain, %zu drains: median %d, largest %d, half of the reactions in drains of %d and more; ms a drain of 250/1000/2500/more:",
+                    w.size(), w[w.size() / 2].n, w.back().n, w[h].n);
+        const int top[4] = {250, 1000, 2500, 1 << 30};
+        std::size_t i = 0;
+        for (int t : top) {
+          int k = 0, sum_n = 0;
+          double ms = 0.0;
+          for (; i < w.size() && w[i].n <= t; ++i, ++k) { ms += w[i].ms; sum_n += w[i].n; }
+          std::printf(" %d x %d in %.0f", k, k > 0 ? sum_n / k : 0, k > 0 ? ms / k : 0.0);
+        }
+        std::printf("\n");
+      }
     }
     if (flat_ion_stats_().entries > 0) {
       const FlatStats& fs = flat_ion_stats_();
