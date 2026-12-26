@@ -174,9 +174,18 @@ are exact, and those of booleans are sampled in the box round them, to about 0.0
 A beam from +x met it as it should, the same beam from -x passed as if it were not there; over random directions a third of the rays missed it. A tapered hole in a plate was filled for them, a tapered piece joined to a body was missing. Run such
 a result again. A `G4Trd` by itself, as the first solid, or with two ends of the same size was right, and so were all other solids.
 
-**Nuclei heavier than the heaviest element of the geometry had no known levels in the versions before this one** (repaired here, RISK V1277). A reaction can leave such a nucleus: a proton on lead leaves bismuth, and so can a K- captured in lead. Its last photons were then drawn from a smooth
-spectrum instead of its known lines, so their number and energies were wrong: 25.5 instead of 24.7 products for each K- captured in lead. The levels of the elements up to calcium were always there. Geant4 reads a missing nucleus from its data when it first needs it; now all of them are loaded at the
-start, in the same time as before for water and with 9 MB more memory on the card.
+**Nuclei heavier than the heaviest element of the geometry had no known levels in the versions before this one** (repaired here, RISK V1277). A reaction can leave such a nucleus: a proton on lead can leave bismuth. Its last energy then went into a smooth spectrum of photons instead of its known lines.
+Geant4 reads a missing nucleus from its data when it first needs it. Now all of them are loaded at the start, in the same time as before for water and with 9 MB more memory on the card. Photons made by one nuclear reaction, before against now, with the same random numbers:
+
+| beam | lead: photons | lead: their energy | iron: photons | iron: their energy |
+|---|--:|--:|--:|--:|
+| p 150 MeV | +43% | +5.9% | +11% | 0.0% |
+| p 1 GeV | +5.5% | +0.6% | +2.1% | 0.0% |
+| alpha 150 MeV/n | +8.6% | +1.1% | +3.1% | 0.0% |
+| C12 300 MeV/n | +4.0% | +0.5% | +1.9% | -0.2% |
+
+Most of the photons too many were below 50 keV. The dose of a beam should hardly change (estimated, not measured: less than 0.05% of the energy of 150 MeV protons in lead). A K- captured in lead gave 25.5 products instead of 24.7. The levels up to calcium were always loaded, so protons and alphas
+in materials up to argon were not affected; tungsten should be like lead and titanium like iron.
 
 **A `G4Polycone` or `G4Polyhedra` whose z planes are listed from above (z falling) was not there for the particles in every version before this one**, and nothing said so (repaired here, RISK V1272). Geant4 takes the list in either order. Run a
 result again if your geometry has one. Planes that go up and down again, which Geant4 takes in some cases, are refused by name now.
