@@ -28004,7 +28004,9 @@ Doses are the same to every printed digit in all six pairs.
 
 
 **`test_small_cards`** asks for the pools of five cards on one, with and without the unit, no beam: which pools there are, that the unit takes none of the others away,
-that they take the bytes they were planned to take, and that room is left for the stack (`host::pretend_card`, which only a program can call). It is not run yet on the units it was compiled with: they wait for the gate.
+that they take the bytes they were planned to take, and that room is left for the stack (`host::pretend_card`, which only a program can call). It passes on the Titan V with the real units, for cards of
+12, 8, 7.2, 6 and 5.4 GB and for 6 GB with 100 materials (the units' machine code from before the gate, the host code of this entry): every pool takes the planned bytes exactly. On 6 GB the unit has 2,050 lanes,
+with 100 materials 2,139, and on 5.4 GB none. With 5 MB too few counted for the unit's code, 8, 7.2 and 6 GB lose all their pools and ten of its lines fail.
 A sixth row has 100 materials on 6 GB, for the tables that every material adds.
 
 **What else a small card could have, not done:**
