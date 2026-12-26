@@ -1,6 +1,6 @@
 #pragma once
 //
-// Lines a run ends with, about physics rather than about the machine: which loss tables were used (docs/RISK.md V1057).
+// Lines about physics rather than about the machine: which loss tables were used (docs/RISK.md V1057), how the flat face of a half sphere is met (V1274).
 
 #include <algorithm>
 #include <cmath>
@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "core/track_buffer.cuh"
+#include "geometry/solids.cuh"
 #include "physics/em/hadron_ionisation.cuh"
 #include "physics/em/hadron_range.cuh"
 #include "physics/em/muon_radiative.cuh"
@@ -51,6 +52,23 @@ __host__ inline void print_step_range(const int* peak_live, std::FILE* out = std
                      : "7 points per decade as in Geant4, short steps go up to 1.4 mm too deep (G4GPU_STEP_RANGE=repaired)");
     return;
   }
+}
+
+/// A G4Sphere whose theta begins or ends at 90 degrees, to within 1e-6 rad (docs/RISK.md V1274): at the start, for whom it concerns.
+template <typename Solids>
+__host__ inline void print_half_spheres(const Solids& solids, std::FILE* out = stdout) {
+  int n = 0, released = 0;
+  for (const auto& s : solids) {
+    if (s.type != geom::SolidType::kSphere) { continue; }
+    const double right = 1.5707963267948966, lo = static_cast<double>(s.p[4]), hi = lo + static_cast<double>(s.p[5]);
+    if (std::fabs(lo - right) > 1e-6 && std::fabs(hi - right) > 1e-6) { continue; }
+    ++n;
+    released += s.p[6] != 0 ? 1 : 0;
+  }
+  if (n == 0) { return; }
+  std::fprintf(out, "half spheres: %d G4Sphere with a theta edge at 90 degrees, %s\n", n,
+               released == 0 ? "met by every particle (Geant4 to 11.5.0 loses about a third at the flat face: G4GPU_HALF_SPHERES=11.1.1)"
+                             : "lets about a third of the particles through its flat face as Geant4 does (G4GPU_HALF_SPHERES=repaired)");
 }
 
 }  // namespace g4gpu::host

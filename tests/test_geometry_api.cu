@@ -17,6 +17,7 @@
 #include "g4/G4SystemOfUnits.hh"
 #include "g4/G4Transform3D.hh"
 #include "g4/G4VVisManager.hh"
+#include "geometry/safety.cuh"
 #include "../ref/geometry/geometry.inc"
 
 namespace {
@@ -270,6 +271,50 @@ int put_right() {
 
 /// The volumes that a dose is divided by (docs/RISK.md V1268). Sampled in a cube round the origin, a flat polyhedra of 3 sides had 14% too little, a thin plate with a hole 1.2%
 /// too little, and what a long rod and a plate share none at all.
+/// V1274: the flat face of a half sphere is met from everywhere, by itself and as an operand, and the switch brings Geant4's fault back.
+int half_sphere() {
+  constexpr double kPi = 3.14159265358979323846;
+  int bad = 0;
+  for (const auto way : {g4::HalfSpheres::kRepaired, g4::HalfSpheres::k11_1_1}) {
+    g4::half_spheres_choice() = way;
+    const auto of = [kPi](double rmin, double start, double delta) { return new G4Sphere("half", rmin, 30, 0, 2 * kPi, start, delta); };
+    // Upper, lower, hollow, a zone below, an edge written with too few digits, and one that is an operand. The last is the solid it should be.
+    G4VSolid* const solids[7] = {of(0, 0, kPi / 2), of(0, kPi / 2, kPi / 2), of(5, 0, kPi / 2), of(0, kPi / 2, 0.6), of(0, 0, 1.5707963), new G4SubtractionSolid("cut", of(0, 0, kPi / 2), new G4Box("b", 3, 3, 60)),
+                                 new G4Ellipsoid("e", 30, 30, 30, 0, 30)};
+    unsigned long long state = 11;
+    const auto u = [&state](double a, double b) { state = state * 6364136223846793005ULL + 1442695040888963407ULL; return a + (b - a) * (double(state >> 11) / 9007199254740992.0); };
+    int lost = 0, other = 0;
+    const int n = 2000;
+    for (int k = 0; k < 7; ++k) {
+      g4::SolidPool pool;
+      const int at = solids[k]->Build(pool);
+      const auto st = pool.store();
+      const double z = (k == 1 || k == 3) ? -1 : 1;
+      for (int i = 0; i < n; ++i) {
+        const double rho = u(6, 28), f = u(0, 2 * kPi), h = u(0, 2 * kPi), a = i % 4 == 0 ? 0.0 : u(0, 1.4), back = i % 8 < 4 ? 50.0 : u(0.01, 500);
+        const Vec3<double> d{std::sin(a) * std::cos(h), std::sin(a) * std::sin(h), z * std::cos(a)}, p = Vec3<double>{rho * std::cos(f), rho * std::sin(f), 0} - back * d;
+        const bool met = std::fabs(geom::dist_in(st, pool.solids[at], p, d) - back) < 1e-5;
+        if (k < 6) { lost += met ? 0 : 1; } else { other += met ? 0 : 1; }
+      }
+    }
+    // Any ray, in and out, the upper half against the ellipsoid.
+    g4::SolidPool pool;
+    const int half = solids[0]->Build(pool), ell = solids[6]->Build(pool);
+    const auto st = pool.store();
+    for (int i = 0; i < 20000 && way == g4::HalfSpheres::kRepaired; ++i) {
+      const Vec3<double> q{u(-30, 30), u(-30, 30), u(-30, 30)}, v{u(-1, 1), u(-1, 1), u(-1, 1)}, d = (1 / std::sqrt(dot(v, v))) * v, p = q - (i % 2 ? u(0, 200) : 0.0) * d;
+      const bool in = geom::inside(st, pool.solids[half], p);
+      const auto way_of = [&](int s) { return in ? geom::dist_out(st, pool.solids[s], p, d) : geom::dist_in(st, pool.solids[s], p, d); };
+      const double x = way_of(half), y = way_of(ell);
+      if (in != geom::inside(st, pool.solids[ell], p) || !(std::fabs(x - y) <= 1e-6 || (x > 1e29 && y > 1e29))) { ++other; }
+    }
+    const bool ok = other == 0 && (way == g4::HalfSpheres::kRepaired ? lost == 0 : lost > n / 2);
+    if (!ok) { std::printf("  FAIL half spheres, %s: %d of %d rays go through the flat face, %d others\n", way == g4::HalfSpheres::kRepaired ? "repaired" : "as in 11.1.1", lost, 6 * n, other); ++bad; }
+  }
+  g4::half_spheres_choice() = g4::HalfSpheres::kRepaired;
+  return bad;
+}
+
 int volumes() {
   int bad = 0;
   const auto see = [&bad](const char* what, const G4VSolid& s, double exact, double within) {
@@ -371,6 +416,7 @@ int main(int argc, char** argv) {
   if (const int bad = from_above(); bad > 0) { fails += bad; } else { std::printf("planes from above: 12000 rays, the same solid as from below\n"); }
   if (const int bad = put_right(); bad > 0) { fails += bad; } else { std::printf("numbers that Geant4 puts right: 6 solids, the same as written out\n"); }
   if (const int bad = trapezoid_as_operand(); bad > 0) { ++fails; } else { std::printf("a trapezoid as an operand: 20000 rays, met where it stands\n"); }
+  if (const int bad = half_sphere(); bad > 0) { ++fails; } else { std::printf("half spheres: 12000 rays, none goes through the flat face\n"); }
   if (const int bad = volumes(); bad > 0) { fails += bad; } else { std::printf("volumes: 7 by formula, 5 sampled, as they are\n"); }
   static const char* const says[20] = {"GeomVol0002", "GeomVol0002", "\"too thin\": its solid is not the cell", "\"too few\": its solid is not the cell", "\"rings\" along kRho with a volume in it",
                                        "a nested parameterisation", "\"a phantom\" with more than 100000 copies", "GeomMgt0002", "GeomVol0002", "GeomVol0002", "\"turned\": its solid is not the cell", "GeomSolids0002", "\"drilled\": 5 boolean operations deep, and the engine follows 4", "\"row\": 5 boolean operations deep", "\"row\": 5 boolean operations deep",

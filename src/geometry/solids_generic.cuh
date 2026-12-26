@@ -220,11 +220,13 @@ struct QuadricShape {
   real_t zmin, zmax;
   real_t sphi, dphi;
   bool has_theta;
-  Quadric<real_t> theta_lo, theta_hi;  ///< the two bounding cones, for candidate generation
+  bool theta_as_11_1_1;       ///< the cones' crossings with the release's arithmetic, `theta_cone`
+  real_t theta_lo, theta_hi;  ///< the two polar angles
   /// cos of the two polar angles. Testing cos theta rather than tan theta is what keeps the
   /// obtuse and the exactly-90-degree cases from needing their own branches: theta lies in
   /// [st, st+dt] exactly when z <= r cos(st) and z >= r cos(st+dt), for every angle.
   real_t cos_lo, cos_hi;
+  real_t sin_lo, sin_hi;
 };
 
 /// Cone with half-angle theta about +z: x^2 + y^2 - (z tan theta)^2 = 0. A point is inside the
@@ -234,6 +236,32 @@ template <typename real_t>
 __host__ __device__ inline Quadric<real_t> theta_cone(real_t theta) {
   const real_t tt = tan(theta);
   return Quadric<real_t>{real_t(1), real_t(1), -tt * tt, real_t(0), real_t(0)};
+}
+
+/// Where a ray meets the cone (x^2 + y^2) cos^2 = z^2 sin^2 of a theta edge.
+///
+/// At 90 degrees the cone is the plane z = 0, both roots fall together, and `b^2 - 4ac` of `theta_cone`, whose tan^2 is 2.7e32, is a rounding error of either sign. With the
+/// wrong one there is no crossing: 35% of the rays through the flat face of a half sphere missed it, all or none of one direction from one height. G4Sphere does the same in
+/// every version up to 11.5.0 and names it in a comment, "start/end theta is exactly pi/2" (G4Sphere.cc:1182 of 11.1.1). docs/RISK.md V1274.
+///
+/// Here the discriminant is written as what it is, cos^2 (sin^2 |dz p - pz d|^2 - cos^2 (px dy - py dx)^2) with the vectors across the axis, and nothing cancels: at 90 degrees
+/// both roots are -pz / dz, and an angle written with too few digits, 3.14159 / 2, is met as well.
+template <typename real_t>
+__host__ __device__ inline int theta_roots(real_t cos_t, real_t sin_t, const Vec3<real_t>& p, const Vec3<real_t>& d, real_t* t) {
+  const real_t c2 = cos_t * cos_t, s2 = sin_t * sin_t;
+  const real_t x = d.z * p.x - p.z * d.x, y = d.z * p.y - p.z * d.y, turn = p.x * d.y - p.y * d.x;
+  const real_t under = s2 * (x * x + y * y) - c2 * turn * turn;
+  if (under < real_t(0)) { return 0; }
+  const real_t a = c2 * (d.x * d.x + d.y * d.y) - s2 * d.z * d.z;
+  const real_t b = c2 * (p.x * d.x + p.y * d.y) - s2 * p.z * d.z;
+  const real_t c = c2 * (p.x * p.x + p.y * p.y) - s2 * p.z * p.z;
+  const real_t sq = fabs(cos_t) * sqrt(under);
+  const real_t qq = -(b + ((b >= real_t(0)) ? sq : -sq));
+  // As in quadric_roots: beyond 1e9 mm there is nothing.
+  int n = 0;
+  if (fabs(c) < real_t(1e9) * fabs(qq)) { t[n++] = c / qq; }
+  if (fabs(qq) < real_t(1e9) * fabs(a)) { t[n++] = qq / a; }
+  return n;
 }
 
 /// Gradient of a quadric form at a point: the outward normal of `Q(x) = 0` when Q is negative
@@ -401,10 +429,13 @@ __host__ __device__ inline QuadricShape<real_t> quadric_of(const Solid<real_t>& 
       q.has_theta = (st > kSurfTolerance<real_t>()
                      || st + dt < units::pi<real_t>() - kSurfTolerance<real_t>());
       if (q.has_theta) {
-        q.theta_lo = theta_cone(st);
-        q.theta_hi = theta_cone(st + dt);
+        q.theta_as_11_1_1 = p[6] != zero;
+        q.theta_lo = st;
+        q.theta_hi = st + dt;
         q.cos_lo = cos(st);
         q.cos_hi = cos(st + dt);
+        q.sin_lo = sin(st);
+        q.sin_hi = sin(st + dt);
       }
       break;
     }
@@ -526,8 +557,13 @@ __host__ __device__ inline int quadric_candidates(const QuadricShape<real_t>& q,
   if (n + 1 <= kMaxCandidates) { n += z_plane_root(q.zmax, p, d, t + n); }
   if (n + 2 <= kMaxCandidates) { n += phi_plane_roots(q.sphi, q.dphi, p, d, t + n); }
   if (q.has_theta && n + 4 <= kMaxCandidates) {
-    n += quadric_roots(q.theta_lo, p, d, t + n);
-    n += quadric_roots(q.theta_hi, p, d, t + n);
+    if (q.theta_as_11_1_1) {
+      n += quadric_roots(theta_cone(q.theta_lo), p, d, t + n);
+      n += quadric_roots(theta_cone(q.theta_hi), p, d, t + n);
+    } else {
+      n += theta_roots(q.cos_lo, q.sin_lo, p, d, t + n);
+      n += theta_roots(q.cos_hi, q.sin_hi, p, d, t + n);
+    }
   }
   return n;
 }

@@ -28199,7 +28199,7 @@ round, cuts outside the solid). Of what Geant4 takes, the port had made without 
 | G4Sphere | start + delta theta over 180 degrees | cut at 180 | **no solid from 90 over 180 degrees; a third missing from 57 over 180** | cured |
 | G4EllipticalCone | zTopCut over zMax | cut at the tip | **both nappes, 5 times the volume** | cured |
 | G4Torus | delta phi over 360 degrees | full circle | right solid, volume too large by the ratio (400 degrees: +11%), dose too low by it | cured |
-| G4Sphere | a theta edge at exactly 90 degrees (a half sphere) | **its flat face is missed by 35% of the rays that enter through it** | **the same, 35%, not the same rays** | open: in the kernels |
+| G4Sphere | a theta edge at exactly 90 degrees (a half sphere) | **its flat face is missed by 35% of the rays that enter through it** | **the same, 35%, not the same rays** | cured, V1274 |
 | G4Polyhedra | 2 sides over the full circle | a solid without a volume (8e20 mm3) | refused | stays |
 | G4Tubs, G4Cons, G4Sphere, G4Torus | start phi beyond a turn, negative; delta phi over 360 degrees | brought into the turn | the same | - |
 | G4Cons | inner radius over the outer one at one end | taken, but rays through the cut-off end are missed | right | - |
@@ -28208,6 +28208,26 @@ round, cuts outside the solid). Of what Geant4 takes, the port had made without 
 What Geant4 REFUSES (zero or negative lengths, inner radius over the outer one, delta theta or delta phi 0 or negative in G4Tubs, G4Cons, G4Sphere and G4Torus, start theta outside 0 to 180, a torus wider than its ring) the port takes, and
 makes an empty or odd solid of it. Such a program does not run in Geant4 either; open: refuse it by name.
 
-**The half sphere:** its flat face is a cone of 90 degrees, whose tangent is 1.6e16. Both roots fall together, and rounding decides whether there is one. From inside the way out is found. Geant4's G4Sphere has the same trouble at the same place.
 
 **`test_geometry_api`**, `put_right`: six solids as asked for and as meant, 2,000 rays each and the volume. As it was, all six fail.
+
+### V1274: a half sphere let a third of what came at its flat face through, as Geant4 does
+
+No. 30 of docs/G4_FINDINGS.md, with the doses. A G4Sphere with a theta edge at 90 degrees: `theta_cone` had tan^2 = 2.7e32, and the discriminant b^2 - 4ac was a rounding error of either sign. The port lost 34% of the rays through the flat face, Geant4 35%, not the same
+rays: which direction is lost from which distance is a matter of the last digit. So a parallel beam could give nothing in the one and everything in the other.
+
+**Repaired by default** (`theta_roots`, solids_generic.cuh): the discriminant is cos^2 (sin^2 |dz p - pz d|^2 - cos^2 (px dy - py dx)^2), across the axis, and nothing cancels in it. At 90 degrees both roots are -pz / dz, the plane. No angle is a special case, so an edge
+written with too few digits, 1.5707963, is met too (8% were lost). Inside, normal and safety compare cosines and angles and were right. **`G4GPU_HALF_SPHERES=11.1.1`** brings the old arithmetic back: a number in the solid's record, p[6], set when it is built, so both are in one
+build. It brings back Geant4's rate, not Geant4's rays. A run with such a solid says at its start which it has.
+
+| missed, % | repaired | G4GPU_HALF_SPHERES=11.1.1 |
+|---|--:|--:|
+| flat face, ten angles from 0 to 89.99 degrees; upper, lower, hollow, a zone below 90 degrees, one with a hole cut; 20,000 rays a point | 0.0 | 0 or 100 |
+| edges beside 90 degrees by 1e-15 to 1e-2 rad, either side, directions mixed | 0.0 | 30, from 1e-8 rad on 26, 8, 0.2, 0 |
+| 1,000,000 rays of all kinds, in and out, against G4Ellipsoid with equal axes | 0 differ, 2.4e-11 mm | 6.3 |
+| 300 random cut spheres x 10,000 rays against Geant4 11.1.1's G4Sphere: 200 without such an edge | 0 differ | 0 differ |
+| the 100 with one: differ from Geant4 | 5.6: containment along the ray says the port is right in all looked at | 6.5 |
+
+The hybrid keeps Geant4's own arithmetic, for its threads run Geant4's class (**what the card's copy loses there is not measured yet**).
+
+**`test_geometry_api`**, `half_sphere`: 12,000 rays through the flat faces of six solids and 20,000 against the ellipsoid; with the switch the same rays must be lost, which also shows that the test can fail. `test_run_notices`: the line.

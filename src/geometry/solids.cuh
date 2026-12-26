@@ -89,6 +89,7 @@ enum class SolidType : int {
 ///   kConeSection    p[0]=rmin1 p[1]=rmax1 p[2]=rmin2 p[3]=rmax2 p[4]=dz p[5]=sphi p[6]=dphi
 ///   kOrb            p[0]=r
 ///   kSphere         p[0]=rmin p[1]=rmax p[2]=sphi p[3]=dphi p[4]=stheta p[5]=dtheta
+///                   p[6]=1: the theta edges are met as in Geant4 11.1.1 (V1274)
 ///   kTorus          p[0]=rmin p[1]=rmax p[2]=rtor p[3]=sphi p[4]=dphi
 ///   kPara           p[0]=dx p[1]=dy p[2]=dz p[3]=tan(alpha) p[4]=tan(theta)cos(phi)
 ///                   p[5]=tan(theta)sin(phi)

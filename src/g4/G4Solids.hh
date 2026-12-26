@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include "g4/G4Exception.hh"
 #include "g4/geomdefs.hh"
@@ -453,6 +454,22 @@ class G4Orb : public G4VSolid {
   G4double r_;
 };
 
+namespace g4gpu::g4 {
+/// Whether the flat face of a half sphere is met by every ray, or as Geant4 has it, all versions up to 11.5.0: a G4Sphere with a theta edge at exactly 90 degrees lets 35% of
+/// the rays through it (docs/RISK.md V1274). Read once from the environment; a test sets it.
+enum class HalfSpheres : int { kRepaired, k11_1_1 };
+inline HalfSpheres& half_spheres_choice() {
+  static HalfSpheres choice = [] {
+    const char* v = std::getenv("G4GPU_HALF_SPHERES");
+    if (v == nullptr || *v == 0 || std::strcmp(v, "repaired") == 0) { return HalfSpheres::kRepaired; }
+    if (std::strcmp(v, "11.1.1") == 0) { return HalfSpheres::k11_1_1; }
+    std::printf("FATAL: G4GPU_HALF_SPHERES=%s: it is 11.1.1 or repaired (docs/RISK.md V1274)\n", v);
+    std::exit(2);
+  }();
+  return choice;
+}
+}  // namespace g4gpu::g4
+
 class G4Sphere : public G4VSolid {
  public:
   G4Sphere(const G4String& name, G4double rmin, G4double rmax, G4double sphi, G4double dphi,
@@ -461,7 +478,8 @@ class G4Sphere : public G4VSolid {
         dtheta_(UpTo180(stheta, dtheta)) {}
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
     return pool.add_solid(make(g4gpu::geom::SolidType::kSphere,
-                               {rmin_, rmax_, sphi_, dphi_, stheta_, dtheta_}));
+                               {rmin_, rmax_, sphi_, dphi_, stheta_, dtheta_,
+                                g4gpu::g4::half_spheres_choice() == g4gpu::g4::HalfSpheres::k11_1_1 ? 1.0 : 0.0}));
   }
   G4double Extent() const override { return rmax_; }
 
