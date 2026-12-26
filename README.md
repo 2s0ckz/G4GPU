@@ -217,6 +217,8 @@ result again if your geometry has one. Planes that go up and down again, which G
 - *Half spheres*, a `G4Sphere` with a theta edge at exactly 90 degrees: a third of the particles that come in through the flat face from outside do not see it, in Geant4 11.1.1 and 11.5.0 as here (`G4Sphere.cc` lists it among its known failure cases). Which ones hangs on rounding, so a parallel beam
   can miss it as a whole: in Geant4 a half ball of water in vacuum got 0% of its dose from a parallel beam 50 mm above it, and 60 to 65% from mixed directions (RISK V1273). A `G4Ellipsoid` with three equal axes and a cut at z = 0 is the same half ball without the fault; with an inner radius, take
   90 degrees minus 1e-6 radian as the edge. The next version repairs it by default, with a switch back to 11.1.1.
+- *Very thick shields calculated with weights:* a flight between two interactions is drawn from a random number of 32 bits, so none is longer than 22.9 mean free paths, and close to that the lengths are coarse. The fraction that passes one block without an
+  interaction is off by at most 0.01% at 14 mean free paths, 0.8% at 18 and 6% at 20. Without weights nobody can see it (it takes some 1e11 photons at 20); with weighted sources for deep shielding it can matter. From the arithmetic, not from a run. A later version repairs it.
 - *Volumes that overlap*, which is an error in the geometry in Geant4 too, do not limit each other's multiple scattering any more. The overlap check of the builder names them.
 
 **Chains of boolean solids, and some G4Polyhedra, were wrong in every version before this one.** What is beyond the limits is refused by name before the run now (RISK V1260 to V1262). Run a result
