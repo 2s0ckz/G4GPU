@@ -493,8 +493,8 @@ instead of 6.0, both without the start of the program and measured while the PC 
 | n 150 MeV on lead | 60,000 | 19.5 s | 15.8 s | 1.23 |
 | pi- 100 MeV on lead | 40,000 | 22.1 s | 21.4 s | 1.03 |
 
-Carbon, electrons and photons did not change, nor did anything in water, tissue or air. A card with 5 to 8 GB gains more, because the pools for nuclear reactions did not fit there: 4,000 protons of 1 GeV on lead took 19.7 s
-as on a card of 8 GB and take 7.0 s now (RISK V1028; the Titan V was told to use no more than such a card has, a card of that size has not been tried). The compile of this part needs about 7 GB of memory. **A build
+Carbon, electrons and photons did not change, nor did anything in water, tissue or air. Cards of 6 to 8 GB gain too: 4,000 protons of 1 GeV on lead took 9.3 s with the memory
+of a card of 8 GB and take 7.0 s now, one run each (RISK V1028; the Titan V was told to use no more than such a card has, a card of that size has not been tried). The compile of this part needs about 7 GB of memory. **A build
 that finds less than 8 GB free leaves it out and says so**, and the program says it again: the physics is the same, and such runs take 1.6 to 4 times as long (RISK V1031).
 
 **The history, kept as measured.** Events per second in real time, excluding initialisation - geometry, physics tables, data
