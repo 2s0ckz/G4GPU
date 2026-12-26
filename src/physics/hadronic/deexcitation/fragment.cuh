@@ -203,6 +203,12 @@ __host__ __device__ inline Fragment make_excited_fragment(int Z, int A, double e
   return make_fragment(A, Z, LorentzVector(0.0, 0.0, pz, std::sqrt(m * m + pz * pz)));
 }
 
+/// Is the energy of this nucleus a number? A NaN or an infinity in any part of the four-momentum reaches the excitation, which comes
+/// from its mass. Written as a comparison because std::isfinite is a host function under MSVC.
+__host__ __device__ inline bool is_finite(const Fragment& f) {
+  return std::fabs(f.excitation) <= 1.0e300 && std::fabs(f.momentum.e) <= 1.0e300;
+}
+
 /// An isotropic direction, from G4RandomDirection() (global/HEPRandom).
 ///
 /// It is Marsaglia's rejection pair, NOT a (cos theta, phi) sample: two uniforms in [-1, 1],

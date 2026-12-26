@@ -1255,6 +1255,48 @@ int main() {
   }
 
   // -------------------------------------------------------------------------------------------
+  // 10. A nucleus whose energy is not a number (docs/RISK.md V1276)
+  // -------------------------------------------------------------------------------------------
+  //
+  // Geant4's FTF hands one on now and then, and Geant4 dies on it. Here it must come back refused by that name, with nothing made of it, from both entries.
+  {
+    const double nan = std::nan(""), inf = HUGE_VAL;
+    const int nuclei[][2] = {{1, 2}, {2, 4}, {4, 8}, {6, 12}, {8, 16}, {9, 19}, {13, 27}, {20, 40}, {42, 96}, {81, 206}, {92, 238}};
+    int bad = 0, seen = 0;
+    for (const auto& za : nuclei) {
+      int told = 0;
+      const double m = deex::ground_state_mass(za[0], za[1]);
+      const deex::LorentzVector odd[] = {{0.0, 0.0, 0.0, nan}, {nan, nan, nan, nan}, {0.0, 0.0, nan, m + 50.0}, {0.0, 0.0, 0.0, inf}, {inf, 0.0, 0.0, inf}};
+      for (const auto& p : odd) {
+        for (const bool whole : {true, false}) {
+          for (unsigned k = 0; k < 20; ++k) {
+            Buffers bufs;
+            preco::PrecoWorkspace ws = bufs.view();
+            Philox<double> rng(0x5bd1e995u, static_cast<unsigned>(za[1]), k);
+            const deex::Fragment frag = deex::make_fragment(za[1], za[0], p);
+            preco::Excitons ex;
+            ex.particles = k % 4;
+            ex.charged = ex.particles / 2;
+            ex.holes = k % 3;
+            preco::PrecoStatus st;
+            if (whole) { st = preco::deexcite(frag, ex, lt, pool, ws, rng); }
+            else { st.deex = deex::deexcite(frag, lt, pool, ws.deex, rng); st.n_products = st.deex.n_products; }
+            ++seen;
+            if (st.deex.refused_not_finite && st.deex.any_refusal() && st.n_products == 0 && st.deex.refused_z == za[0] && st.deex.refused_a == za[1]) { continue; }
+            ++bad;
+            if (told++ < 2) {
+              std::printf("FAIL: Z=%d A=%d with p=(%g,%g,%g) e=%g from %s: %d products, refused by its name %d, by another %d\n", za[0], za[1], p.v.x, p.v.y, p.v.z, p.e,
+                          whole ? "PreCompound" : "the handler", st.n_products, st.deex.refused_not_finite, st.deex.any_refusal());
+            }
+          }
+        }
+      }
+    }
+    std::printf("nuclei that are not a number: %d of %d refused by name\n", seen - bad, seen);
+    if (bad > 0) { ++fails; }
+  }
+
+  // -------------------------------------------------------------------------------------------
 
   std::printf("\n%-28s %10s %12s\n", "bucket", "points", "worst rel");
   for (const Bucket& b : buckets) {
