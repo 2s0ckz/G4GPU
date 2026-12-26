@@ -28644,7 +28644,7 @@ With V1023 alone the 200,000 events finished on ba91 in 28,081 rounds and 749 re
 
 **V1094's run in full with this loop, V1023's limit switched off** (Titan V, 26 December, the trial's units, P58's macro and seeds): 59.643 uGy, 298.2 pGy an event, exit code 0, nothing given up, 1,776 s. It passed round 20,000 with 4,585,101 tracks
 alive and 95.6% of the steps put off, said so four times, and ended in round 41,820 with 3,753,286,959 steps. ba91 with the limit had 59.5776 uGy (297.9 pGy) and 3,752,171,695 steps in 975 s, so the limit is worth a factor of 1.8 in time here.
-The two doses are 0.4 sigma apart and not the same digits, because the trial has the range repair (V1245) and ba91 has not. 2,000 events show it: 612.911 nGy on ba91, 612.695 on the trial, and 612.911 on the trial with `G4GPU_STEP_RANGE=11.1.1`.
+The two doses are 0.4 sigma apart and not the same digits, because the trial has the range repair (V1245) and ba91 has not. 2,000 events show it: 612.911 nGy on ba91, 612.695 on the trial, and 612.911 on the trial with `G4GPU_STEP_RANGE=11.1.1`. The 298.2 and the 612.695 were made with V1245's limit of 1e-6, which is 5e-4 now.
 Steps: 38,220,804, 38,254,899 and 38,220,222; the 582 that still differ are taken for V1030's faces, which was not tested.
 
 **Two checks of the test were changed after its first run.** (a) It asked for a proton among the named tracks; the first eight of the pool can be anything. (b) It asked that deposited and named energy together be the beam within 2%, and they were 2.2% short:
@@ -28654,7 +28654,7 @@ Steps: 38,220,804, 38,254,899 and 38,220,222; the 582 that still differ are take
 ### V1296: the same run twice has the same steps and not the same sixteenth digit: the card adds an event's deposits in the order in which they arrive (P63 and P49, 2026-12-26)
 
 **Found** by `test_beam_pools` with the units of the version after 2026-12-26, before its gate. It asked for sums that are equal to the last bit: 20,000 protons of 200 MeV in water gave 2357984.2088006805 MeV after photons and as the first run of a
-second engine, and 2357984.2088006800 as its third run. One unit in the last place.
+second engine, and 2357984.2088006800 as its third run. One unit in the last place. (Made with V1245's limit of 1e-6; with 5e-4 the sums are others, and what is said here of their order is not.)
 
 **What differs** (the scores of every event, `G4GPU_EVENT_SCORES`; Titan V). In every pair of equal runs 838,869 steps and 4,008 reactions in both, and
 
