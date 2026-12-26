@@ -316,7 +316,8 @@ expressible generators, a Gaussian beam spot included. See the comment on
 a plain `G4ParticleGun`, worth about 1.24x on light events; it is not worth reinstating as the
 only path.
 
-Bit-reproducible across batch sizes and thread counts: the RNG is counter-based and keyed on
+Bit-reproducible across batch sizes and thread counts, step by step (a stored dose agrees to about 15 digits, since
+the order in which deposits are added is not fixed, RISK V1296): the RNG is counter-based and keyed on
 `(rng_key, step)` carried by the track, never on its buffer slot.
 
 The layer navigator and the general solid engine cost about 8% against the pre-rewrite 2.91e6

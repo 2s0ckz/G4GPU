@@ -643,7 +643,7 @@ events from the first kernel, so it cannot see primary generation, and quoting i
 Geant4's `Real=` would be comparing a smaller thing to a larger one. `examples/B1` prints both,
 labelled, for that reason. `src/host/transport_run.cuh` documents which is which.
 
-The same seed gives the same particles and the same printed doses at any batch size (measured for photons and neutrons at three sizes of the pools; for charged hadrons and ions it follows from the design). An
+The same seed gives the same particles and the same printed doses at any batch size (measured for photons and neutrons at three sizes of the pools; for protons of 200 MeV, before and after another beam, every one of 838,869 steps is the same in every bit, and the stored dose agrees to 15 digits, since the order in which deposits are added is not fixed, RISK V1296; for the other charged hadrons and ions it follows from the design). An
 exception is a card with too little free memory for the pools that speed up nuclear cascades (the log says so): the cascades then use other random numbers, with the same physics. The last bits of a sum depend on the order in which the card adds.
 
 `G4GPU_FP32` compiles the whole transport in single precision; every number in this file is of double precision.

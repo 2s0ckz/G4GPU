@@ -222,7 +222,8 @@ Residual 1-1.6% at high energy is the crude radiative dE/dx, which item 4
 | track-steps per event | 39.0 | 45.4 |
 
 Delta rays are real transportable tracks, so both the step count and the track population
-rise. Reproducibility is unaffected - still bit-identical across runs.
+rise. Reproducibility is unaffected - still bit-identical across runs, step by step; a stored dose agrees to
+about 15 digits, since the order in which deposits are added is not fixed (RISK V1296).
 
 ## Open: water-only 0.3% in restricted dE/dx
 
@@ -644,7 +645,8 @@ Throughput went **up**, from 1.78M to 2.9M events/s, despite MSC costing roughly
 step: Geant4's real step function cut steps per event from ~45 to 13.1. Against Geant4 MT
 on 20 threads (2M events in 9.3 s, ~215k events/s) that is **~13.5x**.
 
-Results stay bit-identical across batch size (8k-1M) and thread count (64-256).
+Results stay bit-identical across batch size (8k-1M) and thread count (64-256), step by step; a stored dose agrees to about
+15 digits, since the order in which deposits are added is not fixed (RISK V1296).
 
 ## What is still not transcribed
 
