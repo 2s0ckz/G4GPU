@@ -94,6 +94,48 @@ void rays(const char* name, double reach, int n, const std::function<void(G4Logi
     fails += !ok;
   }
 }
+
+/// Tracks on a slanted face, going out nearly along it: 1e-10 to 0.1 rad. No ray from elsewhere meets a face so flat, but what is made on the face or scattered there can. A photon of a
+/// run on lead went 20,000 steps of 1e-7 mm along the trapezoid of example B1 (docs/RISK.md V1030). @p out points out of the solid.
+void grazing(const char* name, G4VSolid* solid, int n, const std::function<void(Draw&, Vec3<double>&, Vec3<double>&, Vec3<double>&)>& on_face, int allowed = 10) {
+  G4VPhysicalVolume::Registry().clear();
+  G4LogicalVolume::Registry().clear();
+  static auto* const air = new G4Material("air", 7, 14 * g / mole, 1 * mg / cm3);
+  auto* const world = new G4LogicalVolume(new G4Box("world", 600, 600, 600), air, "world");
+  new G4PVPlacement(nullptr, G4ThreeVector(), world, "world", nullptr, false, 0);
+  new G4PVPlacement(nullptr, G4ThreeVector(), new G4LogicalVolume(solid, air, "it"), "it", world, false, 0);
+  const g4::FlatScene s = g4::flatten();
+  geom::Geometry<double> g{};
+  g.volumes = s.volumes.data(); g.n_volumes = static_cast<int>(s.volumes.size()); g.world = s.world; g.store = s.pool.store(); g.voxels = s.pool.voxel_store();
+  Draw u{815};
+  long most = 0, slow = 0;
+  double way = 0;
+  for (int i = 0; i < n; ++i) {
+    Vec3<double> p, along, out;
+    on_face(u, p, along, out);
+    const Vec3<double> d = normalize(along + std::pow(10., u(-10, -1)) * out);
+    const int first = geom::locate(g, p);
+    int v = first, steps = 0;
+    double l = 0;
+    // As long as it is in the solid it was on: the way through the world is what the other rays are for.
+    while (v == first && v != s.world && steps < 1000) {
+      int next = 0;
+      const double t = geom::step_to_boundary(g, v, p, d, next) + geom::kPushDistance<double>();
+      l += t;
+      p = p + t * d;
+      v = geom::resolve_after_step(g, next, p);
+      ++steps;
+    }
+    most = std::max<long>(most, steps);
+    slow += steps > allowed;
+    way = std::max(way, l);
+  }
+  // As good as parallel to the face the way ends at another one of the solid, none of which is larger than 400 mm. The cone's way out was once 400 m.
+  const bool ok = slow == 0 && way < 400;
+  std::printf("  %-4s %-46s %d tracks: %ld steps until outside at most, %ld with more than %d, %.3g mm at most\n", ok ? "ok" : "FAIL", name, n, most, slow, allowed, way);
+  std::fflush(stdout);
+  fails += !ok;
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -313,6 +355,44 @@ int main(int argc, char** argv) {
   by_90("by 90: a turned box flush in a box", 60, turned(halfpi, 0, 0), [&] {
     auto* const b = lv(new G4Box("b", 50, 40, 30), "box"); new G4PVPlacement(turned(0, 0, halfpi), G4ThreeVector(), lv(new G4Box("i", 40, 50, 30), "inner"), "inner", b, false, 0); return b;
   });
+  const double c = 2 / std::sqrt(5.), s5 = 1 / std::sqrt(5.);
+  grazing("grazing: the slanted face of B1's trapezoid", new G4Trd("s", 60, 60, 50, 80, 30), n, [&](Draw& u, Vec3<double>& p, Vec3<double>& along, Vec3<double>& out) {
+    const double z = u(-29, 29), f = u(0, twopi);
+    p = {u(-59, 59), 65 + z / 2, z}; along = {std::cos(f), std::sin(f) * s5, std::sin(f) * c}; out = {0, c, -s5};
+  });
+  grazing("grazing: its upper end", new G4Trd("s", 60, 60, 50, 80, 30), n, [&](Draw& u, Vec3<double>& p, Vec3<double>& along, Vec3<double>& out) {
+    const double f = u(0, twopi);
+    p = {u(-59, 59), u(-79, 79), 30}; along = {std::cos(f), std::sin(f), 0}; out = {0, 0, 1};
+  });
+  grazing("grazing: a box", new G4Box("s", 50, 40, 30), n, [&](Draw& u, Vec3<double>& p, Vec3<double>& along, Vec3<double>& out) {
+    const double f = u(0, twopi);
+    p = {u(-49, 49), u(-39, 39), 30}; along = {std::cos(f), std::sin(f), 0}; out = {0, 0, 1};
+  });
+  grazing("grazing: a phantom of 20 x 16 x 24 cells", phantom(50, 40, 30), n, [&](Draw& u, Vec3<double>& p, Vec3<double>& along, Vec3<double>& out) {
+    const double f = u(0, twopi);
+    p = {u(-49, 49), u(-39, 39), 30}; along = {std::cos(f), std::sin(f), 0}; out = {0, 0, 1};
+  }, 40);  // a step a cell
+  grazing("grazing: the slanted side of B1's cone", new G4Cons("s", 0, 20, 0, 40, 30, 0, twopi), n, [&](Draw& u, Vec3<double>& p, Vec3<double>& along, Vec3<double>& out) {
+    const double z = u(-29, 29), f = u(0, twopi), r = 30 + z / 3, h = u(0, twopi), k = 1 / std::sqrt(10.);
+    const Vec3<double> up{std::cos(f) * k, std::sin(f) * k, 3 * k}, round{-std::sin(f), std::cos(f), 0};
+    p = {r * std::cos(f), r * std::sin(f), z}; along = std::cos(h) * up + std::sin(h) * round; out = {std::cos(f) * 3 * k, std::sin(f) * 3 * k, -k};
+  });
+  // Steeper than 45 degrees the wide end of a solid with all lengths larger by the same is inside the solid (P64).
+  for (const double b : {0.9, 1.1, 3.5, 10.}) {
+    const double dz = 10, mid = 10 * b + 10, len = std::sqrt(1 + b * b);
+    // Two in 20,000 needed the look beyond the push on the trapezoid of slope 3.5.
+    grazing(("grazing: G4Trd, slope " + std::to_string(b).substr(0, 4)).c_str(), new G4Trd("s", 60, 60, mid - b * dz, mid + b * dz, dz), b == 3.5 ? 20 * n : n,
+            [&](Draw& u, Vec3<double>& p, Vec3<double>& along, Vec3<double>& out) {
+      const double z = u(-9.9, 9.9), f = u(0, twopi);
+      p = {u(-59, 59), mid + b * z, z}; along = {std::cos(f), std::sin(f) * b / len, std::sin(f) / len}; out = {0, 1 / len, -b / len};
+    });
+    grazing(("grazing: G4Cons, slope " + std::to_string(b).substr(0, 4)).c_str(), new G4Cons("s", 0, mid - b * dz, 0, mid + b * dz, dz, 0, twopi), n,
+            [&](Draw& u, Vec3<double>& p, Vec3<double>& along, Vec3<double>& out) {
+      const double z = u(-9.9, 9.9), f = u(0, twopi), r = mid + b * z, h = u(0, twopi);
+      const Vec3<double> up{std::cos(f) * b / len, std::sin(f) * b / len, 1 / len}, round{-std::sin(f), std::cos(f), 0};
+      p = {r * std::cos(f), r * std::sin(f), z}; along = std::cos(h) * up + std::sin(h) * round; out = {std::cos(f) / len, std::sin(f) / len, -b / len};
+    });
+  }
   std::printf(fails == 0 ? "test_ray_exits: OK\n" : "test_ray_exits: %d FAILED\n", fails);
   return fails == 0 ? 0 : 1;
 }

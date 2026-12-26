@@ -219,6 +219,11 @@ __host__ __device__ inline real_t cons_dist_out(const real_t* p, const Vec3<real
   else if (d.z < -kTolerance<real_t>()) { best = fmin(best, (-p[2] - q.z) / d.z); }
   // lateral surface
   real_t t1, t2; cons_lateral_roots(p, q, d, t1, t2);
+  // On the side and going out through it, the root is at 0 and was passed over; the way out was then the end face, up to hundreds of metres off (docs/RISK.md V1030).
+  if (sizeof(real_t) == 8 && (fabs(t1) <= kTolerance<real_t>() || fabs(t2) <= kTolerance<real_t>())) {
+    real_t a, b; cons_ab(p, a, b);
+    if (q.x * d.x + q.y * d.y - b * (a + b * q.z) * d.z > real_t(0)) { return real_t(0); }
+  }
   const real_t cand[2] = {t1, t2};
   for (int i = 0; i < 2; ++i) {
     const real_t t = cand[i];
@@ -552,6 +557,40 @@ __host__ __device__ inline bool is_crossing_to(const SolidStore<real_t>& st,
   return inside_local(st, s, q + (tc - probe) * d, band) != want_inside;
 }
 
+
+struct BoxForm {
+  static constexpr int kLengths = 3;
+  template <typename T> __host__ __device__ static bool inside(const T* p, const Vec3<T>& q) { return box_inside(p, q); }
+  template <typename T> __host__ __device__ static T out(const T* p, const Vec3<T>& q, const Vec3<T>& d) { return box_dist_out(p, q, d); }
+  template <typename T> __host__ __device__ static T aslant(const T*, int) { return T(0); }
+};
+struct ConsForm {
+  static constexpr int kLengths = 3;
+  template <typename T> __host__ __device__ static bool inside(const T* p, const Vec3<T>& q) { return cons_inside(p, q); }
+  template <typename T> __host__ __device__ static T out(const T* p, const Vec3<T>& q, const Vec3<T>& d) { return cons_dist_out(p, q, d); }
+  template <typename T> __host__ __device__ static T aslant(const T* p, int i) { return i < 2 ? fabs(p[1] - p[0]) / (T(2) * p[2]) : T(0); }
+};
+struct TrdForm {
+  static constexpr int kLengths = 5;
+  template <typename T> __host__ __device__ static bool inside(const T* p, const Vec3<T>& q) { return trd_inside(p, q); }
+  template <typename T> __host__ __device__ static T out(const T* p, const Vec3<T>& q, const Vec3<T>& d) { return trd_dist_out(p, q, d); }
+  template <typename T> __host__ __device__ static T aslant(const T* p, int i) { return i < 4 ? fabs(p[i | 1] - p[i & ~1]) / (T(2) * p[4]) : T(0); }
+};
+
+/// The way out by a closed form, for a track that may stand on the face it leaves by. Its way is 0 then, and the push of 1e-7 mm takes it out, but not at a grazing angle: the planes of
+/// `trd_inside` have a band (@p band is at least its width in mm), and on a box the push can be less than the last digit of the coordinate. Such a track went on by the push alone, for
+/// more than 20,000 steps (docs/RISK.md V1030). Where the step does not lead out it gets the way out of a solid that is larger by 2e-9 mm; the other solids have a band of
+/// that size (V1207). A length that a slanted face belongs to grows by its slope more (`aslant`), or the face would move inwards at the wide end.
+/// Up to 1e-3 mm the step is looked at, for a track can be inside by the last digit alone and its way out longer than the push. No other way changes.
+template <typename Form, typename real_t>
+__host__ __device__ inline real_t leaving(const real_t* p, const Vec3<real_t>& q, const Vec3<real_t>& d, real_t band) {
+  const real_t t = Form::out(p, q, d), push = real_t(1e-7);  // navigator.cuh's `kPushDistance`
+  if (t > real_t(1e-3) || sizeof(real_t) == 4 || !Form::inside(p, q + (t + push) * d)) { return t; }
+  real_t larger[Form::kLengths];
+  for (int i = 0; i < Form::kLengths; ++i) { larger[i] = p[i] + (real_t(2e-9) + band) * (real_t(1) + Form::aslant(p, i)); }
+  return Form::out(larger, q, d);
+}
+
 /// Full distance dispatch, carrying the boolean recursion depth. The closed forms are used
 /// only for an unplaced solid; see dist_out below for why.
 template <typename real_t>
@@ -723,11 +762,11 @@ __host__ __device__ inline real_t dist_any(const SolidStore<real_t>& st, const S
     switch (s.type) {
       case SolidType::kVoxelGrid:
       case SolidType::kBox:
-        return want_inside ? box_dist_in(s.p, q, d) : box_dist_out(s.p, q, d);
+        return want_inside ? box_dist_in(s.p, q, d) : leaving<BoxForm>(s.p, q, d, real_t(0));
       case SolidType::kCons:
-        return want_inside ? cons_dist_in(s.p, q, d) : cons_dist_out(s.p, q, d);
+        return want_inside ? cons_dist_in(s.p, q, d) : leaving<ConsForm>(s.p, q, d, real_t(0));
       case SolidType::kTrd:
-        return want_inside ? trd_dist_in(s.p, q, d) : trd_dist_out(s.p, q, d);
+        return want_inside ? trd_dist_in(s.p, q, d) : leaving<TrdForm>(s.p, q, d, kTolerance<real_t>() / s.p[4]);
       default: break;
     }
   }
