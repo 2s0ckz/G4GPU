@@ -28037,7 +28037,7 @@ alone after the others; 5 GB again kept; 5 GB with `=1` made; 30 GB made among t
 
 **Found** in a run of 500,000 neutrons of 150 MeV on lead (seed 3503): "1 tracks abandoned at the iteration limit", and no more. Named now, it is a photon of 0.545 MeV in event 425,703, on the slanted
 face of example B1's trapezoid, at (40.57, 69.7825, 99.565) mm. In its last 1,001 steps it went 0.0001001 mm: the push of each step and nothing else. The loop gave it up after 20,045 steps. It is
-2e-8 of the run's energy, so no dose of that run is in doubt. V232 had seen the same crawl for two neutrons and left it open.
+at most 1e-7 of the 4.7e6 MeV of the dose, which is not in doubt. V232 had seen the same crawl for two neutrons and left it open.
 
 **Why.** A way out of 0 means that the track stands on the face and leaves, and the push of 1e-7 mm carries it out. At a grazing angle it does not:
 - *G4Trd*: `trd_inside` puts the planes 1e-9 divided by the length of an unnormalized normal behind the faces, here 1.5e-11 mm. Under 1e-7 rad half of the tracks were still inside after 20,000 steps.
