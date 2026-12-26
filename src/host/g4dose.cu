@@ -522,13 +522,13 @@ bool VerifyStepHook(const std::string& scene_name, int n_events, unsigned int se
                            "rayleigh", "ionisation", "brems",  "annihilation",  "msc",
                            "nuclearstopping", "belowcut"};
     const char* kStat[] = {"undefined", "geomboundary", "worldboundary",
-                           "poststep",  "alongstep",    "stopandkill"};
+                           "poststep",  "alongstep",    "5",    "atrest"};  // no step has 5: a track status (docs/RISK.md V1075)
     const int kNProc = static_cast<int>(sizeof kProc / sizeof kProc[0]);
     const int kNStat = static_cast<int>(sizeof kStat / sizeof kStat[0]);
     std::vector<long long> proc_n(kNProc, 0), stat_n(kNStat, 0);
     int undefined_proc = 0, undefined_stat = 0, out_of_range = 0, no_material = 0;
     for (const Rec& r : rec) {
-      if (r.process < 0 || r.process >= kNProc || r.status < 0 || r.status >= kNStat) {
+      if (r.process < 0 || r.process >= kNProc || r.status < 0 || r.status >= kNStat || r.status == 5) {
         ++out_of_range;
         continue;
       }
