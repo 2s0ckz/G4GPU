@@ -93,6 +93,7 @@
 #include <cstddef>
 #include <cstdio>
 
+#include "core/copy_to_all.cuh"
 #include "physics/hadronic/ftf/theo_fs_generator.cuh"
 
 namespace g4gpu::hadronic::ftf::entry {
@@ -376,7 +377,7 @@ inline Owner<WS> build(int n_slots, bool enable_bc_particles = true, bool verbos
     delete h;
   }
 
-  // ---- the per-slot workspaces. ONE constructed host image, uploaded n_slots times.
+  // ---- the per-slot workspaces. ONE constructed host image, copied into each.
   //
   // Not a cudaMemset: docs/RISK.md V104 is a member that only the constructor sets and that
   // decides physics when it is zero. Not n_slots host images either - 410 kB each would be
@@ -405,11 +406,7 @@ inline Owner<WS> build(int n_slots, bool enable_bc_particles = true, bool verbos
     image->model.target.capacity = 0;
     image->model.projectile.nucleons = nullptr;
     image->model.projectile.capacity = 0;
-    bool ok = true;
-    for (int i = 0; i < n_slots && ok; ++i) {
-      WS* dst = static_cast<WS*>(own.slots) + i;
-      ok = (cudaMemcpy(dst, image, sizeof(WS), cudaMemcpyHostToDevice) == cudaSuccess);
-    }
+    const bool ok = copy_to_all(own.slots, image, sizeof(WS), n_slots) == cudaSuccess;
     delete image;
     if (!ok) {
       std::printf("FTF entry: could not upload the workspace image into %d slots\n", n_slots);

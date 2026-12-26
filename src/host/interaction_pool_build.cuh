@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <vector>
 
+#include "core/copy_to_all.cuh"
 #include "core/stop.cuh"
 #include "core/layout_tag.cuh"
 #include "data/level_data.cuh"
@@ -137,7 +138,7 @@ InteractionPoolOwner<real_t> build_interaction_pool(int n_slots,
                                                                               : n_slots;
   own.n_ftf_slots = n_ftf;
 
-  // The slots. ONE CONSTRUCTED HOST IMAGE, uploaded into every slot, and not a memset:
+  // The slots. ONE CONSTRUCTED HOST IMAGE, copied into every slot, and not a memset:
   // docs/RISK.md V104 is a member that only a constructor sets and that decides physics when it
   // is zero, and `bert::NucleiModel` and `bic::CascadeBuffers` are the same shape of risk.
   // `ftf::entry::build` does exactly this for its own pool and says so.
@@ -160,12 +161,8 @@ InteractionPoolOwner<real_t> build_interaction_pool(int n_slots,
   }
   {
     auto* image = new InteractionSlot<real_t>();
-    for (int i = 0; i < n_slots; ++i) {
-      if (cudaError_t e = cudaMemcpy(static_cast<InteractionSlot<real_t>*>(own.slots) + i, image,
-                                     sizeof(*image), cudaMemcpyHostToDevice);
-          e != cudaSuccess) {
-        interaction_pool_fatal("upload a slot's image", sizeof(*image), e);
-      }
+    if (cudaError_t e = copy_to_all(own.slots, image, sizeof(*image), n_slots); e != cudaSuccess) {
+      interaction_pool_fatal("upload a slot's image", sizeof(*image), e);
     }
     delete image;
   }

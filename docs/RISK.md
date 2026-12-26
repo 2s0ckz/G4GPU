@@ -27907,7 +27907,7 @@ that is not confirmed. That sample had two pointers of its own, pi- a reaction (
 the protons of 50 to 63 MeV (+4.0 sigma, one bin of 285). Both were tested on 240,000 more a side, seeds and limit of 3 sigma written down before:
 0.2047 against 0.2043 (+0.3) and 26,741 against 26,902 (-0.7). Neither is confirmed; no difference to Geant4 is known here.
 
-### V1026: a hadron beam builds the interaction slots four times, and each build sends one image over the bus once a slot; open (P49, 2026-12-25)
+### V1026: a hadron beam builds the interaction slots four times, and each build sends one image over the bus once a slot; both remedies done (P49, 2026-12-25)
 
 Measured on the Titan V (a run of 20,000 n of 100 MeV in water, twice, and one of 2,000 p of 1 GeV in lead): of 1.43 to 1.51 s between
 `BeamOn` and the first primary, 0.55 to 0.57 s build the slots smaller and 0.54 to 0.57 s build them again larger, around the flat pools.
@@ -27918,8 +27918,8 @@ Another 0.16 to 0.26 s free the tracks' memory, 0.10 s make it again, 0.06 s bui
 into every slot, 1.3 GB for 766 slots, and `ftf::entry::build` does the same for its 128 workspaces of 0.7 MB. If that were all of the 0.55 s,
 the copies would run at 2.5 GB/s; what the bus gives on this machine was not measured. The Fermi break-up table, made on the host at every build, is the only other large item.
 
-**What it takes, once the layout has passed its gate:**
-1. Send the image once and copy it on the card, doubling the filled part each time (`cudaMemcpyDeviceToDevice`). The bytes in the slots are the
+**The two remedies:**
+1. Done, see below: send the image once and copy it on the card, doubling the filled part each time (`cudaMemcpyDeviceToDevice`). The bytes in the slots are the
    same, so no digit can move; the proof is to read the slots back and compare them with the image. Two loops, in `interaction_pool_build.cuh` and
    `ftf_entry.cuh`; only units that build a pool need compiling (`transport_run_pool` and the test programs; `tools/reuse_unit.sh` decides).
    It shortens all four builds.
@@ -27927,6 +27927,12 @@ the copies would run at 2.5 GB/s; what the bus gives on this machine was not mea
    This changes the order in which memory is planned, so it needs the memory tests again.
 Expected of the first: 1.1 s down to under 0.1 s, if the reading above is right. If the Fermi table is what costs, it is kept from one build to
 the next instead.
+
+**The first, done** (`copy_to_all`, core/copy_to_all.cuh). 2,000 p of 1 GeV in lead on the Titan V, old and new in turn, three runs each. The set-up of the run (`the run's clock`) took 788, 738 and 735 ms before and 436, 417 and 415 ms
+now: 0.33 s less, and the dose is the same. The whole program took 10.4 s before and 9.4 s now in the mean, but single runs of one kind differ by up to 0.8 s. Other programs ran on the CPU, so these are no final times.
+That is less than the 1 s expected. The expectation counted two builds in the set-up, and the second remedy, which both programs here have, had already taken one of them away. What the other 0.42 s are was not taken apart.
+The proof of the bytes is in `test_unit_replay`: every slot and every FTFP workspace is read back and is the first one's image, and so are blocks of 1 to 767 places with nothing written beside them.
+With a copy that stops one place short the check fails, and it alone.
 
 ### V1027: open: light-ion reactions on nuclei above 64 nucleons run one a thread and take three quarters of a carbon beam's time in lead; bone, titanium and steel are not concerned (P49, 2026-12-25)
 

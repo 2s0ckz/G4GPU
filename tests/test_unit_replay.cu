@@ -618,6 +618,39 @@ void fault_ends(const char* self, const char* unit) {
 
 }  // namespace
 
+/// `copy_to_all`: every place has the image and nothing beside them is touched; and the slots and workspaces it fills are all the first one. Before any launch,
+/// for a reaction writes into its slot.
+void copies_are_one_image(const had::InteractionPoolOwner<real_t>& pool) {
+  int wrong = 0;
+  for (const int n : {1, 2, 3, 5, 64, 767}) {
+    constexpr std::size_t kBytes = 1001;
+    std::vector<unsigned char> image(kBytes), back(kBytes * static_cast<std::size_t>(n) + 2 * kBytes);
+    for (std::size_t i = 0; i < kBytes; ++i) { image[i] = static_cast<unsigned char>(1 + (i * 37) % 251); }
+    char* d = nullptr;
+    G4GPU_CUDA_CHECK(cudaMalloc(&d, back.size()));
+    G4GPU_CUDA_CHECK(cudaMemset(d, 0, back.size()));
+    G4GPU_CUDA_CHECK(copy_to_all(d + kBytes, image.data(), kBytes, n));
+    G4GPU_CUDA_CHECK(cudaMemcpy(back.data(), d, back.size(), cudaMemcpyDeviceToHost));
+    cudaFree(d);
+    for (std::size_t i = 0; i < back.size(); ++i) {
+      const bool beside = i < kBytes || i >= back.size() - kBytes;
+      if (back[i] != (beside ? 0 : image[i % kBytes])) { ++wrong; break; }
+    }
+  }
+  const auto same = [&](const void* at, std::size_t bytes, int n) {
+    std::vector<char> first(bytes), one(bytes);
+    G4GPU_CUDA_CHECK(cudaMemcpy(first.data(), at, bytes, cudaMemcpyDeviceToHost));
+    for (int i = 1; i < n; ++i) {
+      G4GPU_CUDA_CHECK(cudaMemcpy(one.data(), static_cast<const char*>(at) + bytes * static_cast<std::size_t>(i), bytes, cudaMemcpyDeviceToHost));
+      wrong += std::memcmp(first.data(), one.data(), bytes) != 0;
+    }
+  };
+  same(pool.slots, pool.slot_bytes, pool.n_slots);
+  same(static_cast<const g4gpu::hadronic::ftf::entry::Owner<g4gpu::hadronic::ftf::entry::Workspace>*>(pool.ftf_owner)->slots, pool.ftf_workspace_bytes, pool.n_ftf_slots);
+  std::printf("  %-4s one image in every place: %d slots, %d FTFP workspaces\n", wrong == 0 ? "ok" : "FAIL", pool.n_slots, pool.n_ftf_slots);
+  fails += wrong != 0;
+}
+
 int main(int argc, char** argv) {
   report_stops();
   std::setvbuf(stdout, nullptr, _IOLBF, 4096);
@@ -673,6 +706,7 @@ int main(int argc, char** argv) {
     G4GPU_CUDA_CHECK(cudaMemcpy(d_mats, h.mats.data(), sizeof(d_mats[0]) * kNTargets, cudaMemcpyHostToDevice));
     c.scene.materials = d_mats;
     c.pool = had::build_interaction_pool<real_t>(kSlots, lts.view(), false);
+    copies_are_one_image(c.pool);
     G4GPU_CUDA_CHECK(allocate_track_buffer<real_t>(c.out, 1 << 19));
     G4GPU_CUDA_CHECK(cudaMalloc(&c.items, sizeof(Entry) * kN));
     std::vector<int> id(kN);
