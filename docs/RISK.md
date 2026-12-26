@@ -27762,3 +27762,19 @@ ray meets the opposite one after 18.95 mm (asked of the class itself). The elect
 
 **Proof that the test sees it:** with the old functions 19 of the 22 kinds and all three geometries fail. Without the mothers the first geometry fails (5 of 250 points). With only daughters
 asked in a scene of layers another volume lies within the safety at 15,378 of 20,000 points.
+
+### V1268: a volume that had to be sampled was up to 15% off, and the dose in it by as much: flat polyhedra, traps, thin booleans (P61, 2026-12-25)
+
+A dose is energy over mass, and the mass comes from `solid_volume`. A solid without a formula was sampled with 4,000,000 points in a cube round the origin of half the side `solid_half_extent`. In every
+version. Three faults, none with a word:
+
+- **G4Polyhedra:** the cube was 1.2 times the radius to the middle of the faces. The corners are twice as far out with 3 sides and 1.41 times with 4. What lay outside was not counted: a solid of radius 50 and
+  half length 10 mm had 14 to 15% too little volume with 3 sides (and as much too high a dose) and 2 to 4% with 4. From 5 sides on, or where the solid is longer than it is wide, less than 0.1%.
+- **thin solids:** few points of a cube fall into a plate. One of 300 x 300 x 1 mm with a hole was 1.2% off; what a rod of 2 x 2 x 200 mm and that plate share, 4 mm3, was found to have no volume.
+- polycone, trap, tet, para and hyperboloid had a sampling error, trap and para 1.7%, tet 0.5%, the others below 0.1%, though their volumes have a formula.
+
+**Now** every plain solid is exact - polycone and polyhedra as frusta, also over a part of the circle, trap and tet by their faces - and booleans take their points in the box round the solid (`solid_box`: the operands
+one by one, moved and turned). The plate is within 0.01%. The same box serves where a daughter takes a part of a volume away (`own_mass`), where a flat mother had the same thin samples.
+As an operand trap, tet, para, sphere, hyperboloid and elliptical cone still count with their cube.
+
+The energy was right, and so is every dose in a box, tube, cone, sphere, orb, torus, ellipsoid, or cell of a grid: these have a formula. **`test_geometry_api`** has ten volumes; the old code fails all ten.

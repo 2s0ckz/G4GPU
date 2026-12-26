@@ -89,12 +89,14 @@ inline OwnMass own_mass(const FlatScene& s, int i) {
       state = state * 1664525u + 1013904223u;
       return static_cast<G4double>(state >> 8) / static_cast<G4double>(1u << 24);
     };
-    const G4double half = geom::solid_half_extent(store, v.solid);
+    const geom::SolidBox<G4double> b = geom::solid_box(store, v.solid);
     const G4double* const t = v.xform.rot;
     std::vector<int> of(static_cast<std::size_t>(s.materials.count), 0);
     int there = 0;  // in the solid, and not in a cell that is not in the scene
     for (int k = 0; k < kSamples; ++k) {
-      const G4double x = (2 * u() - 1) * half, y = (2 * u() - 1) * half, z = (2 * u() - 1) * half;
+      G4double c[3];
+      for (int a = 0; a < 3; ++a) { c[a] = b.lo[a] + u() * (b.hi[a] - b.lo[a]); }
+      const G4double x = c[0], y = c[1], z = c[2];
       // The stored matrix is world -> local, so its transpose is the inverse.
       const Vec3<G4double> p{t[0] * x + t[3] * y + t[6] * z + v.xform.trans.x, t[1] * x + t[4] * y + t[7] * z + v.xform.trans.y, t[2] * x + t[5] * y + t[8] * z + v.xform.trans.z};
       if (!geom::inside(store, v.solid, geom::to_local(v.xform, p))) { continue; }
