@@ -94,7 +94,7 @@ class Progress {
 };
 
 /// What a track of this kind can still give to a dose: its kinetic energy, twice the mass of an antiparticle, which it sets free with its partner, and
-/// the mass of a meson or a muon, which decays or is captured. An upper bound: a lost track is weighed with it, so it must not be too small.
+/// the mass of a meson or a muon, which decays or is captured, and a hyperon's above a nucleon's. An upper bound: a lost track is weighed with it, so it must not be too small.
 inline double available_energy(ParticleType p, double ekin) {
   const double m = particle_def<double>(p).mass;
   switch (p) {
@@ -106,6 +106,10 @@ inline double available_energy(ParticleType p, double ekin) {
     case ParticleType::kKaonPlus: case ParticleType::kKaonMinus: case ParticleType::kKaonZeroLong: case ParticleType::kKaonZeroShort: case ParticleType::kEta:
     case ParticleType::kEtaPrime:
       return ekin + m;
+    // Of a hyperon only what it has above a nucleon: that is what its decays set free.
+    case ParticleType::kLambda: case ParticleType::kSigmaPlus: case ParticleType::kSigmaZero: case ParticleType::kSigmaMinus: case ParticleType::kXiZero:
+    case ParticleType::kXiMinus: case ParticleType::kOmegaMinus:
+      return ekin + m - particle_def<double>(ParticleType::kProton).mass;
     default:
       return ekin;
   }

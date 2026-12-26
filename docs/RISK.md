@@ -28471,7 +28471,7 @@ two-copy loop ended the window in its 20,000th round after the last seeding, wha
   nothing. If for 20,000 rounds there is nothing but such tracks and tracks that stand, those that stand hold up the others, and the window is given up too. While reactions wait nothing is decided.
 - **The user is told**: one line when the 20,000th round is passed, then after 1, 2, 4 minutes and so on, at least every half hour: rounds, live tracks, events not yet seeded, share of the steps put off.
 - **What is given up is weighed against the beam, by the engine**, whatever user actions a program has. Eight tracks are named with place and direction in all digits. The weight is what a track can still give: its kinetic energy, twice the
-  mass for an antiparticle, the mass for a meson or a muon, all times the track's weight. Events that were never seeded count whole. Above 1e-5 of the beam's energy the run ends with exit code 3, as for tracks dropped for want of room;
+  mass for an antiparticle, the mass for a meson or a muon, for a hyperon what it has above a nucleon, all times the track's weight. Events that were never seeded count whole. Above 1e-5 of the beam's energy the run ends with exit code 3, as for tracks dropped for want of room;
   `AllowDroppedTracks(true)` allows it here too. Below, one line says so and the run goes on.
 - "max iterations per batch" is set for a window that is given up as well. It was 0 in V1094's run.
 - The seats' ended tracks are weighed the same way, with their kinetic energy only: their ledger has no kinds.

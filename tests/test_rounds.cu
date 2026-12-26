@@ -66,8 +66,8 @@ void Rule() {
   Check(!p.due(1000000, 999999) && p.due(1001900, 999999), "and an event seeded late has its rounds before it");
   using P = ParticleType;
   Check(host::available_energy(P::kGamma, 2) == 2 && std::fabs(host::available_energy(P::kPositron, 2) - 3.022) < 1e-3
-            && std::fabs(host::available_energy(P::kAntiProton, 2) - 1878.54) < 0.01 && std::fabs(host::available_energy(P::kPionMinus, 2) - 141.57) < 0.01,
-        "a positron, an antiproton and a pion are worth their masses too");
+            && std::fabs(host::available_energy(P::kAntiProton, 2) - 1878.54) < 0.01 && std::fabs(host::available_energy(P::kPionMinus, 2) - 141.57) < 0.01 && std::fabs(host::available_energy(P::kLambda, 2) - 179.41) < 0.01,
+        "a positron, an antiproton, a pion and a Lambda are worth what their masses set free too");
 }
 
 // ---- the engine
