@@ -57,7 +57,7 @@ int main(int argc, char** argv) {
   run->SetUserInitialization(new Actions);
   G4EmParameters::Instance()->SetLossFluctuations(false);
   run->Initialize();
-  if (how == "main") { for (auto* p : G4LossTableManager::Instance()->GetEnergyLossProcessVector()) { if (p && p->GetProcessName()[0] != 'e') { p->SetDEDXBinning(600); p->SetLinearLossLimit(1e-6); p->SetSpline(true); } } }
+  if (how == "main") { for (auto* p : G4LossTableManager::Instance()->GetEnergyLossProcessVector()) { if (p && p->GetProcessName()[0] != 'e') { p->SetDEDXBinning(600); p->SetLinearLossLimit(5e-4); p->SetSpline(true); } } }
   for (const char* off : {"msc", "CoulombScat", "hadElastic", "protonInelastic", "muonNuclear", "muMinusCaptureAtRest", "Decay", "muBrems", "muPairProd", "hBrems", "hPairProd"}) { G4UImanager::GetUIpointer()->ApplyCommand(std::string("/process/inactivate ") + off); }
   run->BeamOn(threads > 0 ? 2 * threads : 1);
   delete run;

@@ -36,7 +36,7 @@ class RepairedQBBC : public QBBC {
         // /process/eLoss/linLossLimit does not reach G4ionIonisation. The two of e- and e+ stay as they are.
         if (step_range_ && loss != nullptr && name[0] != 'e') {
           loss->SetDEDXBinning(600);
-          loss->SetLinearLossLimit(1e-6);
+          loss->SetLinearLossLimit(5e-4);
           ++refined;
         }
         if (repair_ && (name == "muBrems" || name == "muPairProd" || name == "hBrems" || name == "hPairProd")) {
