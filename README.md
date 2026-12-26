@@ -146,10 +146,40 @@ The size in dose, 20 MeV electrons on the axis of a water solid, against Geant4 
 | plate with 1 hole, with 4 holes, booleans | +2.8%, +3.0% | not measured |
 
 Torus, `G4Para`, ellipsoid and three quarters of a cylinder: +0.2 to +1.5% inside. **A voxel phantom scored cell by cell is nearly right**, because every step ends at the border of a cell: none of ten slices of 10 mm was more than 0.5% off,
-in water, with 6 and 20 MeV electrons. Phantoms of several materials have not been measured.
+in water, with 6 and 20 MeV electrons. Phantoms of several materials have not been measured. All rows of grids are against Geant4 with `SetSkipEqualMaterials(false)`.
 
-Photons of 6 MeV: no difference seen inside a tube, a polycone, a sphere and the voxel grid (each within 0.3%, which is the error); the plate with 4 holes reads 1.0 +- 0.3% high. A narrow beam spreads too
+Photons of 6 MeV: +0.3 to +0.7% (+-0.1%) inside the tube and -0.5 to -0.8% (+-0.14%) in the water behind it, where the first millimetre was 4.8% low; the plate with 4 holes read 1.0 +- 0.3% high; inside a polycone and the
+voxel grid no difference was seen within 0.3%. Box and `G4Orb` agreed within 0.1 to 0.2%, inside and behind. A narrow beam spread too
 little in a cylinder: muons of 100 MeV 6.5%, protons of 150 MeV about 2% after 100 mm of water. Neutrons, and protons' total energy, showed no difference.
+
+**Every cell of a phantom ends a step now, except for photons** (RISK V1244), also when only one total is scored for the whole grid or nothing is. That is Geant4 with `SetSkipEqualMaterials(false)`. Geant4's default for a
+`G4PhantomParameterisation` passes over cells of the same material in one step, and in 11.1.1 and 11.5.0 that makes the dose of electrons wrong: 2% too much inside and a third too little behind a phantom of 2 mm cells (20 MeV).
+
+**The mass of some solids, and so the dose in Gy in them, was wrong in every version before this one** (repaired here, RISK V1268). Energies in MeV were right, and an old dose can be put right by hand: times the
+mass that was used, divided by the right one. The volume was estimated with random points in a cube, and part of the solid lay outside it or got too few points:
+
+| scoring volume | the dose was |
+|---|--:|
+| `G4Polyhedra` with 3 sides, flat (radius 50, half length 10 mm) | **17% too high** |
+| `G4Polyhedra` with 4 sides, flat | 2 to 4% too high |
+| `G4Trap`, `G4Para` in our examples | 1.7% off |
+| plate of 300 x 300 x 1 mm with a hole, made of a box | 1.2% off |
+| `G4Tet` | 0.5% off |
+| `G4Polyhedra` with 5 sides or more, or longer than wide; `G4Polycone`; `G4Hype` | about 0.1% or less |
+
+Thin or small solids can be worse than these examples. Never concerned: `G4Box`, `G4Trd`, `G4Tubs`, `G4Cons`, `G4Sphere`, `G4Orb`, `G4Torus`, `G4Ellipsoid`, `G4Paraboloid`, imported meshes and the cells of a grid. Now the volumes of plain solids
+are exact, and those of booleans are sampled in the box round them, to about 0.05% where the solid fills half of that box and less precisely where it fills little of it.
+
+**Known faults of this version**, all of them older than it. The next version is to repair the first four:
+
+- *A source exactly on a face of a solid with a hollow or a cut:* some particles go a wrong way at first. Of an isotropic source on the face it is 32 to 33% on a full `G4Cons`, 11% on an imported mesh, 3% on a box with a hole, and 0.6 to 4.6% on a hollow or cut
+  `G4Tubs`, `G4Cons`, `G4Sphere`, `G4Torus`, `G4Polycone` and on `G4Polyhedra`. Box, `G4Trd`, full `G4Tubs`, `G4Orb`, `G4Para`, `G4Ellipsoid` and `G4EllipticalTube` are right. Until then, start the particles 1e-6 mm or a little more off the face.
+- *Protons, muons, pions and ions stop too deep where steps are short*, as in Geant4 itself, 11.1.1 and 11.5.0, whose tables of the energy loss are too coarse for it: 150 MeV protons in water by 0.3 mm in one box and by 1.0 mm in cells of 2 mm, 230 MeV by 0.7 and 1.4 mm.
+  This version copies it. The next one repairs it by default, with a switch back to 11.1.1.
+- *A copy or parameterised volume that is not a voxel phantom* (`G4PVParameterised` in a mother without a regular structure): electrons there keep a little more sideways displacement than in Geant4. In thin discs with 3 MeV electrons
+  we expect about 1.3% more dose, from Geant4 run in both ways; the port itself has not been measured.
+- *A track that creeps:* a photon or neutron that meets a slanted face almost along it can advance by a ten-millionth of a millimetre a step. It is then given up after 20,000 steps and counted at the end of the run. About one in a million of the tracks scattered at a face of a `G4Trd`, far fewer elsewhere.
+- *Volumes that overlap*, which is an error in the geometry in Geant4 too, do not limit each other's multiple scattering any more. The overlap check of the builder names them.
 
 **Chains of boolean solids, and some G4Polyhedra, were wrong in every version before this one.** What is beyond the limits is refused by name before the run now (RISK V1260 to V1262). Run a result
 again if its geometry has one of these:
