@@ -560,7 +560,7 @@ class G4Polycone : public G4VSolid {
   }
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
     EndIfRefused();
-    g4gpu::g4::Sol s = make(g4gpu::geom::SolidType::kPolycone, {sphi_, G4SweptTurn(sphi_, dphi_).delta});  // 0 or less is the full circle
+    g4gpu::g4::Sol s = make(g4gpu::geom::SolidType::kPolycone, {sphi_, dphi_ <= 0 ? kTurn : dphi_});  // 0 or less is the full circle
     s.a = pool.add_aux(sec_.data(), static_cast<int>(sec_.size()));
     s.b = static_cast<int>(sec_.size() / 3) - 1;
     return pool.add_solid(s);
@@ -592,7 +592,7 @@ class G4Polyhedra : public G4VSolid {
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
     EndIfRefused();
     g4gpu::g4::Sol s =
-        make(g4gpu::geom::SolidType::kPolyhedra, {sphi_, G4SweptTurn(sphi_, dphi_).delta, static_cast<G4double>(sides_)});
+        make(g4gpu::geom::SolidType::kPolyhedra, {sphi_, dphi_ <= 0 ? kTurn : dphi_, static_cast<G4double>(sides_)});
     s.a = pool.add_aux(sec_.data(), static_cast<int>(sec_.size()));
     s.b = static_cast<int>(sec_.size() / 3) - 1;
     return pool.add_solid(s);
