@@ -1,7 +1,8 @@
 // The depth at which a particle stops must not depend on the length of its steps (P52, docs/RISK.md V1245, docs/G4_FINDINGS.md no. 27).
 //
 //   1. One particle in water, bone and lead, without straggling, scattering or interactions: `HadronRangeTable::mean_loss`, which is what `step_hadron` calls, with the step function's own steps and with
-//      none longer than 5, 2, 1 and 0.2 mm. By default all of them end within 0.03 mm of the integral of dE/dx, 0.05% of short ranges.
+//      none longer than 5, 2, 1, 0.2, 0.05 and 0.005 mm. By default all of them end within 0.04 mm of the integral of dE/dx (measured 0.031, K- of 200 MeV in steps of 0.2 mm).
+//   1b. One step through one thin layer of air or water: the loss is the integral's to 0.05% in the mean of the energies and to 0.3% at each, and never below zero.
 //   2. The same with Geant4's 7 points per decade: the paths of ONE PROTON THAT GEANT4 11.1.1 TRACKED (ref/findings/proton_range.cc, "track"), to 0.0015 mm. They are up to 1.1 mm too long, so 1 can fail.
 //   3. G4GPU_STEP_RANGE: repaired without it, 11.1.1 with it, anything else ends the program and is named.
 // Host only.
@@ -33,8 +34,8 @@ int g_fails = 0;
 void check(bool ok, const std::string& what) {
   if (!ok) { std::printf("FAIL %s\n", what.c_str()); ++g_fails; }
 }
-const double kLongest[] = {1e9, 5, 2, 1, 0.2};
-constexpr int kSteps = 5;
+const double kLongest[] = {1e9, 5, 2, 1, 0.2, 0.05, 0.005};
+constexpr int kSteps = 5;  // of these, what Geant4's own tracks were recorded with
 
 struct Tables {
   data::HostTable<em::HadronRangeTable<double>> t;
@@ -72,9 +73,23 @@ double integral(const em::HadronRangeTable<double>& t, const data::Material<doub
   }
   return sum * w / 3 + t.range_for(m, h, k, low);
 }
+/// The loss of one step of @p step mm by the same integral, with the charge of a nucleus that it has where the step begins (G4VEnergyLossProcess holds it over the step).
+double true_loss(const em::HadronRangeTable<double>& t, const data::Material<double>& m, int k, const em::SteppedHadron<double>& h, double energy, double step) {
+  const auto charge = [&](double e) { return h.is_real_ion() ? em::hadron_charge_sq_ratio<double>(m, h, e) : 1.0; };
+  const double q2 = charge(energy);
+  const auto dedx = [&](double e) { return t.dedx_for(m, h, k, e) * q2 / charge(e); };
+  const int n = 4 + int(2000 * step * dedx(energy) / energy);
+  double lost = 0;
+  for (int i = 0; i < n; ++i) {
+    const double e = energy - lost, half = e - 0.5 * step / n * dedx(e);
+    lost += step / n * dedx(half);
+  }
+  return lost;
+}
 }  // namespace
 
-int main(int argc, char** argv) {
+int main
+(int argc, char** argv) {
   if (argc > 1) {  // the child of 3
     std::printf("%s\n", em::step_range_choice() == em::StepRange::kRepaired ? "repaired" : "11.1.1");
     return 0;
@@ -87,12 +102,14 @@ int main(int argc, char** argv) {
     auto* l = new G4LogicalVolume(new G4Box("b", 10, 10, 10), nist->FindOrBuildMaterial(others[i]), "b");
     new G4PVPlacement(nullptr, G4ThreeVector(0, 0, 50.0 * (i + 1)), l, "b", w, false, i);
   }
+  auto* air = new G4LogicalVolume(new G4Box("a", 10, 10, 10), nist->FindOrBuildMaterial("G4_AIR"), "a");
+  new G4PVPlacement(nullptr, G4ThreeVector(0, 0, 150), air, "a", w, false, 2);
   const auto flat = g4::flatten(0.7 * mm);
-  check(top != nullptr && flat.materials.count == 3, "three materials");
+  check(top != nullptr && flat.materials.count == 4, "four materials");
 
   const Tables fine(flat.materials, em::StepRange::kRepaired), old(flat.materials, em::StepRange::k11_1_1);
   check(fine.t->n_bins == 601 && old.t->n_bins == 85, "points of the tables");
-  check(old.t->loss_limit == 0.01 && old.t->loss_limit_ion == 0.02 && fine.t->loss_limit == 1e-6 && fine.t->loss_limit_ion == 1e-6, "the limits");
+  check(old.t->loss_limit == 0.01 && old.t->loss_limit_ion == 0.02 && fine.t->loss_limit == 5e-4 && fine.t->loss_limit_ion == 5e-4, "the limits");
 
   // 1
   const struct { ParticleType p; double e, low; } beams[] = {
@@ -117,13 +134,64 @@ int main(int argc, char** argv) {
       }
       const std::string name = std::string(particle_name(b.p)) + " " + std::to_string(int(b.e)) + " MeV, material " + std::to_string(k);
       std::printf("%-34s %8.3f mm |%s | 7 points: %.3f\n", name.c_str(), range, line.c_str(), off_old);
-      check(off <= 0.03, name + ": the depth depends on the steps");
+      check(off <= 0.04, name + ": the depth depends on the steps");
       check(off_old > 2 * off, name + ": 7 points per decade are no worse");
       worst = std::max(worst, off);
       worst_old = std::max(worst_old, off_old);
     }
   }
   std::printf("largest difference from the integral: %.4f mm, with 7 points per decade %.3f mm\n", worst, worst_old);
+
+  // 1b: ONE THIN LAYER, WHAT AN IONISATION CHAMBER OR A SILICON STRIP MEASURES. The first number of the repair, a limit of 1e-6, took losses from the difference of two splines that
+  // miss each other by up to 2e-6 of the energy: 3.2% too little for 150 MeV in 0.5 mm of air, and antiprotons of 2.1 MeV came out faster. The tracks above did not show it: their steps are long.
+  const struct { int k; double mm; } layers[] = {{3, 0.5}, {3, 1}, {3, 2}, {3, 5}, {3, 20}, {0, 0.0005}, {0, 0.001}, {0, 0.002}, {0, 0.005}, {0, 0.01}, {0, 0.1}, {0, 0.3}};
+  const struct { const char* name; em::SteppedHadron<double> h; double mass; } thin[] = {
+      {"proton", em::stepped_hadron<double>(ParticleType::kProton), 1}, {"antiproton", em::stepped_hadron<double>(ParticleType::kAntiProton), 1}, {"pi-", em::stepped_hadron<double>(ParticleType::kPionMinus), 0.15},
+      {"mu-", em::stepped_hadron<double>(ParticleType::kMuonMinus), 0.11}, {"K-", em::stepped_hadron<double>(ParticleType::kKaonMinus), 0.53}, {"alpha", em::stepped_hadron<double>(ParticleType::kAlpha), 4},
+      {"C12", em::stepped_ion<double>(6, 12), 12}, {"Fe56", em::stepped_ion<double>(26, 56), 56}};
+  for (const auto& p : thin) {
+    double mean_most = 0, one_most = 0, one_most_old = 0, at = 0, in = 0;
+    int backwards = 0;
+    for (const auto& l : layers) {
+      const auto& m = flat.materials.m[l.k];
+      double sum = 0;
+      int n = 0;
+      for (double e = 2.0 * p.mass; e < 1000 * p.mass; e *= 1.003) {
+        const double range = fine.t->range_for(m, p.h, l.k, e), d = fine.t->dedx_for(m, p.h, l.k, e);
+        if (l.mm * d > 0.05 * e || l.mm >= range) { continue; }
+        const double want = true_loss(*fine.t, m, l.k, p.h, e, l.mm), got = fine.t->mean_loss(m, p.h, l.k, e, l.mm, range), off = got / want - 1;
+        one_most_old = std::max(one_most_old, std::fabs(old.t->mean_loss(m, p.h, l.k, e, l.mm, old.t->range_for(m, p.h, l.k, e)) / want - 1));
+        backwards += got <= 0;
+        sum += off;
+        ++n;
+        if (std::fabs(off) > one_most) { one_most = std::fabs(off); at = e; in = l.mm; }
+      }
+      check(n > 200, std::string(p.name) + ": too few energies in a layer");
+      mean_most = std::max(mean_most, std::fabs(sum / n));
+    }
+    std::printf("one thin layer, %-10s mean of the energies %.4f%% at most, one of them %.3f%% (%.4g MeV, %g mm); 7 points %.2f%%\n", p.name, 100 * mean_most, 100 * one_most, at, in, 100 * one_most_old);
+    check(mean_most <= 5e-4, std::string(p.name) + ": the mean loss in one thin layer");
+    check(one_most <= 3e-3, std::string(p.name) + ": the loss of one energy in one thin layer");
+    check(backwards == 0, std::string(p.name) + ": a step that loses nothing");
+  }
+
+  // Where the two splines are farthest apart, 1.7e-6 of the energy: antiprotons of 2.1 MeV in air, above the join of their two models. A step just long enough for the ranges is the worst one;
+  // it is off by 0.34%, and with a limit of 1e-6 it gave the antiproton energy.
+  {
+    const auto h = em::stepped_hadron<double>(ParticleType::kAntiProton);
+    const auto& m = flat.materials.m[3];
+    double most = 0;
+    int backwards = 0;
+    for (const double share : {1.001e-6, 1.001e-5, 1.001e-4, 5.005e-4, 1.001e-3}) {
+      for (double e = 1.9; e < 2.4; e *= 1.0002) {
+        const double step = share * e / fine.t->dedx_for(m, h, 3, e), got = fine.t->mean_loss(m, h, 3, e, step, fine.t->range_for(m, h, 3, e));
+        backwards += got <= 0;
+        most = std::max(most, std::fabs(got / true_loss(*fine.t, m, 3, h, e, step) - 1));
+      }
+    }
+    std::printf("antiprotons of 1.9 to 2.4 MeV in air, steps of any length: %.3f%% at most, %d gain energy\n", 100 * most, backwards);
+    check(most <= 4e-3 && backwards == 0, "antiprotons of 2.1 MeV in air");
+  }
 
   // 2: mm more than the integral, a proton tracked by Geant4 11.1.1 as released in water
   const struct { double e, more[kSteps]; } tracked[] = {

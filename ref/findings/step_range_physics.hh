@@ -23,7 +23,7 @@ class StepRangePhysics : public G4VPhysicsConstructor {
     for (G4VEnergyLossProcess* p : G4LossTableManager::Instance()->GetEnergyLossProcessVector()) {
       if (p == nullptr || p->GetProcessName()[0] == 'e') { continue; }  // eIoni, eBrem, ePairProd
       p->SetDEDXBinning(600);       // 50 points per decade from 100 eV to 100 TeV; Geant4 has 84
-      p->SetLinearLossLimit(1e-6);  // never without the line above; Geant4 has 0.01, for alphas and ions 0.02
+      p->SetLinearLossLimit(5e-4);  // never without the line above; Geant4 has 0.01, for alphas and ions 0.02
       p->SetSpline(true);           // problem 2531 of 11.0 to 11.1.1, the ranges of mu-, pi-, K- and antiprotons. From 11.1.2 on it is so already
     }
   }
