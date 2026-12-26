@@ -12,6 +12,7 @@
 // it apart. With "keep" or "keep_metals" the lengths are left as Geant4 keeps them, with the energy its majorant was taken at (V1065);
 // test_lepton_steps does not read that file.
 // "solids": solids of every kind, one by one in water, and only the steps in or beside them (step_solids.hh, V1263).
+// "many": the same for two boxes with 32 daughters each (V1270).
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
@@ -116,7 +117,7 @@ struct Processes {
   G4VEmProcess *annihil = nullptr, *coul = nullptr;
 };
 Processes g_proc[2];  // e-, e+
-bool g_ready = false, g_keep = false, g_solids = false;
+bool g_ready = false, g_keep = false, g_solids = false, g_many = false;
 int index_of(const G4Track& t) {
   if (!g_ready) { return -1; }
   const int c = t.GetDefinition()->GetPDGEncoding();
@@ -207,6 +208,7 @@ const char* const* g_names = kNames;
 /// Air, with 100 mm of water from z = 0 and 30 mm of bone behind it, and a tank an electron of 100 MeV stops in.
 class Block : public G4VUserDetectorConstruction {
   G4VPhysicalVolume* Construct() override {
+    if (g_many) { return step_solids::many(); }
     if (g_solids) { return build_solid_world(); }
     auto* nist = G4NistManager::Instance();
     auto* w = new G4LogicalVolume(new G4Box("w", 3000, 1000, 1000), nist->FindOrBuildMaterial("G4_AIR"), "w");
@@ -328,7 +330,8 @@ int main(int argc, char** argv) {
   const std::string mode = argc > 2 ? argv[2] : "";
   const bool metals = mode == "metals" || mode == "keep_metals";
   if (metals) { g_names = kMetals; }
-  g_solids = mode == "solids";
+  g_many = mode == "many";
+  g_solids = mode == "solids" || g_many;
   run.SetUserInitialization(new Block);
   run.SetUserInitialization(make_qbbc(argc > 2 && std::string(argv[2]) == "repair"));
   g_keep = mode == "keep" || mode == "keep_metals" || mode == "cold" || g_solids;
@@ -390,7 +393,8 @@ int main(int argc, char** argv) {
   if (mode == "cold") { beams.assign(std::begin(kColdBeams), std::end(kColdBeams)); }
   if (g_solids) {
     beams.clear();
-    for (std::size_t i = 0; i < step_solids::make().size() + 2; ++i) { for (Beam b : kSolidBeams) { b.x += step_solids::kApart * static_cast<double>(i); beams.push_back(b); } }
+    const std::size_t boxes = g_many ? 2 : step_solids::make().size() + 2;
+    for (std::size_t i = 0; i < boxes; ++i) { for (Beam b : kSolidBeams) { b.x += step_solids::kApart * static_cast<double>(i); if (g_many) { b.events *= 8; } beams.push_back(b); } }
   }
   for (const Beam& b : beams) {
     g_beam = &b;

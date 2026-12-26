@@ -90,4 +90,36 @@ inline G4VPhysicalVolume* world(const std::function<void(G4LogicalVolume*)>& pha
   phantom(box());
   return top;
 }
+/// "many": two boxes of water with 32 daughters of bone each, of four kinds at uneven places and turned, and a lattice of small boxes 3 mm apart. Geant4 cuts
+/// such a mother into slices and stops looking for a daughter at the length that the caller names (docs/RISK.md V1270). In world() a mother has one or two.
+inline G4VPhysicalVolume* many() {
+  auto* nist = G4NistManager::Instance();
+  auto *water = nist->FindOrBuildMaterial("G4_WATER"), *bone = nist->FindOrBuildMaterial("G4_BONE_COMPACT_ICRU");
+  auto* w = new G4LogicalVolume(new G4Box("w", kWorld, 1000 * mm, 1000 * mm), nist->FindOrBuildMaterial("G4_AIR"), "w");
+  auto* top = new G4PVPlacement(nullptr, G4ThreeVector(), w, "w", nullptr, false, 0);
+  for (int k = 0; k < 2; ++k) {
+    auto* a = new G4LogicalVolume(new G4Box("a", kHalf, kHalf, kHalf), water, "a");
+    new G4PVPlacement(nullptr, G4ThreeVector(kApart * k, 0, 0), a, "a", w, false, k);
+    for (int i = 0; i < 32; ++i) {
+      const int x = i % 4, y = i / 4 % 4, z = i / 16;
+      G4VSolid* s = nullptr;
+      G4RotationMatrix* turn = nullptr;
+      G4ThreeVector at((x - 1.5) * 13, (y - 1.5) * 13, (z - 0.5) * 13);
+      if (k == 1) {
+        s = new G4Box("s", 5, 5, 5);
+      } else {
+        if (x == 0) { s = new G4Box("s", 8, 5, 12); }
+        if (x == 1) { s = new G4Tubs("s", 0, 7, 12, 0, twopi); }
+        if (x == 2) { s = new G4Orb("s", 9); }
+        if (x == 3) { s = new G4SubtractionSolid("s", new G4Box("p", 9, 9, 6), new G4Tubs("h", 0, 4, 8, 0, twopi)); }
+        turn = new G4RotationMatrix;
+        turn->rotateX(0.7 * i);
+        turn->rotateZ(1.3 * i);
+        at = G4ThreeVector((x - 1.5) * 36 + 5 * ((i * 7) % 5 - 2) * 0.25, (y - 1.5) * 36 + 5 * ((i * 11) % 5 - 2) * 0.25, (z - 0.5) * 50 + 5 * ((i * 3) % 7 - 3) * 0.7);
+      }
+      new G4PVPlacement(turn, at, new G4LogicalVolume(s, bone, "s"), "s", a, false, i);
+    }
+  }
+  return top;
+}
 }  // namespace step_solids
