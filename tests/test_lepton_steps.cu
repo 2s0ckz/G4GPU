@@ -175,6 +175,10 @@ const char* name_of(ProcessId p) {
 
 struct Tally { int n = 0, bad = 0; double worst = 0; int shown = 0; };
 
+/// The steps of lepton_steps_solids_many.csv that are not Geant4's, for two known reasons (docs/RISK.md V1270): the length that Urban names to the navigator has the
+/// drawn interactions in it, and G4SafetyHelper gives a number again. Another count is a failure: 469 if the length is not named, or without the slices.
+constexpr int kOffWithMany = 88;
+
 /// One recording: the first file, or with @p metals the second.
 /// The steps of lepton_steps_solids.csv that are left out, one by one: another one is a failure. Steps of no length in a volume that Geant4 enters after a turn
 /// at a face and the port does not; and 21548, an edge of the tetrahedron, of which only the energies kept are not compared.
@@ -184,7 +188,8 @@ const std::vector<std::string> kLeftOut = {"2866", "3015", "3186", "5062", "5543
 int replay(const std::string& path, bool metals, bool by_cell = true) {
   const bool solids = path.find("solids") != std::string::npos;  // docs/RISK.md V1263
   SolidScene other;
-  if (solids) { other.build(by_cell); }
+  const bool many = path.find("many") != std::string::npos;
+  if (solids) { other.build(by_cell, many); }
   const bool cold = path.find("cold") != std::string::npos;  // below 1 keV (docs/RISK.md V1078)
   int low = 0, low_crossed = 0;
   const int show = std::getenv("STEPS_SHOW") != nullptr ? std::atoi(std::getenv("STEPS_SHOW")) : 2;
@@ -408,7 +413,7 @@ int replay(const std::string& path, bool metals, bool by_cell = true) {
   }
   if (carried > 0) { std::printf("%d energies of a majorant carried into a step\n", carried); }
   if (cold) { std::printf("begun below 1 keV: %d, and %d of them crossed a face\n", low, low_crossed); }
-  const bool ok = (!cold || (low > 1000 && low_crossed > 50)) && steps > (cold || solids ? 5000 : 10000) && wrong == 0 && kept_wrong == 0 && beyond < 20 && turned < 60 && same_exceptions(solids, left_out, kLeftOut);
+  const bool ok = (!cold || (low > 1000 && low_crossed > 50)) && steps > (cold || solids ? 5000 : 10000) && wrong == (many ? kOffWithMany : 0) && kept_wrong == 0 && beyond < (many ? kOffWithMany + 1 : 20) && turned < 60 && same_exceptions(solids && !many, left_out, kLeftOut);
   if (beyond > 0) { std::printf("left out: %d steps with a displacement that the reach of Geant4's safety decides\n", beyond); }
   if (elsewhere > 0) { std::printf("left out: %d times the energies kept, the port being in another volume at an edge\n", elsewhere); }
   if (turned > 0) { std::printf("left out: %d steps of no length in a volume that the port's track does not enter\n", turned); }
@@ -432,6 +437,8 @@ int main(int argc, char** argv) {
   bad += replay("ref/oracle/lepton_steps_solids.csv", false);
   std::printf("the same, nobody scoring the phantom by cell\n");
   bad += replay("ref/oracle/lepton_steps_solids.csv", false, false);
+  std::printf("32 daughters in one mother\n");
+  bad += replay("ref/oracle/lepton_steps_solids_many.csv", false);
   std::printf("%s\n", bad == 0 ? "PASS" : "FAIL");
   return bad == 0 ? 0 : 1;
 }

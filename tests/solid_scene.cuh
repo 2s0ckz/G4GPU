@@ -42,7 +42,16 @@ struct SolidScene {
   std::vector<std::string> name;  ///< of the solid in each box of water, for the report
 
   /// The phantom is the same with a scorer that wants its cells one by one and with one that does not (V1244). A program has one world, so it is made once.
-  void build(bool by_cell) {
+  void build(bool by_cell, bool many = false) {
+    if (many) {
+      G4VPhysicalVolume::Registry().clear();  // one world at a time
+      G4LogicalVolume::Registry().clear();
+      name = {"32 daughters of four kinds", "a lattice of 32"};
+      step_solids::many();
+      flat = g4gpu::g4::flatten(0.7 * mm);
+      for (auto& v : flat.volumes) { v.score_index = 0; }
+      return;
+    }
     static SolidScene made;
     if (made.name.empty()) { made.make_world(); }
     *this = made;
