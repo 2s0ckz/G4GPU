@@ -28750,6 +28750,10 @@ dose in slices of 20 mm, difference in per cent; each with and without the base 
 The row with one cut has only the density effect left, half of the difference; the other half is the cut. Both at 990 eV give the same (-5 to -6 +- 1.5%). For the material without a base the higher threshold alone changes the first five slices by less than 0.7%. Protons of 1 GeV: -2 to -4 +- 1.6%, not enough events. With the
 base's own density nearly nothing is left: 1.05 for 1.04 g/cm3 gives -1.2% in the first slice. Geant4 has one use for the scaling: a Fano test needs one dE/dx per mass for all densities (`fanoCavity`).
 
+**Confirmed by P52** with a program of his own, before he had seen these numbers: 10 MeV electrons lose 2.0834 +- 0.0004 MeV cm2/g in 5 mm of 0.26 g/cm3 without a base and 1.8301 +- 0.0015 with it (-12.2 +- 0.1%), -6.0% with one cut,
+-7.3% at 0.52 g/cm3 and -1.8% at 0.95. By Berger and Seltzer with a density effect solved from the shells it should be 2.051. Both programs and all numbers: docs/G4_FINDINGS.md 34 (on the hybrid's branch). In 11.1.1
+`SetBaseMaterialActive(false)` on Geant4's table builder switches the sharing off.
+
 **What the refusal's advice gives.** The material made as the message says takes its mean excitation energy from the elements and not from the base. That moves the slices by -0.0 to +0.5 +- 0.3% and the last two by -4 and
 -5 +- 1.4%. One more line, `SetMeanExcitationEnergy` with the base's value, takes that away too.
 
