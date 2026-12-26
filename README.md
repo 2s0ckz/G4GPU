@@ -85,7 +85,7 @@ tables](#physics) below say exactly what is there and what is not.
 
 *Speed:*
 - hadron beams on nuclei of more than 64 nucleons run 1.0 to 1.6 times as fast on a card of 12 GB (V1025); cards of 5 to 8 GB gain too (V1028)
-- a primary takes 64 ns on the processor instead of 109, one of carbon 38 instead of 133, measured beside other programs (V1246). In whole runs: @ba92 photons 6 MeV
+- a primary takes 64 ns on the processor instead of 109, one of carbon 38 instead of 133, measured beside other programs (V1246).
 - a run of a hadron beam begins about 0.3 s earlier (V1026)
 - slower: carbon on lead on a card of 6 GB, by 12% (V1028)
 
@@ -478,21 +478,18 @@ The dose of both in depth, where they stop and before and behind it, agrees too:
 
 ### Throughput
 
-**In short.** One Titan V against one i9-10850K, example B1, event loop on both sides, version f7a4888 (the rates of the version of 2026-12-26 are in the first table below): every one of the 214 beams that were also run on one core is faster on the card, 2.1 times at least. Against
+**In short.** One Titan V against one i9-10850K, example B1, event loop on both sides, version f7a4888 (the rates of the version of 2026-12-26 are in a table below): every one of the 214 beams that were also run on one core is faster on the card, 2.1 times at least. Against
 Geant4 11.1.1 with ten threads, one a core, photons, electrons and muons are faster in every row (3.9 to 18 times in the table below), protons up to 1 GeV in water and bone 1.8 to 6 times. **Many hadron and ion beams are slower than those ten threads:** 298 of 700 rows,
 most of all in lead (47 of 70 rows, 0.27 times at the worst), at 1 GeV per nucleon and above, and stopping pi-, K-, antiprotons and antineutrons, which came to 0.4 to 0.5 times.
 
-**This version, timed on a quiet machine** (@ba92 date and conditions, two runs of each beam that differ by @ba92% at most; the version of 2026-12-26 beside it, from the table below). Events per second:
+**This version against that of 2026-12-24**, on a quiet machine (2026-12-26, two runs of each beam, 4% apart at most). Both had Geant4 11.1.1's range table for protons and ions, this version by the switches `G4GPU_STEP_RANGE`, `G4GPU_LOSS_TABLES` and `G4GPU_NEUTRONS`,
+because the older one has no other. **They are as fast as before**, within that scatter. This version as it ships, with its repairs on, was not timed; for all other beams the latest rates are those of the version of 2026-12-26 below.
 
-| beam in B1 | events a run | version of 2026-12-26 | this version | | card against ten threads |
-|---|--:|--:|--:|--:|--:|
-| photons 6 MeV, B1 as it ships | 32,000,000 | 2,750,000 | @ba92 | @ba92 | |
-| photons 6 MeV, lead | 32,000,000 | 2,220,000 | @ba92 | @ba92 | @ba92 |
-| photons 1 GeV, bone | 8,000,000 | 451,600 | @ba92 | @ba92 | @ba92 |
-| e- 1 GeV, bone | 1,000,000 | 162,900 | @ba92 | @ba92 | @ba92 |
-| p 100 MeV, water | 3,200,000 | 432,700 | @ba92 | @ba92 | @ba92 |
-| p 1 GeV, bone | 800,000 | 43,400 | @ba92 | @ba92 | @ba92 |
-| C12 300 MeV/n, water | 200,000 | 9,990 | @ba92 | @ba92 | @ba92 |
+| beam in B1 | events a run | version of 2026-12-24, events per second | this version, 11.1.1's tables | |
+|---|--:|--:|--:|--:|
+| p 1 GeV, bone | 800,000 | 44,200 | 44,800 | +1.4% |
+| C12 300 MeV/n, water | 200,000 | 10,080 | 10,260 | +1.8% |
+| Fe56 300 MeV/n, water | 100,000 | 3,870 | 3,880 | +0.4% |
 
 What volumes beside the beam cost: ten blocks of bone in the beam, the others a quarter of a metre beside it in the same box of water, which has no other division. 1,000,000 particles, two runs that agree within 1.2%:
 
@@ -538,7 +535,7 @@ the others from the sweep below (November). Events per second:
 - **One setting is worth trying for long runs of protons, kaons, pions, deuterons, antiprotons and alphas of about 1 GeV per nucleon:** with the environment variable `G4GPU_IN_FLIGHT=0`, which starts all primaries at once, they ran 6 to 36% faster
   with the same printed doses (protons in bone up to 58,700 events/s instead of 43,000, alphas 10,250 instead of 8,750). Do not set it for protons, pions or antiprotons of 100 MeV or for muons, which lose 6 to 41%. Nor for large runs of heavy ions
   at high energy: the dose stays right in this version, but 200,000 Fe56 of 10 GeV per nucleon ran at 113 events/s with it and at 205 without. A coming version is to choose by itself.
-- *Photons in lead against the version of 2026-12-24,* in turn on the same machine: 30 MeV take 11% longer (18.3 s and 18.3 s, now 20.3 s and 20.3 s). At 6 MeV it is not decided: 15.0 s and 13.1 s before, 14.5 s and 14.3 s now.
+- *Photons in lead against the version of 2026-12-24,* in turn on the same machine: 30 MeV take 11% longer (18.3 s and 18.3 s, now 20.3 s and 20.3 s), and 6 MeV about 10% (medians of four pairs of runs: 13.1 s before, 14.4 s in the version of 2026-12-26, or 2.44 and 2.22 million photons a second). The cause is not known.
 - *Protons and neutrons, large runs* (one run each, beside compiles): the event loop of a million neutrons of 100 MeV in water took 5.6 s instead of 7.9, of a million protons of 150 MeV 4.2 s instead of 6.0 (RISK V1023).
 - *pi+ of 20 and 30 MeV* are 1.8 and 2.2 times faster (V1008); *K+ of 3 MeV*, three million in water, take 3.8 s in the kernel of their reactions instead of 37 (V1183).
 - *Electrons and positrons are slower than in the versions before:* a step takes 19 to 23% longer. About half of it is most likely the call of the function that gives the distance to the nearest surface, which a coming version tries to avoid; the other half came with the new layout of the tracks and is not explained yet. A step of a photon costs what it did, but photon beams make electrons. These numbers are times of single kernels at a fixed clock.
