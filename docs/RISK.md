@@ -23622,4 +23622,18 @@ Together 120.0 for 111. The first run (7.087e-11 Gy an event) lies 3.8 sigma fro
 error to every digit, and so does Fe56 of 3 GeV/n. No two events of a long run share their seeds: read in `G4MTRunManager::RefillSeeds` and `G4TemplateRNGHelper`. Not explained by any of this: the first runs of the other three
 rows have chi2 12.8 for 3 against the new means (0.5%), taken as chance. The port: stored runs with own seeds of light hadrons and antinuclei, 84.3 for 84; its ions are not tested yet.
 
+### V1096: oxygen of 10 GeV/n in bone agrees, +0.10 +- 0.25%; the -1.91% of its first comparison was Geant4's own first run (P58, 2026-12-26)
 
+The one row of 111 outside 3 sigma, repeated by the rule written before (docs/sweep/p58/neutron_rows.txt), new seeds on both sides, neutrons repaired, loss tables of 11.1.1:
+
+| | events | Gy an event |
+|---|--:|--:|
+| Geant4, first run | 24,160 | 7.087e-11 +- 0.49% |
+| Geant4, the repeat | 120,000 | 6.951e-11 +- 0.22% |
+| port ba89, first run | 100,000 | 6.951e-11 +- 0.25% |
+| port ba91 (1c92fa31), the repeat | 500,000 in five pieces | 6.958e-11 +- 0.11% |
+
+Judged alone: +0.10 +- 0.25%, +0.4 sigma; no track abandoned. 44 more runs of Geant4 with seeds of their own (V1095) give 6.951e-11 and 6.947e-11. The five pieces scatter less than their errors allow (chi2 0.3 for 4): no sign
+that the port's error for ions is too small.
+
+**The common offset stays open:** +0.019 +- 0.027% over 111 rows (chi2 122.5 for 110). The rule judges at 274 rows, and 108 of the rows left were dropped on 2026-12-26 because the work goes to the hybrid, not because of a result.
