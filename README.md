@@ -194,6 +194,9 @@ result again if your geometry has one. Planes that go up and down again, which G
 - *A copy or parameterised volume that is not a voxel phantom* (`G4PVParameterised` in a mother without a regular structure): electrons there keep a little more sideways displacement than in Geant4. In thin discs with 3 MeV electrons
   we expect about 1.3% more dose, from Geant4 run in both ways; the port itself has not been measured.
 - *A track that creeps:* a photon or neutron that meets a slanted face almost along it can advance by a ten-millionth of a millimetre a step. It is then given up after 20,000 steps and counted at the end of the run. About one in a million of the tracks scattered at a face of a `G4Trd`, far fewer elsewhere.
+- *Half spheres*, a `G4Sphere` with a theta edge at exactly 90 degrees: a third of the particles that come in through the flat face from outside do not see it, in Geant4 11.1.1 and 11.5.0 as here (`G4Sphere.cc` lists it among its known failure cases). Which ones hangs on rounding, so a parallel beam
+  can miss it as a whole: in Geant4 a half ball of water in vacuum got 0% of its dose from a parallel beam 50 mm above it, and 60 to 65% from mixed directions (RISK V1273). A `G4Ellipsoid` with three equal axes and a cut at z = 0 is the same half ball without the fault; with an inner radius, take
+  90 degrees minus 1e-6 radian as the edge.
 - *Volumes that overlap*, which is an error in the geometry in Geant4 too, do not limit each other's multiple scattering any more. The overlap check of the builder names them.
 
 **Chains of boolean solids, and some G4Polyhedra, were wrong in every version before this one.** What is beyond the limits is refused by name before the run now (RISK V1260 to V1262). Run a result
