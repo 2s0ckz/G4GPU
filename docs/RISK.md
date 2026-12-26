@@ -28023,7 +28023,7 @@ It started up to six units at once and looked at no memory at all.
 - With less than 8 GB free at that time a stand-in without kernels takes its place (`G4GPU_HEAVY_UNIT_LEFT_OUT`, the same source file). The build names it, and every later build says it again.
   When there is room the next build makes the unit; a finished unit is never replaced by the stand-in.
 - The program asks `flat_heavy_built()` and says once, for a beam that would use the unit, that it was built without. The reactions run on the thread path, with the same random numbers. Hadron beams
-  on elements above nickel take up to 1.6 times as long (V1025). A cascade in some ten thousand rounds differently on the two paths and goes another way (V1025), so the last printed digit of a dose can differ.
+  on elements above nickel take 1.6 times as long in long runs (V1025), and 4,000 protons of 1 GeV on lead 13.0 s instead of 3.2, with the same dose. A cascade in some ten thousand rounds differently on the two paths and goes another way (V1025), so the last printed digit of a dose can differ.
 - `G4GPU_HEAVY_UNIT=1` compiles it in any case; build_all.bat, the gate, sets that. `=0` leaves it out where it is not built yet.
 
 **It is the only unit that is chosen by memory**, against the rule of V942. That rule is there so that two builds of one source are one program; here the build and the program both say which one it is.
@@ -28046,20 +28046,23 @@ at most 1e-7 of the 4.7e6 MeV of the dose, which is not in doubt. V232 had seen 
 No ray from elsewhere comes to a face that flat, so the 40 million of V1207 did not show it; what is made on a face, or scattered there, can.
 
 **Now**
-- `leaving` (geometry/solids.cuh): where the push does not lead out of these three, the answer is the way out of a solid larger by 2e-9 mm, which the other solids have since V1207. The cone says 0 on its side when it goes out there.
+- `leaving` (geometry/solids.cuh): where a step of up to 1e-3 mm and the push do not lead out of these three, the answer is the way out of a solid larger by 2e-9 mm, which the other solids have since V1207.
+  The lengths of a slanted face grow by its slope more. The first version did not have that and held for slopes up to 1 only: P64 found the trapezoid of slope 1.1 still crawling, and ways of 11 km out of a cone
+  of slope 10. P64 also found that a track inside by the last digit alone can have a way out of 2e-6 mm that leaves it inside, 28 of 400,000: hence 1e-3 mm and not the push. The cone says 0 on its side when it goes out there.
   Geant4 has another way: the navigator remembers that the track is leaving (`fExiting`), and pushes or kills one that makes no progress (G4Navigator::ComputeStep, GeomNav0003).
 - The old loop names what it gives up: kind, energy, event, place, steps and what it did in the last 1,000 (host/abandoned_tracks.hh). The run's line has their energy, which is in no dose.
 - **The seats** have no bound of iterations. Their rule for a stuck track (V1000) looks for one that does not move at all, and this one moves. The same 500,000 events did not end in 290 s there. That fits this
   photon but does not prove it: nobody looked at what was alive.
 
-**The test**, `test_ray_exits`, five rows of 20,000 tracks each, made on a face and leaving at 1e-10 to 0.1 rad, host only:
+**The test**, `test_ray_exits`, thirteen rows of 20,000 tracks each (400,000 for the trapezoid of slope 3.5), made on a face and leaving at 1e-10 to 0.1 rad, host only:
 
 | | before: without an end in 1,000 steps, longest way | now: steps at most |
 |---|---|---|
-| slanted face of B1's trapezoid | over 1,000 steps | 6 |
+| slanted face of B1's trapezoid, and of slopes 0.9, 1.1, 3.5, 10 | over 1,000 steps | 1 |
 | its upper end | over 1,000 | 1 |
 | a box | over 1,000 | 1 |
 | a phantom of 20 x 16 x 24 cells | over 1,000 | 34, one a cell |
-| the side of B1's cone | 1.9 km | 3, 0.5 mm |
+| the side of B1's cone, and of the same slopes | 1.9 km | 1, 1.5 mm |
 
-All other rows of the test print what they printed, but for the G4Trd: 4 steps at most instead of 5. **Not shown yet:** the run above with the cure, which needs all stepping units compiled; its speed; the seats.
+All other rows of the test print what they printed, but for the G4Trd: 4 steps at most instead of 5. All thirteen fail with the old file, five of them with the first version.
+Not tried: lengths of some 1e8 mm, where 2e-9 is below the last digit of a double. **Not shown yet:** the run above with the cure, which needs all stepping units compiled; its speed; the seats.

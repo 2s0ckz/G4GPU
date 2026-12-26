@@ -130,8 +130,8 @@ void grazing(const char* name, G4VSolid* solid, int n, const std::function<void(
     slow += steps > allowed;
     way = std::max(way, l);
   }
-  // As good as parallel to the face the way ends at another one of the solid, none of which is larger than 200 mm. The cone's way out was once 400 m.
-  const bool ok = slow == 0 && way < 200;
+  // As good as parallel to the face the way ends at another one of the solid, none of which is larger than 400 mm. The cone's way out was once 400 m.
+  const bool ok = slow == 0 && way < 400;
   std::printf("  %-4s %-46s %d tracks: %ld steps until outside at most, %ld with more than %d, %.3g mm at most\n", ok ? "ok" : "FAIL", name, n, most, slow, allowed, way);
   std::fflush(stdout);
   fails += !ok;
@@ -377,6 +377,22 @@ int main(int argc, char** argv) {
     const Vec3<double> up{std::cos(f) * k, std::sin(f) * k, 3 * k}, round{-std::sin(f), std::cos(f), 0};
     p = {r * std::cos(f), r * std::sin(f), z}; along = std::cos(h) * up + std::sin(h) * round; out = {std::cos(f) * 3 * k, std::sin(f) * 3 * k, -k};
   });
+  // Steeper than 45 degrees the wide end of a solid with all lengths larger by the same is inside the solid (P64).
+  for (const double b : {0.9, 1.1, 3.5, 10.}) {
+    const double dz = 10, mid = 10 * b + 10, len = std::sqrt(1 + b * b);
+    // Two in 20,000 needed the look beyond the push on the trapezoid of slope 3.5.
+    grazing(("grazing: G4Trd, slope " + std::to_string(b).substr(0, 4)).c_str(), new G4Trd("s", 60, 60, mid - b * dz, mid + b * dz, dz), b == 3.5 ? 20 * n : n,
+            [&](Draw& u, Vec3<double>& p, Vec3<double>& along, Vec3<double>& out) {
+      const double z = u(-9.9, 9.9), f = u(0, twopi);
+      p = {u(-59, 59), mid + b * z, z}; along = {std::cos(f), std::sin(f) * b / len, std::sin(f) / len}; out = {0, 1 / len, -b / len};
+    });
+    grazing(("grazing: G4Cons, slope " + std::to_string(b).substr(0, 4)).c_str(), new G4Cons("s", 0, mid - b * dz, 0, mid + b * dz, dz, 0, twopi), n,
+            [&](Draw& u, Vec3<double>& p, Vec3<double>& along, Vec3<double>& out) {
+      const double z = u(-9.9, 9.9), f = u(0, twopi), r = mid + b * z, h = u(0, twopi);
+      const Vec3<double> up{std::cos(f) * b / len, std::sin(f) * b / len, 1 / len}, round{-std::sin(f), std::cos(f), 0};
+      p = {r * std::cos(f), r * std::sin(f), z}; along = std::cos(h) * up + std::sin(h) * round; out = {std::cos(f) / len, std::sin(f) / len, -b / len};
+    });
+  }
   std::printf(fails == 0 ? "test_ray_exits: OK\n" : "test_ray_exits: %d FAILED\n", fails);
   return fails == 0 ? 0 : 1;
 }
