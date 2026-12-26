@@ -13,7 +13,7 @@
 /// `value(process, particle, material, energy)` in 1/mm, materials as build_b1_materials numbers them; negative: the
 /// row is not the caller's. The number of failures; @p expected is how many tables must have been compared.
 template <typename F>
-int check_lambda_between(const std::string& path, int expected, F value) {
+int check_lambda_between(const std::string& path, int expected, F value, double limit = 3e-7) {
   std::ifstream f(path);
   std::string line, last;
   std::getline(f, line);
@@ -22,7 +22,7 @@ int check_lambda_between(const std::string& path, int expected, F value) {
   auto close = [&]() {
     if (last.empty()) { return; }
     // The cut of build_b1_materials has nine digits; just above a threshold that is 1.5e-7 of the cross section.
-    const bool ok = worst < 3e-7;
+    const bool ok = worst < limit;
     fails += ok ? 0 : 1;
     ++tables;
     if (!ok) { std::printf("FAIL %s between the nodes: %.2e at %.4g MeV\n", last.c_str(), worst, at); }

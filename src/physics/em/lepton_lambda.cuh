@@ -88,15 +88,15 @@ template <typename real_t> __host__ __device__ constexpr real_t kLambdaFactor() 
   return real_t(0.8);
 }
 
-/// One `G4PhysicsLogVector`, on the device. `LogVecHost` is the host builder of the same object.
-template <typename real_t>
+/// One `G4PhysicsLogVector`, on the device. `LogVecHost` is the host builder of the same object. @p kNodes: room for that many.
+template <typename real_t, int kNodes = kLepLamMaxNodes>
 struct LepLamVec {
   int n = 0;  ///< nodes; 0 = no vector (no rate)
   bool spline = false;
   real_t edge_min = 0, edge_max = 0, inv_dbin = 0, log_emin = 0;
-  real_t e[kLepLamMaxNodes];
-  real_t v[kLepLamMaxNodes];
-  real_t d2[kLepLamMaxNodes];
+  real_t e[kNodes];
+  real_t v[kNodes];
+  real_t d2[kNodes];
 
   /// `G4PhysicsVector::LogVectorValue(e, loge)` - `LogVecHost::log_value` line for line.
   /// `Value(e)` is the same number: for a log vector `GetBin` is `ComputeLogVectorBin(G4Log(e))`.

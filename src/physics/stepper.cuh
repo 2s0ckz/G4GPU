@@ -2231,20 +2231,11 @@ __host__ __device__ inline bool step_hadron(const Scene<real_t>& s, TrackState<r
     // not the loss - both are `G4VEnergyLossProcess::AlongStepDoIt`'s, and the long branch is
     // the accurate one - so it moves a stepped alpha's numbers slightly and cannot move a
     // total.
-    const real_t kLinLossLimit =
-        uses_ion_ionisation(kt) ? real_t(0.02) : real_t(0.01);
+    // That holds for one step. Over a track the short branch loses too little (docs/RISK.md V1245), so the limits stand in the table, `HadronRangeTable::mean_loss` reads them and `G4GPU_STEP_RANGE` names them.
     if (step_len >= range || e_before <= em::kHadronTrackingCut<real_t>()) {
       loss = e_before;
     } else {
-      loss = step_len * s.hadron_range->dedx_for(mm, h, mat, e_before);
-      if (loss > e_before * kLinLossLimit) {
-        loss = e_before
-               - s.hadron_range->energy_from_range_for(
-                     mm, h, mat, fmax(range - step_len, real_t(0)), e_before);
-      }
-      // Not held above 0, for Geant4 does not until the energy is set: where 11.1.1's range table of a negative hadron runs backwards
-      // (problem 2531, V1057; G4GPU_LOSS_TABLES=11.1.1) the inversion gives more energy than the track has, and it leaves with that (V1077).
-      loss = fmin(loss, e_before);
+      loss = s.hadron_range->mean_loss(mm, h, mat, e_before, step_len, range);
 
       // ---- P26: "Corrections, which cannot be tabulated" - `currentModel->CorrectionsAlongStep`
       // under `if(isIon)`, where `AlongStepDoIt` calls it: on the mean loss, before the

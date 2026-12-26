@@ -365,13 +365,15 @@ int main(int argc, char** argv) {
   const bool slow = mode == "slow", strange = slow || mode == "strange" || mode == "strange_metals", metals = mode == "metals" || mode == "strange_metals";
   if (metals) { g_names = kMetals; }
   g_solids = mode == "solids";
+  const bool fine = mode == "fine" || mode == "fine_cold";  // the port's default: problem 2531 repaired, 50 points per decade, the long rule above 1e-6 (V1245)
   run.SetUserInitialization(new Block);
-  run.SetUserInitialization(make_qbbc(mode == "repair"));
+  run.SetUserInitialization(make_qbbc(mode == "repair" || fine, fine));
   run.SetUserAction(new Gun);
   run.SetUserAction(new Tracking);
   run.SetUserAction(new Stepping);
   run.Initialize();
   run.BeamOn(1);  // the models are given to their processes when the first run begins
+  if (fine) { refine_delta_rates(); }
   g_out = argc > 1 ? std::fopen(argv[1], "w") : nullptr;
   if (g_out == nullptr) { return 1; }
   std::fprintf(g_out, "step,particle,Z,A,material,energy,on_face,x,y,z,ux,uy,uz");
@@ -429,7 +431,7 @@ int main(int argc, char** argv) {
   if (metals) { beams.assign(std::begin(kMetalBeams), std::end(kMetalBeams)); }
   if (strange) { beams.assign(std::begin(kStrangeBeams), std::end(kStrangeBeams)); }
   if (slow) { beams.assign(std::begin(kSlowBeams), std::end(kSlowBeams)); }
-  if (mode == "cold") { beams.assign(std::begin(kColdBeams), std::end(kColdBeams)); }
+  if (mode == "cold" || mode == "fine_cold") { beams.assign(std::begin(kColdBeams), std::end(kColdBeams)); }
   if (mode == "bare") { beams.assign(std::begin(kBareBeams), std::end(kBareBeams)); }
   if (g_solids) {
     beams.clear();

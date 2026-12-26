@@ -265,8 +265,8 @@ static void ionisation(PT t, bool lepton, std::set<std::string>& want) {
     row(i + "/model 1", "lowLimit", boundary, kRange, "inline real_t ioni_model_boundary(");
   }
   row(i, "fXSType", "enum 3", lepton ? "physics/em/lepton_lambda.cuh" : "physics/em/hadron_lambda.cuh", "kOnePeak");
-  row(i, "linLossLimit", ion ? 0.02 : lepton ? em::kLinearLossLimit<R>() : 0.01, lepton ? kElectron : kStepper,
-      lepton ? "real_t kLinearLossLimit()" : "uses_ion_ionisation(kt) ? real_t(0.02) : real_t(0.01)");
+  row(i, "linLossLimit", ion ? 0.02 : lepton ? em::kLinearLossLimit<R>() : 0.01, lepton ? kElectron : kRange,
+      lepton ? "real_t kLinearLossLimit()" : ion ? "t.loss_limit_ion = real_t(fine ? 1e-6 : 0.02);" : "t.loss_limit = real_t(fine ? 1e-6 : 0.01);");
   row(i, "dRoverRange", lepton ? em::kDRoverRange<R>() : em::kHadronDRoverRange<R>(), lepton ? kUrban : kRange, lepton ? "kDRoverRange()" : "real_t kHadronDRoverRange()");
   row(i, "finalRange", lepton ? em::kFinalRange<R>() : em::kHadronFinalRange<R>(), lepton ? kUrban : kRange, lepton ? "kFinalRange()" : "real_t kHadronFinalRange()");
   row(i, "lowestKinEnergy", lepton ? em::kElectronTrackingCut<R>() : em::kHadronTrackingCut<R>(), lepton ? kElectron : kRange,
@@ -558,6 +558,7 @@ static void parameters() {
 /// The port with one choice of `em::LossTables` against the settings of the Geant4 it stands for.
 static bool compare(em::LossTables choice, const char* path, const char* out) {
   em::loss_tables_choice() = choice;
+  em::step_range_choice() = em::StepRange::k11_1_1;  // both recordings have 7 points per decade (V1245)
   g4.clear();
   processes.clear();
   rows = equal = differ = nowhere = gaps = 0;

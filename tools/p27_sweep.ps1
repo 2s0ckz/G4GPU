@@ -23,7 +23,7 @@
 # out\p27\saturation.csv (written from the class curves, V336) or at the floor, and keeps
 # doubling past saturation while the dose's rms is above 1% and the next run fits the cap. Every
 # run is the gate's binary copied to out\p27\bin, CUDA_VISIBLE_DEVICES=1, G4GPU_HADRONIC_STAGE=final,
-# G4GPU_LOSS_TABLES from -LossTables and G4GPU_NEUTRONS from -Neutrons, 11.1.1 unless told otherwise
+# G4GPU_LOSS_TABLES from -LossTables, G4GPU_NEUTRONS from -Neutrons and G4GPU_STEP_RANGE from -StepRange, 11.1.1 unless told otherwise
 # and EVERY other G4GPU_ variable removed (the performance chain at its defaults: the flat cascade
 # and both factories on, the tail pool, one drain stream), the default live-track count, under
 # out\gpu.lock taken before the run and deleted after it whatever happened, the host process's
@@ -84,7 +84,10 @@ param(
   # THE NEUTRONS, THE SAME ON BOTH SIDES (docs/RISK.md V977). "11.1.1" is QBBC as released, whose general neutron process captures too little below
   # 1 keV and charges a step up to a boundary at the next material's mean free path: every row of P27 and P59. "repaired" is the port's default
   # against b1mat with the three separate processes (/B1/had/neutronSeparate), which is also what QBBC of 11.4 and later has.
-  [ValidateSet("11.1.1", "repaired")][string]$Neutrons = "11.1.1"
+  [ValidateSet("11.1.1", "repaired")][string]$Neutrons = "11.1.1",
+  # THE STEPS (docs/RISK.md V1245). "11.1.1" is Geant4 as released, whose protons and ions stop the deeper the shorter their steps are: every row of P27 and P59. "repaired" is
+  # the port's default; b1mat cannot be set to it yet, so only the port's side runs with it.
+  [ValidateSet("11.1.1", "repaired")][string]$StepRange = "11.1.1"
 )
 
 $ErrorActionPreference = "Stop"
@@ -279,6 +282,7 @@ function Invoke-Port([pscustomobject]$row, [long]$n) {
     $env:CUDA_VISIBLE_DEVICES = "1"; $env:G4GPU_HADRONIC_STAGE = "final"
     $env:G4GPU_LOSS_TABLES = $LossTables
     $env:G4GPU_NEUTRONS = $Neutrons
+    $env:G4GPU_STEP_RANGE = $StepRange
     $p = Start-Process -FilePath $portExe -ArgumentList $mac -WorkingDirectory (Split-Path $portExe) `
          -RedirectStandardOutput $log -RedirectStandardError "$log.err" -NoNewWindow -PassThru
     $null = $p.Handle   # without the handle cached, ExitCode reads null after the exit
@@ -290,7 +294,7 @@ function Invoke-Port([pscustomobject]$row, [long]$n) {
     $p.WaitForExit()
   } finally {
     $sw.Stop()
-    Remove-Item Env:\G4GPU_HADRONIC_STAGE, Env:\G4GPU_LOSS_TABLES, Env:\G4GPU_NEUTRONS -ErrorAction SilentlyContinue
+    Remove-Item Env:\G4GPU_HADRONIC_STAGE, Env:\G4GPU_LOSS_TABLES, Env:\G4GPU_STEP_RANGE, Env:\G4GPU_NEUTRONS -ErrorAction SilentlyContinue
     if ((Test-Path $gpuLock) -and ((Get-Content $gpuLock -TotalCount 1) -like "$LockName *")) { Remove-Item $gpuLock }
   }
   $t = @(Get-Content $log) + @(Get-Content "$log.err" -ErrorAction SilentlyContinue)
@@ -397,6 +401,7 @@ function Invoke-PortRow([pscustomobject]$row) {
 
 # ---------------------------------------------------------------------------------------- Geant4
 function Invoke-G4([pscustomobject]$row, [string]$mode, [long]$n1, [long]$n2, [string]$tag) {
+  if ($StepRange -eq "repaired") { throw "b1mat has no StepRangePhysics yet: its side runs with -StepRange 11.1.1 only (docs/RISK.md V1245)" }
   $mac = New-Macro $row $mode @($n1, $n2)
   $log = Join-Path $logDir ("{0}_{1}_{2}_{3}-{4}.log" -f $row.Key, $mode, $tag, $n1, $n2)
   Remove-Item Env:\G4FORCENUMBEROFTHREADS, Env:\G4FORCE_RUN_MANAGER_TYPE -ErrorAction SilentlyContinue

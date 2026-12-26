@@ -270,6 +270,9 @@ constexpr int kHadronRangeBins = 85;
 constexpr double kHadronRangeEMin = 1e-4;
 constexpr double kHadronRangeEMax = 1e8;
 constexpr int kHadronRangeBinsPerDecade = 7;
+/// The same grid with 50 points per decade: `StepRange::kRepaired` below. The rows have room for it, `HadronRangeTable::n_bins` says how many are filled.
+constexpr int kHadronRangeFineBinsPerDecade = 50;
+constexpr int kHadronRangeMaxBins = 12 * kHadronRangeFineBinsPerDecade + 1;
 
 /// The ParticleType each tabulated species is, in HadronSpecies order. The one place the two
 /// enumerations are tied together; everything else goes through it.
@@ -346,6 +349,28 @@ __host__ inline LossTables& loss_tables_choice() {
   }();
   return choice;
 }
+/// **The depth and the length of the steps (docs/G4_FINDINGS.md no. 27, docs/RISK.md V1245).** With 7 points per decade E(R) is not the inverse of R(E) between them, and a step that loses less than
+/// `linLossLimit` of the energy takes dE/dx where it begins: a proton goes the deeper the shorter its steps are, 1.2 mm at 230 MeV with steps of 2 mm. In all versions of Geant4 to 11.5.0.
+/// `kRepaired` is Geant4 with two settings of its own, `SetDEDXBinning(600)` and `SetLinearLossLimit(1e-6)` on the ionisation of every muon, hadron and ion: 50 points per decade and the long rule for
+/// all but the shortest steps. The cross sections and multiple scattering keep their tables. `G4GPU_STEP_RANGE` names one of the two.
+enum class StepRange : int { k11_1_1, kRepaired };
+
+/// What a run has when nothing is named. The one place that decides it.
+constexpr StepRange kStepRangeDefault = StepRange::kRepaired;
+
+/// What this process builds. Read once from the environment; a test sets it.
+__host__ inline StepRange& step_range_choice() {
+  static StepRange choice = [] {
+    const char* v = std::getenv("G4GPU_STEP_RANGE");
+    if (v == nullptr || *v == 0) { return kStepRangeDefault; }
+    if (std::strcmp(v, "repaired") == 0) { return StepRange::kRepaired; }
+    if (std::strcmp(v, "11.1.1") == 0) { return StepRange::k11_1_1; }
+    std::printf("FATAL: G4GPU_STEP_RANGE=%s: it is 11.1.1 or repaired (docs/RISK.md V1245)\n", v);
+    seats::leave(2);
+  }();
+  return choice;
+}
+
 __host__ inline bool hadron_table_uses_spline(HadronSpecies s, LossTables which = loss_tables_choice()) {
   if (which == LossTables::kRepaired) { return true; }
   switch (s) {
@@ -666,8 +691,8 @@ __host__ __device__ __noinline__ real_t ion_corrections_along_step(
 template <typename real_t>
 struct HadronRangeRow {
   /// Restricted ionisation dE/dx, MeV/mm, and its spline second derivatives.
-  real_t dedx[static_cast<int>(HadronSpecies::kCount)][kHadronRangeBins];
-  real_t dedx_d2[static_cast<int>(HadronSpecies::kCount)][kHadronRangeBins];
+  real_t dedx[static_cast<int>(HadronSpecies::kCount)][kHadronRangeMaxBins];
+  real_t dedx_d2[static_cast<int>(HadronSpecies::kCount)][kHadronRangeMaxBins];
   /// The same `dedx` row splined ALWAYS - the base particle's `IonisationTable()`, which is what
   /// a species with a base particle reads instead of the base's own DEDX table.
   ///
@@ -686,27 +711,30 @@ struct HadronRangeRow {
   ///
   /// P53: `dedx` is the SUM with the two radiative processes where the species has them, and the `IonisationTable` is not:
   /// `ioni` holds it. A deuteron, a triton and a hyperon read the proton's or antiproton's here and never its radiation.
-  real_t ioni[static_cast<int>(HadronSpecies::kCount)][kHadronRangeBins];
-  real_t ioni_d2[static_cast<int>(HadronSpecies::kCount)][kHadronRangeBins];
+  real_t ioni[static_cast<int>(HadronSpecies::kCount)][kHadronRangeMaxBins];
+  real_t ioni_d2[static_cast<int>(HadronSpecies::kCount)][kHadronRangeMaxBins];
 
   /// Range, mm, and its spline second derivatives.
-  real_t range[static_cast<int>(HadronSpecies::kCount)][kHadronRangeBins];
-  real_t range_d2[static_cast<int>(HadronSpecies::kCount)][kHadronRangeBins];
+  real_t range[static_cast<int>(HadronSpecies::kCount)][kHadronRangeMaxBins];
+  real_t range_d2[static_cast<int>(HadronSpecies::kCount)][kHadronRangeMaxBins];
 
   /// Second derivatives of the *inverse* range table: G4LossTableBuilder::BuildInverseRangeTable
   /// stores the same points with range as the abscissa and energy as the ordinate, and splines
   /// that. The abscissae are the range row itself, so only the derivatives need their own array.
-  real_t inv_d2[static_cast<int>(HadronSpecies::kCount)][kHadronRangeBins];
+  real_t inv_d2[static_cast<int>(HadronSpecies::kCount)][kHadronRangeMaxBins];
 };
 
 template <typename real_t>
 struct HadronRangeTable : data::MaterialRows<HadronRangeTable<real_t>, HadronRangeRow<real_t>> {
   real_t e_min, e_max;  ///< MeV, Geant4's MinKinEnergy and MaxKinEnergy
   int n_materials = 0;
+  int n_bins = kHadronRangeBins;  ///< points filled of `kHadronRangeMaxBins`: `StepRange`. These three begin as Geant4 has them, for who fills the table from a running Geant4
+  /// `linLossLimit`, the share of the energy above which a step's loss comes from the ranges: of G4ionIonisation, which sets its own, and of the others.
+  real_t loss_limit_ion = real_t(0.02), loss_limit = real_t(0.01);
 
   /// The shared log grid. Held rather than recomputed because the spline needs the abscissae
   /// as an array, and because the inverse lookup uses it as the *ordinate*.
-  real_t energy[kHadronRangeBins];
+  real_t energy[kHadronRangeMaxBins];
 
   /// P46: `G4MuPairProductionModel`'s sampling tables, for mu+ and mu- alike - QBBC registers ONE
   /// `G4MuPairProduction` on both (G4EmBuilder::ConstructCharged), so one model and one table,
@@ -725,7 +753,7 @@ struct HadronRangeTable : data::MaterialRows<HadronRangeTable<real_t>, HadronRan
   __host__ __device__ real_t dedx_at(HadronSpecies sp, int material, real_t kinetic) const {
     const real_t* row = this->row(material).dedx[static_cast<int>(sp)];
     const real_t* d2 = this->row(material).dedx_d2[static_cast<int>(sp)];
-    real_t x = data::spline_value<real_t>(energy, row, d2, kHadronRangeBins, kinetic);
+    real_t x = data::spline_value<real_t>(energy, row, d2, n_bins, kinetic);
     if (kinetic < e_min) { x *= sqrt(kinetic / e_min); }
     return fmax(x, real_t(0));
   }
@@ -735,7 +763,7 @@ struct HadronRangeTable : data::MaterialRows<HadronRangeTable<real_t>, HadronRan
   __host__ __device__ real_t ioni_dedx_at(HadronSpecies sp, int material, real_t kinetic) const {
     const real_t* row = this->row(material).ioni[static_cast<int>(sp)];
     const real_t* d2 = this->row(material).ioni_d2[static_cast<int>(sp)];
-    real_t x = data::spline_value<real_t>(energy, row, d2, kHadronRangeBins, kinetic);
+    real_t x = data::spline_value<real_t>(energy, row, d2, n_bins, kinetic);
     if (kinetic < e_min) { x *= sqrt(kinetic / e_min); }
     return fmax(x, real_t(0));
   }
@@ -744,7 +772,7 @@ struct HadronRangeTable : data::MaterialRows<HadronRangeTable<real_t>, HadronRan
   __host__ __device__ real_t lookup(HadronSpecies sp, int material, real_t kinetic) const {
     const real_t* row = this->row(material).range[static_cast<int>(sp)];
     const real_t* d2 = this->row(material).range_d2[static_cast<int>(sp)];
-    real_t r = data::spline_value<real_t>(energy, row, d2, kHadronRangeBins, kinetic);
+    real_t r = data::spline_value<real_t>(energy, row, d2, n_bins, kinetic);
     if (kinetic < e_min) { r *= sqrt(kinetic / e_min); }
     return fmax(r, real_t(0));
   }
@@ -763,7 +791,7 @@ struct HadronRangeTable : data::MaterialRows<HadronRangeTable<real_t>, HadronRan
       const real_t x = r / rmin;
       return e_min * x * x;
     }
-    return data::spline_value<real_t>(row, energy, d2, kHadronRangeBins, r);
+    return data::spline_value<real_t>(row, energy, d2, n_bins, r);
   }
 
   // ------------------------------------------------------------------ by particle
@@ -836,6 +864,19 @@ struct HadronRangeTable : data::MaterialRows<HadronRangeTable<real_t>, HadronRan
         energy_from_range(hadron_species_of<real_t>(h.type), material, r / reduce);
     return scaled / mr;
   }
+
+  /// The mean loss of a step of @p step mm from @p kinetic, whose range is @p range: G4VEnergyLossProcess::AlongStepDoIt before the ion's corrections and the straggling. A short step takes dE/dx where it
+  /// begins, one that loses more than `linLossLimit` of the energy goes through the ranges (`StepRange`). What is below that share must stay with dE/dx: in vacuum R - s is R in double (V84).
+  ///
+  /// Not held above 0, for Geant4 does not until the energy is set: where 11.1.1's range table of a negative hadron runs backwards (problem 2531, V1057; G4GPU_LOSS_TABLES=11.1.1) the inversion gives
+  /// more energy than the track has, and it leaves with that (V1077).
+  __host__ __device__ real_t mean_loss(const data::Material<real_t>& m, const SteppedHadron<real_t>& h, int material, real_t kinetic, real_t step, real_t range) const {
+    real_t loss = step * dedx_for(m, h, material, kinetic);
+    if (loss > kinetic * (uses_ion_ionisation(h.type) ? loss_limit_ion : loss_limit)) {
+      loss = kinetic - energy_from_range_for(m, h, material, fmax(range - step, real_t(0)), kinetic);
+    }
+    return fmin(loss, kinetic);
+  }
 };
 
 /// Builds the dE/dx, range and inverse-range tables, by G4LossTableBuilder's algorithm.
@@ -866,23 +907,29 @@ __host__ inline void build_hadron_range_table(const data::Material<real_t>* mats
   t.e_max = real_t(kHadronRangeEMax);
   t.need(n_materials, "the hadron range tables");
   t.n_materials = n_materials;
+  const bool fine = step_range_choice() == StepRange::kRepaired;
+  const int per_decade = fine ? kHadronRangeFineBinsPerDecade : kHadronRangeBinsPerDecade;
+  const int bins = 12 * per_decade + 1;
+  t.n_bins = bins;
+  t.loss_limit = real_t(fine ? 1e-6 : 0.01);      // G4EmParameters::LinearLossLimit
+  t.loss_limit_ion = real_t(fine ? 1e-6 : 0.02);  // G4ionIonisation.cc:85
   for (int r = 0; r < kNumRadiativeRows; ++r) {
     build_mu_pair_sampling_table<real_t>(t.pair_sampling[r],
                                          static_cast<double>(particle_def<real_t>(radiative_row_species(r)).mass));
   }
 
-  for (int b = 0; b < kHadronRangeBins; ++b) {
+  for (int b = 0; b < bins; ++b) {
     t.energy[b] = static_cast<real_t>(
-        kHadronRangeEMin * std::pow(10.0, double(b) / kHadronRangeBinsPerDecade));
+        kHadronRangeEMin * std::pow(10.0, double(b) / per_decade));
   }
 
-  std::vector<double> x(kHadronRangeBins);
-  for (int b = 0; b < kHadronRangeBins; ++b) { x[b] = static_cast<double>(t.energy[b]); }
+  std::vector<double> x(bins);
+  for (int b = 0; b < bins; ++b) { x[b] = static_cast<double>(t.energy[b]); }
 
   const bool ok = data::for_each_material(n_materials, [&](int m) {
     HadronRangeRow<real_t>& row = t.row(m);
     const real_t cut = (cuts != nullptr) ? cuts[m] : real_t(0.99e-3);
-    std::vector<double> y(kHadronRangeBins), d2(kHadronRangeBins);
+    std::vector<double> y(bins), d2(bins);
     for (int s = 0; s < static_cast<int>(HadronSpecies::kCount); ++s) {
       const ParticleType pt = hadron_species_particle(static_cast<HadronSpecies>(s));
 
@@ -902,7 +949,7 @@ __host__ inline void build_hadron_range_table(const data::Material<real_t>* mats
       };
       const double d_low = at_boundary(low), d_high = at_boundary(high);
       const double join = (d_high > 0.0) ? (d_low / d_high - 1.0) * static_cast<double>(elow) : 0.0;
-      for (int b = 0; b < kHadronRangeBins; ++b) {
+      for (int b = 0; b < bins; ++b) {
         const double e = x[b];
         const bool below = (e <= static_cast<double>(elow));
         const double model = static_cast<double>(
@@ -927,7 +974,7 @@ __host__ inline void build_hadron_range_table(const data::Material<real_t>* mats
       // below a keV are 1e-9 of the loss. With cuts of 50 mm the pairs are 0.2% of it at 100 TeV.
       const std::vector<double> yi = y;
       if (const int rad = radiative_row(pt); rad >= 0) {
-        for (int b = 0; b < kHadronRangeBins; ++b) {
+        for (int b = 0; b < bins; ++b) {
           y[b] += static_cast<double>(radiative_brem_dedx<real_t>(mats[m], rad, t.energy[b], mats[m].cut_gamma))
                   + static_cast<double>(mu_pair_dedx<real_t>(mats[m], pt, t.energy[b], mats[m].cut_positron));
         }
@@ -940,19 +987,19 @@ __host__ inline void build_hadron_range_table(const data::Material<real_t>* mats
       // when useSpline is false.
       const bool use_spline = hadron_table_uses_spline(static_cast<HadronSpecies>(s));
       if (use_spline) {
-        data::fill_second_derivatives(x.data(), y.data(), kHadronRangeBins, d2.data());
+        data::fill_second_derivatives(x.data(), y.data(), bins, d2.data());
       } else {
         std::fill(d2.begin(), d2.end(), 0.0);
       }
-      for (int b = 0; b < kHadronRangeBins; ++b) {
+      for (int b = 0; b < bins; ++b) {
         row.dedx[s][b] = static_cast<real_t>(y[b]);
         row.dedx_d2[s][b] = static_cast<real_t>(d2[b]);
       }
       // The IonisationTable and its spline, which a derived species reads (`ioni_d2`).
       {
-        std::vector<double> id2(kHadronRangeBins);
-        data::fill_second_derivatives(x.data(), yi.data(), kHadronRangeBins, id2.data());
-        for (int b = 0; b < kHadronRangeBins; ++b) {
+        std::vector<double> id2(bins);
+        data::fill_second_derivatives(x.data(), yi.data(), bins, id2.data());
+        for (int b = 0; b < bins; ++b) {
           row.ioni[s][b] = static_cast<real_t>(yi[b]);
           row.ioni_d2[s][b] = static_cast<real_t>(id2[b]);
         }
@@ -966,11 +1013,11 @@ __host__ inline void build_hadron_range_table(const data::Material<real_t>* mats
       // carries, so the values differ between the two charges as well as the interpolation.
       constexpr int kSub = 100;  // G4LossTableBuilder's n
       const double del = 1.0 / kSub;
-      std::vector<double> r(kHadronRangeBins);
+      std::vector<double> r(bins);
       double e1 = x[0];
       double range = 2.0 * e1 / y[0];
       r[0] = range;
-      for (int j = 1; j < kHadronRangeBins; ++j) {
+      for (int j = 1; j < bins; ++j) {
         const double e2 = x[j];
         const double de = (e2 - e1) * del;
         double e = e2 + de * 0.5;
@@ -978,7 +1025,7 @@ __host__ inline void build_hadron_range_table(const data::Material<real_t>* mats
         for (int k = 0; k < kSub; ++k) {
           e -= de;
           const double d =
-              data::spline_value<double>(x.data(), y.data(), d2.data(), kHadronRangeBins, e);
+              data::spline_value<double>(x.data(), y.data(), d2.data(), bins, e);
           if (d > 0.0) { sum += de / d; }
         }
         range += sum;
@@ -986,9 +1033,9 @@ __host__ inline void build_hadron_range_table(const data::Material<real_t>* mats
         e1 = e2;
       }
 
-      std::vector<double> rd2(kHadronRangeBins, 0.0);
+      std::vector<double> rd2(bins, 0.0);
       if (use_spline) {
-        data::fill_second_derivatives(x.data(), r.data(), kHadronRangeBins, rd2.data());
+        data::fill_second_derivatives(x.data(), r.data(), bins, rd2.data());
       }
       // The inverse table: the same points, range as abscissa, energy as ordinate, and ALWAYS
       // splined. G4LossTableBuilder::BuildInverseRangeTable makes a fresh
@@ -996,10 +1043,10 @@ __host__ inline void build_hadron_range_table(const data::Material<real_t>* mats
       // one asymmetry the negatives have is a linearly interpolated R against a splined R^-1.
       // That is the pair AlongStepDoIt's long branch composes, and it is why the two are built
       // with different rules here.
-      std::vector<double> id2(kHadronRangeBins);
-      data::fill_second_derivatives(r.data(), x.data(), kHadronRangeBins, id2.data());
+      std::vector<double> id2(bins);
+      data::fill_second_derivatives(r.data(), x.data(), bins, id2.data());
 
-      for (int b = 0; b < kHadronRangeBins; ++b) {
+      for (int b = 0; b < bins; ++b) {
         row.range[s][b] = static_cast<real_t>(r[b]);
         row.range_d2[s][b] = static_cast<real_t>(rd2[b]);
         row.inv_d2[s][b] = static_cast<real_t>(id2[b]);

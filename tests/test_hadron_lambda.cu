@@ -10,6 +10,7 @@
 //   tests\test_hadron_lambda.exe [dir of the .asc files] [had_xs_peaks.csv]
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -70,7 +71,7 @@ static void compare(const std::string& dir, const char* name, Port port,
     return;
   }
   for (int m = 0; m < data::kNumMaterials; ++m) {
-    const em::LepLamVec<real_t>& v = port(m);
+    const auto& v = port(m);
     const G4Vec& w = g[static_cast<std::size_t>(m)];
     double we = 0, wv = 0, wv_e = 0;
     const bool count = (v.n == static_cast<int>(w.e.size()));
@@ -290,6 +291,7 @@ static void test_ranges(const std::string& dir, const data::Material<real_t>* ma
 
 int main(int argc, char** argv) {
   em::loss_tables_choice() = em::LossTables::k11_1_1;  // the reference is 11.1.1 as released (V1057)
+  em::step_range_choice() = em::StepRange::k11_1_1;  // and has 7 points per decade (V1245)
   const std::string dir = (argc >= 2) ? argv[1] : "ref/oracle/g4tables";
   data::Material<real_t> mats[data::kNumMaterials];
   data::build_b1_materials<real_t>(mats);
@@ -347,12 +349,41 @@ int main(int argc, char** argv) {
             {"proton", ParticleType::kProton},   {"anti_proton", ParticleType::kAntiProton}};
         const auto p = types.find(particle);
         if (p == types.end()) { return -1.0; }
-        const auto& v = proc == "CoulombScat"  ? t.row(m).coul[em::hadron_coul_row(p->second)]
-                        : proc == "muBrems" || proc == "hBrems"       ? t.row(m).rad_brem[em::radiative_row(p->second)]
-                        : proc == "muPairProd" || proc == "hPairProd" ? t.row(m).rad_pair[em::radiative_row(p->second)]
-                                               : t.row(m).ioni[em::hadron_ioni_row(p->second)];
-        return v.value(e, std::log(e));
+        const double at = std::log(e);
+        return proc == "CoulombScat"                         ? t.row(m).coul[em::hadron_coul_row(p->second)].value(e, at)
+               : proc == "muBrems" || proc == "hBrems"       ? t.row(m).rad_brem[em::radiative_row(p->second)].value(e, at)
+               : proc == "muPairProd" || proc == "hPairProd" ? t.row(m).rad_pair[em::radiative_row(p->second)].value(e, at)
+                                                             : t.row(m).ioni[em::hadron_ioni_row(p->second)].value(e, at);
       });
+  // The default's delta rays, 50 points per decade, against Geant4 with /process/em/binsPerDecade 50; every other table as before (V1245).
+  {
+    data::HostTable<em::HadronLambdaTables<real_t>> fine(data::kNumMaterials);
+    em::step_range_choice() = em::StepRange::kRepaired;
+    if (!em::build_hadron_lambda_tables<real_t>(mats, data::kNumMaterials, *fine)) { return 1; }
+    em::step_range_choice() = em::StepRange::k11_1_1;
+    double apart = 0;
+    fails += check_lambda_between("ref/oracle/lambda_between_fine.csv", 10 * 3, [&](const std::string&, const std::string& particle, int m, double e) {
+      for (int i = 0; i < static_cast<int>(ParticleType::kNumTypes); ++i) {
+        const ParticleType p = static_cast<ParticleType>(i);
+        if (particle != particle_name(p)) { continue; }
+        const int r = em::hadron_ioni_row(p);
+        const double now = fine->row(m).ioni[r].value(e, std::log(e)), old = t.lam(t.row(m).ioni[r], e);
+        if (now > 0) { apart = std::max(apart, 1 - old / now); }
+        return now;
+      }
+      return -1.0;
+    }, 5e-7);  // the first node of 50 stands nearer the threshold, where the ninth digit of the cut counts more: an alpha in bone 3.6e-7
+    bool others = true;
+    for (int m = 0; m < data::kNumMaterials; ++m) {
+      const auto &a = fine->row(m), &b = t.row(m);
+      for (int r = 0; r < em::kNumHadCoulRows; ++r) { others = others && std::memcmp(a.coul[r].v, b.coul[r].v, sizeof(real_t) * b.coul[r].n) == 0 && a.coul[r].n == b.coul[r].n; }
+      for (int r = 0; r < em::kNumRadiativeRows; ++r) { others = others && a.rad_brem[r].n == b.rad_brem[r].n && a.rad_pair[r].n == b.rad_pair[r].n; }
+    }
+    const bool ok = apart > 0.3 && others;
+    fails += !ok;
+    std::printf("%s delta rays with 50 points per decade: with 7 up to %.0f%% of them are missing; the other rates %s\n", ok ? "pass" : "FAIL", 100 * apart, others ? "are the same" : "MOVED");
+  }
+  test_cache();
   test_cache();
   test_ranges(dir, mats);
   test_peaks(mats, t, (argc >= 3) ? argv[2] : "ref/oracle/had_xs_peaks.csv");

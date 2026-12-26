@@ -4202,6 +4202,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
     }
 
     host::print_loss_tables<real_t>(st.peak_live);
+    host::print_step_range<real_t>(st.peak_live);
     if (had_stage_used_ == had::HadronicStage::kFinal && d_neutron_xs_ != nullptr) {
       host::print_neutrons(neutron_order_used_, neutron_tables_.n_low, neutron_iterations_ > 0);
     }

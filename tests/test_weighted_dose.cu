@@ -93,6 +93,7 @@ void compare(const std::map<std::string, Value>& ref, const std::string& name, d
 int main(int argc, char** argv) {
   const int n = argc > 1 ? std::atoi(argv[1]) : 4000000;
   _putenv_s("G4GPU_LOSS_TABLES", "11.1.1");  // Geant4 as released is the other side (V1057)
+  _putenv_s("G4GPU_STEP_RANGE", "11.1.1");  // and its steps (V1245)
   const auto ref = reference("ref/weights/g4_weights.txt");
   G4Random::setTheSeed(argc > 2 ? std::atol(argv[2]) : 1);
   G4RunManager rm;

@@ -133,10 +133,14 @@ struct HadXsPeaks {
   LepTwoPeaks<real_t> peaks;
 };
 
+/// The rate of delta rays, with room for 50 points per decade (`StepRange`, em/hadron_range.cuh).
+template <typename real_t>
+using IoniLamVec = LepLamVec<real_t, kHadronRangeMaxBins>;
+
 /// The tables of one material.
 template <typename real_t>
 struct HadronLambdaRow {
-  LepLamVec<real_t> ioni[kNumHadIoniRows];
+  IoniLamVec<real_t> ioni[kNumHadIoniRows];
   real_t ioni_epeak[kNumHadIoniRows];
   LepLamVec<real_t> coul[kNumHadCoulRows];
   LepLamVec<real_t> rad_brem[kNumRadiativeRows];  ///< `radiative_row`: muBrems, hBrems
@@ -158,7 +162,8 @@ struct HadronLambdaTables : data::MaterialRows<HadronLambdaTables<real_t>, Hadro
   XsShape elastic_shape[kNumHadPeakRows];
   XsShape inelastic_shape[kNumHadPeakRows];
 
-  __host__ __device__ static real_t lam(const LepLamVec<real_t>& vec, real_t e) {
+  template <int kNodes>
+  __host__ __device__ static real_t lam(const LepLamVec<real_t, kNodes>& vec, real_t e) {
     return (e > real_t(0)) ? fmax(vec.value(e, log(e)), real_t(0)) : real_t(0);
   }
 
@@ -226,11 +231,10 @@ __host__ __device__ __noinline__ real_t hadronic_integral_energy(const XsShape* 
 // ------------------------------------------------------------------------------- host builder
 
 /// A host vector onto the device's form.
-template <typename real_t>
-__host__ inline bool lambda_vec_from_host(const LogVecHost& h, LepLamVec<real_t>& out) {
-  if (h.n() > kLepLamMaxNodes) {
-    std::printf("FATAL: a lambda vector of %d nodes is past kLepLamMaxNodes = %d\n", h.n(),
-                kLepLamMaxNodes);
+template <typename real_t, int kNodes>
+__host__ inline bool lambda_vec_from_host(const LogVecHost& h, LepLamVec<real_t, kNodes>& out) {
+  if (h.n() > kNodes) {
+    std::printf("FATAL: a lambda vector of %d nodes is past the room for %d\n", h.n(), kNodes);
     return false;
   }
   out.n = h.n();
@@ -252,11 +256,12 @@ __host__ inline bool lambda_vec_from_host(const LogVecHost& h, LepLamVec<real_t>
 /// overloads of the first (G4VEnergyLossProcess, G4VEmProcess with SetStartFromNullFlag) start at
 /// MinPrimaryEnergy with a zero there. @p xs_low is the model below @p e_model, joined to @p xs by
 /// `(1 + del/e)`; a process with one model passes e_model = 0.
-template <typename real_t, typename XsLow, typename Xs>
+template <typename real_t, typename XsLow, typename Xs, int kNodes>
 __host__ inline bool build_heavy_lambda_vec(double min_primary, bool spline, double e_model,
-                                            XsLow xs_low, Xs xs, LepLamVec<real_t>& out) {
+                                            XsLow xs_low, Xs xs, LepLamVec<real_t, kNodes>& out,
+                                            int per_decade = kEmParamBinsPerDecade) {
   double scale = kEmParamMaxKinEnergy / kEmParamMinKinEnergy;
-  scale = kEmParamBinsPerDecade * g4_lrint(std::log10(scale)) / std::log(scale);
+  scale = per_decade * g4_lrint(std::log10(scale)) / std::log(scale);
   const bool start_null = !(kEmParamMinKinEnergy > min_primary);
   const double emin = start_null ? min_primary : kEmParamMinKinEnergy;
   double emax = kEmParamMaxKinEnergy;
@@ -341,6 +346,9 @@ __host__ inline bool build_hadron_lambda_tables(const data::Material<real_t>* ma
   auto none = [](double) { return 0.0; };
   // Linear in 11.1.1, the other half of problem 2531 (`LossTables`, em/hadron_range.cuh).
   const bool rad_spline = loss_tables_choice() == LossTables::kRepaired;
+  // What a delta ray above the cut takes is missing in dE/dx, so too few of them is too little loss. From its threshold on the cross section rises too steeply for 7 points per decade: 23% too few deltas
+  // on the way of a proton of 150 MeV, which stops 0.09 mm too deep for it, 0.18 mm at 230 MeV. `/process/em/binsPerDecade 50` gives Geant4 this table (docs/RISK.md V1245). The other rates keep 7.
+  const int ioni_per_decade = step_range_choice() == StepRange::kRepaired ? kHadronRangeFineBinsPerDecade : kEmParamBinsPerDecade;
   const bool made = data::for_each_material(n, [&](int m) {
     const data::Material<real_t>& mat = mats[m];
     HadronLambdaRow<real_t>& row = out.row(m);
@@ -358,7 +366,7 @@ __host__ inline bool build_hadron_lambda_tables(const data::Material<real_t>* ma
       if (!build_heavy_lambda_vec<real_t>(
               ion ? ion_ioni_min_primary(cut, mass, me) : heavy_ioni_min_primary(cut, mass, me),
               /*spline=*/true, split, [&](double e) { return xs(e, true); },
-              [&](double e) { return xs(e, false); }, row.ioni[r])) {
+              [&](double e) { return xs(e, false); }, row.ioni[r], ioni_per_decade)) {
         return false;
       }
     }
@@ -397,7 +405,7 @@ __host__ inline bool build_hadron_lambda_tables(const data::Material<real_t>* ma
   });
   if (!made) { return false; }
   for (int r = 0; r < kNumHadIoniRows; ++r) {
-    out.ioni_shape[r] = find_cross_section_max<real_t>([&](int m) -> const LepLamVec<real_t>& { return out.row(m).ioni[r]; }, n,
+    out.ioni_shape[r] = find_cross_section_max<real_t>([&](int m) -> const IoniLamVec<real_t>& { return out.row(m).ioni[r]; }, n,
                                                        [&](int m) -> real_t& { return out.row(m).ioni_epeak[r]; })
                             ? XsShape::kOnePeak
                             : XsShape::kIncreasing;
