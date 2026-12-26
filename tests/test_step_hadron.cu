@@ -249,6 +249,13 @@ __global__ void RunCoulombFire(const data::Material<real_t>* m,
 /// exactly what this test is for.
 constexpr double kNumTol = 1e-11;
 
+/// The ledger adds the energy of each refused track to one double, on the card in the order in which the threads arrive. A sum of `n` numbers taken in another
+/// order may differ by a rounding for each addition, so two ledgers are the same when their counts are and their sums lie within `n` times 2^-52 of the sum.
+/// It was compared for equality until gate ba92, where three K+ gave 1188.2975961275813 and ...815, one unit in the last place, with energies that V1245 had moved.
+bool same_ledger(int n1, double e1, int n2, double e2) {
+  return n1 == n2 && std::fabs(e1 - e2) <= n1 * 2.220446049250313e-16 * std::fabs(e1);
+}
+
 /// @param tol the relative tolerance on the numeric fields. `kNumTol` for host against device;
 ///        ZERO for device against device, where the only thing that could differ is the launch
 ///        geometry and the answer must be identical to the bit - which is the property every
@@ -611,7 +618,7 @@ int main() {
       for (std::size_t r = 0; r < ref_n_2.size(); ++r) {
         const int d1 = ref_n_1[r] - ref_n_0[r], d2 = ref_n_2[r] - ref_n_0[r];
         const double e1 = ref_e_1[r] - ref_e_0[r], e2 = ref_e_2[r] - ref_e_0[r];
-        if (d1 != d2 || e1 != e2) {
+        if (d1 != d2 || !same_ledger(ref_n_1[r], ref_e_1[r], ref_n_2[r], ref_e_2[r])) {
           std::printf("  FAIL: %s refusal %zu differs across block size: 64 -> %d/%.17g, "
                       "1 -> %d/%.17g\n", b.name, r, d1, e1, d2, e2);
           ++g_fails;
@@ -772,7 +779,7 @@ int main() {
     cudaMemcpy(got_n.data(), d_ref_n, sizeof(int) * got_n.size(), cudaMemcpyDeviceToHost);
     cudaMemcpy(got_e.data(), d_ref_e, sizeof(double) * got_e.size(), cudaMemcpyDeviceToHost);
     for (std::size_t r = 0; r < got_n.size(); ++r) {
-      if (got_n[r] != h_ref_n[r] || got_e[r] != h_ref_e[r]) {
+      if (!same_ledger(h_ref_n[r], h_ref_e[r], got_n[r], got_e[r])) {
         std::printf("  FAIL: refusal %zu: host %d/%.17g, device %d/%.17g\n", r, h_ref_n[r],
                     h_ref_e[r], got_n[r], got_e[r]);
         ++g_fails;
