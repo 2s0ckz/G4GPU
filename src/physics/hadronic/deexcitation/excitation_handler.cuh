@@ -184,6 +184,10 @@ struct DeexStatus {
   bool refused_capacity = false;
   /// The handler's own 1000-iteration guard on the evaporation list, where Geant4 aborts.
   bool refused_loop_limit = false;
+  /// The fragment came with an energy or a momentum that is not finite. G4TheoFSGenerator makes such nuclei now and then
+  /// (antiprotons in lead), and Geant4 ends the program on them. Every comparison with a NaN is false, so without this one a
+  /// heavy nucleus was refused as multifragmentation and a light one evaporated into NaN (docs/RISK.md V1276).
+  bool refused_not_finite = false;
   /// A fragment whose 4-momentum came out spacelike enough to give a negative excitation.
   bool negative_excitation = false;
 
@@ -192,7 +196,7 @@ struct DeexStatus {
   __host__ __device__ bool any_refusal() const {
     return refused_multifragmentation || refused_hyper_fragment ||
            refused_unstable_no_channel || refused_fission_split || refused_capacity ||
-           refused_loop_limit;
+           refused_loop_limit || refused_not_finite;
   }
 };
 
@@ -665,6 +669,13 @@ __host__ __device__ inline DeexStatus deexcite(const Fragment& initial,
 
   if (initial.lambdas != 0) {
     st.refused_hyper_fragment = true;
+    st.refused_z = initial.z;
+    st.refused_a = initial.a;
+    return st;
+  }
+
+  if (!is_finite(initial)) {
+    st.refused_not_finite = true;
     st.refused_z = initial.z;
     st.refused_a = initial.a;
     return st;

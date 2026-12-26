@@ -215,8 +215,9 @@ __host__ __device__ inline PrecoStatus deexcite(deex::Fragment frag, Excitons ex
 
   if (frag.lambdas > 0) { st.ref.hyper_fragment = true; }
 
-  // The entry gate; `preco_entry_gate` is where the AND and the strict `<` are written out.
-  if (!is_active || preco_entry_gate(Z, A, U) || frag.lambdas > 0) {
+  // The entry gate; `preco_entry_gate` is where the AND and the strict `<` are written out. A nucleus whose energy is not a number goes
+  // to the handler as well, which refuses it by name (docs/RISK.md V1276): no transition probability can be drawn from it.
+  if (!is_active || preco_entry_gate(Z, A, U) || frag.lambdas > 0 || !deex::is_finite(frag)) {
     st.skipped_precompound = true;
     st.reached_equilibrium_without_emitting = true;
     perform_equilibrium_emission(frag, lt, pool, ws, st, rng);

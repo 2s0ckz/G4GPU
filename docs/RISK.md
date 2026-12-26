@@ -28241,3 +28241,18 @@ Now every solid asks itself what Geant4's constructor asks, with its limits (`Re
 Also refused here and not there: a G4Polyhedra whose inner radii are over the outer ones on every plane; Geant4 exchanges the two.
 
 **`test_geometry_api`**, `refused_as_geant4`: 43 descriptions that Geant4 refuses and 15 odd ones that it takes. As it was, all 43 were taken. Program 21 ends with the name.
+
+### V1276: a nucleus whose energy is not a number was refused under the wrong name
+
+Plain Geant4 11.5.0 ends the program on an antiproton capture in lead: its FTF hands a Tl-206 with NaN for momentum and excitation to the pre-compound model (docs/G4_FINDINGS.md 31, found by P60).
+What does the port do with such a nucleus? Every comparison with a NaN is false, so from A = 17 on it fell through to "multifragmentation, not ported". A lighter one was evaporated, came out as one
+product with NaN and with the report "a buffer was too small". Nothing went on without an end (2,200 calls: 11 nuclei from d to U-238, five kinds of odd four-momentum, pre-compound and handler).
+
+**Now both entries ask first** (`deex::is_finite`) and refuse it by its own name, `refused_not_finite`, with nothing made of it. FTF's callers clear the final state for any refusal and did so before: at rest and in
+flight the reaction is counted as "FTFP refused" with its energy, and no NaN gets into a sum. The run's list of refusals does not carry the finer name. **Not known: whether the port's own FTF makes such nuclei**; 49,544
+captures of antiprotons in lead on the threads and none looked at on the card.
+
+**Open:** the other callers of `preco::deexcite` (Binary cascade, light ions, Bertini with the pre-compound model) do not ask `DeexStatus::any_refusal` at all; the reaction goes on without the nucleus. None of these
+refusals has been seen from them, and their nuclei come from four-momenta they have summed themselves; it should be asked there too.
+
+**`test_precompound`**, section 10. Without the question 0 of 2,200 are refused by that name.
