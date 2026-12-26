@@ -59,7 +59,7 @@ int main() {
     const auto says = [&](const std::vector<geom::Solid<real_t>>& v) { return printed([&](std::FILE* t) { host::print_half_spheres(v, t); }); };
     check(says({sphere(0, 2 * right, 0), sphere(0.3, 1.0, 0)}).empty(), "a full sphere and one cut elsewhere are no half spheres");
     check(says({sphere(0, right, 0), sphere(right, right, 0), sphere(0, 1.0, 0)}).find("2 G4Sphere with a theta edge at 90 degrees, met by every particle") != std::string::npos, "two half spheres");
-    check(says({sphere(0.2, right - 0.2, 1)}).find("a third of the particles through its flat face as Geant4") != std::string::npos, "one as in 11.1.1");
+    check(says({sphere(0.2, right - 0.2, 1)}).find("a third of the particles through its flat face: Geant4's fault, not the same particles") != std::string::npos, "one as in 11.1.1");
   }
 
   // 1: against the tables themselves, not against the function's own rule

@@ -68,7 +68,7 @@ __host__ inline void print_half_spheres(const Solids& solids, std::FILE* out = s
   if (n == 0) { return; }
   std::fprintf(out, "half spheres: %d G4Sphere with a theta edge at 90 degrees, %s\n", n,
                released == 0 ? "met by every particle (Geant4 to 11.5.0 loses about a third at the flat face: G4GPU_HALF_SPHERES=11.1.1)"
-                             : "lets about a third of the particles through its flat face as Geant4 does (G4GPU_HALF_SPHERES=repaired)");
+                             : "lets about a third of the particles through its flat face: Geant4's fault, not the same particles (G4GPU_HALF_SPHERES=repaired)");
 }
 
 }  // namespace g4gpu::host
