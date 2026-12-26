@@ -27701,6 +27701,46 @@ of 40,000 events came to a detector on the cells with a deposit that is no numbe
 **So the port is compared with `SetSkipEqualMaterials(false)`.** The DICOM example does the same: `DicomPhantomParameterisationColour` sets it in its constructor, and the scorer is `G4PSDoseDeposit3D`.
 `G4PSDoseDeposit_RegNav` stands in its README alone, not in the code of 11.1.1.
 
+### V1245: a repair for the range that depends on the step length, prepared and not made (P52, 2026-12-25)
+
+No. 27 of docs/G4_FINDINGS.md: protons and ions go deeper the shorter their steps are, because E(R) is not the inverse of R(E) and because short steps take dE/dx at their beginning. The port has it as Geant4 has it:
+its tables give the same paths to 0.001 mm. This is what a repair would be. **Nothing of it is in the code; whether it becomes the default is the user's decision.**
+
+**What changes: two numbers.** `kHadronRangeBinsPerDecade` 7 -> 50 for dE/dx, R(E) and E(R), and the limit of the long rule in `step_hadron`, 0.01 (ions 0.02) -> 1e-6 for all. That is Geant4 with
+`/process/em/binsPerDecade 50` and `/process/eLoss/linLossLimit 1e-6`, so Geant4 itself stays the standard for each number of it. The limit must not become 0: in vacuum R - s is R in double (V84).
+
+| mm too deep, calculated from Geant4's tables | 2 mm steps | 0.2 mm | 0.02 mm |
+|---|--:|--:|--:|
+| 230 MeV protons, as now | 1.18 | 0.23 | 0.03 |
+| 50 points, 1e-6 (49 for 0.02 mm) | 0.002 | 0.021 | 0.27 |
+| E(R) alone finer, 203 points, each the exact inverse of today's R(E) | 0.000 | 0.000 | 0.001 |
+| today's E(R) and two Newton steps on R(E) | 0.000 | 0.000 | 0.000 |
+
+The last two are exact at every step length, but Geant4 has no setting to compare them with, and they keep the 7 points of dE/dx, which are 0.07 mm at 230 MeV. If steps of 0.02 mm matter, more points do it too:
+Geant4 takes any number from 5 on.
+
+**Tables.** A row of a material has 7 arrays of 85 numbers for 10 species, 48 kB; with 601 points it is 337 kB, 10 MB for 30 materials. The two radiative tables of P53 stay. `spline_bin` searches 10 times where it searches 7.
+The arrays have a fixed length now, and the way back needs both: `n` points and the two limits go into the table's head, and the kernels read them there. One build of all stepping units for hadrons, muons and ions; the
+electrons' own table stays, E(R(E)) - E is 0.04 keV at most there.
+
+**Other users of E(R)** in `step_hadron`: the step conversions of Urban and WentzelVI (stepper.cuh:281, :297, :341), as in Geant4. They get the finer table with it. Geant4's setting refines its other tables as well (cross
+sections, msc): the port's have 7 points there. How much that moves is to be measured in Geant4 before a comparison is called exact.
+
+**The switch**: `G4GPU_STEP_RANGE=11.1.1`, as `G4GPU_LOSS_TABLES` and `G4GPU_NEUTRONS`, named in the first lines of a run. It must be possible together with each of them.
+
+**What it does to a run.** Nothing in the number of steps. The loss of every step now needs one look-up of E(R) in place of one of dE/dx for most; straggling is laid around the new mean. Mean energies move by up to 41 keV a
+step. The price is to be measured on a quiet card, protons of 150 MeV in 2 mm cells first.
+
+**What the gates need**
+1. All stored rows are 11.1.1's: they run with the switch, unchanged. The recorded steps (V1064 to V1079, V1243) too.
+2. New: Geant4's tables with 50 points for the 10 species against the port's, to rounding, and the recorded steps of protons, pi+, muons, deuterons once more from Geant4 with the two lines set. Alphas and ions need one call
+   in the recorder, `SetLinearLossLimit(1e-6)` on `G4ionIonisation`; the command does not reach them. Negative ones need the repaired tables of problem 2531 (`G4GPU_LOSS_TABLES`), so 11.1.2 or later, or P62's build.
+3. New rows, both sides with the two lines: protons of 100, 150, 200 and 230 MeV, alphas of 150 MeV/u and C12 of 290 MeV/u, in one box and in 2 mm cells: 80% depth and dose in slices.
+4. A test that cannot be passed by accident: one proton without straggling must stop at the same depth with steps of 5, 2, 1 and 0.2 mm, within 0.03 mm. With either half taken out it fails (0.4 mm and more).
+5. The rows already in the README that hold protons or ions in slices move by what the table of no. 27 says; each is to be run again before it is written as the default's.
+
+**The judge.** Geant4's integral of dE/dx is PSTAR's CSDA range to 0.04% when water has PSTAR's 75 eV (no. 27). Repaired, the port's steps end on that integral.
+
 ### V1270: the safety of most solids was zero or a crude bound, and multiple scattering made another dose of it (P63, 2026-12-25)
 
 **What was wrong.** `safety_out` and `safety_in` stand for `DistanceToOut(p)` and `DistanceToIn(p)`, the two without a direction. Only the box, the full cone, the G4Trd and the
