@@ -240,7 +240,8 @@ struct RunStats {
   /// `TransportEngine::SetNeutronGeneralOrder`.
   had::NeutronGeneralOrder neutron_order = had::NeutronGeneralOrder::kGeant4_11_1_1;
   bool neutron_order_acted = false;
-  long long abandoned = 0;
+  long long abandoned = 0;       ///< tracks given up at the old loop's bound of iterations
+  double abandoned_energy = 0;  ///< and their kinetic energy, MeV, which is in no dose (docs/RISK.md V1030)
   long long reactions_redone = 0;  ///< on the seats: made again because their products had found no place
   int overflow = 0;
 };

@@ -214,7 +214,7 @@ static void BeamOn(App& a, int n) {
     Log(Fmt("  edep %.6g MeV in scorer 0; dose %.4g pGy", sums[0], dose_pGy));
   }
   if (stats.abandoned > 0) {
-    Log(Fmt("  WARNING: %lld tracks abandoned at the iteration limit", stats.abandoned));
+    Log(Fmt("  WARNING: %lld tracks abandoned (named above), %.4g MeV that no dose has", stats.abandoned, stats.abandoned_energy));
   }
   if (dropped > 0) {
     Log(Fmt("  %d trajectory segments dropped (buffer holds %d)", dropped, a.traj.capacity));

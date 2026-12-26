@@ -14947,8 +14947,7 @@ a face only by flying into it; under 11.1.1's it INTERACTS on faces (Geant4 coun
 lengths in this row), and a scatter there can leave it on the face pointing along it. No track
 was abandoned in any row (BeamOn's bound is 1,000 iterations, and every other row's iteration
 count is what it was before - 491, 464, 779, 633, 643); the crawl is 6e-5 mm of path and the dose
-moved by nothing a run can see. It is named here, not fixed: it is the navigator's tangent case,
-and a crawl longer than 1,000 iterations would be booked as an abandoned track.
+moved by nothing a run can see. It was named here and not fixed: the navigator's tangent case. V1030 has the cure.
 
 **THE LEDGERS** are V230's in kind and size: no interaction without a final state; 24 to 76
 inelastic secondaries of a species `core/particle.cuh` has no row for on the four beams that
@@ -27979,7 +27978,7 @@ that is not confirmed. That sample had two pointers of its own, pi- a reaction (
 the protons of 50 to 63 MeV (+4.0 sigma, one bin of 285). Both were tested on 240,000 more a side, seeds and limit of 3 sigma written down before:
 0.2047 against 0.2043 (+0.3) and 26,741 against 26,902 (-0.7). Neither is confirmed; no difference to Geant4 is known here.
 
-### V1026: a hadron beam builds the interaction slots four times, and each build sends one image over the bus once a slot; open (P49, 2026-12-25)
+### V1026: a hadron beam builds the interaction slots four times, and each build sends one image over the bus once a slot; both remedies done (P49, 2026-12-25)
 
 Measured on the Titan V (a run of 20,000 n of 100 MeV in water, twice, and one of 2,000 p of 1 GeV in lead): of 1.43 to 1.51 s between
 `BeamOn` and the first primary, 0.55 to 0.57 s build the slots smaller and 0.54 to 0.57 s build them again larger, around the flat pools.
@@ -27990,8 +27989,8 @@ Another 0.16 to 0.26 s free the tracks' memory, 0.10 s make it again, 0.06 s bui
 into every slot, 1.3 GB for 766 slots, and `ftf::entry::build` does the same for its 128 workspaces of 0.7 MB. If that were all of the 0.55 s,
 the copies would run at 2.5 GB/s; what the bus gives on this machine was not measured. The Fermi break-up table, made on the host at every build, is the only other large item.
 
-**What it takes, once the layout has passed its gate:**
-1. Send the image once and copy it on the card, doubling the filled part each time (`cudaMemcpyDeviceToDevice`). The bytes in the slots are the
+**The two remedies:**
+1. Done, see below: send the image once and copy it on the card, doubling the filled part each time (`cudaMemcpyDeviceToDevice`). The bytes in the slots are the
    same, so no digit can move; the proof is to read the slots back and compare them with the image. Two loops, in `interaction_pool_build.cuh` and
    `ftf_entry.cuh`; only units that build a pool need compiling (`transport_run_pool` and the test programs; `tools/reuse_unit.sh` decides).
    It shortens all four builds.
@@ -27999,6 +27998,12 @@ the copies would run at 2.5 GB/s; what the bus gives on this machine was not mea
    This changes the order in which memory is planned, so it needs the memory tests again.
 Expected of the first: 1.1 s down to under 0.1 s, if the reading above is right. If the Fermi table is what costs, it is kept from one build to
 the next instead.
+
+**The first, done** (`copy_to_all`, core/copy_to_all.cuh). 2,000 p of 1 GeV in lead on the Titan V, old and new in turn, three runs each. The set-up of the run (`the run's clock`) took 788, 738 and 735 ms before and 436, 417 and 415 ms
+now: 0.33 s less, and the dose is the same. The whole program took 10.4 s before and 9.4 s now in the mean, but single runs of one kind differ by up to 0.8 s. Other programs ran on the CPU, so these are no final times.
+That is less than the 1 s expected. The expectation counted two builds in the set-up, and the second remedy, which both programs here have, had already taken one of them away. What the other 0.42 s are was not taken apart.
+The proof of the bytes is in `test_unit_replay`: every slot and every FTFP workspace is read back and is the first one's image, and so are blocks of 1 to 767 places with nothing written beside them.
+With a copy that stops one place short the check fails, and it alone.
 
 ### V1027: open: light-ion reactions on nuclei above 64 nucleons run one a thread and take three quarters of a carbon beam's time in lead; bone, titanium and steel are not concerned (P49, 2026-12-25)
 
@@ -28076,7 +28081,10 @@ Doses are the same to every printed digit in all six pairs.
 
 
 **`test_small_cards`** asks for the pools of five cards on one, with and without the unit, no beam: which pools there are, that the unit takes none of the others away,
-that they take the bytes they were planned to take, and that room is left for the stack (`host::pretend_card`, which only a program can call). It is not run yet on the units it was compiled with: they wait for the gate.
+that they take the bytes they were planned to take, and that room is left for the stack (`host::pretend_card`, which only a program can call). It passes on the Titan V with the real units, for cards of
+12, 8, 7.2, 6 and 5.4 GB and for 6 GB with 100 materials (the units' machine code from before the gate, the host code of this entry): every pool takes the planned bytes exactly. On 6 GB the unit has 2,050 lanes,
+with 100 materials 2,139, and on 5.4 GB none. With 5 MB too few counted for the unit's code, 8, 7.2 and 6 GB lose all their pools and ten of its lines fail.
+A sixth row has 100 materials on 6 GB, for the tables that every material adds.
 
 **What else a small card could have, not done:**
 - **The stack.** The slots' kernels need 10,424 bytes a thread at the most and the stepping kernels 8,304, but the reserve is 27,648 with the flat pools, for `flat_grow`,
@@ -28245,3 +28253,101 @@ Now every solid asks itself what Geant4's constructor asks, with its limits (`Re
 Also refused here and not there: a G4Polyhedra whose inner radii are over the outer ones on every plane; Geant4 exchanges the two.
 
 **`test_geometry_api`**, `refused_as_geant4`: 43 descriptions that Geant4 refuses and 15 odd ones that it takes. As it was, all 43 were taken. Program 21 ends with the name.
+
+### V1031: a build with less than 8 GB of free memory leaves out the unit for heavy targets, by name, and does not page for hours (P49, 2026-12-25)
+
+**The question** (the lead's): `transport_run_int_binary_heavy` needs 6.7 GB of ptxas for sm_70, more than any other unit with nuclear reactions. What does a build at home do with 8 GB of memory?
+It started up to six units at once and looked at no memory at all.
+
+**Now** (`tools/heavy_room.bat`, asked by build_engine.bat and build_engine_unit.bat):
+- With less than 24 GB free this unit is compiled last and alone, not beside the others.
+- With less than 8 GB free at that time a stand-in without kernels takes its place (`G4GPU_HEAVY_UNIT_LEFT_OUT`, the same source file). The build names it, and every later build says it again.
+  When there is room the next build makes the unit; a finished unit is never replaced by the stand-in.
+- The program asks `flat_heavy_built()` and says once, for a beam that would use the unit, that it was built without. The reactions run on the thread path, with the same random numbers. Hadron beams
+  on elements above nickel take 1.6 times as long in long runs (V1025), and 4,000 protons of 1 GeV on lead 13.0 s instead of 3.2, with the same dose. A cascade in some ten thousand rounds differently on the two paths and goes another way (V1025), so the last printed digit of a dose can differ.
+- `G4GPU_HEAVY_UNIT=1` compiles it in any case; build_all.bat, the gate, sets that. `=0` leaves it out where it is not built yet.
+
+**It is the only unit that is chosen by memory**, against the rule of V942. That rule is there so that two builds of one source are one program; here the build and the program both say which one it is.
+
+**Tried** with the scripts on a small tree of four units, PTX only, and a pretended amount of free memory (`G4GPU_TEST_FREE_GB`): 5 GB left out and named; again 5 GB nothing compiled and named again; 12 GB made
+alone after the others; 5 GB again kept; 5 GB with `=1` made; 30 GB made among the others; 30 GB with `=0` left out. The stand-in itself was compiled by the front ends.
+
+**Not known:** the memory of its ptxas for other cards than sm_70, and whether the rest of a build fits into 8 GB. README asks for 32 GB, and for less `G4GPU_COMPILES=2` or 1.
+
+### V1030: a track made on a face and leaving nearly along it crawled by 1e-7 mm a step, for more than 20,000 steps; the old loop dropped it and did not say what it was (P49, 2026-12-25)
+
+**Found** in a run of 500,000 neutrons of 150 MeV on lead (seed 3503): "1 tracks abandoned at the iteration limit", and no more. Named now, it is a photon of 0.545 MeV in event 425,703, on the slanted
+face of example B1's trapezoid, at (40.57, 69.7825, 99.565) mm. In its last 1,001 steps it went 0.0001001 mm: the push of each step and nothing else. The loop gave it up after 20,045 steps. It is
+at most 1e-7 of the 4.7e6 MeV of the dose, which is not in doubt. V232 had seen the same crawl for two neutrons and left it open.
+With all digits (seed 3503 run again) it stands on the face to 7e-15 mm and leaves it at a slope of 3.0e-8. A push takes it 3e-15 mm across the face, less than the last digit of its coordinates, so it would never have left.
+Put to Geant4's own G4Trd at that point, `DistanceToOut` is 0 and it leaves at once. The port's old solids kept it for 1,000 steps; the new ones let it out in one of 0.061 mm (P63, on the host).
+
+**Why.** A way out of 0 means that the track stands on the face and leaves, and the push of 1e-7 mm carries it out. At a grazing angle it does not:
+- *G4Trd*: `trd_inside` puts the planes 1e-9 divided by the length of an unnormalized normal behind the faces, here 1.5e-11 mm. Under 1e-7 rad half of the tracks were still inside after 20,000 steps.
+- *G4Box, and a phantom's outer faces*: no such band, but on the face itself a push can be less than the last digit of the coordinate. The track then leaves only at the next face.
+- *G4Cons as B1 has it* (full cone): the way through its side was passed over when it was 0, and the end face taken: a way out of up to 1.9 km.
+No ray from elsewhere comes to a face that flat, so the 40 million of V1207 did not show it; what is made on a face, or scattered there, can.
+
+**Now**
+- `leaving` (geometry/solids.cuh): where a step of up to 1e-3 mm and the push do not lead out of these three, the answer is the way out of a solid larger by 2e-9 mm, which the other solids have since V1207.
+  The lengths of a slanted face grow by its slope more. The first version did not have that and held for slopes up to 1 only: P64 found the trapezoid of slope 1.1 still crawling, and ways of 11 km out of a cone
+  of slope 10. P64 also found that a track inside by the last digit alone can have a way out of 2e-6 mm that leaves it inside, 28 of 400,000: hence 1e-3 mm and not the push. The cone says 0 on its side when it goes out there.
+- P63 found that this was the cure of a solid at the origin only. The caller adds the step to a coordinate of the world, whose last digit can be larger than what the push does across the face: the step now has to
+  clear the face by 1e-11 mm, half the last digit at 100 m. And P63 gave the same rule to the solids without a closed form of their own (`generic_dist`), which crawled along their flat ends.
+  **That part must not be used without f3ec2d91 (P63, V1271):** by itself it took the wider band at every slope under 1e-2, and a recorded muon step at the flat side of a tube segment got 1.2e-6 mm where 11.1.1 has 0
+  (`hadron_steps_solids.csv`, row 5973). The four geometry tests do not see it, `test_hadron_steps` does.
+- The rows for that found one more: a full cone passed over its end face when the slope was under 1e-9, and one that narrows then had no way out at all, 1e30 mm. In double it now looks at any slope.
+  Geant4 has another way: the navigator remembers that the track is leaving (`fExiting`), and pushes or kills one that makes no progress (G4Navigator::ComputeStep, GeomNav0003).
+- The old loop names what it gives up: kind, energy, event, place, steps and what it did in the last 1,000 (host/abandoned_tracks.hh). The run's line has their energy, which is in no dose.
+- **The seats** have no bound of iterations. Their rule for a stuck track (V1000) looked for one that does not move at all, and this one moves; V1032 has the rule since then. The same 500,000 events did not end in 290 s there. That fits this
+  photon but does not prove it: nobody looked at what was alive. Since V1032 they end, with this photon as the one track named.
+
+**The test**, `test_ray_exits`, nineteen rows of 20,000 tracks each (400,000 for the trapezoid of slope 3.5), at the origin and again at (313.7, -210, 470) mm, made on a face and leaving at 1e-10 to 0.1 rad, host only:
+
+| | before: without an end in 1,000 steps, longest way | now: steps at most |
+|---|---|---|
+| slanted face of B1's trapezoid, and of slopes 0.9, 1.1, 3.5, 10 | over 1,000 steps | 1 |
+| its upper end | over 1,000 | 1 |
+| a box | over 1,000 | 1 |
+| a phantom of 20 x 16 x 24 cells | over 1,000 | 34, one a cell |
+| the side of B1's cone, and of the same slopes | 1.9 km | 1, 1.5 mm |
+| the flat ends of a tube, a hollow cone, an elliptical tube and a para | over 1,000 | 5 |
+| the end of a cone that narrows | over 1,000, and 1e30 mm | 1, 20 mm |
+| a plate with a hole | over 1,000 | 1 |
+
+**How often it happened.** Part of the tracks scattered evenly in all directions at a face that crawl for 1,000 steps, with the solids of 11.1.1's port before this change (5,000 points each, weighted in the slope; P63's program, run again here).
+None does now, but for the last row.
+| | at the origin | at (313.7, -210, 470) mm |
+|---|---|---|
+| G4Trd | 9e-7 to 1.1e-6 | 9e-7 to 1.0e-6 |
+| box, plate with a hole, plate and rod | 5e-9 | 4e-8 to 6e-8 |
+| cones, tubes, polycones, polyhedra, para, elliptical tube | 0.8e-9 to 4e-9 | 2e-8 to 4e-8 |
+| sphere with a flat cut | none in 5,000 | 7e-9 |
+| orb, shell, torus, ellipsoid | none | none |
+| tessellated solid | none | 1.8e-9, **and still: open** |
+
+All other rows of the test print what they printed, but for the G4Trd: 4 steps at most instead of 5. All 38 fail with the old file, 13 with P49's cure as P64 had corrected it. One other row changed: shells and a core side by side, 10 steps at most instead of 13.
+Not tried: lengths of some 1e8 mm, where 2e-9 is below the last digit of a double. One of 5,000 tracks on the plate with a hole still did it where the plate was turned as well as moved (P63). **Not shown yet:** the run above with the cure, which needs all stepping units compiled; its speed; the seats.
+
+### V1032: the seats end a track that gets nowhere, name it and count its energy; before, one such track kept a run from ever ending (P49, 2026-12-25)
+
+**The fault.** The seats have no bound of iterations, on purpose (V1000). Their one rule stopped the whole run for a track that was at the same point, to the last bit, after 1,000,000 steps. A track that
+creeps along a face by the navigator's push of 1e-7 mm a step (V1030) is never at the same point twice: its event did not close and the run did not end. In the hybrid the caller would wait for its event.
+
+**The rule now** (`Loop::end_stuck_tracks`, host/seat_loop.hh). Every 4,096 beats the tracks with 10,000 steps and more are listed. One of them is ended if, since the last look, it took more than 100 steps,
+its energy is the same to the last bit, and it is no farther off than 2e-7 mm times its steps. The number of steps alone never ends a track: one that goes 0.001 mm a step without losing energy goes on to its end.
+- Up to eight are printed with kind, energy, event, place and direction in all digits. The ledger has the number and the energy (`abandoned`, `abandoned_mev`), and so has the run's own line.
+- The rest of the event goes on and its dose lacks at most that energy. The run is not stopped any more, so `Stop::kStuckTrack` is gone.
+- Geant4 does the same, and sooner: 25 steps of no length in a row and the navigator gives the track up (`fAbandonThreshold_NoZeroSteps`, G4Navigator::ComputeStep).
+- It costs one launch over the table in 4,096 beats.
+
+**The test**, `test_seats stuck`, on the model of the table: tracks that stand, creep, go slowly, creep in a full table where the captain steps them, creep in a reserve seat above their parent, and 2,200 at once.
+Each run ends, the ledger closes, and the dose is that of everything else. It fails if the point must be the same (three rows), if the distance is not looked at (the slow track is ended), and if the reserve
+seat is not given back.
+
+**On the card**, with the stepping kernels from before V1030, whose solids still hold such a track:
+- Seed 3503 itself, 500,000 n of 150 MeV on lead: the seats had not ended it in 290 s. Now they end it in 40 s, name the photon of event 425,703 and give the old loop's dose, 71.0834 nGy with an rms of 232.987 pGy.
+- 20,000 events of 6 MeV photons on bone, every 100th replaced by that photon at its place on the face: both loops name 200 tracks, the seats with 109.09 MeV, which is 200 times 0.545449. The doses of all
+  20,000 events agree to 4e-16 (against events moved by one, 6,273 differ). The seats took 3.5 s and the old loop, which runs on to its 20,000th iteration, 23 s.
+
+A first try of seed 3503 did not end in 350 s. Its program was linked wrongly, the new host code with the seats' unit from before this change, and its ledger had the fields mixed up. It is not counted for or against.

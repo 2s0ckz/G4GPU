@@ -317,8 +317,6 @@ enum class Stop : int {
   kTooManyProducts,
   /// One step with more children than the redo launch can be granted.
   kStepTooWide,
-  /// The same track has gone `Config::stuck_steps` steps without moving or losing energy.
-  kStuckTrack,
   /// A server returned `Outcome::kFailed`, or detached while holding a request.
   kReactionFailed,
   /// The device or an invariant of the table failed (seats free + occupied != total).
@@ -346,7 +344,7 @@ struct Ledger {
   // EVERY TRACK IS COUNTED IN ONCE AND OUT ONCE.
   //   in:  `submitted` or `born`. A secondary the engine cannot step, and a neutrino it only books,
   //        ARE born - the physics made them - and go straight out again under their own line.
-  //   out: `ended`, `left`, `branched`, `carried`, `refused_at_birth`, or a queue's `failed`.
+  //   out: `ended`, `left`, `branched`, `carried`, `refused_at_birth`, `abandoned`, or a queue's `failed`.
   // A track that only changes state is in neither. A PROJECTILE THAT SURVIVES its reaction is the same
   // track going on: not born, not ended; only its products are born. A `kNoReaction` answer is
   // counted in its queue's `by_host` (or `by_device`) and `no_reaction` and touches no track line. A
@@ -361,6 +359,9 @@ struct Ledger {
   std::uint64_t refused_at_birth = 0;   ///< born of a species or level the engine cannot step
   std::uint64_t refused_at_submit = 0;  ///< never taken: the caller kept them
   double refused_at_birth_mev = 0;
+  /// Tracks that went on and on without losing energy or getting anywhere, ended where they were (docs/RISK.md V1032).
+  std::uint64_t abandoned = 0;
+  double abandoned_mev = 0;             ///< their kinetic energy, which is in no score
   std::uint64_t to_host[kNumHostReasons] = {};  ///< of `branched`, those the device had no step for, by reason
   std::uint64_t steps = 0;
   std::uint64_t launches = 0, narrow_launches = 0;  ///< narrow: limited by free seats
@@ -379,7 +380,7 @@ struct Ledger {
 
   /// C7: every track is accounted for once.
   bool closes() const {
-    std::uint64_t out = ended + branched + carried + refused_at_birth;
+    std::uint64_t out = ended + branched + carried + refused_at_birth + abandoned;
     for (std::uint64_t n : left) { out += n; }
     bool ok = events_opened == events_closed;
     for (const Queue& q : queue) {
@@ -420,9 +421,9 @@ struct Config {
   std::size_t seat_bytes = 0;
   double seat_fraction = 1.0;
   Side side[kNumWork] = {};
-  /// Steps without progress after which one track is called stuck. Per track, never per run: a
-  /// history ends when it ends.
-  std::uint32_t stuck_steps = 1000000;
+  /// Steps from which a track is looked at now and then, whether it still gets anywhere (`Loop::end_stuck_tracks`). Per track, never
+  /// per run: a history ends when it ends.
+  std::uint32_t stuck_steps = 10000;
   /// Goes on without a reaction its server failed (`Outcome::kFailed`), losing it with its energy.
   /// THAT IS A DROP CHOSEN BY HOW THE REACTION TURNED OUT, which biases what is left, so it is off, no
   /// test or proof of this project may turn it on, and `ledger_text` says at the end of every run that
@@ -469,6 +470,10 @@ inline std::string ledger_text(const Ledger& l, const Config& config) {
   if (h(HostReason::kVolume) + h(HostReason::kEnergy) + h(HostReason::kNavigator) > 0) {
     put("  given to the host: %llu in its volumes, %llu above the energy its species may have here, %llu by the "
         "navigator\n", h(HostReason::kVolume), h(HostReason::kEnergy), h(HostReason::kNavigator));
+  }
+  if (l.abandoned > 0) {
+    put("  *** %llu tracks ABANDONED, %.6g MeV that no dose has: they went on without losing energy or getting anywhere (docs/RISK.md V1032)\n",
+        u(l.abandoned), l.abandoned_mev);
   }
   if (l.refused_at_submit > 0) {
     put("  %llu tracks refused by submit and left with the caller\n",

@@ -52,6 +52,7 @@ for %%U in ("%~dp0src\host\transport_run*.cu") do call :ask_fresh "%%~nU"
 if not defined STALE if exist "%~dp0out\transport_run.lib" (
   popd
   echo transport_run.lib is up to date
+  call :left_out
   exit /b 0
 )
 rem THE OLD LIBRARY GOES FIRST. The question above is whether there IS one: with the old one left in place, a build that ended after its last unit
@@ -231,12 +232,26 @@ if defined ANYO1 (
 )
 popd
 echo built transport_run.lib
+call :left_out
 exit /b 0
 
 rem Is this unit up to date, and in the form tools\unit_form.bat gives it?
+:left_out
+findstr /c:"form=left_out" "%~dp0out\transport_run_int_binary_heavy.recipe" >nul 2>&1 || exit /b 0
+echo.
+echo NOTE: transport_run_int_binary_heavy, the unit for heavy targets, was LEFT OUT: its compile needs 8 GB of free memory.
+echo       Results do not need it. Hadron beams on elements above nickel take 1.6 to 4 times as long without it. To have it,
+echo       close other programs and run build_engine.bat again, or set G4GPU_HEAVY_UNIT=1 to compile it in any case. docs/RISK.md V1031.
+echo.
+exit /b 0
+
 :ask_fresh
 if exist "%~dp0out\%~1.rc" del /q "%~dp0out\%~1.rc"
 call "%~dp0tools\unit_form.bat" "%~1"
+rem A unit left out for want of memory stays so while the memory is still short; a finished one is never given up for that (docs/RISK.md V1031).
+if exist "%~dp0out\%~1.recipe" findstr /c:"form=left_out" "%~dp0out\%~1.recipe" >nul && call "%~dp0tools\heavy_room.bat" "%~1"
+if "%G4GPU_HEAVY_ROOM%"=="0" set G4GPU_RECIPE=%G4GPU_ARCH% form=left_out
+set G4GPU_HEAVY_ROOM=
 for /f "usebackq delims=" %%R in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\freshness.ps1" -Target "%~dp0out\%~1.obj" -Deps "%~dp0out\%~1.d" -Recipe "%~dp0out\%~1.recipe" -RecipeNow "%G4GPU_RECIPE%"`) do (
   if "%%R"=="fresh" (
     > "%~dp0out\%~1.rc" echo 0
@@ -274,12 +289,26 @@ setlocal EnableDelayedExpansion
 set BASE=0
 for %%R in ("%~dp0out\transport_run*.rc") do set /a BASE+=1
 set LAUNCHED=0
+rem The unit for heavy targets needs 6.7 GB. With less than 24 GB free it does not run beside the others but after them, alone, and looks then whether there is room.
+set LAST=
+if not exist "%~dp0out\transport_run_int_binary_heavy.rc" (
+  call "%~dp0tools\heavy_room.bat" transport_run_int_binary_heavy
+  if "!G4GPU_HEAVY_FREE!"=="" set G4GPU_HEAVY_FREE=0
+  if !G4GPU_HEAVY_FREE! LSS 24 set LAST=transport_run_int_binary_heavy
+)
+set G4GPU_HEAVY_ROOM=
 for %%U in ("%~dp0src\host\transport_run*.cu") do (
-  if not exist "%~dp0out\%%~nU.rc" (
+  if not exist "%~dp0out\%%~nU.rc" if /i not "%%~nU"=="!LAST!" (
     call :await_slot
     start "" /b cmd /c call "%~dp0build_engine_unit.bat" "%%~fU" "%~dp0out"
     set /a LAUNCHED+=1
   )
+)
+if defined LAST (
+  set CAP=1
+  call :await_slot
+  echo   !LAST! alone, after the others
+  call "%~dp0build_engine_unit.bat" "%~dp0src\host\!LAST!.cu" "%~dp0out"
 )
 endlocal
 exit /b 0

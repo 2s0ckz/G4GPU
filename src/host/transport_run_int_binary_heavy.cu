@@ -11,6 +11,26 @@
 // EVERY NUMBER IS THE THREAD PATH'S: no factory (its requests end at A = 64), so a nucleus is sampled from the cascade's own generator
 // as `run_interaction<kBinary>` samples it, and whatever this unit hands on is an exact rerun.
 #define G4GPU_ENGINE_KERNELS_ONLY
+#ifdef G4GPU_HEAVY_UNIT_LEFT_OUT
+// The stand-in for a build with too little memory (tools/heavy_room.bat, docs/RISK.md V1031): the functions, no kernels. The engine asks `flat_heavy_built` first.
+#include "host/transport_run_impl.cuh"
+#include "host/flat_drain.cuh"
+
+namespace g4gpu::host {
+bool flat_heavy_built() { return false; }
+std::size_t flat_heavy_lane_bytes() { return 0; }
+std::size_t flat_heavy_pool_bytes(int, int) { return 0; }
+FlatPool flat_heavy_pool_build(int, int, int) { return FlatPool{}; }
+void flat_heavy_pool_free(FlatPool&) {}
+std::size_t flat_heavy_stack_bytes(const char**) { return 0; }
+int flat_heavy_drain(FlatPool&, const Scene<double>&, const had::PendingInteraction<double>*, const int*, int n, int, TrackBuffer<double>, int, double*, double*,
+                     const had::HadronicWiring<double>&, const had::InteractionPool<double>*, int, vis::TrajectoryBuffer, int*, SecondaryArena, EmitterBooks,
+                     StepTap<double>, FlatStats&) {
+  std::printf("\nFATAL: %d reactions were given to the unit for heavy targets, which this program was built without (docs/RISK.md V1031)\n", n);
+  seats::leave(2);
+}
+}  // namespace g4gpu::host
+#else
 #include "host/flat_drain_kernels.cuh"
 
 namespace g4gpu::host {
@@ -76,6 +96,8 @@ struct HeavyPolicy {
 
 }  // namespace
 
+bool flat_heavy_built() { return true; }
+
 std::size_t flat_heavy_lane_bytes() { return flatk::lane_bytes<HeavyPolicy>(); }
 
 std::size_t flat_heavy_pool_bytes(int lanes, int strag_capacity) { return flatk::pool_bytes<HeavyPolicy>(lanes, strag_capacity, 0); }
@@ -104,3 +126,4 @@ int flat_heavy_drain(FlatPool& pool, const Scene<double>& scene, const had::Pend
 }
 
 }  // namespace g4gpu::host
+#endif

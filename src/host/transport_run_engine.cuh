@@ -15,6 +15,7 @@
 #pragma once
 #include <chrono>
 
+#include "host/abandoned_tracks.hh"
 #include "host/transport_run_impl.cuh"
 #include "host/bertini_rounds.cuh"
 #include "host/card_memory.hh"
@@ -2404,7 +2405,11 @@ void TransportEngine<real_t, StepHook>::flat_pools_in_(const char* beam, bool he
     // it and give it back, down to the 128 a pool is first built with, so that the tracks keep theirs (V1181).
     const std::size_t thread_path = StackRaiseBytes();
     flat_stack_planned_() = true;
-    const bool target = heavy_target_in_(h_mats_);
+    const bool target = heavy_target_in_(h_mats_) && flat_heavy_built();
+    if (heavy && !flat_heavy_built() && heavy_target_in_(h_mats_)) {
+      std::printf("flat cascade pools: this program was built without the unit for heavy targets, for want of memory at its compile. Hadron beams on elements above nickel take "
+                  "1.6 to 4 times as long; the physics is the same. build_engine.bat makes it with 8 GB of free memory (docs/RISK.md V1031)\n");
+    }
     flat_heavy_wanted_() = target && heavy;
     flat_heavy_left_out_() = target && !heavy;
     const std::size_t deeper = StackRaiseBytes() - thread_path;
@@ -3406,6 +3411,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       // seeded whole has `last_seed` 0 and the bound it always had.
       constexpr int kMaxIterations = 20000;
       int leftover = 0;
+      std::vector<AbandonedTrack> late_tracks;  // what is alive 1,000 iterations before the bound, to say what it did since
       for (int iteration = 0; iteration - last_seed < kMaxIterations; ++iteration) {
         // How many tracks are alive, of any species. One number, because there is one pool.
         prof.start_iteration();
@@ -3597,6 +3603,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
           G4GPU_CUDA_CHECK(cudaGetLastError());
           continue;  // drain again, this time carrying only the repaired events
         }
+        if (iteration - last_seed == kMaxIterations - 1001) { late_tracks = read_tracks(tracks_[cur].view, n_live, 4096); }
         if (iteration - last_seed == kMaxIterations - 1) { leftover = n_live; }
 
         for (int sp = 0; sp < kNumTrackSpecies; ++sp) {
@@ -4035,6 +4042,9 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
         leftover += tracks_[cur].count() - before;
       }
       st.abandoned += leftover;
+      if (leftover > 0) { leftover = tracks_[cur].count(); }  // its last iteration ended some and made others
+      const double abandoned_mev = leftover > 0 ? name_abandoned(tracks_[cur].view, leftover, base, late_tracks) : 0.0;
+      st.abandoned_energy += abandoned_mev;
 
       // Did this attempt lose anybody? Checked before a single number is accumulated.
       const long long dropped =
@@ -4048,6 +4058,7 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
           ++st.batch_retries;
           st.track_steps = steps_before;
           st.abandoned = abandoned_before;
+          st.abandoned_energy -= abandoned_mev;
           std::printf("batch %d..%d ran out of track slots; retrying %d events at a time\n",
                       base, base + n_batch, try_batch);
           continue;  // same events, smaller batch, nothing accumulated
@@ -4133,6 +4144,8 @@ RunStats TransportEngine<real_t, StepHook>::BeamOn(int n_events, PrimaryFeed<rea
       hadron_iterations_ = iterations_run_ = seat_run->beats();
       emx_drain_launches_ = 1;  // the report's switch; the counts are the drains' own
       for (const auto& q : seat_run->ledger().queue) { st.reactions_redone += static_cast<long long>(q.redone); }
+      st.abandoned += static_cast<long long>(seat_run->ledger().abandoned);
+      st.abandoned_energy += seat_run->ledger().abandoned_mev;
       std::printf("%s", seats::ledger_text(seat_run->ledger(), seats::Config{}).c_str());
     }
 

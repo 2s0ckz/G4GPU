@@ -1396,26 +1396,70 @@ void StopsWakeEverybody() {
   Check(stuck > 0, "with work reported before the stop, threads go round for ever");
 }
 
-/// The one endless thing left: a track that stands still. It is named, and the run ends.
-void Stuck() {
+/// The one endless thing left: a track that gets nowhere. It is named and ended, its energy is counted, and everything else of the run
+/// comes out as if it had not been there. `pdg` as in toy::StepTrack. With few seats it is the captain's, or sits in a reserve seat.
+/// True when the events ended within `beats`.
+bool StuckRun(std::int32_t pdg, int each, ll seats, long long beats, std::uint64_t abandoned, const Rules& rules, bool* captain) {
   Case c;
+  c.sizes.seats = seats;
   c.tuning.watch_beats = 500;
   Config config;
-  config.open_events = 1;
+  config.open_events = 2;
   config.stuck_steps = 1000;
-  toy::ToyTable table(c.physics, c.sizes, c.tuning, 1, c.seed);
-  SeatService s(table, config, c.tuning, SeatService::Limits{}, false);
-  EventSlot e = kNoEvent;
-  s.open_event(7, &e);
-  Track t;
-  t.pdg = 99;
-  t.ekin = 5;
-  int got = 0;
-  const char* why = "";
-  s.submit(e, &t, 1, &got, &why);
-  for (int i = 0; i < 10000; ++i) { s.pump(); }
-  Check(s.stop_reason().stop == Stop::kStuckTrack && s.stop_reason().track.pdg == 99,
-        "a track that stands still is named");
+  toy::ToyTable table(c.physics, c.sizes, c.tuning, config.open_events, c.seed);
+  SeatService s(table, config, c.tuning, SeatService::Limits{}, false, rules);
+  for (int ev = 0; ev < 2; ++ev) {
+    EventSlot e = kNoEvent;
+    s.open_event(static_cast<std::uint64_t>(ev), &e);
+    for (int p = 0; p < each + 3; ++p) {
+      Track t;
+      t.pdg = p < each ? pdg : 22;
+      t.ekin = p < each ? 5 : 2000;
+      t.pos[0] = 40.57, t.pos[1] = 69.7825, t.pos[2] = 99.565;
+      t.serial = static_cast<std::uint64_t>(ev * (each + 3) + p);
+      int got = 0;
+      const char* why = "";
+      s.submit(e, &t, 1, &got, &why);
+      Check(got == 1, "the table takes the stuck track");
+    }
+    s.no_more_tracks(e);
+  }
+  int closed = 0;
+  bool right = true;
+  for (long long i = 0; i < beats && closed < 2 && s.stop_reason().stop == Stop::kNone; ++i) {
+    s.pump();
+    EventDone d;
+    while (s.event_done(kNoEvent, &d) == Answer::kOk) {
+      double sums[2] = {0, 0};
+      s.scores(d.event, sums, 2);
+      toy::Reference r;  // what is not stuck
+      for (int p = 0; p < 3; ++p) {
+        toy::Walk(c.physics, 22, 2000, toy::PrimaryKey(c.seed, d.event_user * static_cast<std::uint64_t>(each + 3) + each + p), &r);
+      }
+      right = right && sums[0] == static_cast<double>(r.dose) + (pdg == 97 || pdg == 96 ? 5.0 * each : 0.0);
+      s.close_event(d.event);
+      ++closed;
+    }
+  }
+  if (closed < 2) { return false; }
+  Ledger l;
+  Check(s.finish(&l) == Answer::kOk && l.closes(), "the ledger closes over abandoned tracks");
+  Check(right, "the doses are those of everything that was not stuck");
+  Check(l.abandoned == abandoned, "exactly the tracks that get nowhere are ended");
+  Check(l.abandoned_mev == static_cast<double>(abandoned) * (pdg == 96 ? 1 : 5), "and their energy is counted");
+  Check((ledger_text(l, config).find("ABANDONED") != std::string::npos) == (abandoned > 0), "the ledger's text says so");
+  Check(table.empty() && table.fault.empty(), table.fault.c_str());
+  if (captain != nullptr) { *captain = l.captains > 0; }
+  return true;
+}
+void Stuck() {
+  bool captain = false;
+  Check(StuckRun(99, 2, 4000, 20000, 4, Rules{}, &captain) && !captain, "a track that stands still is ended");
+  Check(StuckRun(98, 2, 4000, 20000, 4, Rules{}, &captain) && !captain, "one that creeps by the push alone is ended");
+  Check(StuckRun(97, 2, 4000, 80000, 0, Rules{}, &captain) && !captain, "one that gets somewhere, however slowly, goes on to its end");
+  Check(StuckRun(98, 20, 6, 80000, 40, Rules{}, &captain) && captain, "and in a full table, where the captain steps them");
+  Check(StuckRun(96, 20, 6, 80000, 40, Rules{}, &captain) && captain, "and where they sit in the reserve above their parent");
+  Check(StuckRun(99, 1100, 4000, 40000, 2200, Rules{}, &captain), "and when more are stuck than one look lists");
 }
 
 /// Lowest energy first above half full is there for speed: the run ends without it, one captain step at a
@@ -1927,6 +1971,10 @@ int main(int argc, char** argv) {
     Rules r;
     r.early_sums = argc <= 6;  // a word more: as it was
     Callers(std::atoi(argv[2]), std::atoi(argv[3]), std::atof(argv[4]), std::atof(argv[5]), r);
+    return g_fails;
+  }
+  if (argc > 1 && std::string(argv[1]) == "stuck") {
+    Stuck();
     return g_fails;
   }
   if (argc > 1 && std::string(argv[1]) == "early") {
