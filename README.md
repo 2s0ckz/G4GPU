@@ -368,7 +368,9 @@ QBBC of 11.1.1 uses. The repaired neutron was tested against 11.1.1 with its thr
 neither fault: in B1, thermal, 1 eV and 1 keV neutrons together agree to −0.1 ± 0.8%, 14 MeV to −0.2 ± 0.5%, 100 MeV to
 +0.4 ± 0.7% and 1 GeV to −1.5 ± 1.5%. Twenty rows with better statistics (100 MeV to 10 GeV in B1's trapezoid of bone, air,
 aluminium, polyethylene and lead, 1 and 3 MeV at its face) all agree within 2 σ, in the mean by +0.11 ± 0.06%. The repair changes
-Geant4's own dose in such a trapezoid by −33 to −57% for fast neutrons, in polyethylene by +1 to +7%.
+Geant4's own dose in such a trapezoid by −33 to −57% for fast neutrons, in polyethylene by +1 to +7%. It reaches proton beams through their secondary neutrons:
+1 GeV protons give B1's bone trapezoid 0.6 ± 0.1% less dose than in 11.1.1 as released, in Geant4 itself with its three separate neutron processes and in G4GPU alike. In G4GPU all of it comes from the boundary fault
+(−0.8 ± 0.1%); the capture fault alone changes nothing that can be seen (0.0 ± 0.1%). G4GPU as delivered agrees with the separate processes to +0.1 ± 0.1%.
 
 **What stays wrong for slow neutrons, as in Geant4 itself.** Their reactions with B10, Li6, He3 and N14 are too
 rare at thermal energy, by a factor of 6 in 11.1.1 and 200 in 11.5.0, and 11.1.1 gives photons instead of the alpha, proton or

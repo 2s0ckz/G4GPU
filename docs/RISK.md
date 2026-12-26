@@ -25038,6 +25038,20 @@ to every digit. B1 thermal with the tables from 1e-10 eV, 20 M events a side: 0.
 **The gate has one row that runs the default** (`examples/B1/neutron_default.mac`, `tools/check_neutrons.ps1`): 100 MeV neutrons in B1 without either variable, 200,000 events, against 2634.8 +- 7.5 pGy per 10,000 from 2 M events of the
 separate processes, limit 4 sigma, and the line `neutrons: repaired`. First run 2659.4 +- 23.8. The dose of the release, 4574.7, fails it by 43 sigma; so does a missing line.
 
+**Protons of 1 GeV feel it through their secondary neutrons** (P52, 2026-12-26). uGy per 800,000 protons in B1's trapezoid of G4_BONE_COMPACT_ICRU:
+
+| | events | dose |
+|---|--:|--:|
+| Geant4 11.1.1, general process (as released) | 3.2 M | 1.5546 +- 0.0013 |
+| Geant4 11.1.1, separate processes | 3.2 M | 1.5454 +- 0.0013 |
+| port as delivered | 6.4 M | 1.5469 +- 0.0009, +0.09 +- 0.10% against separate |
+| port, only the capture fault back (`G4GPU_NEUTRONS=11.1.1`, `G4GPU_NEUTRON_GP_ORDER=reordered`) | 3.2 M | 1.5465 +- 0.0013 |
+| port, only the boundary fault back (`G4GPU_NEUTRON_GP_ORDER=11.1.1`) | 3.2 M | 1.5591 +- 0.0013 |
+| port, `G4GPU_STEP_RANGE=11.1.1` alone | 6.4 M | 1.5450 +- 0.0009 |
+| port, all three switches at 11.1.1 | 3.2 M | 1.5563 +- 0.0013, +0.11 +- 0.12% against general |
+
+So a comparison of the port as delivered with Geant4 11.1.1 as released reads 0.5% low here, and both are what they should be. The range repair moves this dose by +0.12 +- 0.09%.
+
 ### V957: a kaon born in the nucleus stood still; 8,000 whole Binary cascades of p, n and pions are Geant4's now (P62)
 
 `ref/settings/bic_calls.cc` calls G4BinaryCascade::ApplyYourself of a running 11.1.1 with given random numbers: p, n, pi+ and pi- of 15 to
