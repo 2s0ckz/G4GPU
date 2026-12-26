@@ -28144,8 +28144,18 @@ scored there with the primary's weight and says IsFirstStepInVolume; only its st
 **Secondaries** are born where the step ends. If a boundary cut the step, that is a push beyond the face, so they are neither placed again nor on the face. Of tracks scattered to all sides there at most two
 in 1e9 went a wrong way, in three hollow solids and the polyhedra; it is the same now.
 
-**Not run:** a card. The dose of a source on the inner wall of a tube and on the side of a full cone (`ref/starts/wall.inc`, for Geant4 in `g4_wall.cc` and for `g4dose` in
-`scene_wall.cu`), before and after, waits for the engine of this version.
+**The dose**, isotropic sources exactly on the face, MeV a primary in compact bone in water (`ref/starts/wall.inc`; Geant4 11.1.1 in `g4_wall.cc`, the port in `scene_wall.cu`, on the Titan V
+with the engine before this change):
+
+| source | Geant4 11.1.1 | the port before | |
+|---|---|---|---|
+| side of B1's full cone, e- 3 MeV | 1.2497 +- 0.0010 | 2.1447 +- 0.0009 | +72% |
+| the same, photon 1 MeV | 0.08170 +- 0.00009 | 0.20948 +- 0.00015 | +156% |
+| inner wall of a full tube, 5 mm thick, photon 1 MeV | 0.04122 +- 0.00007 | 0.05552 +- 0.00008 | +34.7 +- 0.3% |
+| the same, e- 3 MeV | 2.1320 +- 0.0008 | 2.1338 +- 0.0008 | +0.08 +- 0.05% |
+
+Of the starts on that tube 14% went wrong. An electron takes one short step in the wrong medium and is then set right; a photon takes the whole hole as wall. **Not run:** the port's side with the
+change, which waits for the engine of this version.
 
 **Checked** (`tests/test_start_on_face.cu`, `ref/starts`: 200 starts for each of 21 solids at two places, held to Geant4's way within 1e-3 mm). Without `start_volume` 22 of the 42 rows
 fail, without the change of `generic_dist` 7.
