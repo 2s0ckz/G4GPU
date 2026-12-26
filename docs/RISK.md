@@ -27864,3 +27864,40 @@ The same objects with all rounds in the first kernel (`G4GPU_BERTINI_FIRST_ROUND
 
 Run with the repair taken out (the first kernel at its 8 rounds): the 110 are back, and the list's row fails too. With one reaction lost on purpose in the drain (`G4GPU_TEST_LOSE_REACTION=rounds`):
 10 tracks and 1 event are missing, and the list's row alone fails.
+
+### V1292: nvcc leaves the first flags of a nested struct unwritten, and three units of the 1150 build read them
+
+Antiprotons at rest lost products on the card: 326 of 2,048 reactions of the 1150 unit atrest, 163 each in lead and oxygen, ended with "the residual was refused", and the host refused none of 10,240. In every one of the 326 the refusal was
+`PrecoRefusal::hetc`, which no code ever sets. In the unit's PTX its starting zero is missing: the flag is what the last call left on the stack.
+
+**The error is nvcc 12.9.86's.** ref/findings/nvcc_nested_flags has it in three lines:
+
+    struct Inner { bool a = false, b = false, c = false; int n = 0; };
+    struct Outer { bool u = false, v = false; Inner inner; };
+    __global__ void zero(Outer* p, int i) { p[i] = Outer{}; }   // bytes 4 and 5, inner.a and inner.b, are not written
+
+When only members of 1 or 2 bytes and the gap behind them stand in front of a nested struct, back to the last wider member, and it starts with such members itself, as many of its first bytes are lost
+as the gap is long. With `cicc -O0` every store is there; from -O1 on they are gone. No cast, no condition and no partial copy is needed. `Outer{}` instead of a declaration, a first flag that is
+not zero, a base class or an enum of one byte change nothing. A nested struct that starts with an int, a float or a short is not hit, and none behind a struct with a wider member. MSVC is right.
+
+**Where it was.** Five structs had that order:
+
+| struct | lost | read |
+|---|---|---|
+| `PrecoStatus` | hetc and gnash of `ref`: in all 1150 units that have it, and in the 1110 units binary, lightion and their flat ones | by FTF's residual and the gammas of low energy: the 1150 units ftfp, atrest and photonuclear. In the 1110 build these three got the constant 0 |
+| `BicRefusal` | the first three flags of `h1` | nowhere |
+| `AnnihRefusal` | both flags of `clebsch_xsec` | nowhere |
+| `FtfApplyReport` | nothing, its zeros are one long run | |
+| `SpeciesField` | nothing seen | after it has been set whole |
+
+So no standalone version read a lost flag. The plugin did, with `/hybrid/serve device` only: Binary and light ions, which `shared` plays, read none of them. The three units had passed their replay
+but for the antiprotons, because the stack happened to hold zeros there.
+
+**The cure** is the order of the members: the nested struct stands in front, the flags behind it. The bytes stored at -O0 and at -O2 are then the same for all five.
+
+**Three nets:**
+- `tools/lost_zeros_src.pl src` reads every struct, base classes and enums of one byte included, and fails on the pattern: 24 of 24 planted forms, six places in the old tree, among them one of the
+  Geant4 facade that only the host builds. 2 s.
+- `tools/lost_zeros_ptx.pl <units>` looks for the trace in the PTX that nvcc made: a word written whole, and the first bytes of the next one missing. 27 of 27 planted cases, none in clean code. One
+  innocent place is listed there with its reason. It cannot see a nested struct that lost all its flags; the first tool does.
+- `test_unit_replay` writes ones into the stack of a million threads before each launch, so that a flag nobody wrote is true and not what happened to be there.

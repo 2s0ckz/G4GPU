@@ -125,7 +125,6 @@ struct BicRefusal {
   /// Geant4 itself dereferences a null, throws, or needs storage the caller did not hand over.
   /// Until P18 this meant the whole arm was missing.
   bool hydrogen = false;
-  H1Refusal h1;
   /// Not a proton, a neutron, a pi+ or a pi-: Geant4's `G4HadronicException`.
   bool species = false;
   /// The caller's secondary buffer, or one of the cascade's own caller-owned arrays.
@@ -139,6 +138,7 @@ struct BicRefusal {
   bool cascade = false;
   int refused_pdg = 0;
   double refused_kin = 0.0;
+  H1Refusal h1;  ///< why `hydrogen`; not beside it, or nvcc 12.9 leaves its first flags unwritten (docs/RISK.md V1292)
   CascadeRefusal cascade_ref;
   NucleusReport nucleus_rep;
 

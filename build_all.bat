@@ -79,6 +79,9 @@ rem What the host writes the kernels read, and two compilers lay it out: every s
 rem (docs/RISK.md V1240). A minute, and no card.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\card_layout.ps1" || exit /b 1
 
+rem A nested struct behind flags loses its first members in nvcc 12.9: no struct of the engine may have that order (docs/RISK.md V1292). 2 s.
+perl "%~dp0tools\lost_zeros_src.pl" "%~dp0src" || exit /b 1
+
 echo --- drivers ---
 rem /IMPLIB keeps the import library and its .exp out of the project root. They are a
 rem link-time artefact of an exe that exports symbols, not something anyone runs.
@@ -162,6 +165,12 @@ for %%O in ("%~dp0out\transport_run*.obj") do set JT=!JT! "%%~fO"
 perl "%~dp0tools\jump_tables.pl" !JT!
 if errorlevel 1 (
   echo FATAL: a jump table in the engine's finished code is wrong or could not be read, see above. docs/RISK.md V942.
+  exit /b 1
+)
+rem The trace of zeros that nvcc lost, in the PTX the units were made from.
+perl "%~dp0tools\lost_zeros_ptx.pl" !JT!
+if errorlevel 1 (
+  echo FATAL: a unit of the engine lost the first bytes of a struct, or its PTX could not be read, see above. docs/RISK.md V1292.
   exit /b 1
 )
 exit /b 0
