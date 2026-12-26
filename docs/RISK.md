@@ -28903,3 +28903,20 @@ Judged alone: +0.10 +- 0.25%, +0.4 sigma; no track abandoned. 44 more runs of Ge
 that the port's error for ions is too small.
 
 **The common offset stays open:** +0.019 +- 0.027% over 111 rows (chi2 122.5 for 110). The rule judges at 274 rows, and 108 of the rows left were dropped on 2026-12-26 because the work goes to the hybrid, not because of a result.
+
+### V1303: the dose beside a narrow beam of electrons, cell by cell of a voxel phantom, is Geant4's (P63, 2026-12-26)
+
+Until now cells were compared with Geant4 in depth only, and V1263 and V1270 were faults of the sideways shift of multiple scattering. `test_lateral_dose` (with the next version) and `ref/lateral` compile the same set-up: electrons of 10 MeV on a line of no width into the middle column of a
+`G4VoxelGrid`. The limits were set from Geant4 against itself before the first run on the card: no strip at 4 sigma or more, chi2 inside its 1% bounds, with degrees of freedom from the correlation of the strips in 100 batches.
+
+This version, 1,000,000 events a run, against 2 x 500,000 of Geant4 11.1.1, the port's seeds 1 and 2:
+
+| set-up | cells, mm | strips | worst, sigma | chi2, in sigma of its spread | Geant4 without the shift against its own rows |
+|---|---|--:|--:|--:|--:|
+| water | 2 x 2 x 5 | 97 | 3.24, 3.77 | +0.2, -0.8 | 19 sigma |
+| water | 1 x 1 x 1 | 105 | 3.08, 2.52 | +0.8, -1.4 | 2.7 sigma |
+| lung of 0.26 g/cm3 | 8 x 8 x 20 | 84 | 2.60, 1.95 | -0.1, -1.3 | 28 sigma |
+| lung, soft tissue from half a cell beside the beam | 4 x 4 x 10 | 181 | 2.64, 2.95 | -0.8, -0.5 | 12 sigma |
+
+Both seeds together: one of 505 cells above 3 sigma (3.31; 1.4 are expected). The strips of all depths together, 38 of them: within 0.45%, errors 0.06% beside the beam to 0.37% far out, worst 1.95 sigma in a single seed. The last column is what the test can see: in the cells of 1 mm it tests the rest of the step, not the shift.
+Not tested sideways: other particles than electrons, copies and solids beside a grid.

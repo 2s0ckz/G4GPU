@@ -296,6 +296,9 @@ sideways spread in water, nuclear interactions off on both sides, as a differenc
 | | 127.1 mm | 2.092 mm | −4.1 ± 0.4% | +0.3 ± 0.5% |
 | | 154.1 mm | 3.015 mm | −2.7 ± 0.3% | +0.5 ± 0.3% |
 
+The dose of a narrow beam of electrons beside its axis, in the cells of a voxel phantom, was compared with Geant4 11.1.1 for the first time in this version (RISK V1303): 10 MeV in water in two sizes of cells, in lung, and along a wall between lung and soft tissue. Of 505 strips in depth one is above
+3 sigma and none above 4; summed over the depth every strip agrees within 0.45%, with errors of 0.06% to 0.37%.
+
 **Five faults of Geant4 11.1.1 are repaired here by default, and only these.** Each can be switched
 back, every run they concern prints which form it used, and the gate compares with 11.1.1 through the switches.
 
