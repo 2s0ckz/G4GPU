@@ -13459,7 +13459,7 @@ beams and -2.6 on the sixth; the port's loop times are not all where they were:
 | gamma 6 MeV | 1,171 ms | 1,199 ms | 0 | 11 of 172 |
 | gamma 100 MeV | 1,883 ms | **10,444 ms** | 5 | 60 of 113 |
 | e- 20 MeV | 747 ms | 868 ms | 0 | 8 of 78 |
-| e- 100 MeV | **15,566 ms** | 11,271 ms | 7 | 265 of 269 |
+| e- 100 MeV | 20,000, 31 | **15,566 ms** | 11,271 ms | 7 | 265 of 269 |
 | e- 1000 MeV | 9,181 ms | **17,015 ms** | 11 | 65 of 703 |
 
 A 100 MeV photon beam now has 835 photo-nuclear reactions in 1,000,000 events; five of their
@@ -28721,28 +28721,30 @@ Photons and neutrons count the push as part of their way. Geant4 stands on the f
 
 ### V1302: a material with a base material is refused here, and in Geant4 its electrons lose 10% too little in lung (P63, 2026-12-26, open: a plan, no code)
 
-**What it is.** `G4NistManager::BuildMaterialWithNewDensity`, `ConstructNewGasMaterial` and `G4Material(name, density, base)` make a known material with another density. Many lung and CT phantoms are built so. This port
+**What it is.** `G4NistManager::BuildMaterialWithNewDensity`, `ConstructNewGasMaterial` and `G4Material(name, density, base)` make a known material with another density. Geant4's own phantoms do not do it: `DICOM`, `ICRP110_HumanPhantoms` and
+`ICRP145_HumanPhantoms` give every density its elements by fractions. `doiPET` (foam of 0.3 g/cm3), `TestEm3`, `TestEm7`, `TestEm8`, `fanoCavity` and some DNA examples do. This port
 can make and ask such a material, and `Initialize` refuses a run that has one in the geometry (`G4Material::NotHere`). The message says what to write instead: `new G4Material(name, density, 1)` and `AddMaterial(the other, 1.)`.
 README had no line about it until today. Found by the first start of `test_lateral_dose`.
 
 **What Geant4 does with it** (11.1.1; 11.5.0 has the same results).
-- `G4Region::ScanVolumeTree` puts the base material into the region too, so it always has a couple, also where no volume is made of it. The refusal's words "if that is in the geometry too" are wrong there.
+- `G4Region::ScanVolumeTree` puts the base material into the region too, so it always has a couple, also where no volume is made of it. The refusal's words "if that is in the geometry too" are wrong there:
+  in all runs below the base is in no volume, and it stands in Geant4's list of couples all the same.
 - `G4LossTableBuilder::InitialiseBaseMaterials` gives the couple the tables of the base's couple with the same `G4ProductionCuts`, and the ratio of the densities. dE/dx, lambda and the cross section of
   multiple scattering are the base's times the ratio, ranges divided by it.
 - Two things do not scale with the density, and the tables have the base's. **The density effect:** 10 MeV electrons lose more in thin lung than in dense. **The cut:** 0.7 mm are 120 keV in lung of 0.26 g/cm3 and
   284 keV in the base of 1.04. The tables count collisions above 284 keV, and `PostStepDoIt` draws the electron from 120 keV up. So its mean energy is too low, and what lies between the two cuts is lost twice or not at all.
 
 **What that does to a dose.** Geant4 against itself: the material with its base, and the same composition, density and mean excitation energy without. A line of particles into a block of lung of 0.26 g/cm3, 168 x 168 x 220 mm, QBBC, 0.7 mm;
-dose in slices of 20 mm, difference in per cent:
+dose in slices of 20 mm, difference in per cent; each with and without the base from the same seed, errors from 100 batches:
 
-| | 0-20 | 40-60 | 80-100 | 100-120 | 140-160 | 160-180 mm |
-|---|--:|--:|--:|--:|--:|--:|
-| e- 10 MeV | -9.6 +- 0.1 | -12.2 +- 0.3 | -12.1 +- 0.3 | -8.4 +- 0.3 | +27.2 +- 0.5 | +94.3 +- 0.8 |
-| the same, 11.5.0 | -9.3 +- 0.1 | -12.2 +- 0.4 | -11.6 +- 0.4 | -8.4 +- 0.4 | +25.5 +- 0.7 | +97.1 +- 1.2 |
-| the same, 11.1.1, no threshold under 290 keV, so one cut for both materials | -6.4 +- 0.1 | -5.8 +- 0.3 | -5.8 +- 0.3 | -5.1 +- 0.3 | +11.0 +- 0.5 | +48.2 +- 0.8 |
+| | events, seed | 0-20 | 40-60 | 80-100 | 100-120 | 140-160 | 160-180 mm |
+|---|---|--:|--:|--:|--:|--:|--:|
+| e- 10 MeV | 100,000, 21 | -9.6 +- 0.1 | -12.2 +- 0.3 | -12.1 +- 0.3 | -8.4 +- 0.3 | +27.2 +- 0.5 | +94.3 +- 0.8 |
+| the same, 11.5.0 | 50,000, 21 | -9.3 +- 0.1 | -12.2 +- 0.4 | -11.6 +- 0.4 | -8.4 +- 0.4 | +25.5 +- 0.7 | +97.1 +- 1.2 |
+| the same, 11.1.1, no threshold under 290 keV, so one cut for both materials | 100,000, 21 | -6.4 +- 0.1 | -5.8 +- 0.3 | -5.8 +- 0.3 | -5.1 +- 0.3 | +11.0 +- 0.5 | +48.2 +- 0.8 |
 | e- 100 MeV | -8.6 +- 0.2 | -11.5 +- 0.3 | -12.7 +- 0.3 | -12.9 +- 0.4 | -13.9 +- 0.6 | -13.5 +- 0.6 |
-| photons 6 MeV | -4.3 +- 2.2 | -5.5 +- 1.0 | -2.9 +- 0.9 | -1.5 +- 0.9 | -2.1 +- 0.9 | -1.6 +- 0.9 |
-| protons 100 MeV | +0.3 +- 0.4 | +0.4 +- 0.5 | +0.5 +- 0.5 | +0.1 +- 0.5 | +0.1 +- 0.5 | +0.5 +- 0.6 |
+| photons 6 MeV | 400,000, 31 | -4.3 +- 2.2 | -5.5 +- 1.0 | -2.9 +- 0.9 | -1.5 +- 0.9 | -2.1 +- 0.9 | -1.6 +- 0.9 |
+| protons 100 MeV | 20,000, 31 | +0.3 +- 0.4 | +0.4 +- 0.5 | +0.5 +- 0.5 | +0.1 +- 0.5 | +0.1 +- 0.5 | +0.5 +- 0.6 |
 
 The third row has only the density effect left, half of the difference; the other half is the cut. Both at 990 eV give the same (-5 to -6 +- 1.5%). For the material without a base the higher threshold alone changes the first five slices by less than 0.7%. Protons of 1 GeV: -2 to -4 +- 1.6%, not enough events. With the
 base's own density nearly nothing is left: 1.05 for 1.04 g/cm3 gives -1.2% in the first slice. Geant4 has one use for the scaling: a Fano test needs one dE/dx per mass for all densities (`fanoCavity`).
