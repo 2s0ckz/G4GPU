@@ -27775,6 +27775,6 @@ version. Three faults, none with a word:
 
 **Now** every plain solid is exact - polycone and polyhedra as frusta, also over a part of the circle, trap and tet by their faces - and booleans take their points in the box round the solid (`solid_box`: the operands
 one by one, moved and turned). The plate is within 0.01%. The same box serves where a daughter takes a part of a volume away (`own_mass`), where a flat mother had the same thin samples.
-As an operand trap, tet, para, sphere, hyperboloid and elliptical cone still count with their cube.
+A thin trap or para as the first operand was the worst case, a plate of 300 x 300 x 1 mm with a hole 4 to 6% off; they are within 0.03% now. Only a sphere's cuts are not looked at.
 
-The energy was right, and so is every dose in a box, tube, cone, sphere, orb, torus, ellipsoid, or cell of a grid: these have a formula. **`test_geometry_api`** has ten volumes; the old code fails all ten.
+The energy was right, and so is every dose in a box, tube, cone, sphere, orb, torus, ellipsoid, or cell of a grid: these have a formula. **`test_geometry_api`** has twelve volumes; the old code fails all twelve.

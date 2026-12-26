@@ -135,35 +135,43 @@ __host__ inline real_t sections_volume(const SolidStore<real_t>& st, const Solid
   return v;
 }
 
+/// Calls @p see with each corner that the planes of a trap or a tet have on plane @p i.
+template <typename real_t, typename See>
+__host__ inline void corners_on(const real_t* pl, int n, int i, const See& see) {
+  real_t size = real_t(0);
+  for (int j = 0; j < n; ++j) { size = fmax(size, fabs(pl[4 * j + 3])); }
+  const auto normal = [&](int j) { return Vec3<real_t>{pl[4 * j], pl[4 * j + 1], pl[4 * j + 2]}; };
+  for (int j = 0; j < n; ++j) {
+    for (int k = j + 1; k < n; ++k) {
+      if (j == i || k == i) { continue; }
+      const Vec3<real_t> a = normal(i), b = normal(j), c = normal(k);
+      const real_t det = dot(a, cross(b, c));
+      if (fabs(det) < real_t(1e-9)) { continue; }
+      const Vec3<real_t> x = (real_t(1) / det) * (pl[4 * i + 3] * cross(b, c) + pl[4 * j + 3] * cross(c, a) + pl[4 * k + 3] * cross(a, b));
+      if (planes_inside(pl, n, x, real_t(1e-9) * size)) { see(x); }
+    }
+  }
+}
+
 /// The volume of what the planes of a trap or a tet have between them, unit normals outwards: a third of each face's area times its distance from the origin.
 /// The corners of a face are the points where two others meet it and no plane cuts them off.
 template <typename real_t>
 __host__ inline real_t planes_volume(const real_t* pl, int n) {
   constexpr int kMost = 6;
   if (n > kMost) { return real_t(-1); }
-  real_t size = real_t(0), v = real_t(0);
-  for (int i = 0; i < n; ++i) { size = fmax(size, fabs(pl[4 * i + 3])); }
-  const auto normal = [&](int i) { return Vec3<real_t>{pl[4 * i], pl[4 * i + 1], pl[4 * i + 2]}; };
+  real_t v = real_t(0);
   for (int i = 0; i < n; ++i) {
-    const Vec3<real_t> a = normal(i);
+    const Vec3<real_t> a{pl[4 * i], pl[4 * i + 1], pl[4 * i + 2]};
     const Vec3<real_t> u = normalize(cross(fabs(a.x) < real_t(0.7) ? Vec3<real_t>{1, 0, 0} : Vec3<real_t>{0, 1, 0}, a)), w = cross(a, u);
     real_t at[kMost * kMost][2], angle[kMost * kMost], cx = real_t(0), cy = real_t(0);
     int m = 0;
-    for (int j = 0; j < n; ++j) {
-      for (int k = j + 1; k < n; ++k) {
-        if (j == i || k == i) { continue; }
-        const Vec3<real_t> b = normal(j), c = normal(k);
-        const real_t det = dot(a, cross(b, c));
-        if (fabs(det) < real_t(1e-9)) { continue; }
-        const Vec3<real_t> x = (real_t(1) / det) * (pl[4 * i + 3] * cross(b, c) + pl[4 * j + 3] * cross(c, a) + pl[4 * k + 3] * cross(a, b));
-        if (!planes_inside(pl, n, x, real_t(1e-9) * size)) { continue; }
-        at[m][0] = dot(x, u);
-        at[m][1] = dot(x, w);
-        cx += at[m][0];
-        cy += at[m][1];
-        ++m;
-      }
-    }
+    corners_on(pl, n, i, [&](const Vec3<real_t>& x) {
+      at[m][0] = dot(x, u);
+      at[m][1] = dot(x, w);
+      cx += at[m][0];
+      cy += at[m][1];
+      ++m;
+    });
     if (m < 3) { continue; }
     cx /= real_t(m);
     cy /= real_t(m);
@@ -311,7 +319,7 @@ __host__ inline real_t solid_half_extent(const SolidStore<real_t>& st, const Sol
   }
 }
 
-/// The box round a solid. Where no tighter one is written down it is the cube of `solid_half_extent`; the operands of a boolean are taken one by one.
+/// The box round a solid; the operands of a boolean are taken one by one. For a sphere it is the whole ball's, whatever is cut out of it.
 template <typename real_t>
 __host__ inline SolidBox<real_t> solid_box(const SolidStore<real_t>& st, const Solid<real_t>& s) {
   const real_t* const p = s.p;
@@ -325,7 +333,34 @@ __host__ inline SolidBox<real_t> solid_box(const SolidStore<real_t>& st, const S
     case SolidType::kConeSection: return about(fmax(p[1], p[3]), fmax(p[1], p[3]), p[4]);
     case SolidType::kTorus: return about(p[2] + p[1], p[2] + p[1], p[1]);
     case SolidType::kEllipticalTube: return about(p[0], p[1], p[2]);
-    case SolidType::kEllipsoid: return about(p[0], p[1], p[2]);
+    case SolidType::kEllipsoid: {
+      SolidBox<real_t> b = about(p[0], p[1], p[2]);
+      b.lo[2] = fmin(fmax(p[3], -p[2]), p[2]);
+      b.hi[2] = fmax(b.lo[2], fmin(p[4], p[2]));
+      return b;
+    }
+    case SolidType::kEllipticalCone: return about(p[0] * (p[2] + p[3]), p[1] * (p[2] + p[3]), p[3]);
+    case SolidType::kHype: {
+      const real_t r = sqrt(p[1] * p[1] + p[3] * p[3] * p[4] * p[4]);
+      return about(r, r, p[4]);
+    }
+    case SolidType::kPara: return about(p[0] + p[1] * fabs(p[3]) + p[2] * fabs(p[4]), p[1] + p[2] * fabs(p[5]), p[2]);
+    case SolidType::kTrap:
+    case SolidType::kTet: {
+      if (st.aux == nullptr) { break; }
+      const real_t far = kInfinity<real_t>();
+      SolidBox<real_t> b{{far, far, far}, {-far, -far, -far}};
+      for (int i = 0; i < s.b; ++i) {
+        corners_on(st.aux + s.a, s.b, i, [&b](const Vec3<real_t>& x) {
+          const real_t at[3] = {x.x, x.y, x.z};
+          for (int k = 0; k < 3; ++k) {
+            b.lo[k] = fmin(b.lo[k], at[k]);
+            b.hi[k] = fmax(b.hi[k], at[k]);
+          }
+        });
+      }
+      return b;
+    }
     case SolidType::kParaboloid: return about(fmax(p[1], p[2]), fmax(p[1], p[2]), p[0]);
     case SolidType::kMesh: {
       SolidBox<real_t> b;

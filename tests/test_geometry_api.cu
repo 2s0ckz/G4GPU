@@ -176,6 +176,10 @@ int volumes() {
   G4RotationMatrix turn;
   turn.rotateY(pi / 2);
   see("a thin plate with a hole", G4SubtractionSolid("s", &plate, &hole, nullptr, G4ThreeVector(40, 30, 0)), 90000 - pi * 400, 3e-4);
+  G4Trap flat("flat", 0.5, 0, 0, 150, 150, 150, 0, 150, 150, 150, 0);
+  see("a thin trap with a hole", G4SubtractionSolid("s", &flat, &hole, nullptr, G4ThreeVector(40, 30, 0)), 90000 - pi * 400, 3e-4);
+  G4Para slant("slant", 150, 150, 0.5, 0.3, 0.2, 0.1);
+  see("a thin para with a hole", G4SubtractionSolid("s", &slant, &hole, nullptr, G4ThreeVector(40, 30, 0)), 90000 - pi * 400, 1e-3);
   see("a rod and one across its end", G4UnionSolid("u", &rod, &rod, &turn, G4ThreeVector(0, 0, 100)), 1596, 0.02);
   see("what a rod and the plate share", G4IntersectionSolid("i", &rod, &plate, nullptr, G4ThreeVector(0.5, 0, 0)), 4, 1e-3);
   return bad;
@@ -246,7 +250,7 @@ int main(int argc, char** argv) {
     if (std::system((me + " compare " + std::to_string(part)).c_str()) != 0) { ++fails; }
   }
   if (const int bad = at_the_limit(); bad > 0) { fails += bad; } else { std::printf("on the limits: 11 rays, every surface met\n"); }
-  if (const int bad = volumes(); bad > 0) { fails += bad; } else { std::printf("volumes: 7 by formula, 3 sampled, as they are\n"); }
+  if (const int bad = volumes(); bad > 0) { fails += bad; } else { std::printf("volumes: 7 by formula, 5 sampled, as they are\n"); }
   static const char* const says[19] = {"GeomVol0002", "GeomVol0002", "\"too thin\": its solid is not the cell", "\"too few\": its solid is not the cell", "\"rings\" along kRho with a volume in it",
                                        "a nested parameterisation", "\"a phantom\" with more than 100000 copies", "GeomMgt0002", "GeomVol0002", "GeomVol0002", "\"turned\": its solid is not the cell", "GeomSolids0002", "\"drilled\": 5 boolean operations deep, and the engine follows 4", "\"row\": 5 boolean operations deep", "\"row\": 5 boolean operations deep",
                                        "\"too wavy\": a line can cross its operands up to 130 times", "\"prism\": a G4Polyhedra of 13 sides", "\"prism\": a G4Polyhedra of 6 sides over 180 degrees", "\"with a prism\": its operand \"prism\": a G4Polyhedra of 17"};
