@@ -28075,3 +28075,56 @@ that they take the bytes they were planned to take, and that room is left for th
   `flat_solo` and `flat_setup`. V1181 has the plan: their arrays in one shared pool of 45 MB, and 16,384 are enough. That is 0.74 GB on an RTX 3070, 0.32 on a card of 30 units of 1,024 threads and 1.72 on the Titan V: more than the ladder above takes.
 - **The light-ion pool**, 471 MB, for a beam without ions: 4 of 53,300 reactions of p 1 GeV on lead were its own. Fewer lanes there change no draw.
 - **Under 5 GB** nothing was tried. At 5 GB the slots are 283, near the end of the ladder.
+
+### V1271: a source on the face of a solid went the wrong way, one track in three on a full cone, and the hole of a hollow solid was crossed as wall (P63, 2026-12-25)
+
+A primary can begin exactly on a face: contamination on a wall, a flat source laid on a phantom, a cathode. It was found by tracks made on faces for V1030.
+
+**What Geant4 does.** `Inside` has three answers, and on a face it is kSurface. Whether the track then begins in the volume is decided by its direction:
+`G4AuxiliaryNavServices::CheckPointOnSurface` (11.1.1) enters if the direction goes against the solid's normal. `DistanceToOut` and `DistanceToIn` treat such a point as on the face:
+0 if it leaves, the whole way through if it enters.
+
+**What was missing here.** `inside` has two answers, and the volume of a primary was `locate` of the point alone. In the 1e-9 mm of a face that is the solid whatever the direction, or
+is left to the last digit. Two things went wrong then:
+
+- *Going out, taken as in the solid.* Where the last digit has the point inside, the way out that is found is not the face behind it but the next one: across the hole of a tube as if
+  it were wall. A full cone found none at all, and the track went on in the cone's material for 1e30 mm or to its reaction.
+- *Going in, with the point outside by the last digit.* The search for the way out looks four times as far each time and jumped over the hole.
+
+A track that crosses a face has the push of 1e-7 mm behind it and is in neither case: of tracks scattered within a push of a face 2e-9 or fewer went a wrong way. So a beam from outside is
+not concerned, nor any dose that was compared before.
+
+**Measured** without a card: isotropic starts at Geant4's own random points on the face, through the navigator of the port and of 11.1.1; 20,000 at the origin and 20,000 with the solid moved
+by (313.7, -210, 470) mm. "Wrong" is another way in the solid by more than 1e-3 mm.
+
+| solid | wrong before | mean way in the solid before (a way counts 10 m at most) | Geant4, and the port now |
+|---|---|---|---|
+| full cone, as in example B1 | 32%, moved 33% | 75.2 mm, 72.2 | 17.1 mm, 17.1 |
+| full cone, flat | 28%, 27% | 48.5, 42.1 | 15.5, 15.6 |
+| tessellated solid | 11%, 11% | 15.5, 15.5 | 19.9, 20.0 |
+| hollow cone, part of a circle | 3.7%, 2.0% | 23.9, 23.6 | 22.9, 22.8 |
+| hollow tube, part of a circle | 3.2%, 1.4% | 26.0, 24.9 | 24.7, 24.2 |
+| hollow sphere | 2.8%, 0.6% | 31.3, 31.2 | 30.8, 31.1 |
+| sphere cut in phi and theta | 4.3%, 3.0% | 26.1, 25.4 | 24.7, 24.5 |
+| torus | 2.5%, 0.6% | 20.8, 20.1 | 20.0, 19.9 |
+| polycone, hollow polycone | 0.6 to 4.6% | up to +4.6% | |
+| polyhedra | 1.4%, 1.3% | 26.0, 25.8 | 25.6, 25.4 |
+| box with a hole | 3.1%, 2.6% | 26.2, 27.1 | 27.6, 28.3 |
+| box and a rod | 0.3%, 0.3% | 29.2, 28.6 | 29.1, 28.5 |
+| box, G4Trd, full tube, orb, G4Para, G4Ellipsoid, G4EllipticalTube | 0 | equal | |
+
+**Now** 1 of 840,000 is off, by 0.0025 mm. Two changes:
+
+- `geom::start_volume` (`geometry/navigator.cuh`), for primaries alone (`host/track_place.cuh`): where a push along the direction ends in another volume than the point, the track begins
+  there, as every track does that has crossed a face. Along a face one push stays in the band of 1e-9 mm, so 1e-6 and 1e-5 mm are asked too: with one push alone up to 4e-4 of the
+  starts on hollow solids stayed wrong, with the three up to 4e-6. The vertex keeps the generator's point. A primary that is not within 1e-5 mm of a face is placed as before, to the
+  digit, and costs one more `locate`.
+- `generic_dist` (`geometry/solids.cuh`) looks for the crossings from 1e-6 mm further on, where the point is outside by less than its band and the track goes in. Of 1,260,000 histories
+  scattered at faces in 21 solids 369 changed by it.
+
+**Not run:** a card. The dose of a source on the inner wall of a tube and on a full cone, before and after, waits for the engine of this version.
+
+**Checked** (`tests/test_start_on_face.cu`, `ref/starts`: 200 starts for each of 21 solids at two places, held to Geant4's way within 1e-3 mm). Without `start_volume` 22 of the 42 rows
+fail, without the change of `generic_dist` 7.
+
+**In a version before this one:** start 1e-6 mm off the face, on the side the track goes to; for a source that shoots both ways, by the sign of direction times normal.
