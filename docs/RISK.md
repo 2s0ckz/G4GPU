@@ -28481,4 +28481,9 @@ two-copy loop ended the window in its 20,000th round after the last seeding, wha
 
 
 **The test**, `test_rounds`: twelve checks of the rule on made-up tracks, on the host; then protons of 150 MeV in water, five short runs of the engine, each a process of its own: a wide pool; a pool in which most steps are put off,
-looked at from round 300 on; a window given up in round 40, without and with `AllowDroppedTracks`; one given up in the last round but one. `G4GPU_TEST_ROUNDS` and `G4GPU_TEST_GIVE_UP` are for this test only.
+looked at from round 300 on; a window given up in round 40, and in round 20 with `AllowDroppedTracks` while 15,000 events wait for their seeding; one given up in the last round but one. `G4GPU_TEST_ROUNDS` and `G4GPU_TEST_GIVE_UP` are for this test only.
+
+**Run on the Titan V, 26 December** (engine a47c36c0, test cb4c9c12, the trial's units). The small pool put off 14,341,250 steps of 15,154,803 and took 1,178 rounds for 505; dose and steps are those of the wide pool. The refused run ends with
+exit code 3, eight named tracks and no dose. Given up in round 504 of 505 one track of 0.033 MeV is left: named, and the run goes on. The whole test takes 49 s. Protons and carbon of 290 MeV per nucleon with 8, 4 and 2.5 places an
+event have the same steps and the same dose. Six engines with one rule taken out each (made from 3d38ae8a) all fail: the bound of rounds put back; no exit; nothing said and nothing weighed; the round's number not set; the events never seeded forgotten; no word that the run goes on.
+The path for the seats' ended tracks compiles and was not run: nothing in the test makes the seats end a track.
