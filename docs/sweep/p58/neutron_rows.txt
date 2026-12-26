@@ -62,3 +62,9 @@ THE ENGINE CHANGES WITH THE NEXT ROW, written on 2026-12-26 at 05:55, 111 rows c
                 A row counts when all its pieces have run; a piece that fails is run once more with the same seeds and is named.
   Lost tracks   a run whose abandoned tracks held more than 1e-5 of the beam's energy has no dose. Below that it counts and the number stands beside it. Until the engine names
                 the energy (P49), any abandoned track is named in the table.
+THE LIST IS CUT, 2026-12-26 18:15, no row of it run on ba91 or later except the repeat of O16 in bone (+0.10 +- 0.25 %, passed). The user turns to the hybrid; the lead decided:
+  46 rows run     lambda, sigma, xi, omega, K0, eta, eta', pi0, their antiparticles and the antinuclei, 1 GeV, water and bone (docs/sweep/p58/interim/rare46.txt: pieces and seeds as fixed).
+                  Engine ba92 as released, G4GPU_NEUTRONS=repaired, G4GPU_LOSS_TABLES=11.1.1, against 11.1.1 with /B1/had/neutronSeparate. md5 written here before the first run.
+                  A row passes within 3 sigma; beyond, a repeat on new seeds on both sides decides. The 46 together: chi2 about zero with a probability above 1e-3, and their mean within 3 sigma of zero.
+  39 rows         antiprotons and antineutrons: in a night after P60's 504 points, by the same rule, judged by themselves.
+  108 rows and the two pion rows   dropped. The rule on the common offset cannot be judged without them: OPEN, +0.019 +- 0.027 % over 111 rows. No other number of rows is put in its place.
