@@ -33,6 +33,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 
 // The action itself is include/QualityFactorScoring.hh, and it is a header rather than a class
@@ -72,7 +73,9 @@ template class TransportEngine<double, QualityFactorScoring>;
 
 using namespace g4gpu;
 
-int main() {
+int main(int argc, char** argv) {
+  // -wrong: the action of part 4 ends nothing on a first step while the test expects it. The test has to fail then.
+  const bool wrong = argc > 1 && std::strcmp(argv[1], "-wrong") == 0;
   int ndev = 0;
   if (cudaGetDeviceCount(&ndev) != cudaSuccess || ndev == 0) {
     std::printf("no CUDA device\n");
@@ -214,6 +217,10 @@ int main() {
   // By species, the tracks that the action finds fStopButAlive are those that take a step at rest afterwards: captures, decays and
   // annihilations. Ended by the action on that step, or on their first, they take none, and nothing is made of them. ref/settings/stops.cc
   // is the same action in Geant4: 0 steps at rest of 10,800 tracks ended so.
+  //
+  // Ended on its first step, a beam takes as many steps as it has primaries. The action counts by species, though, and a proton knocks
+  // protons out of water's hydrogen, about one in 2,000 first steps, which live on and count too. So the protons are shot a second time
+  // without their nuclear processes, and there the number is exact; with them it is printed only. No other of these beams makes its own kind.
   std::printf("\n== tracks that stop ==\n");
   using Q = QualityFactorScoring;
   constexpr int kSpecies = static_cast<int>(ParticleType::kNumTypes);
@@ -228,9 +235,14 @@ int main() {
                         {"anti_proton", ParticleType::kAntiProton, 3, 1}, {"triton", ParticleType::kTriton, 3, 0}, {"proton", ParticleType::kProton, 3, 0}};
   const int n_each = 2000;
   for (const Beam& b : beams) {
-    for (const int kill : {static_cast<int>(Q::kNone), static_cast<int>(Q::kStopped), static_cast<int>(Q::kFirstStep)}) {
+    const bool own_kind = b.type == ParticleType::kProton;
+    for (int pass = 0; pass < (own_kind ? 4 : 3); ++pass) {
+      const int kill = pass == 0 ? Q::kNone : pass == 1 ? Q::kStopped : Q::kFirstStep;
+      const bool nuclear = pass < 3;
+      rm->GetEngine().SetHadronicProcesses(true, nuclear, true);
+      rm->GetEngine().SetHadronicInelastic(nuclear, true);
       cudaMemset(d_ends, 0, sizeof(int) * kSpecies * Q::kEnds);
-      rm->SetStepHook(Q(d_ends, kill));
+      rm->SetStepHook(Q(d_ends, wrong && kill == Q::kFirstStep ? static_cast<int>(Q::kNone) : kill));
       rm->GetGun()->SetParticleDefinition(G4ParticleTable::GetParticleTable()->FindParticle(b.name));
       rm->GetGun()->SetParticleEnergy(b.energy * MeV);
       rm->BeamOn(n_each);
@@ -251,14 +263,15 @@ int main() {
       const bool waits = b.type != ParticleType::kProton;  // a proton has no process at rest
       if (kill == Q::kFirstStep) {
         // On its first step already stopped, or not yet: either way that was its last.
-        bad += mine[Q::kDecays] + mine[Q::kAnnihilations] + mine[Q::kCaptures] != 0 || mine[Q::kSteps] != n_each;
+        bad += mine[Q::kDecays] + mine[Q::kAnnihilations] + mine[Q::kCaptures] != 0;
+        bad += own_kind && nuclear ? mine[Q::kSteps] < n_each : mine[Q::kSteps] != n_each;
       } else {
         bad += waits ? mine[Q::kStops] < n_each * 9 / 10 : mine[Q::kStops] != 0;
         bad += kill == Q::kStopped ? made != 0 : made < static_cast<long long>(b.made_least) * mine[Q::kStops];
       }
-      std::printf("  %-11s %-14s %5d of %d stopped; all species: %lld stopped, %lld steps at rest, %lld made in them  %s\n", b.name,
-                  kill == Q::kNone ? "" : kill == Q::kStopped ? "ended there" : "ended at once", mine[Q::kStops], n_each, stops, rests, made,
-                  bad == 0 ? "pass" : "FAIL");
+      std::printf("  %-11s %-14s %5d of %d stopped, %d steps%s; all species: %lld stopped, %lld steps at rest, %lld made in them  %s\n", b.name,
+                  kill == Q::kNone ? "" : kill == Q::kStopped ? "ended there" : "ended at once", mine[Q::kStops], n_each, mine[Q::kSteps],
+                  nuclear ? "" : " without nuclear processes", stops, rests, made, bad == 0 ? "pass" : "FAIL");
       fails += bad;
     }
   }
