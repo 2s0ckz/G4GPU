@@ -28040,6 +28040,8 @@ alone after the others; 5 GB again kept; 5 GB with `=1` made; 30 GB made among t
 **Found** in a run of 500,000 neutrons of 150 MeV on lead (seed 3503): "1 tracks abandoned at the iteration limit", and no more. Named now, it is a photon of 0.545 MeV in event 425,703, on the slanted
 face of example B1's trapezoid, at (40.57, 69.7825, 99.565) mm. In its last 1,001 steps it went 0.0001001 mm: the push of each step and nothing else. The loop gave it up after 20,045 steps. It is
 at most 1e-7 of the 4.7e6 MeV of the dose, which is not in doubt. V232 had seen the same crawl for two neutrons and left it open.
+With all digits (seed 3503 run again) it stands on the face to 7e-15 mm and leaves it at a slope of 3.0e-8. A push takes it 3e-15 mm across the face, less than the last digit of its coordinates, so it would never have left.
+Put to Geant4's own G4Trd at that point, `DistanceToOut` is 0 and it leaves at once. The port's old solids kept it for 1,000 steps; the new ones let it out in one of 0.061 mm (P63, on the host).
 
 **Why.** A way out of 0 means that the track stands on the face and leaves, and the push of 1e-7 mm carries it out. At a grazing angle it does not:
 - *G4Trd*: `trd_inside` puts the planes 1e-9 divided by the length of an unnormalized normal behind the faces, here 1.5e-11 mm. Under 1e-7 rad half of the tracks were still inside after 20,000 steps.
