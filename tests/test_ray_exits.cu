@@ -97,44 +97,50 @@ void rays(const char* name, double reach, int n, const std::function<void(G4Logi
 
 /// Tracks on a slanted face, going out nearly along it: 1e-10 to 0.1 rad. No ray from elsewhere meets a face so flat, but what is made on the face or scattered there can. A photon of a
 /// run on lead went 20,000 steps of 1e-7 mm along the trapezoid of example B1 (docs/RISK.md V1030). @p out points out of the solid.
+/// Every row twice, the second time far from the origin: there the last digit of a coordinate is larger than what the push does across the face (P63).
 void grazing(const char* name, G4VSolid* solid, int n, const std::function<void(Draw&, Vec3<double>&, Vec3<double>&, Vec3<double>&)>& on_face, int allowed = 10) {
-  G4VPhysicalVolume::Registry().clear();
-  G4LogicalVolume::Registry().clear();
   static auto* const air = new G4Material("air", 7, 14 * g / mole, 1 * mg / cm3);
-  auto* const world = new G4LogicalVolume(new G4Box("world", 600, 600, 600), air, "world");
-  new G4PVPlacement(nullptr, G4ThreeVector(), world, "world", nullptr, false, 0);
-  new G4PVPlacement(nullptr, G4ThreeVector(), new G4LogicalVolume(solid, air, "it"), "it", world, false, 0);
-  const g4::FlatScene s = g4::flatten();
-  geom::Geometry<double> g{};
-  g.volumes = s.volumes.data(); g.n_volumes = static_cast<int>(s.volumes.size()); g.world = s.world; g.store = s.pool.store(); g.voxels = s.pool.voxel_store();
-  Draw u{815};
-  long most = 0, slow = 0;
-  double way = 0;
-  for (int i = 0; i < n; ++i) {
-    Vec3<double> p, along, out;
-    on_face(u, p, along, out);
-    const Vec3<double> d = normalize(along + std::pow(10., u(-10, -1)) * out);
-    const int first = geom::locate(g, p);
-    int v = first, steps = 0;
-    double l = 0;
-    // As long as it is in the solid it was on: the way through the world is what the other rays are for.
-    while (v == first && v != s.world && steps < 1000) {
-      int next = 0;
-      const double t = geom::step_to_boundary(g, v, p, d, next) + geom::kPushDistance<double>();
-      l += t;
-      p = p + t * d;
-      v = geom::resolve_after_step(g, next, p);
-      ++steps;
+  for (const bool moved : {false, true}) {
+    G4VPhysicalVolume::Registry().clear();
+    G4LogicalVolume::Registry().clear();
+    auto* const world = new G4LogicalVolume(new G4Box("world", 600, 600, 600), air, "world");
+    auto* const it = new G4LogicalVolume(solid, air, "it");
+    new G4PVPlacement(nullptr, G4ThreeVector(), world, "world", nullptr, false, 0);
+    const Vec3<double> at = moved ? Vec3<double>{313.7, -210, 470} : Vec3<double>{0, 0, 0};
+    new G4PVPlacement(nullptr, G4ThreeVector(at.x, at.y, at.z), it, "it", world, false, 0);
+    const g4::FlatScene s = g4::flatten();
+    geom::Geometry<double> g{};
+    g.volumes = s.volumes.data(); g.n_volumes = static_cast<int>(s.volumes.size()); g.world = s.world; g.store = s.pool.store(); g.voxels = s.pool.voxel_store();
+    Draw u{815};
+    long most = 0, slow = 0;
+    double way = 0;
+    for (int i = 0; i < n; ++i) {
+      Vec3<double> p, along, out;
+      on_face(u, p, along, out);
+      p = p + at;
+      const Vec3<double> d = normalize(along + std::pow(10., u(-10, -1)) * out);
+      const int first = geom::locate(g, p);
+      int v = first, steps = 0;
+      double l = 0;
+      // As long as it is in the solid it was on: the way through the world is what the other rays are for.
+      while (v == first && v != s.world && steps < 1000) {
+        int next = 0;
+        const double t = geom::step_to_boundary(g, v, p, d, next) + geom::kPushDistance<double>();
+        l += t;
+        p = p + t * d;
+        v = geom::resolve_after_step(g, next, p);
+        ++steps;
+      }
+      most = std::max<long>(most, steps);
+      slow += steps > allowed;
+      way = std::max(way, l);
     }
-    most = std::max<long>(most, steps);
-    slow += steps > allowed;
-    way = std::max(way, l);
+    // As good as parallel to the face the way ends at another one of the solid, none of which is larger than 400 mm. The cone's way out was once 400 m.
+    const bool ok = slow == 0 && way < 400;
+    std::printf("  %-4s %-46s%s %d tracks: %ld steps until outside at most, %ld with more than %d, %.3g mm at most\n", ok ? "ok" : "FAIL", name, moved ? " moved" : "      ", n, most, slow, allowed, way);
+    std::fflush(stdout);
+    fails += !ok;
   }
-  // As good as parallel to the face the way ends at another one of the solid, none of which is larger than 400 mm. The cone's way out was once 400 m.
-  const bool ok = slow == 0 && way < 400;
-  std::printf("  %-4s %-46s %d tracks: %ld steps until outside at most, %ld with more than %d, %.3g mm at most\n", ok ? "ok" : "FAIL", name, n, most, slow, allowed, way);
-  std::fflush(stdout);
-  fails += !ok;
 }
 }  // namespace
 
@@ -391,6 +397,18 @@ int main(int argc, char** argv) {
       const double z = u(-9.9, 9.9), f = u(0, twopi), r = mid + b * z, h = u(0, twopi);
       const Vec3<double> up{std::cos(f) * b / len, std::sin(f) * b / len, 1 / len}, round{-std::sin(f), std::cos(f), 0};
       p = {r * std::cos(f), r * std::sin(f), z}; along = std::cos(h) * up + std::sin(h) * round; out = {std::cos(f) / len, std::sin(f) / len, -b / len};
+    });
+  }
+  // The flat ends of the solids that have no closed form of their own.
+  const std::pair<const char*, G4VSolid*> ends[] = {
+      {"grazing: the end of a tube", new G4Tubs("s", 0, 50, 30, 0, twopi)}, {"grazing: the end of a hollow cone", new G4Cons("s", 5, 50, 10, 40, 30, 0, twopi)},
+      {"grazing: the end of a cone", new G4Cons("s", 0, 50, 0, 40, 30, 0, twopi)}, {"grazing: the end of an elliptical tube", new G4EllipticalTube("s", 50, 40, 30)},
+      {"grazing: the end of a para", new G4Para("s", 60, 50, 30, 0.1, 0.1, 0.1)},
+      {"grazing: a plate with a hole", new G4SubtractionSolid("s", new G4Box("b", 50, 40, 30), new G4Tubs("t", 0, 5, 50, 0, twopi))}};
+  for (const auto& e : ends) {
+    grazing(e.first, e.second, n, [&](Draw& u, Vec3<double>& p, Vec3<double>& along, Vec3<double>& out) {
+      const double f = u(0, twopi), r = u(15, 30), h = u(0, twopi);
+      p = {r * std::cos(h), r * std::sin(h), 30}; along = {std::cos(f), std::sin(f), 0}; out = {0, 0, 1};
     });
   }
   std::printf(fails == 0 ? "test_ray_exits: OK\n" : "test_ray_exits: %d FAILED\n", fails);
