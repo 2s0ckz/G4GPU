@@ -27852,8 +27852,16 @@ file of the cascade reads that switch, so this shows that the unit builds there,
 with more than 5.6 kB of stack. The program it was measured in took 6 minutes and has 12.
 
 **Geant4's side of the check on the card** (11.1.1 as it ships, photo- and lepto-nuclear reactions off, `ref/b1mat`, seeds fixed beforehand, all
-chunks used): p 1 GeV in lead 523.04 +- 1.07 nGy for 400,000 events, n 150 MeV in lead 142.52 +- 0.33 nGy for 1,000,000. The port's rows need
-`G4GPU_NEUTRONS=11.1.1` and `G4GPU_LOSS_TABLES=11.1.1`. They are not run yet.
+chunks used): p 1 GeV in lead 523.04 +- 1.07 nGy for 400,000 events, n 150 MeV in lead 142.52 +- 0.33 nGy for 1,000,000. The port's rows have
+`G4GPU_NEUTRONS=11.1.1` and `G4GPU_LOSS_TABLES=11.1.1`, and two seeds each, chosen beforehand:
+
+| in lead | seeds | the port, nGy | Geant4, nGy | difference |
+|---|---|---|---|---|
+| p 1 GeV, 400,000 events | 3501, 3502 | 522.96 +- 1.07 | 523.04 +- 1.07 | -0.02 +- 0.29%, -0.1 sigma |
+| n 150 MeV, 1,000,000 | 3503, 3504 | 142.39 +- 0.33 | 142.52 +- 0.33 | -0.09 +- 0.33%, -0.3 sigma |
+
+Run with the unit's finished machine code in the engine as it was before the layout (branch `perf/p49_heavy_tip`). Of the 1,000,000 neutrons one track was abandoned at
+the old loop's 20,000 iterations (seed 3503).
 
 **What a round costs on either path** (Titan V, `out/hwid.txt`, a program of its own with 3,250 lanes and 766 thread-path slots; one round, one
 energy). Thread path over heavy record, above 1 the heavy record is faster:

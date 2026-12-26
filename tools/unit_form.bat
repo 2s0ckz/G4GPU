@@ -11,7 +11,9 @@ rem           wrong or cannot be read, and it knows the instructions of sm_70 on
 rem   parts   nvcc's own steps with `ptxas -c` and nvlink (tools\unit_in_parts.ps1); only by hand
 rem
 rem A FIXED LIST BY UNIT, so that two builds of one source are the same program: never a choice by time, by memory or by what went wrong. On it stand
-rem the units that carry the hadronic models. G4GPU_UNIT_FORM=whole^|mid^|midc^|parts chooses for all of them by hand. build_engine.bat (is it fresh?),
+rem the units that carry the hadronic models, but for transport_run_int_binary_heavy: ptxas does it `whole` in 14.5 minutes and 6.7 GB for sm_70 alone,
+rem and all its times, digits and doses in docs/RISK.md V1025 are of that form. How long it takes for other cards was not measured.
+rem G4GPU_UNIT_FORM=whole^|mid^|midc^|parts chooses for all of them by hand. build_engine.bat (is it fresh?),
 rem build_engine_unit.bat (compile, stamp) and build_hook_engine.bat all ask here.
 set G4GPU_FORM=whole
 for %%M in (atrest bertini binary binary_flat ftfp leptonuclear lightion lightion_flat photonuclear) do if /i "%~1"=="transport_run_int_%%M" set G4GPU_FORM=mid
