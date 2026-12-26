@@ -127,7 +127,8 @@ int main() {
     // On this card the stack is reserved for its own threads: a card that has more of them than the pretended one needs that much more memory.
     const std::size_t own = host::card_threads_of_its_own(), there = static_cast<std::size_t>(c.units) * static_cast<std::size_t>(c.threads);
     const std::size_t more = own > there ? (own - there) * (std::size_t(28) << 10) : 0;
-    if (own < there || free0 < bytes - (std::size_t(1) << 30) + more) {
+    // Windows and this program keep some of a card for themselves: 10.7 GB of the 12 of a Titan V were free with nothing else on it.
+    if (own < there || free0 + (std::size_t(3) << 29) < bytes + more) {
       std::printf("  %s: LEFT OUT, this card has %.1f GB free and %zu threads\n", c.name, free0 / 1073741824.0, own);
       continue;
     }

@@ -14947,8 +14947,7 @@ a face only by flying into it; under 11.1.1's it INTERACTS on faces (Geant4 coun
 lengths in this row), and a scatter there can leave it on the face pointing along it. No track
 was abandoned in any row (BeamOn's bound is 1,000 iterations, and every other row's iteration
 count is what it was before - 491, 464, 779, 633, 643); the crawl is 6e-5 mm of path and the dose
-moved by nothing a run can see. It is named here, not fixed: it is the navigator's tangent case,
-and a crawl longer than 1,000 iterations would be booked as an abandoned track.
+moved by nothing a run can see. It was named here and not fixed: the navigator's tangent case. V1030 has the cure.
 
 **THE LEDGERS** are V230's in kind and size: no interaction without a final state; 24 to 76
 inelastic secondaries of a species `core/particle.cuh` has no row for on the four beams that
@@ -28033,3 +28032,34 @@ It started up to six units at once and looked at no memory at all.
 alone after the others; 5 GB again kept; 5 GB with `=1` made; 30 GB made among the others; 30 GB with `=0` left out. The stand-in itself was compiled by the front ends.
 
 **Not known:** the memory of its ptxas for other cards than sm_70, and whether the rest of a build fits into 8 GB. README asks for 32 GB, and for less `G4GPU_COMPILES=2` or 1.
+
+### V1030: a track made on a face and leaving nearly along it crawled by 1e-7 mm a step, for more than 20,000 steps; the old loop dropped it and did not say what it was (P49, 2026-12-25)
+
+**Found** in a run of 500,000 neutrons of 150 MeV on lead (seed 3503): "1 tracks abandoned at the iteration limit", and no more. Named now, it is a photon of 0.545 MeV in event 425,703, on the slanted
+face of example B1's trapezoid, at (40.57, 69.7825, 99.565) mm. In its last 1,001 steps it went 0.0001001 mm: the push of each step and nothing else. The loop gave it up after 20,045 steps. It is
+2e-8 of the run's energy, so no dose of that run is in doubt. V232 had seen the same crawl for two neutrons and left it open.
+
+**Why.** A way out of 0 means that the track stands on the face and leaves, and the push of 1e-7 mm carries it out. At a grazing angle it does not:
+- *G4Trd*: `trd_inside` puts the planes 1e-9 divided by the length of an unnormalized normal behind the faces, here 1.5e-11 mm. Under 1e-7 rad half of the tracks were still inside after 20,000 steps.
+- *G4Box, and a phantom's outer faces*: no such band, but on the face itself a push can be less than the last digit of the coordinate. The track then leaves only at the next face.
+- *G4Cons as B1 has it* (full cone): the way through its side was passed over when it was 0, and the end face taken: a way out of up to 1.9 km.
+No ray from elsewhere comes to a face that flat, so the 40 million of V1207 did not show it; what is made on a face, or scattered there, can.
+
+**Now**
+- `leaving` (geometry/solids.cuh): where the push does not lead out of these three, the answer is the way out of a solid larger by 2e-9 mm, which the other solids have since V1207. The cone says 0 on its side when it goes out there.
+  Geant4 has another way: the navigator remembers that the track is leaving (`fExiting`), and pushes or kills one that makes no progress (G4Navigator::ComputeStep, GeomNav0003).
+- The old loop names what it gives up: kind, energy, event, place, steps and what it did in the last 1,000 (host/abandoned_tracks.hh). The run's line has their energy, which is in no dose.
+- **The seats** have no bound of iterations. Their rule for a stuck track (V1000) looks for one that does not move at all, and this one moves. The same 500,000 events did not end in 290 s there. That fits this
+  photon but does not prove it: nobody looked at what was alive.
+
+**The test**, `test_ray_exits`, five rows of 20,000 tracks each, made on a face and leaving at 1e-10 to 0.1 rad, host only:
+
+| | before: without an end in 1,000 steps, longest way | now: steps at most |
+|---|---|---|
+| slanted face of B1's trapezoid | over 1,000 steps | 6 |
+| its upper end | over 1,000 | 1 |
+| a box | over 1,000 | 1 |
+| a phantom of 20 x 16 x 24 cells | over 1,000 | 34, one a cell |
+| the side of B1's cone | 1.9 km | 3, 0.5 mm |
+
+All other rows of the test print what they printed, but for the G4Trd: 4 steps at most instead of 5. **Not shown yet:** the run above with the cure, which needs all stepping units compiled; its speed; the seats.
