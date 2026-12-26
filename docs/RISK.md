@@ -28049,12 +28049,15 @@ No ray from elsewhere comes to a face that flat, so the 40 million of V1207 did 
 - `leaving` (geometry/solids.cuh): where a step of up to 1e-3 mm and the push do not lead out of these three, the answer is the way out of a solid larger by 2e-9 mm, which the other solids have since V1207.
   The lengths of a slanted face grow by its slope more. The first version did not have that and held for slopes up to 1 only: P64 found the trapezoid of slope 1.1 still crawling, and ways of 11 km out of a cone
   of slope 10. P64 also found that a track inside by the last digit alone can have a way out of 2e-6 mm that leaves it inside, 28 of 400,000: hence 1e-3 mm and not the push. The cone says 0 on its side when it goes out there.
+- P63 found that this was the cure of a solid at the origin only. The caller adds the step to a coordinate of the world, whose last digit can be larger than what the push does across the face: the step now has to
+  clear the face by 1e-11 mm, half the last digit at 100 m. And P63 gave the same rule to the solids without a closed form of their own (`generic_dist`), which crawled along their flat ends.
+- The rows for that found one more: a full cone passed over its end face when the slope was under 1e-9, and one that narrows then had no way out at all, 1e30 mm. In double it now looks at any slope.
   Geant4 has another way: the navigator remembers that the track is leaving (`fExiting`), and pushes or kills one that makes no progress (G4Navigator::ComputeStep, GeomNav0003).
 - The old loop names what it gives up: kind, energy, event, place, steps and what it did in the last 1,000 (host/abandoned_tracks.hh). The run's line has their energy, which is in no dose.
 - **The seats** have no bound of iterations. Their rule for a stuck track (V1000) looked for one that does not move at all, and this one moves; V1032 has the rule since then. The same 500,000 events did not end in 290 s there. That fits this
   photon but does not prove it: nobody looked at what was alive.
 
-**The test**, `test_ray_exits`, thirteen rows of 20,000 tracks each (400,000 for the trapezoid of slope 3.5), made on a face and leaving at 1e-10 to 0.1 rad, host only:
+**The test**, `test_ray_exits`, nineteen rows of 20,000 tracks each (400,000 for the trapezoid of slope 3.5), at the origin and again at (313.7, -210, 470) mm, made on a face and leaving at 1e-10 to 0.1 rad, host only:
 
 | | before: without an end in 1,000 steps, longest way | now: steps at most |
 |---|---|---|
@@ -28063,9 +28066,23 @@ No ray from elsewhere comes to a face that flat, so the 40 million of V1207 did 
 | a box | over 1,000 | 1 |
 | a phantom of 20 x 16 x 24 cells | over 1,000 | 34, one a cell |
 | the side of B1's cone, and of the same slopes | 1.9 km | 1, 1.5 mm |
+| the flat ends of a tube, a hollow cone, an elliptical tube and a para | over 1,000 | 5 |
+| the end of a cone that narrows | over 1,000, and 1e30 mm | 1, 20 mm |
+| a plate with a hole | over 1,000 | 1 |
 
-All other rows of the test print what they printed, but for the G4Trd: 4 steps at most instead of 5. All thirteen fail with the old file, five of them with the first version.
-Not tried: lengths of some 1e8 mm, where 2e-9 is below the last digit of a double. **Not shown yet:** the run above with the cure, which needs all stepping units compiled; its speed; the seats.
+**How often it happened.** Part of the tracks scattered evenly in all directions at a face that crawl for 1,000 steps, with the solids of 11.1.1's port before this change (5,000 points each, weighted in the slope; P63's program, run again here).
+None does now, but for the last row.
+| | at the origin | at (313.7, -210, 470) mm |
+|---|---|---|
+| G4Trd | 9e-7 to 1.1e-6 | 9e-7 to 1.0e-6 |
+| box, plate with a hole, plate and rod | 5e-9 | 4e-8 to 6e-8 |
+| cones, tubes, polycones, polyhedra, para, elliptical tube | 0.8e-9 to 4e-9 | 2e-8 to 4e-8 |
+| sphere with a flat cut | none in 5,000 | 7e-9 |
+| orb, shell, torus, ellipsoid | none | none |
+| tessellated solid | none | 1.8e-9, **and still: open** |
+
+All other rows of the test print what they printed, but for the G4Trd: 4 steps at most instead of 5. All 38 fail with the old file, 13 with P49's cure as P64 had corrected it. One other row changed: shells and a core side by side, 10 steps at most instead of 13.
+Not tried: lengths of some 1e8 mm, where 2e-9 is below the last digit of a double. One of 5,000 tracks on the plate with a hole still did it where the plate was turned as well as moved (P63). **Not shown yet:** the run above with the cure, which needs all stepping units compiled; its speed; the seats.
 
 ### V1032: the seats end a track that gets nowhere, name it and count its energy; before, one such track kept a run from ever ending (P49, 2026-12-25)
 
