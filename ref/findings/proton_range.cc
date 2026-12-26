@@ -2,7 +2,7 @@
 //   proton_range track [points per decade] [linLossLimit]
 //   proton_range track proton_range.mac
 //     Seconds. Two rows a beam: the path by G4VEnergyLossProcess::AlongStepDoIt's rule from Geant4's own tables, and the depth at which one proton stops that Geant4 tracks with
-//     nothing but its mean energy loss (no delta rays, fluctuations, scattering or reactions). Both less the integral of dE/dx, for steps of at most 5, 3, 2, 1 and 0.2 mm.
+//     nothing but its mean energy loss (no delta rays, fluctuations, scattering or reactions). Both less the integral of dE/dx, for steps of at most 5, 3, 2, 1, 0.2 and 0.02 mm.
 //     The last two columns have the rule with the inverse of the range table solved exactly, and that for the steps below linLossLimit too.
 //   proton_range beam <box|cells> <mm> <MeV> <events> <seed> [points per decade]
 //     Minutes. QBBC with everything on: the depths at which the dose falls to 90% and to 80% behind the peak. box: steps of at most <mm>, 0 for no limit. cells: a
@@ -108,6 +108,7 @@ static double energy_of(double r) { return G4LossTableManager::Instance()->GetEn
 static double path_by_the_rule(double e, double step_limit, bool exact_inverse, double linear_below) {
   double path = 0;
   while (e > 2) {
+    if (path > 1000) { return HUGE_VAL; }  // 7 points, a linLossLimit of 1e-6 and steps of 0.02 mm: a step from there loses nothing, for ever
     const double r = range_of(e);
     const double step = std::min(step_limit, 0.2 * r + 0.1 * (1 - 0.2) * (2 - 0.1 / r));  // the step function of protons, 0.2 and 0.1 mm
     double loss = step * loss_rate(e);
@@ -133,17 +134,17 @@ static void track(G4RunManager* run) {
     if (std::fabs(gain) > std::fabs(most)) { most = gain; where = e; }
   }
   std::printf("RANGE %s, %d points per decade, linLossLimit %g\nE(R(E)) - E from 20 to 250 MeV: %+.3f keV in the mean, %+.3f keV at most, at %.0f MeV\n", G4Version.c_str(), G4EmParameters::Instance()->NumberOfBinsPerDecade(), G4EmParameters::Instance()->LinearLossLimit(), mean / n, most, where);
-  std::printf("%-34s | %8s %8s %8s %8s %8s %8s | %s\n", "mm more than the integral of dE/dx", "no limit", "5 mm", "3 mm", "2 mm", "1 mm", "0.2 mm", "2 mm, exact inverse; that for every step");
+  std::printf("%-34s | %8s %8s %8s %8s %8s %8s %8s | %s\n", "mm more than the integral of dE/dx", "no limit", "5 mm", "3 mm", "2 mm", "1 mm", "0.2 mm", "0.02 mm", "2 mm, exact inverse; that for every step");
   const double linear = G4EmParameters::Instance()->LinearLossLimit();
   for (double beam : {70., 100., 120., 150., 180., 200., 230.}) {
     double e = beam, integral = 0;
     while (e > 2) { const double h = 0.002, k = loss_rate(e) * h; e -= loss_rate(e - 0.5 * k) * h; integral += h; }
     integral += range_of(e);
     std::printf("%3.0f MeV, %7.3f mm, by the rule    |", beam, integral);
-    for (double l : {1e9, 5., 3., 2., 1., 0.2}) { std::printf(" %+8.3f", path_by_the_rule(beam, l, false, linear) - integral); }
+    for (double l : {1e9, 5., 3., 2., 1., 0.2, 0.02}) { std::printf(" %+8.3f", path_by_the_rule(beam, l, false, linear) - integral); }
     std::printf(" | %+8.3f %+8.3f\n%-34s |", path_by_the_rule(beam, 2, true, linear) - integral, path_by_the_rule(beam, 2, true, 0) - integral, "           one proton, tracked");
     energy = beam;
-    for (double l : {1e9, 5., 3., 2., 1., 0.2}) {
+    for (double l : {1e9, 5., 3., 2., 1., 0.2, 0.02}) {
       limits->SetMaxAllowedStep(l);
       run->BeamOn(1);
       std::printf(" %+8.3f", end_of_proton - integral);

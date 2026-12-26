@@ -313,8 +313,10 @@ back, every run they concern prints which form it used, and the gate compares wi
 
   and `/process/em/binsPerDecade 50` before `/run/initialize`. The command also refines Geant4's other tables, which stay here as they are.
   The 0.05 and 0.08 mm that stay in cells are no difference in range: in long steps the energy straggles more and the peak is 9% wider at its end, here as in Geant4.
-  Not for steps of 0.02 mm along the whole way: they go 0.27 mm too deep at 230 MeV, and need more points.
-  How this was checked: 68,900 single steps against Geant4 with the same finer tables, and single particles of 16 beams against the integral of their stopping power, 0.03 mm off at most.
+  How this was checked: 69,000 single steps against Geant4 with the same finer tables, 0 differ. Single particles of 16 beams, in steps of any length down to 0.005 mm, against the integral of their stopping power in water, bone and lead: 0.03 mm off at most.
+  In the worst of six materials 0.056 mm of water at 250 MeV per nucleon, 1.6e-4 of the range; the aim had been 0.02, and Geant4 as released is 1.9 mm off there. Nuclei: C12 0.05 mm, Fe56 0.14, Pb208 0.3, as in Geant4, whose
+  charge of a nucleus stands still during a step.
+  One thin layer, as in an ionisation chamber or a silicon strip, gets its mean loss to 0.004%, and to 0.35% at the worst single energy (antiprotons of 2.1 MeV in air; Geant4 as released 10%).
   On the card: 100,000 protons of 150 MeV into slabs of water, nuclear reactions off, two seeds. With the repair the dose ends at the same depth in slabs of 1 and of 2 mm, to 0.01 mm; with `G4GPU_STEP_RANGE=11.1.1` it ends
   0.70 mm deeper in slabs of 1 mm and 0.99 mm deeper in slabs of 2 mm (errors 0.01). The dose has fallen to 80% at 158.41 mm; the integral of the stopping power, which is the length of the path, gives 158.48.
 
