@@ -27847,3 +27847,20 @@ and antiprotons in lead never get there: 3,000 each, not one other product.
 
 **Why no test saw it:** test_unit_replay loads the whole table itself, on both sides; so do the tests of the capture. Only a table that the engine loaded shows it. **`test_step_replay_host`** has that one, from a geometry
 whose heaviest element is lead, and asks for lead 208, bismuth 209, polonium 210 and radium 226.
+
+### V1293: the replay of Bertini's reactions held 110 of 1,024 slots for answers that nobody had written
+
+The gate of ba91c failed in test_unit_replay, in Bertini alone: 110 of 1,024 reactions with another charge or baryon number, 34 of pi- of 300 MeV on oxygen, 49 of pi+ of 1 GeV on aluminium, 24 of
+pi- of 8 GeV on lead, 1 each of three others. The library was right. Since V1183 Bertini's kernel plays 8 rounds of a reaction and puts one that needs more on a list, which
+`host::bertini_rounds_drain` plays with all slots. The test launched the kernel, did not know the list, and read the slots of such reactions: they hold what was there before. The pass before
+was of 25 December, with a kernel that had no list.
+
+The same objects with all rounds in the first kernel (`G4GPU_BERTINI_FIRST_ROUNDS=2000`): 0 of 1,024 with other particles, 2 in other digits (the host itself 3, limit 10).
+
+**The list had no check on the card.** test_bertini_rounds compares the search for the round and the digits on the host only. So test_unit_replay now runs Bertini twice, with the same 1,024 reactions:
+
+- all rounds in the first kernel, slot by slot against the host; a reaction left on the list is a failure by name;
+- as the engine runs it, 8 rounds and then the drain, track by track against the first: 110 reactions went over the list, the last one ended in round 700, and all 20,144 tracks are the same to the last bit.
+
+Run with the repair taken out (the first kernel at its 8 rounds): the 110 are back, and the list's row fails too. With one reaction lost on purpose in the drain (`G4GPU_TEST_LOSE_REACTION=rounds`):
+10 tracks and 1 event are missing, and the list's row alone fails.
