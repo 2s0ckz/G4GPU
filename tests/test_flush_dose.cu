@@ -69,6 +69,7 @@ int main(int argc, char** argv) {
   flush::scene() = argv[1];
   const int n = argc > 3 ? std::atoi(argv[3]) : particle == "gamma" ? 1000000 : 200000;
   _putenv_s("G4GPU_LOSS_TABLES", "11.1.1");  // Geant4 as released is the other side (V1057)
+  _putenv_s("G4GPU_STEP_RANGE", "11.1.1");  // and its steps (V1245)
   const auto ref = reference(argv[1], particle);
   G4Random::setTheSeed(argc > 4 ? std::atol(argv[4]) : 1);
   G4RunManager rm;

@@ -38,4 +38,19 @@ __host__ inline void print_loss_tables(const int* peak_live, std::FILE* out = st
                    : "of Geant4 11.1.1 as released, with its problem 2531 (G4GPU_LOSS_TABLES)");
 }
 
+/// Whose depth depends on the length of the steps (docs/RISK.md V1245): all charged particles but electrons.
+template <typename real_t>
+__host__ inline void print_step_range(const int* peak_live, std::FILE* out = stdout) {
+  for (int t = 0; t < static_cast<int>(ParticleType::kNumTypes); ++t) {
+    const ParticleType type = static_cast<ParticleType>(t);
+    const int sp = species_index(type);
+    if (sp < 0 || peak_live[sp] <= 0 || type == ParticleType::kElectron || type == ParticleType::kPositron || particle_def<real_t>(type).charge == real_t(0)) { continue; }
+    std::fprintf(out, "energy loss of muons, hadrons and ions: %s\n",
+                 em::step_range_choice() == em::StepRange::kRepaired
+                     ? "50 points per decade, linLossLimit 1e-6 (G4GPU_STEP_RANGE=11.1.1 for Geant4's 7 and 0.01)"
+                     : "7 points per decade as in Geant4, short steps go up to 1.4 mm too deep (G4GPU_STEP_RANGE=repaired)");
+    return;
+  }
+}
+
 }  // namespace g4gpu::host

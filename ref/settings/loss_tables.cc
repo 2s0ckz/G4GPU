@@ -1,10 +1,12 @@
 // dE/dx, range, inverse range and the muon's two radiative rates as the running QBBC reads them (P52, docs/RISK.md
 // V1057): through GetDEDX, GetRange, GetKineticEnergy and GetLambda of the process, between the nodes and on them.
 // With "repair" as second argument the tables are those of 11.1.2 (repair2531.hh).
+// With "fine" they have 50 points per decade besides (V1245), the port's default.
 // With "cut50" the production cuts are 50 mm, so that the cut for the pairs is above 4 electron masses. Below it no pair is
 // a continuous loss, and with cuts of 0.7 mm the radiative losses are 1e-9 of dE/dx: nothing would show their absence.
 // With "share": the unrestricted losses by ionisation, bremsstrahlung and pair production of the six hadrons whose last
 // two the port left out until V1072.
+// With "fine_lambda": the rate of delta rays of muons, hadrons and ions with /process/em/binsPerDecade 50 (V1245), in the form of "lambda".
 // With "lambda": the cross section per mm of every tabulated discrete EM process of a charged particle, GetLambda,
 // between the nodes (V1061), and in the same columns dE/dx, range, the energy at half the range and the transport mean
 // free path of e- and e+ (V1062).
@@ -15,6 +17,7 @@
 
 #include "G4Box.hh"
 #include "G4EmCalculator.hh"
+#include "G4EmParameters.hh"
 #include "G4LogicalVolume.hh"
 #include "G4LossTableManager.hh"
 #include "G4NistManager.hh"
@@ -58,10 +61,12 @@ class Gun : public G4VUserPrimaryGeneratorAction {
 int main(int argc, char** argv) {
   G4RunManager run;
   run.SetUserInitialization(new Block);
-  auto* list = make_qbbc(argc > 2 && std::string(argv[2]) == "repair");
+  auto* list = make_qbbc(argc > 2 && (std::string(argv[2]) == "repair" || std::string(argv[2]) == "fine"), argc > 2 && std::string(argv[2]) == "fine");
   if (argc > 2 && std::string(argv[2]) == "cut50") { list->SetDefaultCutValue(50); }
   run.SetUserInitialization(list);
   run.SetUserAction(new Gun);
+  const bool fine_lambda = argc > 2 && std::string(argv[2]) == "fine_lambda";
+  if (fine_lambda) { G4EmParameters::Instance()->SetNumberOfBinsPerDecade(50); }
   run.Initialize();
   run.BeamOn(1);
   std::FILE* f = argc > 1 ? std::fopen(argv[1], "w") : nullptr;
@@ -109,10 +114,11 @@ int main(int argc, char** argv) {
     std::fclose(f);
     return 0;
   }
-  if (argc > 2 && std::string(argv[2]) == "lambda") {
+  if (fine_lambda || (argc > 2 && std::string(argv[2]) == "lambda")) {
     std::fprintf(f, "process,particle,material,energy,lambda\n");
     const auto* couples = G4ProductionCutsTable::GetProductionCutsTable();
-    for (const char* pn : {"e-", "e+", "mu-", "mu+", "pi-", "pi+", "kaon-", "kaon+", "anti_proton", "proton"}) {
+    for (const char* pn : {"e-", "e+", "mu-", "mu+", "pi-", "pi+", "kaon-", "kaon+", "anti_proton", "proton", "alpha", "GenericIon"}) {
+      if (fine_lambda ? pn[0] == 'e' : std::string(pn) == "alpha" || pn[0] == 'G') { continue; }
       const G4ProcessVector* pv = G4ParticleTable::GetParticleTable()->FindParticle(pn)->GetProcessManager()->GetProcessList();
       for (std::size_t i = 0; i < pv->size() && pn[0] == 'e'; ++i) {
         auto* msc = dynamic_cast<G4VMultipleScattering*>((*pv)[static_cast<G4int>(i)]);
@@ -140,6 +146,7 @@ int main(int argc, char** argv) {
         auto* em = dynamic_cast<G4VEmProcess*>((*pv)[static_cast<G4int>(i)]);
         auto* loss = dynamic_cast<G4VEnergyLossProcess*>((*pv)[static_cast<G4int>(i)]);
         if ((em == nullptr || em->LambdaTable() == nullptr) && (loss == nullptr || loss->LambdaTable() == nullptr)) { continue; }
+        if (fine_lambda && (loss == nullptr || !loss->IsIonisationProcess())) { continue; }
         for (std::size_t k = 0; k < couples->GetTableSize(); ++k) {
           const auto* c = couples->GetMaterialCutsCouple(static_cast<G4int>(k));
           for (int j = 0; j <= 176; ++j) {

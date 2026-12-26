@@ -109,6 +109,26 @@ int main() {
   std::printf("%s", old_line.c_str());
   check(old_line.find("of Geant4 11.1.1 as released") != std::string::npos, "says 11.1.1");
 
+  // The line about the depth and the steps (V1245): for every charged particle but e- and e+, once.
+  for (int i = 0; i < static_cast<int>(ParticleType::kNumTypes); ++i) {
+    const ParticleType p = static_cast<ParticleType>(i);
+    const int sp = species_index(p);
+    if (sp < 0) { continue; }
+    bool charged = false;
+    for (int j = 0; j < static_cast<int>(ParticleType::kNumTypes); ++j) {
+      const ParticleType q = static_cast<ParticleType>(j);
+      charged = charged || (species_index(q) == sp && particle_def<real_t>(q).charge != 0 && q != ParticleType::kElectron && q != ParticleType::kPositron);
+    }
+    int one[kNumTrackSpecies] = {};
+    one[sp] = 1;
+    for (const auto which : {em::StepRange::kRepaired, em::StepRange::k11_1_1}) {
+      em::step_range_choice() = which;
+      const std::string s = printed([&](std::FILE* f) { host::print_step_range<real_t>(one, f); });
+      check(s.empty() == !charged, std::string("the line about steps for ") + particle_name(p));
+      check(s.empty() || (s.find(which == em::StepRange::kRepaired ? "50 points per decade" : "7 points per decade as in Geant4") != std::string::npos && s.find('\n') == s.size() - 1), "says which, once");
+    }
+  }
+
   // 2
   // the particles with a process beside Transportation and Decay, as test_settings counts them
   std::set<std::string> with_physics;

@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 #include <cstdlib>
+#include "host/card_memory.hh"
 #include "core/stop.cuh"
 #include "data/brems_data.cuh"
 #include "data/photoelectric_data.cuh"
@@ -62,11 +63,18 @@ inline void free_points_table(const Table* d) {
   cudaFree(const_cast<Table*>(d));
 }
 
-/// A table with one row a material, head and rows, onto the card.
+/// A table with one row a material, head and rows, onto the card. The rows of muons, hadrons and ions take half a megabyte a material (docs/RISK.md V1245), so a phantom of
+/// thousands of them can be too much for a small card. It is asked for its memory first: Windows would give what is not there and page.
 template <typename Table>
 inline Table* upload_rows(const data::HostTable<Table>& h, const char* what) {
   void* d = nullptr;
-  if (cudaMalloc(&d, h.bytes()) != cudaSuccess) { fatal_upload(what); }
+  std::size_t free_b = 0, total_b = 0;
+  if (host::card_memory(&free_b, &total_b) != cudaSuccess) { fatal_upload(what); }
+  if (h.bytes() > free_b || cudaMalloc(&d, h.bytes()) != cudaSuccess) {
+    std::printf("\nFATAL: the tables \"%s\" of %lld materials take %.0f MB, and the card has %.0f MB left of %.0f. Fewer materials, or a card with more memory (docs/RISK.md V1245)\n", what,
+                h->n_rows, static_cast<double>(h.bytes()) / 1048576.0, static_cast<double>(free_b) / 1048576.0, static_cast<double>(total_b) / 1048576.0);
+    ::g4gpu::seats::leave(2);
+  }
   copy_table(d, h.get(), h.bytes(), what);
   return static_cast<Table*>(d);
 }

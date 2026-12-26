@@ -60,21 +60,23 @@ const char* const kNames[6] = {"dE/dx", "range", "energy at 0.9 R", "energy at 0
 }  // namespace
 
 int main() {
-  static data::Material<R> all[3][data::kNumMaterials];
+  static data::Material<R> all[4][data::kNumMaterials];
   for (auto& m : all) { data::build_b1_materials<R>(m); }
   auto shell = std::make_unique<em::ShellTables<R>>();
   em::build_shell_tables<R>(*shell);
-  std::map<std::string, Row> g4[3];
+  std::map<std::string, Row> g4[4];
   if (!load("ref/oracle/loss_tables_repaired_rad.csv", g4[0], all[0]) || !load("ref/oracle/loss_tables_rad.csv", g4[1], all[1])
-      || !load("ref/oracle/loss_tables_cut50.csv", g4[2], all[2])) { return 1; }
+      || !load("ref/oracle/loss_tables_cut50.csv", g4[2], all[2])
+      || !load("ref/oracle/loss_tables_fine.csv", g4[3], all[3])) { return 1; }
   int fails = 0;
-  for (int k = 0; k < 3; ++k) {
+  for (int k = 0; k < 4; ++k) {
     const data::Material<R>* const mats = all[k];
     std::vector<R> cuts;
     for (int m = 0; m < data::kNumMaterials; ++m) { cuts.push_back(mats[m].cut_electron); }
     const int twin_of = k == 0 ? 1 : 0;
-    em::loss_tables_choice() = k == 0 ? em::LossTables::kRepaired : em::LossTables::k11_1_1;
-    std::printf("== %s\n", k == 0 ? "repaired, the default" : k == 1 ? "11.1.1" : "11.1.1 with cuts of 50 mm, where pairs are a continuous loss too");
+    em::loss_tables_choice() = k == 0 || k == 3 ? em::LossTables::kRepaired : em::LossTables::k11_1_1;
+    em::step_range_choice() = k == 3 ? em::StepRange::kRepaired : em::StepRange::k11_1_1;
+    std::printf("== %s\n", k == 0 ? "repaired" : k == 3 ? "repaired, 50 points per decade: the default" : k == 1 ? "11.1.1" : "11.1.1 with cuts of 50 mm, where pairs are a continuous loss too");
     data::HostTable<em::HadronRangeTable<R>> t(data::kNumMaterials);
     em::build_hadron_range_table<R>(mats, cuts.data(), *t, shell.get(), data::kNumMaterials);
     data::HostTable<em::HadronLambdaTables<R>> lam(data::kNumMaterials);
@@ -117,7 +119,8 @@ int main() {
       }
     }
     for (int c = 0; c < 6; ++c) {
-      const bool ok = worst[c] <= 1e-7 && other[c] > 1e-2;
+      const bool same = k == 3 && c > 3;  // the rates keep their own 7 points per decade
+      const bool ok = worst[c] <= 1e-7 && (same ? other[c] < 1e-12 : other[c] > (k == 3 ? 5e-3 : 1e-2));
       std::printf("%s %-16s worst %.2e (%s); from the other version up to %.1f%%\n", ok ? "ok  " : "FAIL", kNames[c], worst[c],
                   at[c].c_str(), 100 * other[c]);
       fails += !ok;

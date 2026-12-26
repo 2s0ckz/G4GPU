@@ -61,6 +61,7 @@ namespace {
 /// The steps of one Geant4: 11.1.1 as released, or with the range tables of 11.1.2 (V1057).
 int compare(em::LossTables choice, const char* path) {
   em::loss_tables_choice() = choice;
+  em::step_range_choice() = em::StepRange::k11_1_1;  // both recordings have 7 points per decade (V1245)
   g_fails = 0;
   std::printf("== %s\n", path);
   data::MaterialTable<R> t{};

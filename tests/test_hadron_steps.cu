@@ -395,7 +395,9 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
   int without_state = 0, without_state_ionised = 0;
   int on_tolerance = 0, low = 0, low_crossed = 0, low_left = 0;
   const int show = std::getenv("STEPS_SHOW") != nullptr ? std::atoi(std::getenv("STEPS_SHOW")) : 2;
-  em::loss_tables_choice() = em::LossTables::k11_1_1;  // the running Geant4 is the released 11.1.1
+  const bool fine = path.find("fine") != std::string::npos;  // the port's default against a Geant4 set to it (V1245); all others are the released 11.1.1
+  em::loss_tables_choice() = fine ? em::LossTables::kRepaired : em::LossTables::k11_1_1;
+  em::step_range_choice() = fine ? em::StepRange::kRepaired : em::StepRange::k11_1_1;
   const bool solids = path.find("solids") != std::string::npos;  // solids of every kind (solid_scene.cuh, V1243)
   SolidScene other;
   if (solids) { other.build(by_cell); }
@@ -571,8 +573,8 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
 
     // The rejection is the first number after the step; an interaction that happened drew more, or made something.
     // A track within Geant4's tolerance of a face, 5e-10 mm away from it, crosses it there in a step of length 0, with all its energy; here
-    // over the 1e-9 mm that it is.
-    if (g4 == "boundary" && v(43) == 0 && r.process == ProcessId::fTransportation && r.true_length <= 1e-8) { ++on_tolerance; if (solids) { left_out.push_back(f[0]); } continue; }
+    // over the 1e-9 mm that it is. Nearly along the face that is longer: 1.1e-8 mm in one step of hadron_steps_fine_cold.csv.
+    if (g4 == "boundary" && v(43) == 0 && r.process == ProcessId::fTransportation && (r.true_length <= 1e-8 || (!face && way <= 5e-10))) { ++on_tolerance; if (solids) { left_out.push_back(f[0]); } continue; }
     const std::string mine = name_of(r.process, is_muon(type));
     const int n_post = std::atoi(f[55].c_str()), n_sec = std::atoi(f[57].c_str());
     const bool model = g4 == "inelastic" || g4 == "muonNuclear";
@@ -640,7 +642,8 @@ int replay(const std::string& path, bool metals, bool strange = false, bool slow
           check("Urban's limit for the next", v(39) > 1e49 ? (p.msc_tlimit == 0 ? 0 : 1) : relative(p.msc_tlimit, v(39)), 1e-7);
         }
       }
-      check("position (mm)", distance(p.pos, vec(46)), std::max(3e-7, metals ? 1e-6 * v(43) : 0));
+      // In proportion to the path as well: the ranges agree to 6e-7 in the metals and to 8e-9 with 50 points per decade (2 of 54,125 steps are above 3e-7 mm there, 1.2e-6 after 196 mm).
+      check("position (mm)", distance(p.pos, vec(46)), std::max(3e-7, (metals ? 1e-6 : fine ? 5e-8 : 0) * v(43)));
     }
     if (solids) { check(place.c_str(), what.empty() ? 0 : 1, 0); }
     if (what.empty()) { continue; }
@@ -720,6 +723,8 @@ int main(int argc, char** argv) {
   bad += replay("ref/oracle/hadron_steps_slow.csv", false, true, true);
   std::printf("below 1 keV\n");
   bad += replay("ref/oracle/hadron_steps_cold.csv", false);
+  bad += replay("ref/oracle/hadron_steps_fine.csv", false);
+  bad += replay("ref/oracle/hadron_steps_fine_cold.csv", false);
   bad += replay("ref/oracle/hadron_steps_bare.csv", false);  // nuclei without a ground state in G4ENSDFSTATE (V985)
   std::printf("in and beside solids of every kind\n");
   bad += replay("ref/oracle/hadron_steps_solids.csv", false);

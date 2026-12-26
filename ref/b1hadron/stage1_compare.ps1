@@ -49,6 +49,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $env:G4GPU_LOSS_TABLES = "11.1.1"  # Geant4 as released is the other side (docs/RISK.md V1057)
+$env:G4GPU_STEP_RANGE = "11.1.1"   # and its 7 points per decade (V1245)
 $env:G4GPU_NEUTRONS = "11.1.1"     # and its general neutron process (V977)
 
 # Serial, forced, for the reason tools\compare_b1_beams.ps1 gives at length: the install is a
