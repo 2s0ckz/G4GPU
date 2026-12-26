@@ -28205,8 +28205,7 @@ round, cuts outside the solid). Of what Geant4 takes, the port had made without 
 | G4Cons | inner radius over the outer one at one end | taken, but rays through the cut-off end are missed | right | - |
 | G4Trd, G4Ellipsoid, G4Hype, G4Para, G4Paraboloid | an end of size zero, cuts outside or only one, negative stereo or tilt angles | taken | the same; for G4Hype, where the ways differ (0.1% of the rays), containment along the ray says the port is right | - |
 
-What Geant4 REFUSES (zero or negative lengths, inner radius over the outer one, delta theta or delta phi 0 or negative in G4Tubs, G4Cons, G4Sphere and G4Torus, start theta outside 0 to 180, a torus wider than its ring) the port takes, and
-makes an empty or odd solid of it. Such a program does not run in Geant4 either; open: refuse it by name.
+What Geant4 refuses the port took, and made an empty or odd solid of it: refused by name since V1275.
 
 
 **`test_geometry_api`**, `put_right`: six solids as asked for and as meant, 2,000 rays each and the volume. As it was, all six fail.
@@ -28231,3 +28230,14 @@ build. It brings back Geant4's rate, not Geant4's rays. A run with such a solid 
 The hybrid keeps Geant4's own arithmetic, for its threads run Geant4's class (**what the card's copy loses there is not measured yet**).
 
 **`test_geometry_api`**, `half_sphere`: 12,000 rays through the flat faces of six solids and 20,000 against the ellipsoid; with the switch the same rays must be lost, which also shows that the test can fail. `test_run_notices`: the line.
+
+### V1275: a solid with a length of zero, or an inner radius over the outer one, was built without a word
+
+The constructors of Geant4's solids end the program ("GeomSolids0002") for numbers that make no solid. The port built it: a G4Box with a half length of 0 or -10 mm, a G4Tubs from 30 to 5 mm, a G4Sphere over 0 degrees of phi, four corners of a G4Tet in one plane. The
+part was empty or odd and the run went on. Such a program does not run in Geant4, so this concerns what is written for the port alone, the window, and a sign lost in a calculation.
+
+Now every solid asks itself what Geant4's constructor asks, with its limits (`Refusal`, G4Solids.hh), when it is built into the scene; the window names it and leaves it out. A NaN is refused as well.
+**60,000 random descriptions** of the 15 solids, a third of the numbers odd: both refuse the same 23,204, with one exception, a G4Sphere that starts at exactly 180 degrees of theta (105 of them): Geant4 takes it, there is nothing in it, and it is refused here.
+Also refused here and not there: a G4Polyhedra whose inner radii are over the outer ones on every plane; Geant4 exchanges the two.
+
+**`test_geometry_api`**, `refused_as_geant4`: 43 descriptions that Geant4 refuses and 15 odd ones that it takes. As it was, all 43 were taken. Program 21 ends with the name.

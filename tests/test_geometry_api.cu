@@ -271,6 +271,29 @@ int put_right() {
 
 /// The volumes that a dose is divided by (docs/RISK.md V1268). Sampled in a cube round the origin, a flat polyhedra of 3 sides had 14% too little, a thin plate with a hole 1.2%
 /// too little, and what a long rod and a plate share none at all.
+/// V1275: what the constructors of Geant4's solids end the program for is refused by name, and nothing else is.
+int refused_as_geant4() {
+  const double kFull = twopi, nan = std::nan(""), z[3] = {-30, 0, 30}, zero[3] = {0, 0, 0}, in[3] = {0, 5, 0}, out[3] = {30, 10, 30}, below[3] = {-5, 0, 0}, over[3] = {0, 15, 0};
+  G4VSolid* const no[] = {
+      new G4Box("s", 20, 0, 30), new G4Box("s", 20, -10, 30), new G4Box("s", 1.9e-9, 20, 20), new G4Box("s", nan, 20, 20), new G4Trd("s", 0, 0, 20, 20, 20), new G4Trd("s", 20, 10, 20, 10, 0), new G4Trd("s", -20, 10, 20, 10, 20),
+      new G4Para("s", 20, 0, 10, 0.3, 0.2, 0.1), new G4Trap("s", 20, 15, 10, 15, 0, 0, 0), new G4Tet("s", {0, 0, 0}, {10, 0, 0}, {20, 10, 0}, {30, 5, 0}), new G4Tubs("s", 5, 30, 20, 0, 0), new G4Tubs("s", 30, 5, 20, 0, kFull),
+      new G4Tubs("s", 30, 30, 20, 0, kFull), new G4Tubs("s", -5, 30, 20, 0, kFull), new G4Tubs("s", 5, 30, 0, 0, kFull), new G4Cons("s", 0, 30, 0, 20, 20, 0, -1), new G4Cons("s", 0, 30, 0, 20, -20, 0, kFull), new G4Cons("s", 0, 0, -1, 20, 20, 0, kFull),
+      new G4Orb("s", 0), new G4Sphere("s", 5, 30, 0, 0, 0, pi), new G4Sphere("s", 5, 30, 0, kFull, 0, 0), new G4Sphere("s", 5, 30, 0, kFull, -1, 2), new G4Sphere("s", 5, 30, 0, kFull, 4, 1), new G4Sphere("s", 30, 5, 0, kFull, 0, pi),
+      new G4Torus("s", 0, 20, 20, 0, kFull), new G4Torus("s", 10, 5, 30, 0, kFull), new G4Torus("s", 2, 10, 30, 0, 0), new G4EllipticalTube("s", 30, 0, 20), new G4Ellipsoid("s", 30, 20, 25, 15, -10), new G4Ellipsoid("s", 30, 20, 25, 30, 40),
+      new G4Ellipsoid("s", 30, 0, 25), new G4EllipticalCone("s", 0.5, 0.7, 40, 0), new G4EllipticalCone("s", 0, 0.7, 40, 20), new G4Paraboloid("s", 20, 30, 30), new G4Paraboloid("s", 20, -10, 30), new G4Hype("s", 20, 10, 0.1, 0.1, 30),
+      new G4Hype("s", 10, 20, 0.3, 0.5, 0), new G4Polycone("s", 0, kFull, 1, zero, zero, out), new G4Polycone("s", 0, kFull, 2, zero, zero, out), new G4Polycone("s", 0, kFull, 3, z, below, out), new G4Polycone("s", 0, kFull, 3, z, over, out),
+      new G4Polyhedra("s", 0, kFull, 6, 3, z, below, out), new G4Polyhedra("s", 0, kFull, 6, 2, zero, zero, out)};
+  G4VSolid* const yes[] = {
+      new G4Box("s", 2.1e-9, 20, 20), new G4Trd("s", 0, 20, 0, 20, 20), new G4Tubs("s", 0, 30, 1e-9, 0, 1e-10), new G4Tubs("s", 5, 30, 20, 1, 7), new G4Cons("s", 20, 10, 5, 30, 20, 0, kFull), new G4Cons("s", 0, 0, 0, 30, 20, 0, kFull),
+      new G4Sphere("s", 5, 30, -7, 1.5, 0.3, 7), new G4Torus("s", 0, 20, 20.1, 0, 7), new G4Ellipsoid("s", 30, 20, 25, 0, 0), new G4Ellipsoid("s", 30, 20, 25, -40, 10), new G4EllipticalCone("s", 0.5, 0.7, 25, 60), new G4Hype("s", 0, 20, 0, 0.5, 30),
+      new G4Paraboloid("s", 20, 0, 30), new G4Polycone("s", 0, 0, 3, z, in, out), new G4Polyhedra("s", 1, -1, 6, 3, z, in, out)};
+  int bad = 0;
+  int k = 0;
+  for (const G4VSolid* s : no) { if (s->Refusal().empty()) { std::printf("  FAIL a %s that Geant4 does not take is taken (no. %d)\n", s->GetEntityType().c_str(), k); ++bad; } ++k; }
+  for (const G4VSolid* s : yes) { if (const G4String why = s->Refusal(); !why.empty()) { std::printf("  FAIL a %s that Geant4 takes is refused: %s\n", s->GetEntityType().c_str(), why.c_str()); ++bad; } }
+  return bad;
+}
+
 /// V1274: the flat face of a half sphere is met from everywhere, by itself and as an operand, and the switch brings Geant4's fault back.
 int half_sphere() {
   constexpr double kPi = 3.14159265358979323846;
@@ -372,6 +395,7 @@ int must_end(int n) {
     const double z[3] = {0, 20, 10}, in[3] = {0, 15, 15}, out[3] = {30, 30, 18};
     new G4PVPlacement(nullptr, {0, -400, 0}, new G4LogicalVolume(new G4Polycone("cup", 0, twopi, 3, z, in, out), geometry_case::matter(0), "cup"), "cup", w, false, 0);
   }
+  if (n == 21) { new G4PVPlacement(nullptr, {0, -400, 0}, new G4LogicalVolume(new G4Tubs("sheet", 0, 30, 0, 0, twopi), geometry_case::matter(0), "sheet"), "sheet", w, false, 0); }
   g4::flatten();
   std::printf("not refused\n");
   return 0;
@@ -416,12 +440,13 @@ int main(int argc, char** argv) {
   if (const int bad = from_above(); bad > 0) { fails += bad; } else { std::printf("planes from above: 12000 rays, the same solid as from below\n"); }
   if (const int bad = put_right(); bad > 0) { fails += bad; } else { std::printf("numbers that Geant4 puts right: 6 solids, the same as written out\n"); }
   if (const int bad = trapezoid_as_operand(); bad > 0) { ++fails; } else { std::printf("a trapezoid as an operand: 20000 rays, met where it stands\n"); }
+  if (const int bad = refused_as_geant4(); bad > 0) { ++fails; } else { std::printf("refused as Geant4 does: 43 descriptions, and 15 taken as there\n"); }
   if (const int bad = half_sphere(); bad > 0) { ++fails; } else { std::printf("half spheres: 12000 rays, none goes through the flat face\n"); }
   if (const int bad = volumes(); bad > 0) { fails += bad; } else { std::printf("volumes: 7 by formula, 5 sampled, as they are\n"); }
-  static const char* const says[20] = {"GeomVol0002", "GeomVol0002", "\"too thin\": its solid is not the cell", "\"too few\": its solid is not the cell", "\"rings\" along kRho with a volume in it",
+  static const char* const says[21] = {"GeomVol0002", "GeomVol0002", "\"too thin\": its solid is not the cell", "\"too few\": its solid is not the cell", "\"rings\" along kRho with a volume in it",
                                        "a nested parameterisation", "\"a phantom\" with more than 100000 copies", "GeomMgt0002", "GeomVol0002", "GeomVol0002", "\"turned\": its solid is not the cell", "GeomSolids0002", "\"drilled\": 5 boolean operations deep, and the engine follows 4", "\"row\": 5 boolean operations deep", "\"row\": 5 boolean operations deep",
-                                       "\"too wavy\": a line can cross its operands up to 130 times", "\"prism\": a G4Polyhedra of 13 sides", "\"prism\": a G4Polyhedra of 6 sides over 180 degrees", "\"with a prism\": its operand \"prism\": a G4Polyhedra of 17", "\"cup\": its z planes go up and down"};
-  for (int n = 1; n <= 20; ++n) {
+                                       "\"too wavy\": a line can cross its operands up to 130 times", "\"prism\": a G4Polyhedra of 13 sides", "\"prism\": a G4Polyhedra of 6 sides over 180 degrees", "\"with a prism\": its operand \"prism\": a G4Polyhedra of 17", "\"cup\": its z planes go up and down", "\"sheet\": a half length in z of zero"};
+  for (int n = 1; n <= 21; ++n) {
     std::fflush(stdout);
     std::string all;
     FILE* const out = _popen((me + " " + std::to_string(n) + " 2>&1").c_str(), "r");

@@ -19,7 +19,9 @@ class G4Box : public G4VSolid {
  public:
   G4Box(const G4String& name, G4double pX, G4double pY, G4double pZ)
       : G4VSolid(name), dx_(pX), dy_(pY), dz_(pZ) {}
+  G4String Refusal() const override { return AsGeant4(dx_ >= kThin && dy_ >= kThin && dz_ >= kThin, "a half length of zero or less"); }
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
+    EndIfRefused();
     return pool.add_solid(make(g4gpu::geom::SolidType::kBox, {dx_, dy_, dz_}));
   }
   G4double Extent() const override { return std::sqrt(dx_ * dx_ + dy_ * dy_ + dz_ * dz_); }
@@ -43,7 +45,9 @@ class G4Trd : public G4VSolid {
   G4Trd(const G4String& name, G4double dx1, G4double dx2, G4double dy1, G4double dy2,
         G4double dz)
       : G4VSolid(name), dx1_(dx1), dx2_(dx2), dy1_(dy1), dy2_(dy2), dz_(dz) {}
+  G4String Refusal() const override { return AsGeant4(dx1_ >= 0 && dx2_ >= 0 && dy1_ >= 0 && dy2_ >= 0 && dz_ >= kThin && std::max(dx1_, dx2_) >= kThin && std::max(dy1_, dy2_) >= kThin, "a half length below zero, or zero in z or at both ends"); }
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
+    EndIfRefused();
     return pool.add_solid(make(g4gpu::geom::SolidType::kTrd, {dx1_, dx2_, dy1_, dy2_, dz_}));
   }
   G4double Extent() const override {
@@ -85,7 +89,9 @@ class G4Para : public G4VSolid {
   G4Para(const G4String& name, G4double dx, G4double dy, G4double dz, G4double alpha,
          G4double theta, G4double phi)
       : G4VSolid(name), dx_(dx), dy_(dy), dz_(dz), alpha_(alpha), theta_(theta), phi_(phi) {}
+  G4String Refusal() const override { return AsGeant4(dx_ >= kThin && dy_ >= kThin && dz_ >= kThin, "a half length of zero or less"); }
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
+    EndIfRefused();
     return pool.add_solid(make(g4gpu::geom::SolidType::kPara,
                                {dx_, dy_, dz_, std::tan(alpha_),
                                 std::tan(theta_) * std::cos(phi_),
@@ -172,7 +178,9 @@ class G4Trap : public G4VSolid {
          G4double dy2, G4double dx3, G4double dx4)
       : G4Trap(name, dz, 0, 0, dy1, dx1, dx2, 0, dy2, dx3, dx4, 0) {}
 
+  G4String Refusal() const override { return AsGeant4(dz_ > 0 && dy1_ > 0 && dx1_ > 0 && dx2_ > 0 && dy2_ > 0 && dx3_ > 0 && dx4_ > 0, "a half length of zero or less"); }
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
+    EndIfRefused();
     G4double planes[24];
     Planes(planes);
     g4gpu::g4::Sol s = make(g4gpu::geom::SolidType::kTrap, {});
@@ -313,7 +321,9 @@ class G4Tet : public G4VSolid {
   G4Tet(const G4String& name, const G4ThreeVector& p0, const G4ThreeVector& p1,
         const G4ThreeVector& p2, const G4ThreeVector& p3)
       : G4VSolid(name), p0_(p0), p1_(p1), p2_(p2), p3_(p3) {}
+  G4String Refusal() const override { return AsGeant4(!Flat(), "four corners in one plane"); }
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
+    EndIfRefused();
     const G4ThreeVector tri[4][3] = {{p0_, p1_, p2_}, {p0_, p1_, p3_}, {p0_, p2_, p3_},
                                      {p1_, p2_, p3_}};
     const G4ThreeVector opp[4] = {p3_, p2_, p1_, p0_};
@@ -348,6 +358,12 @@ class G4Tet : public G4VSolid {
   G4String GetEntityType() const override { return "G4Tet"; }
 
  private:
+  /// G4Tet::CheckDegeneracy: is it thinner than 4e-9 mm over its largest face?
+  G4bool Flat() const {
+    const G4ThreeVector a = p1_ - p0_, b = p2_ - p0_, c = p3_ - p0_;
+    const G4double volume = a.cross(b).dot(c), face = std::max(std::max(a.cross(b).mag2(), b.cross(c).mag2()), std::max(c.cross(a).mag2(), (p2_ - p1_).cross(p3_ - p1_).mag2()));
+    return !(volume * volume > face * 4 * kThin * kThin);
+  }
   G4ThreeVector p0_, p1_, p2_, p3_;
 };
 
@@ -358,7 +374,14 @@ class G4Tubs : public G4VSolid {
   G4Tubs(const G4String& name, G4double rmin, G4double rmax, G4double dz, G4double sphi,
          G4double dphi)
       : G4VSolid(name), rmin_(rmin), rmax_(rmax), dz_(dz), sphi_(sphi), dphi_(dphi) {}
+  G4String Refusal() const override {
+    if (!(dz_ > 0)) { return AsGeant4(false, "a half length in z of zero or less"); }
+    if (!(rmin_ >= 0 && rmin_ < rmax_)) { return AsGeant4(false, "an inner radius below zero or not below the outer one"); }
+    if (!(dphi_ > 0)) { return AsGeant4(false, "a delta phi of zero or less"); }
+    return {};
+  }
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
+    EndIfRefused();
     return pool.add_solid(
         make(g4gpu::geom::SolidType::kTubs, {rmin_, rmax_, dz_, sphi_, dphi_}));
   }
@@ -391,7 +414,14 @@ class G4Cons : public G4VSolid {
          G4double dz, G4double sphi, G4double dphi)
       : G4VSolid(name), rmin1_(rmin1), rmax1_(rmax1), rmin2_(rmin2), rmax2_(rmax2), dz_(dz),
         sphi_(sphi), dphi_(dphi) {}
+  G4String Refusal() const override {
+    if (!(dz_ >= 0)) { return AsGeant4(false, "a half length in z below zero"); }
+    if ((rmin1_ >= rmax1_ || rmin2_ >= rmax2_ || rmin1_ < 0) && rmin2_ < 0) { return AsGeant4(false, "an inner radius below zero"); }
+    if (!(dphi_ > 0)) { return AsGeant4(false, "a delta phi of zero or less"); }
+    return {};
+  }
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
+    EndIfRefused();
     // The B1-validated closed form covers exactly the solid cone with a full phi sweep; use it
     // where it applies, both because it is the faster path and because it is the one the dose
     // comparison exercises.
@@ -438,7 +468,9 @@ class G4Cons : public G4VSolid {
 class G4Orb : public G4VSolid {
  public:
   G4Orb(const G4String& name, G4double r) : G4VSolid(name), r_(r) {}
+  G4String Refusal() const override { return AsGeant4(r_ >= 5 * kThin, "a radius of zero or less"); }
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
+    EndIfRefused();
     return pool.add_solid(make(g4gpu::geom::SolidType::kOrb, {r_}));
   }
   G4double Extent() const override { return r_; }
@@ -476,7 +508,15 @@ class G4Sphere : public G4VSolid {
            G4double stheta, G4double dtheta)
       : G4VSolid(name), rmin_(rmin), rmax_(rmax), sphi_(sphi), dphi_(dphi), stheta_(stheta),
         dtheta_(UpTo180(stheta, dtheta)) {}
+  G4String Refusal() const override {
+    if (!(rmin_ >= 0 && rmin_ < rmax_ && rmax_ >= 0.55 * kThin)) { return AsGeant4(false, "an inner radius below zero or not below the outer one"); }
+    if (!(stheta_ >= 0 && stheta_ <= kTurn / 2)) { return AsGeant4(false, "a start theta outside 0 to 180 degrees"); }
+    if (!(dtheta_ > 0)) { return AsGeant4(false, "a delta theta of zero or less"); }
+    if (!(dphi_ > 0)) { return AsGeant4(false, "a delta phi of zero or less"); }
+    return {};
+  }
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
+    EndIfRefused();
     return pool.add_solid(make(g4gpu::geom::SolidType::kSphere,
                                {rmin_, rmax_, sphi_, dphi_, stheta_, dtheta_,
                                 g4gpu::g4::half_spheres_choice() == g4gpu::g4::HalfSpheres::k11_1_1 ? 1.0 : 0.0}));
@@ -526,7 +566,14 @@ class G4Torus : public G4VSolid {
   G4Torus(const G4String& name, G4double rmin, G4double rmax, G4double rtor, G4double sphi,
           G4double dphi)
       : G4VSolid(name), rmin_(rmin), rmax_(rmax), rtor_(rtor), sphi_(sphi), dphi_(dphi) {}
+  G4String Refusal() const override {
+    if (!(rtor_ >= rmax_ + 500 * kThin)) { return AsGeant4(false, "a swept radius not above the outer one: it would cross itself"); }
+    if (!(rmin_ >= 0 && rmin_ < rmax_ - 50 * kThin)) { return AsGeant4(false, "an inner radius below zero or not below the outer one"); }
+    if (!(dphi_ > 0)) { return AsGeant4(false, "a delta phi of zero or less"); }
+    return {};
+  }
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
+    EndIfRefused();
     return pool.add_solid(
         make(g4gpu::geom::SolidType::kTorus, {rmin_, rmax_, rtor_, sphi_, std::min(dphi_, kTurn)}));
   }
@@ -562,7 +609,9 @@ class G4EllipticalTube : public G4VSolid {
  public:
   G4EllipticalTube(const G4String& name, G4double dx, G4double dy, G4double dz)
       : G4VSolid(name), dx_(dx), dy_(dy), dz_(dz) {}
+  G4String Refusal() const override { return AsGeant4(dx_ >= kThin && dy_ >= kThin && dz_ >= kThin, "a half length of zero or less"); }
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
+    EndIfRefused();
     return pool.add_solid(make(g4gpu::geom::SolidType::kEllipticalTube, {dx_, dy_, dz_}));
   }
   G4double Extent() const override {
@@ -594,7 +643,13 @@ class G4Ellipsoid : public G4VSolid {
       : G4VSolid(name), ax_(ax), by_(by), cz_(cz),
         z1_((zcut1 == 0 && zcut2 == 0) ? -cz : zcut1),
         z2_((zcut1 == 0 && zcut2 == 0) ? cz : zcut2) {}
+  G4String Refusal() const override {
+    if (!(ax_ >= kThin && by_ >= kThin && cz_ >= kThin)) { return AsGeant4(false, "a semi-axis of zero or less"); }
+    if (!(z1_ < cz_ && z2_ > -cz_ && z1_ < z2_)) { return AsGeant4(false, "cuts in z that leave nothing of it"); }
+    return {};
+  }
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
+    EndIfRefused();
     return pool.add_solid(make(g4gpu::geom::SolidType::kEllipsoid, {ax_, by_, cz_, z1_, z2_}));
   }
   G4double Extent() const override { return std::max(ax_, std::max(by_, cz_)); }
@@ -629,7 +684,9 @@ class G4EllipticalCone : public G4VSolid {
   G4EllipticalCone(const G4String& name, G4double xSemiAxis, G4double ySemiAxis, G4double zMax,
                    G4double zTopCut)
       : G4VSolid(name), ax_(xSemiAxis), ay_(ySemiAxis), zmax_(zMax), zcut_(std::min(zTopCut, zMax)) {}  // at the tip at the latest (G4EllipticalCone::SetZCut)
+  G4String Refusal() const override { return AsGeant4(ax_ > 0 && ay_ > 0 && zmax_ > 0 && zcut_ > 0, "a semi-axis, a height or a cut in z of zero or less"); }
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
+    EndIfRefused();
     return pool.add_solid(
         make(g4gpu::geom::SolidType::kEllipticalCone, {ax_, ay_, zmax_, zcut_}));
   }
@@ -659,7 +716,9 @@ class G4Paraboloid : public G4VSolid {
  public:
   G4Paraboloid(const G4String& name, G4double dz, G4double rlo, G4double rhi)
       : G4VSolid(name), dz_(dz), rlo_(rlo), rhi_(rhi) {}
+  G4String Refusal() const override { return AsGeant4(dz_ > 0 && rlo_ >= 0 && rhi_ > rlo_, "a half length in z of zero or less, a radius below zero, or one at +z that is not above the one at -z"); }
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
+    EndIfRefused();
     return pool.add_solid(make(g4gpu::geom::SolidType::kParaboloid, {dz_, rlo_, rhi_}));
   }
   G4double Extent() const override {
@@ -683,7 +742,13 @@ class G4Hype : public G4VSolid {
   G4Hype(const G4String& name, G4double rmin, G4double rmax, G4double stIn, G4double stOut,
          G4double halfLenZ)
       : G4VSolid(name), rmin_(rmin), rmax_(rmax), stin_(stIn), stout_(stOut), dz_(halfLenZ) {}
+  G4String Refusal() const override {
+    if (!(dz_ > 0)) { return AsGeant4(false, "a half length in z of zero or less"); }
+    if (!(rmin_ >= 0 && rmin_ < rmax_)) { return AsGeant4(false, "an inner radius below zero or not below the outer one"); }
+    return {};
+  }
   G4int Build(g4gpu::g4::SolidPool& pool) const override {
+    EndIfRefused();
     return pool.add_solid(make(g4gpu::geom::SolidType::kHype,
                                {rmin_, rmax_, std::tan(stin_), std::tan(stout_), dz_}));
   }
@@ -741,8 +806,22 @@ inline std::vector<G4double> rising_planes(G4int n, const G4double* z, const G4d
   }
   return sec;
 }
+/// Outlines that Geant4 ends the program for (G4Polycone and G4Polyhedra::Create, "GeomSolids0002"): without an area, or with an inner radius below 0 or over the outer one. A G4Polyhedra whose
+/// inner radii are over the outer ones on every plane is taken there, the two exchanged; not here.
+inline G4String empty_outline(const std::vector<G4double>& sec) {
+  G4double area = 0;
+  for (std::size_t i = 0; i < sec.size(); i += 3) {
+    if (!(sec[i + 1] >= 0 && sec[i + 1] <= sec[i + 2])) { return "at z = " + std::to_string(sec[i]) + " mm its inner radius is below zero or over the outer one (docs/RISK.md V1275)"; }
+    if (i > 0 && sec[i] == sec[i - 3] && (sec[i - 2] > sec[i + 2] || sec[i + 1] > sec[i - 1])) {
+      return "at z = " + std::to_string(sec[i]) + " mm its two rings do not touch, as Geant4 does not take it either (docs/RISK.md V1275)";
+    }
+    if (i > 0) { area += 0.5 * std::fabs(sec[i] - sec[i - 3]) * (sec[i + 2] - sec[i + 1] + sec[i - 1] - sec[i - 2]); }
+  }
+  return area >= 1e-9 ? G4String() : G4String("it has no thickness, as Geant4 does not take it either (docs/RISK.md V1275)");
+}
 /// Planes that go up and down again: Geant4 takes them where the outline does not cross itself, a cup for example. Here the pieces would lie over one another.
 inline G4String turning_planes(const std::vector<G4double>& sec) {
+  if (const G4String empty = empty_outline(sec); !empty.empty()) { return empty; }
   for (std::size_t i = 3; i < sec.size(); i += 3) {
     if (sec[i] < sec[i - 3]) {
       return "its z planes go up and down (" + std::to_string(sec[i - 3]) + " mm, then " + std::to_string(sec[i]) + " mm), and the engine has them only in one direction (docs/RISK.md V1272).\n"
