@@ -508,11 +508,12 @@ __host__ __device__ inline bool rk_accurate_advance(double y[], double& curve_le
 /// `has_field` is the `fieldIter != theFieldMap->end()` test that decides whether a particle is
 /// propagated in the field at all or streamed in a straight line.
 struct SpeciesField {
-  bool has_field = false;
-  bool is_nucleon_field = false;
   NucleonField nucleon;
   PionField pion;
   EqRhs eq;
+  // Behind the structs, not in front of them: nvcc 12.9 leaves the first members of a struct unwritten that stands behind such flags (docs/RISK.md V1292).
+  bool has_field = false;
+  bool is_nucleon_field = false;
 
   __host__ __device__ double field(const Vec3d& pos, const NuclearDensity& d) const {
     return is_nucleon_field ? nucleon.field(pos) : pion.field(pos, d);

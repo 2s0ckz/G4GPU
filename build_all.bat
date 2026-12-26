@@ -81,6 +81,10 @@ rem What the host writes the kernels read, and two compilers lay it out: every s
 rem (docs/RISK.md V1240). A minute, and no card.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\card_layout.ps1" || exit /b 1
 
+rem A nested struct behind flags loses its first members in nvcc 12.9: no struct of the engine may have that order (docs/RISK.md V1292). 2 s.
+where perl >nul 2>&1
+if errorlevel 1 (echo flags before a nested struct: NOT LOOKED FOR, there is no perl on this machine) else (perl "%~dp0tools\lost_zeros_src.pl" "%~dp0src" || exit /b 1)
+
 echo --- drivers ---
 rem /IMPLIB keeps the import library and its .exp out of the project root. They are a
 rem link-time artefact of an exe that exports symbols, not something anyone runs.
@@ -114,6 +118,8 @@ rem links the engine's objects without the engine, and it must be linked again w
 set IU=
 for %%O in ("%~dp0out\transport_run_int_*.obj") do set IU=!IU! "%%~fO"
 %NVG% -o test_unit_replay.exe tests\test_unit_replay.cu !IU! "%~dp0out\transport_run_npool_factory.obj" -Xlinker /IMPLIB:out/test_unit_replay.lib || exit /b 1
+rem The factory of nuclei as it is linked: test_npool_nucleus of the lists compiles its own copy of these kernels and never calls the two that work off a list.
+%NVG% -DG4GPU_FACTORY_UNIT -o test_npool_unit.exe tests\test_npool_nucleus.cu "%~dp0out\transport_run_npool_factory.obj" -Xlinker /IMPLIB:out/test_npool_unit.lib || exit /b 1
 rem The stepping units the same way (V1129): the card's side by nvcc with the engine, the host's side of the same source by cl.
 %NVG% -I "%~dp0src\g4" -o test_step_replay.exe tests\test_step_replay.cu "%~dp0out\transport_run.lib" -Xlinker /IMPLIB:out/test_step_replay.lib || exit /b 1
 cl /nologo /std:c++17 /O2 /EHsc /bigobj /TP /I "%~dp0src" /I "%~dp0src\g4" /I "%CUDA_PATH%\include" /Foout\test_step_replay_host.obj /Fetest_step_replay_host.exe tests\test_step_replay.cu /link /LIBPATH:"%CUDA_PATH%\lib\x64" cudart_static.lib || exit /b 1
@@ -166,6 +172,12 @@ if errorlevel 1 (
   echo FATAL: a jump table in the engine's finished code is wrong or could not be read, see above. docs/RISK.md V942.
   exit /b 1
 )
+rem The trace of zeros that nvcc lost, in the PTX the units were made from.
+perl "%~dp0tools\lost_zeros_ptx.pl" !JT!
+if errorlevel 1 (
+  echo FATAL: a unit of the engine lost the first bytes of a struct, or its PTX could not be read, see above. docs/RISK.md V1292.
+  exit /b 1
+)
 exit /b 0
 
 :solid_stack
@@ -190,6 +202,12 @@ set "REPLAY_RC=!ERRORLEVEL!"
 type "%TEMP%\g4gpu_%RUNID%_replay.txt" | findstr /C:"test_unit_replay" /C:" ok " /C:"FAIL" /C:"FATAL"
 if not "!REPLAY_RC!"=="0" (
   echo FAIL: a hadronic unit of the engine does not do what its source does, see above and docs/RISK.md V1128
+  exit /b 1
+)
+"%~dp0test_npool_unit.exe" > "%TEMP%\g4gpu_%RUNID%_factory.txt" 2>&1
+if errorlevel 1 (
+  type "%TEMP%\g4gpu_%RUNID%_factory.txt"
+  echo FAIL: the engine's factory of nuclei does not do what its source does
   exit /b 1
 )
 "%~dp0test_step_replay.exe" "%~dp0out\step_replay.snap" "%~dp0out\step_replay.card" > "%TEMP%\g4gpu_%RUNID%_steps.txt" 2>&1

@@ -80,8 +80,8 @@ struct AnnihRefusal {
   bool unknown_resonance = false;  ///< no column and no PDG width for this code
   bool antiparticle_branch = false;///< the dead halving in NormalizedClebsch; see the header
   int refused_pdg = 0;
-  ClebschRefusal clebsch;
   XsecRefusal clebsch_xsec;        ///< what the elastic partial beside it refused, if anything
+  ClebschRefusal clebsch;          ///< last: behind it nvcc 12.9 leaves the first members of a struct unwritten (docs/RISK.md V1292)
 };
 
 /// The 25 columns of `G4BaryonWidth` and `G4BaryonPartialWidth`, in the order the extractor lays

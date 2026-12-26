@@ -25,6 +25,9 @@
 //
 // GPU test: CUDA_VISIBLE_DEVICES=1 (the Titan V) and out\gpu.lock are the caller's.
 //   test_npool_nucleus [N]
+//
+// Built with G4GPU_FACTORY_UNIT and linked with transport_run_npool_factory.obj it launches THAT unit's kernels, those of a library as it is linked and not this
+// file's own copy: up to 64 nucleons by the request lists, which are what the flat cascades call, above by the job. hybrid/tests/units.bat builds it so.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -33,8 +36,13 @@
 #include <string>
 #include <vector>
 
+#ifdef G4GPU_FACTORY_UNIT
+#define G4GPU_DEFINES_LAYOUT  // the unit is linked without transport_run.cu (core/layout_tag.cuh)
+#include "core/layout_tag.cuh"
+#endif
 #include "core/rng.cuh"
 #include "physics/hadronic/npool/nucleus_factory.cuh"
+#include "physics/hadronic/npool/nucleus_factory_launch.cuh"
 #include "stop_report.cuh"
 
 using namespace g4gpu;
@@ -240,6 +248,32 @@ Worst compare(const Stats& f, const Stats& t, int a) {
   return w;
 }
 
+#ifdef G4GPU_FACTORY_UNIT
+/// The nuclei by the lists' kernels: a request each, as a set-up of the flat cascade writes it, with the reaction's key and event.
+void launch_list(int a, int z, int n, bic::Nucleon* nucleons, bic::NucleusReport* reports) {
+  std::vector<npool::FactoryRequest> q(n);
+  for (int k = 0; k < n; ++k) {
+    q[k].nucleons = nucleons + static_cast<size_t>(k) * a;
+    q[k].report = reports + k;
+    q[k].a = a;
+    q[k].z = z;
+    q[k].key_lo = 0x9000u + 2654435761u * static_cast<unsigned>(k);
+    q[k].key_hi = static_cast<unsigned>(a * 1000 + z);
+    q[k].event = static_cast<uint32_t>(k);
+  }
+  const int count[2] = {a <= 32 ? n : 0, a <= 32 ? 0 : n};
+  npool::FactoryRequest* d_q = nullptr;
+  int* d_count = nullptr;
+  CK(cudaMalloc(&d_q, n * sizeof(q[0])));
+  CK(cudaMalloc(&d_count, sizeof count));
+  CK(cudaMemcpy(d_q, q.data(), n * sizeof(q[0]), cudaMemcpyHostToDevice));
+  CK(cudaMemcpy(d_count, count, sizeof count, cudaMemcpyHostToDevice));
+  CK(npool::launch_nucleus_factory_list(d_q, d_count, count[0], d_q, d_count + 1, count[1]));
+  CK(cudaDeviceSynchronize());
+  cudaFree(d_q); cudaFree(d_count);
+}
+#endif
+
 Sample run_factory(int a, int z, int n, double dscale, int grid_override = 0) {
   Sample s;
   bic::Nucleon* d_nuc = nullptr;
@@ -269,18 +303,26 @@ Sample run_factory(int a, int z, int n, double dscale, int grid_override = 0) {
   out.fermi_p = d_fp;
   out.test_sums = d_sums;
   out.rounds = d_rounds;
-  const int w = npool::factory_width(a);
   cudaEvent_t e0, e1;
   CK(cudaEventCreate(&e0));
   CK(cudaEventCreate(&e1));
   const int grid = (grid_override > 0) ? grid_override : std::min(n, 65535);
   CK(cudaEventRecord(e0));
-  switch (w) {
+#ifdef G4GPU_FACTORY_UNIT
+  if (a <= 64 && dscale == 1.0 && grid_override == 0) {
+    CK(cudaMemset(d_rounds, 0, n * sizeof(int)));
+    launch_list(a, z, n, d_nuc, d_rep);
+  } else {
+    CK(npool::launch_nucleus_factory(job, out, 0, grid));
+  }
+#else
+  switch (npool::factory_width(a)) {
     case 32: npool::nucleus_factory_kernel<32><<<grid, 32>>>(job, out); break;
     case 64: npool::nucleus_factory_kernel<64><<<grid, 64>>>(job, out); break;
     case 128: npool::nucleus_factory_kernel<128><<<grid, 128>>>(job, out); break;
     default: npool::nucleus_factory_kernel<256><<<grid, 256>>>(job, out); break;
   }
+#endif
   CK(cudaGetLastError());
   CK(cudaEventRecord(e1));
   CK(cudaEventSynchronize(e1));
@@ -392,9 +434,9 @@ int main(int argc, char** argv) {
   // ---- determinism: the same nuclei to the bit from a grid of 37 blocks as from one a nucleus,
   // because every draw is keyed on (nucleus, lane, phase) and never on the block that ran it
   {
-    const Sample g1 = run_factory(16, 8, n, 1.0);
+    const Sample g1 = run_factory(16, 8, n, 1.0, std::min(n, 65535));
     const Sample g2 = run_factory(16, 8, n, 1.0, 37);
-    const Sample c1 = run_factory(12, 6, n, 1.0);
+    const Sample c1 = run_factory(12, 6, n, 1.0, std::min(n, 65535));
     const Sample c2 = run_factory(12, 6, n, 1.0, 37);
     // Field by field (the struct's padding is not a number anyone reads).
     auto same_nuclei = [](const Sample& x, const Sample& y) {

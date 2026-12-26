@@ -73,12 +73,13 @@ struct PrecoStatus {
   int n_iterations = 0;      ///< G4PreCompoundModel's `count` - transitions plus emissions
   int n_transitions = 0;
   int n_emissions = 0;
+  PrecoRefusal ref;
+  deex::DeexStatus deex;    ///< what the equilibrium hand-over reported
+  // Behind the structs, not in front of them: nvcc 12.9 leaves the first members of a struct unwritten that stands behind such flags (docs/RISK.md V1292).
   bool reached_equilibrium_without_emitting = false;
   /// Set when the entry gate at the top of DeExcite sent the fragment straight to the handler,
   /// so no pre-equilibrium stage ran at all.
   bool skipped_precompound = false;
-  PrecoRefusal ref;
-  deex::DeexStatus deex;    ///< what the equilibrium hand-over reported
 };
 
 /// Caller-owned buffers. The product list is shared with P3: one `DeexProduct` array holds

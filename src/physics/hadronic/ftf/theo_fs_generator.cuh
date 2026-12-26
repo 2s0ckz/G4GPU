@@ -101,15 +101,16 @@ struct FtfApplyReport {
   /// `kFragmentLoopExhausted` or `kEnergyCorrectorFailed` on a string that still produced
   /// hadrons. Carried separately from `refused`, which aborts.
   FtfRefusal fragment_report = FtfRefusal::kNone;
+  /// What P9d's shared decay engine reported. Carried whole rather than reduced to a bool,
+  /// because `unknown_species` in it is benign and the other four are not - see
+  /// `FtfRefusal::kDecayEngineRefused`.
+  /// In front of the flags: behind them nvcc 12.9 can leave its first members unwritten (docs/RISK.md V1292).
+  bic::KineticDecayRefusal decay;
   bool attempts_exhausted = false;
   bool primary_returned_unchanged = false;  ///< the 1000-attempt fallback fired
   bool track_capacity = false;
   bool secondary_overflow = false;
   bool low_energy_dummy = false;        ///< the charm/bottom or hypernucleus <100 MeV branch
-  /// What P9d's shared decay engine reported. Carried whole rather than reduced to a bool,
-  /// because `unknown_species` in it is benign and the other four are not - see
-  /// `FtfRefusal::kDecayEngineRefused`.
-  bic::KineticDecayRefusal decay;
   int decay_refused_pdg = 0;            ///< the code behind a kDecay* refusal
   int n_decayed = 0;                    ///< tracks the pass removed: `n_before - n_after + made`
   int n_decay_products = 0;             ///< tracks the pass added
