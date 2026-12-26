@@ -7,6 +7,8 @@
 // With "share": the unrestricted losses by ionisation, bremsstrahlung and pair production of the six hadrons whose last
 // two the port left out until V1072.
 // With "fine_lambda": the rate of delta rays of muons, hadrons and ions with /process/em/binsPerDecade 50 (V1245), in the form of "lambda".
+// With "ions" and "ions_fine": dE/dx, range and squared effective charge of eleven nuclides as ref/dump/dump_ions.cc writes them, with 7 and with 50 points
+// per decade (V1245). The first is ion_tables.csv again, for water, bone, air and A-150, and shows that the second differs by the points alone.
 // With "lambda": the cross section per mm of every tabulated discrete EM process of a charged particle, GetLambda,
 // between the nodes (V1061), and in the same columns dE/dx, range, the energy at half the range and the transport mean
 // free path of e- and e+ (V1062).
@@ -17,7 +19,10 @@
 
 #include "G4Box.hh"
 #include "G4EmCalculator.hh"
+#include "G4EmCorrections.hh"
 #include "G4EmParameters.hh"
+#include "G4GenericIon.hh"
+#include "G4IonTable.hh"
 #include "G4LogicalVolume.hh"
 #include "G4LossTableManager.hh"
 #include "G4NistManager.hh"
@@ -35,6 +40,7 @@
 
 namespace {
 const char* const kNames[] = {"G4_WATER", "G4_BONE_COMPACT_ICRU", "G4_AIR"};
+bool g_ions = false;
 class Block : public G4VUserDetectorConstruction {
   G4VPhysicalVolume* Construct() override {
     auto* nist = G4NistManager::Instance();
@@ -44,6 +50,10 @@ class Block : public G4VUserDetectorConstruction {
     for (int i = 0; i < 2; ++i) {
       auto* l = new G4LogicalVolume(new G4Box(kNames[i], 50, 50, 50), nist->FindOrBuildMaterial(kNames[i]), kNames[i]);
       new G4PVPlacement(nullptr, G4ThreeVector(0, 0, -300 + 150 * i), l, kNames[i], w, false, i);
+    }
+    if (g_ions) {  // a fourth volume for these two files alone: a material more would be a table more in the others
+      auto* l = new G4LogicalVolume(new G4Box("a150", 50, 50, 50), nist->FindOrBuildMaterial("G4_A-150_TISSUE"), "a150");
+      new G4PVPlacement(nullptr, G4ThreeVector(0, 0, 0), l, "a150", w, false, 2);
     }
     return top;
   }
@@ -59,9 +69,11 @@ class Gun : public G4VUserPrimaryGeneratorAction {
 }  // namespace
 
 int main(int argc, char** argv) {
+  const bool ions_fine = argc > 2 && std::string(argv[2]) == "ions_fine";
+  g_ions = ions_fine || (argc > 2 && std::string(argv[2]) == "ions");
   G4RunManager run;
   run.SetUserInitialization(new Block);
-  auto* list = make_qbbc(argc > 2 && (std::string(argv[2]) == "repair" || std::string(argv[2]) == "fine"), argc > 2 && std::string(argv[2]) == "fine");
+  auto* list = make_qbbc(argc > 2 && (std::string(argv[2]) == "repair" || std::string(argv[2]) == "fine" || ions_fine), argc > 2 && (std::string(argv[2]) == "fine" || ions_fine));
   if (argc > 2 && std::string(argv[2]) == "cut50") { list->SetDefaultCutValue(50); }
   run.SetUserInitialization(list);
   run.SetUserAction(new Gun);
@@ -71,6 +83,29 @@ int main(int argc, char** argv) {
   run.BeamOn(1);
   std::FILE* f = argc > 1 ? std::fopen(argv[1], "w") : nullptr;
   if (f == nullptr) { return 1; }
+  if (g_ions) {  // ref/dump/dump_ions.cc's nuclides, energies and columns
+    struct { int z, a; const char* name; } const nuclides[] = {{3, 7, "Li7"}, {6, 12, "C12"}, {7, 14, "N14"}, {8, 16, "O16"}, {8, 18, "O18"}, {12, 24, "Mg24"},
+        {15, 31, "P31"}, {16, 32, "S32"}, {20, 40, "Ca40"}, {26, 56, "Fe56"}, {82, 208, "Pb208"}};
+    G4EmCalculator calc;
+    const G4ParticleDefinition* generic = G4GenericIon::GenericIon();
+    std::fprintf(f, "material,ion,Z,A,mass_MeV,charge,energy_MeV,dedx_MeV_per_mm,range_mm,q2_eff,mass_ratio\n");
+    std::fprintf(f, "#,G4GenericIon,0,0,%.17g,%.17g,0,0,0,0,1\n", generic->GetPDGMass(), generic->GetPDGCharge());
+    for (const char* mn : {"G4_AIR", "G4_WATER", "G4_A-150_TISSUE", "G4_BONE_COMPACT_ICRU"}) {
+      const auto* m = G4NistManager::Instance()->FindOrBuildMaterial(mn);
+      for (const auto& n : nuclides) {
+        const G4ParticleDefinition* ion = G4ParticleTable::GetParticleTable()->GetIonTable()->GetIon(n.z, n.a, 0.0);
+        for (int i = 0; i <= 60; ++i) {
+          const double e = 0.01 * std::pow(10.0, i / 12.0);
+          const double dedx = calc.GetDEDX(e, ion, m), range = calc.GetRange(e, ion, m);
+          const double q2 = G4LossTableManager::Instance()->EmCorrections()->EffectiveChargeSquareRatio(ion, m, e);
+          std::fprintf(f, "%s,%s,%d,%d,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g\n", mn, n.name, n.z, n.a, ion->GetPDGMass(), ion->GetPDGCharge(), e, dedx, range, q2,
+                       generic->GetPDGMass() / ion->GetPDGMass());
+        }
+      }
+    }
+    std::fclose(f);
+    return 0;
+  }
   if (argc > 2 && std::string(argv[2]) == "share") {
     G4EmCalculator calc;
     std::fprintf(f, "particle,material,energy,hIoni,hBrems,hPairProd\n");
