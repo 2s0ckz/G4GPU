@@ -710,7 +710,7 @@ __host__ __device__ inline int box_planes(const real_t* p, real_t* out) {
 }
 
 /// The six faces of a G4Trd. Half-widths vary linearly in z, so each lateral face is the plane
-/// x - b z = a with a the mid-z half-width and b its slope.
+/// x - b z = a with a the mid-z half-width and b its slope. The opposite one is -x - b z = a, b with the same sign.
 template <typename real_t>
 __host__ __device__ inline int trd_planes(const real_t* p, real_t* out) {
   const real_t dx1 = p[0], dx2 = p[1], dy1 = p[2], dy2 = p[3], dz = p[4];
@@ -719,11 +719,11 @@ __host__ __device__ inline int trd_planes(const real_t* p, real_t* out) {
   const real_t ax = real_t(0.5) * (dx1 + dx2), bx = (dx2 - dx1) / (real_t(2) * dz);
   const real_t lx = sqrt(real_t(1) + bx * bx);
   out[8]  = real_t(1) / lx;  out[9] = 0;  out[10] = -bx / lx; out[11] = ax / lx;
-  out[12] = real_t(-1) / lx; out[13] = 0; out[14] = bx / lx;  out[15] = ax / lx;
+  out[12] = real_t(-1) / lx; out[13] = 0; out[14] = -bx / lx; out[15] = ax / lx;
   const real_t ay = real_t(0.5) * (dy1 + dy2), by = (dy2 - dy1) / (real_t(2) * dz);
   const real_t ly = sqrt(real_t(1) + by * by);
   out[16] = 0; out[17] = real_t(1) / ly;  out[18] = -by / ly; out[19] = ay / ly;
-  out[20] = 0; out[21] = real_t(-1) / ly; out[22] = by / ly;  out[23] = ay / ly;
+  out[20] = 0; out[21] = real_t(-1) / ly; out[22] = -by / ly; out[23] = ay / ly;
   return 6;
 }
 
