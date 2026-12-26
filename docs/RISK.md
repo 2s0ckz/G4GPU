@@ -28053,6 +28053,8 @@ No ray from elsewhere comes to a face that flat, so the 40 million of V1207 did 
   of slope 10. P64 also found that a track inside by the last digit alone can have a way out of 2e-6 mm that leaves it inside, 28 of 400,000: hence 1e-3 mm and not the push. The cone says 0 on its side when it goes out there.
 - P63 found that this was the cure of a solid at the origin only. The caller adds the step to a coordinate of the world, whose last digit can be larger than what the push does across the face: the step now has to
   clear the face by 1e-11 mm, half the last digit at 100 m. And P63 gave the same rule to the solids without a closed form of their own (`generic_dist`), which crawled along their flat ends.
+  **That part must not be used without f3ec2d91 (P63, V1271):** by itself it took the wider band at every slope under 1e-2, and a recorded muon step at the flat side of a tube segment got 1.2e-6 mm where 11.1.1 has 0
+  (`hadron_steps_solids.csv`, row 5973). The four geometry tests do not see it, `test_hadron_steps` does.
 - The rows for that found one more: a full cone passed over its end face when the slope was under 1e-9, and one that narrows then had no way out at all, 1e30 mm. In double it now looks at any slope.
   Geant4 has another way: the navigator remembers that the track is leaving (`fExiting`), and pushes or kills one that makes no progress (G4Navigator::ComputeStep, GeomNav0003).
 - The old loop names what it gives up: kind, energy, event, place, steps and what it did in the last 1,000 (host/abandoned_tracks.hh). The run's line has their energy, which is in no dose.
