@@ -1,0 +1,20 @@
+# exampleB1 of ba89, Fe56 of 10 GeV/n in aluminium, 200,000 events: the last lines, as printed
+--------------------End of Global Run-----------------------
+ The run consists of 200000 Fe56 of 560 GeV
+ Cumulated dose per run, in scoring volume : 27.0072 microGy rms = 57.9072 nanoGy
+------------------------------------------------------------
+
+mass of scoring volume = 2.52626 kg, edep = 425.842 TeV
+scaled to 10k events: 1.35036e+06 pGy  +/- 2895.36 (this run)
+Geant4 11.1.1        : no reference quoted - the stored number is for B1's own 6 MeV gamma beam.
+                       For this beam, run the same macro against a real Geant4 build of B1
+                       (ref/run/runb1.bat) and compare; note that B1's physics list is QBBC,
+                       whose hadronic processes this transport does not have. See ref/b1hadron/.
+
+event loop 1.196e+06 ms for 200000 events = 167.224 events/s
+time 1.19478e+06 ms for 200000 events = 167.395 events/s   (2.5278e+06 track-steps/s)
+total track-steps 3020165153 = 15100.8 per event; max iterations per batch 0
+WARNING: 4845801 tracks abandoned at the iteration limit
+flat light-ion reaction: 0 reactions that would outgrow their record continued on a larger one in 0 launches, 0 set-ups there on the lane's sampling, 0 handed back from it (docs/RISK.md V331)
+flat light-ion tails: 38542 on the pool in 813 launches (47.4 a launch), 0 on slots in 0 launches; 0 continued on a slot-sized workspace, 0 handed back past the continuation's bound (docs/RISK.md V326)
+flat Binary tails: 3826008 on the pool in 1897 launches (2016.9 a launch), 73648 on slots in 827 launches; 0 continued on a slot-sized workspace, 0 handed back past the continuation's bound (docs/RISK.md V326)

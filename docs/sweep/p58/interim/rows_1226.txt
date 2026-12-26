@@ -1,0 +1,155 @@
+111 rows; holds: 108, repeat (V1072): 2, repeat (outside 3 sigma): 1
+
+C, O, Si, Fe                        18 rows  -0.09 +- 0.15 %  -0.6 sigma, chi2  30.7/17
+d, t, He3, alpha                    41 rows  -0.03 +- 0.05 %  -0.6 sigma, chi2  34.0/40
+neutrons                            30 rows  +0.12 +- 0.04 %  +2.7 sigma, chi2  30.9/29
+p, pbar, pi, K                      22 rows  -0.05 +- 0.05 %  -1.0 sigma, chi2  18.1/21
+
+air                                 11 rows  -0.10 +- 0.25 %  -0.4 sigma, chi2  11.6/10
+aluminium                           11 rows  +0.02 +- 0.12 %  +0.2 sigma, chi2  10.4/10
+bone                                33 rows  +0.02 +- 0.04 %  +0.5 sigma, chi2  48.5/32
+lead                                 5 rows  -0.23 +- 0.37 %  -0.6 sigma, chi2   0.3/4
+polyethylene                        11 rows  -0.03 +- 0.11 %  -0.3 sigma, chi2   7.1/10
+water                               40 rows  +0.03 +- 0.04 %  +0.8 sigma, chi2  43.8/39
+
+energy, MeV or MeV/n
+1                                    2 rows  +0.07 +- 0.07 %  +1.1 sigma, chi2   0.6/1
+3                                    2 rows  +0.05 +- 0.08 %  +0.6 sigma, chi2   4.0/1
+10                                   2 rows  +0.33 +- 0.13 %  +2.5 sigma, chi2   0.3/1
+30                                   2 rows  +0.20 +- 0.13 %  +1.5 sigma, chi2   1.0/1
+100                                  2 rows  +0.69 +- 0.36 %  +1.9 sigma, chi2   0.2/1
+300                                 11 rows  +0.02 +- 0.07 %  +0.3 sigma, chi2  10.5/10
+1000                                34 rows  -0.05 +- 0.05 %  -1.0 sigma, chi2  25.9/33
+3000                                19 rows  -0.15 +- 0.08 %  -2.0 sigma, chi2  18.2/18
+10000                               37 rows  +0.05 +- 0.08 %  +0.6 sigma, chi2  43.1/36
+
+C, O, Si, Fe in bone                 3 rows  -0.79 +- 0.33 %  -2.4 sigma, chi2  11.7/2
+    O16         10000  Geant4 7.087e-11 Gy (24160), port 100000 events:  -1.91 +- 0.55 %, -3.5 sigma  repeat (outside 3 sigma)
+    Fe56         3000  Geant4 3.388e-10 Gy (12600), port 100000 events:  +1.99 +- 1.03 %, +1.9 sigma  holds
+    C12          3000  Geant4 3.260e-11 Gy (49240), port 100000 events:  -0.56 +- 0.46 %, -1.2 sigma  holds
+C, O, Si, Fe in air                  4 rows  -0.21 +- 0.38 %  -0.6 sigma, chi2   5.2/3
+    Fe56        10000  Geant4 2.920e-10 Gy (15000), port 100000 events:  -2.31 +- 1.05 %, -2.2 sigma  holds
+    C12         10000  Geant4 3.864e-11 Gy (51160), port 100000 events:  +0.57 +- 0.71 %, +0.8 sigma  holds
+    O16         10000  Geant4 5.559e-11 Gy (36600), port 200000 events:  -0.16 +- 0.62 %, -0.3 sigma  holds
+    Si28        10000  Geant4 1.159e-10 Gy (18720), port 100000 events:  -0.06 +- 0.86 %, -0.1 sigma  holds
+p, pbar, pi, K in water             13 rows  -0.04 +- 0.06 %  -0.7 sigma, chi2  13.1/12
+    kaon-         300  Geant4 1.878e-12 Gy (576720), port 1600000 events:  +0.54 +- 0.25 %, +2.2 sigma  holds
+    proton       1000  Geant4 1.935e-12 Gy (771040), port 3200000 events:  -0.27 +- 0.20 %, -1.3 sigma  holds
+    anti_proton   1000  Geant4 2.930e-12 Gy (460640), port 1600000 events:  +0.46 +- 0.35 %, +1.3 sigma  holds
+    pi+         10000  Geant4 3.117e-12 Gy (556520), port 1600000 events:  -0.37 +- 0.30 %, -1.2 sigma  repeat (V1072)
+    proton      10000  Geant4 3.830e-12 Gy (447440), port 1600000 events:  +0.44 +- 0.36 %, +1.2 sigma  holds
+    pi+          1000  Geant4 1.829e-12 Gy (633720), port 1600000 events:  -0.20 +- 0.25 %, -0.8 sigma  holds
+    kaon+        3000  Geant4 1.958e-12 Gy (830600), port 1600000 events:  -0.17 +- 0.24 %, -0.7 sigma  holds
+    proton        300  Geant4 2.721e-12 Gy (1122360), port 1600000 events:  -0.10 +- 0.13 %, -0.7 sigma  holds
+    pi+           300  Geant4 1.639e-12 Gy (780680), port 1600000 events:  -0.13 +- 0.24 %, -0.5 sigma  holds
+    kaon+        1000  Geant4 1.680e-12 Gy (1084600), port 1600000 events:  -0.07 +- 0.20 %, -0.4 sigma  holds
+    kaon-        1000  Geant4 1.856e-12 Gy (688240), port 1600000 events:  +0.11 +- 0.26 %, +0.4 sigma  holds
+    kaon-       10000  Geant4 2.986e-12 Gy (566600), port 1600000 events:  -0.04 +- 0.29 %, -0.1 sigma  holds
+    proton       3000  Geant4 2.260e-12 Gy (621520), port 1600000 events:  -0.02 +- 0.28 %, -0.1 sigma  holds
+neutrons in bone                     9 rows  +0.10 +- 0.06 %  +1.7 sigma, chi2  12.4/8
+    z_neutron      10  Geant4 1.491e-13 Gy (3205160), port 1600000 events:  +0.39 +- 0.17 %, +2.2 sigma  holds
+    neutron       100  Geant4 2.632e-13 Gy (1280440), port 1600000 events:  +0.82 +- 0.48 %, +1.7 sigma  holds
+    neutron      3000  Geant4 1.363e-12 Gy (666680), port 1600000 events:  +0.76 +- 0.45 %, +1.7 sigma  holds
+    z_neutron       1  Geant4 4.194e-14 Gy (3367040), port 1600000 events:  +0.13 +- 0.10 %, +1.3 sigma  holds
+    neutron      1000  Geant4 7.805e-13 Gy (744080), port 1600000 events:  -0.45 +- 0.48 %, -1.0 sigma  holds
+    z_neutron       3  Geant4 8.753e-14 Gy (5813960), port 1600000 events:  -0.09 +- 0.11 %, -0.8 sigma  holds
+    neutron       300  Geant4 4.433e-13 Gy (1049320), port 1600000 events:  +0.33 +- 0.49 %, +0.7 sigma  holds
+    z_neutron      30  Geant4 2.356e-13 Gy (7092200), port 3200000 events:  +0.10 +- 0.16 %, +0.6 sigma  holds
+    neutron     10000  Geant4 3.249e-12 Gy (412920), port 1600000 events:  -0.22 +- 0.47 %, -0.5 sigma  holds
+d, t, He3, alpha in water           12 rows  -0.07 +- 0.09 %  -0.8 sigma, chi2  14.5/11
+    He3          3000  Geant4 6.605e-12 Gy (232720), port 800000 events:  -0.56 +- 0.27 %, -2.1 sigma  holds
+    triton      10000  Geant4 8.518e-12 Gy (215080), port 800000 events:  +0.81 +- 0.43 %, +1.9 sigma  holds
+    deuteron     1000  Geant4 2.587e-12 Gy (394120), port 800000 events:  +0.53 +- 0.33 %, +1.6 sigma  holds
+    He3          1000  Geant4 6.009e-12 Gy (290920), port 800000 events:  -0.30 +- 0.22 %, -1.3 sigma  holds
+    alpha        3000  Geant4 7.340e-12 Gy (184200), port 800000 events:  -0.33 +- 0.30 %, -1.1 sigma  holds
+    He3         10000  Geant4 1.121e-11 Gy (185560), port 800000 events:  -0.26 +- 0.34 %, -0.8 sigma  holds
+    triton       1000  Geant4 3.122e-12 Gy (360720), port 800000 events:  +0.19 +- 0.34 %, +0.6 sigma  holds
+    alpha        1000  Geant4 6.502e-12 Gy (228600), port 800000 events:  -0.14 +- 0.25 %, -0.6 sigma  holds
+    deuteron     3000  Geant4 3.164e-12 Gy (328160), port 800000 events:  +0.18 +- 0.37 %, +0.5 sigma  holds
+    deuteron    10000  Geant4 6.394e-12 Gy (272320), port 800000 events:  +0.18 +- 0.42 %, +0.4 sigma  holds
+    triton       3000  Geant4 4.014e-12 Gy (312280), port 800000 events:  -0.08 +- 0.37 %, -0.2 sigma  holds
+    alpha       10000  Geant4 1.299e-11 Gy (155120), port 400000 events:  +0.07 +- 0.40 %, +0.2 sigma  holds
+d, t, He3, alpha in bone            12 rows  +0.01 +- 0.10 %  +0.1 sigma, chi2  10.5/11
+    deuteron     3000  Geant4 3.480e-12 Gy (281320), port 800000 events:  -0.78 +- 0.38 %, -2.0 sigma  holds
+    deuteron    10000  Geant4 7.209e-12 Gy (230560), port 800000 events:  +0.58 +- 0.43 %, +1.4 sigma  holds
+    triton       1000  Geant4 3.335e-12 Gy (328440), port 800000 events:  -0.38 +- 0.33 %, -1.1 sigma  holds
+    He3         10000  Geant4 1.212e-11 Gy (145480), port 800000 events:  +0.41 +- 0.38 %, +1.1 sigma  holds
+    deuteron     1000  Geant4 2.698e-12 Gy (365640), port 800000 events:  +0.30 +- 0.32 %, +0.9 sigma  holds
+    He3          1000  Geant4 5.914e-12 Gy (255920), port 800000 events:  +0.17 +- 0.24 %, +0.7 sigma  holds
+    triton       3000  Geant4 4.457e-12 Gy (261280), port 800000 events:  -0.21 +- 0.38 %, -0.6 sigma  holds
+    alpha       10000  Geant4 1.434e-11 Gy (113800), port 400000 events:  -0.17 +- 0.45 %, -0.4 sigma  holds
+    triton      10000  Geant4 9.811e-12 Gy (167400), port 800000 events:  -0.10 +- 0.45 %, -0.2 sigma  holds
+    He3          3000  Geant4 6.757e-12 Gy (215200), port 800000 events:  +0.05 +- 0.28 %, +0.2 sigma  holds
+    alpha        1000  Geant4 6.483e-12 Gy (208120), port 800000 events:  +0.03 +- 0.26 %, +0.1 sigma  holds
+    alpha        3000  Geant4 7.646e-12 Gy (176640), port 800000 events:  -0.04 +- 0.31 %, -0.1 sigma  holds
+neutrons in water                    9 rows  +0.15 +- 0.07 %  +2.3 sigma, chi2   5.6/8
+    z_neutron       3  Geant4 1.442e-13 Gy (3378400), port 1600000 events:  +0.25 +- 0.13 %, +1.9 sigma  holds
+    z_neutron      30  Geant4 2.923e-13 Gy (5847960), port 3200000 events:  +0.36 +- 0.21 %, +1.7 sigma  holds
+    z_neutron      10  Geant4 2.283e-13 Gy (3367040), port 1600000 events:  +0.24 +- 0.20 %, +1.2 sigma  holds
+    neutron      1000  Geant4 6.780e-13 Gy (1049320), port 1600000 events:  +0.53 +- 0.50 %, +1.1 sigma  holds
+    neutron       100  Geant4 3.034e-13 Gy (1562520), port 1600000 events:  +0.52 +- 0.55 %, +1.0 sigma  holds
+    neutron      3000  Geant4 1.203e-12 Gy (1033080), port 1600000 events:  -0.26 +- 0.43 %, -0.6 sigma  holds
+    neutron     10000  Geant4 2.776e-12 Gy (615400), port 1600000 events:  +0.29 +- 0.45 %, +0.6 sigma  holds
+    z_neutron       1  Geant4 7.320e-14 Gy (3194920), port 1600000 events:  +0.02 +- 0.10 %, +0.2 sigma  holds
+    neutron       300  Geant4 4.155e-13 Gy (1422480), port 1600000 events:  -0.03 +- 0.53 %, -0.1 sigma  holds
+neutrons in air                      3 rows  +0.75 +- 0.62 %  +1.2 sigma, chi2   2.1/2
+    neutron       300  Geant4 2.905e-13 Gy (8195000), port 12800000 events:  +2.01 +- 1.12 %, +1.8 sigma  holds
+    neutron     10000  Geant4 1.941e-12 Gy (1210840), port 1600000 events:  +0.56 +- 0.97 %, +0.6 sigma  holds
+    neutron      1000  Geant4 4.663e-13 Gy (5726320), port 6400000 events:  -0.27 +- 1.13 %, -0.2 sigma  holds
+p, pbar, pi, K in bone               9 rows  -0.06 +- 0.07 %  -0.8 sigma, chi2   4.9/8
+    pi+          1000  Geant4 1.872e-12 Gy (566280), port 1600000 events:  -0.44 +- 0.26 %, -1.7 sigma  holds
+    kaon+        3000  Geant4 2.022e-12 Gy (780040), port 1600000 events:  -0.27 +- 0.25 %, -1.0 sigma  holds
+    kaon-         300  Geant4 1.938e-12 Gy (547080), port 1600000 events:  -0.19 +- 0.24 %, -0.8 sigma  holds
+    kaon+        1000  Geant4 1.673e-12 Gy (927680), port 1600000 events:  -0.10 +- 0.21 %, -0.5 sigma  holds
+    kaon-        1000  Geant4 1.897e-12 Gy (633720), port 1600000 events:  +0.14 +- 0.26 %, +0.5 sigma  holds
+    pi+          3000  Geant4 2.379e-12 Gy (556520), port 1600000 events:  +0.10 +- 0.29 %, +0.4 sigma  holds
+    kaon+         300  Geant4 1.759e-12 Gy (1333360), port 1600000 events:  +0.05 +- 0.12 %, +0.4 sigma  holds
+    pi-          3000  Geant4 2.264e-12 Gy (556520), port 1600000 events:  -0.08 +- 0.28 %, -0.3 sigma  holds
+    pi-         10000  Geant4 3.309e-12 Gy (481240), port 1600000 events:  -0.08 +- 0.31 %, -0.3 sigma  repeat (V1072)
+neutrons in polyethylene             3 rows  -0.07 +- 0.28 %  -0.2 sigma, chi2   4.5/2
+    neutron      1000  Geant4 8.228e-13 Gy (1015240), port 1600000 events:  -0.82 +- 0.50 %, -1.7 sigma  holds
+    neutron     10000  Geant4 2.962e-12 Gy (609760), port 1600000 events:  +0.59 +- 0.44 %, +1.3 sigma  holds
+    neutron       300  Geant4 4.952e-13 Gy (1280440), port 1600000 events:  -0.18 +- 0.54 %, -0.3 sigma  holds
+C, O, Si, Fe in aluminium            3 rows  +0.10 +- 0.40 %  +0.2 sigma, chi2   3.2/2
+    Si28        10000  Geant4 1.306e-10 Gy (11800), port 100000 events:  +1.24 +- 0.78 %, +1.6 sigma  holds
+    Fe56        10000  Geant4 3.000e-10 Gy (11080), port 100000 events:  -0.73 +- 0.95 %, -0.8 sigma  holds
+    C12         10000  Geant4 4.972e-11 Gy (32000), port 100000 events:  -0.17 +- 0.53 %, -0.3 sigma  holds
+d, t, He3, alpha in air              4 rows  -0.32 +- 0.39 %  -0.8 sigma, chi2   1.9/3
+    deuteron    10000  Geant4 4.721e-12 Gy (416160), port 800000 events:  -1.32 +- 0.84 %, -1.6 sigma  holds
+    deuteron     1000  Geant4 1.968e-12 Gy (1032600), port 1600000 events:  -0.29 +- 0.92 %, -0.3 sigma  holds
+    He3          1000  Geant4 4.739e-12 Gy (273560), port 800000 events:  +0.03 +- 0.71 %, +0.0 sigma  holds
+    alpha        1000  Geant4 5.094e-12 Gy (329600), port 800000 events:  +0.02 +- 0.71 %, +0.0 sigma  holds
+neutrons in aluminium                3 rows  -0.02 +- 0.28 %  -0.1 sigma, chi2   3.4/2
+    neutron      1000  Geant4 6.908e-13 Gy (615400), port 1600000 events:  -0.74 +- 0.48 %, -1.5 sigma  holds
+    neutron     10000  Geant4 3.315e-12 Gy (338640), port 1600000 events:  +0.37 +- 0.49 %, +0.8 sigma  holds
+    neutron       300  Geant4 3.606e-13 Gy (853280), port 1600000 events:  +0.33 +- 0.49 %, +0.7 sigma  holds
+C, O, Si, Fe in water                6 rows  +0.18 +- 0.23 %  +0.8 sigma, chi2   4.1/5
+    C12         10000  Geant4 4.759e-11 Gy (49240), port 200000 events:  +0.58 +- 0.40 %, +1.5 sigma  holds
+    O16          3000  Geant4 5.478e-11 Gy (40680), port 200000 events:  -0.54 +- 0.47 %, -1.2 sigma  holds
+    O16         10000  Geant4 6.655e-11 Gy (30880), port 100000 events:  +0.47 +- 0.51 %, +0.9 sigma  holds
+    Si28        10000  Geant4 1.330e-10 Gy (16240), port 100000 events:  +0.39 +- 0.74 %, +0.5 sigma  holds
+    Fe56         3000  Geant4 3.853e-10 Gy (13480), port 100000 events:  -0.38 +- 1.01 %, -0.4 sigma  holds
+    Fe56        10000  Geant4 3.130e-10 Gy (13240), port 100000 events:  -0.04 +- 1.00 %, -0.0 sigma  holds
+d, t, He3, alpha in polyethylene     6 rows  -0.04 +- 0.12 %  -0.3 sigma, chi2   2.1/5
+    triton      10000  Geant4 9.106e-12 Gy (218840), port 800000 events:  -0.48 +- 0.42 %, -1.1 sigma  holds
+    triton       1000  Geant4 3.540e-12 Gy (350600), port 800000 events:  +0.20 +- 0.35 %, +0.6 sigma  holds
+    deuteron     1000  Geant4 2.929e-12 Gy (457160), port 800000 events:  +0.18 +- 0.33 %, +0.5 sigma  holds
+    He3          1000  Geant4 6.575e-12 Gy (290920), port 800000 events:  -0.10 +- 0.23 %, -0.4 sigma  holds
+    alpha       10000  Geant4 1.374e-11 Gy (167320), port 400000 events:  -0.13 +- 0.38 %, -0.3 sigma  holds
+    alpha        1000  Geant4 7.143e-12 Gy (255920), port 800000 events:  -0.02 +- 0.25 %, -0.1 sigma  holds
+d, t, He3, alpha in aluminium        5 rows  +0.02 +- 0.14 %  +0.2 sigma, chi2   3.8/4
+    deuteron     1000  Geant4 2.393e-12 Gy (350600), port 800000 events:  -0.35 +- 0.32 %, -1.1 sigma  holds
+    He3          1000  Geant4 5.118e-12 Gy (239240), port 800000 events:  +0.28 +- 0.24 %, +1.1 sigma  holds
+    deuteron    10000  Geant4 7.310e-12 Gy (180280), port 800000 events:  +0.45 +- 0.46 %, +1.0 sigma  holds
+    alpha        1000  Geant4 5.683e-12 Gy (208120), port 800000 events:  -0.10 +- 0.26 %, -0.4 sigma  holds
+    triton       1000  Geant4 2.969e-12 Gy (272320), port 800000 events:  -0.12 +- 0.35 %, -0.3 sigma  holds
+C, O, Si, Fe in polyethylene         2 rows  +0.11 +- 0.42 %  +0.3 sigma, chi2   0.3/1
+    Si28        10000  Geant4 1.385e-10 Gy (14480), port 100000 events:  +0.44 +- 0.76 %, +0.6 sigma  holds
+    O16         10000  Geant4 6.981e-11 Gy (31600), port 100000 events:  -0.03 +- 0.50 %, -0.1 sigma  holds
+neutrons in lead                     3 rows  -0.24 +- 0.48 %  -0.5 sigma, chi2   0.2/2
+    neutron      1000  Geant4 7.253e-13 Gy (101120), port 360000 events:  -0.42 +- 0.80 %, -0.5 sigma  holds
+    neutron     10000  Geant4 7.002e-12 Gy (29000), port 72000 events:  -0.63 +- 1.38 %, -0.5 sigma  holds
+    neutron       300  Geant4 2.097e-13 Gy (209200), port 959000 events:  -0.02 +- 0.67 %, -0.0 sigma  holds
+d, t, He3, alpha in lead             2 rows  -0.22 +- 0.58 %  -0.4 sigma, chi2   0.0/1
+    triton       1000  Geant4 2.645e-12 Gy (62160), port 180000 events:  -0.29 +- 0.68 %, -0.4 sigma  holds
+    deuteron    10000  Geant4 1.379e-11 Gy (29360), port 90000 events:  -0.01 +- 1.13 %, -0.0 sigma  holds

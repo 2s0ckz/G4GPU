@@ -23576,3 +23576,31 @@ photons a run; kernels of ccbbb488, before the repair of the solids' safety (V12
 
 Program, list with seeds, every run's numbers and the comparison: `docs/sweep/p58/box_behind/` (port seeds are the listed ones + 1000; the 4 runs of box + box have 5801 to 5804 and
 6801 to 6804 and were made with P61's own program).
+### V1094: a run cut short at the drain loop's 20,000 rounds looks like a good one: half the dose, an error bar of 0.2%, one line of warning that only B1's own RunAction prints (P58, 2026-12-26, OPEN)
+
+Fe56 of 10 GeV/n in B1's phantom of aluminium on ba89, the same seed, only the number of events differs:
+
+| events | pGy an event | printed error | rounds | steps put off / made | abandoned |
+|--:|--:|--:|--:|--:|--:|
+| 25,000 | 299.5 | 0.60% | 7,648 | 0.05 / 0.47 thousand million | 0 |
+| 50,000 | 299.1 | 0.42% | 7,894 | 0.10 / 0.94 | 0 |
+| 100,000 | 297.8 | 0.30% | 10,594 | 4.2 / 1.88 | 0 |
+| 200,000 | **135.0** | 0.21% | 20,000, printed as 0 | 64.3 / 3.02 | **4,845,801** |
+| Geant4, 11,080 | 300.0 | 0.90% | | | |
+
+**What a user sees** (docs/sweep/p58/interim/iron_200000_end.txt): the dose with its error, "event loop", "time", "total track-steps ...; max iterations per batch 0", then
+`WARNING: 4845801 tracks abandoned at the iteration limit`, then two more lines about other things. The exit code is 0. No energy is named. The line comes from `examples/B1/src/RunAction.cc`
+alone: the engine counts (`st.abandoned`) and prints nothing, and `G4RunManager` neither, so **a program with a RunAction of its own is told nothing at all**. The error is the scatter of truncated events and says 0.2% where 55% are missing.
+The 0 is wrong in itself: `max_iterations` is set only when a window drains. The sweep's driver refuses such a run from 1,000 tracks on; no user has the driver. Tracks dropped for want of
+room, a NaN and a stuck track of the seats all end the run with exit code 3; this loss does not.
+
+**Why.** Not a long history: the pool is full. All 200,000 were seeded at once, their showers held most of 5.97 million places, and a hadron steps only where 48 are free, so 19 of 20 steps were put off.
+The bound counts from the last seeding since P32, which did nothing here: one seeding, at round 0. The next nearest run of the sweep, Fe56 of 10 GeV/n in air, 100,000 events, needed 13,693 rounds.
+
+**What would leave nothing behind.** (1) V1023 (in ba91, not in ba89) holds what is in flight to what can step: by its formula 105,832 here, the rest seeded as places come free, each
+seeding starting the 20,000 anew. That should finish this run; it is calculated and not run, and it is no guarantee. (2) The bound itself: rounds are the wrong measure while steps are
+put off. The seats have the right rule, per track: only one found again at the same place with the same energy is stuck. They do not take hadrons by default yet. In the two-copy loop the
+same test, or the bound held only while nothing is put off, would do it (P49). (3) Whatever is left then has to end the run as the dropped tracks do, in the ENGINE and not in an example: number, kinetic energy lost and its
+share of the beam, no dose, exit code 3. The energy needs one sum over the pool's live tracks at that place; today nobody knows it. For the one or two tracks that some runs leave, a rule must be written
+first: they may not vanish either. Nothing is changed yet.
+
