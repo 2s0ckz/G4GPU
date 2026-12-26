@@ -279,8 +279,8 @@ class G4Trap : public G4VSolid {
     for (int i = 0; i < 4; ++i) {  // MakePlane
       const G4ThreeVector &p1 = pt[kFace[i][0]], &p2 = pt[kFace[i][1]], &p3 = pt[kFace[i][2]], &p4 = pt[kFace[i][3]];
       const G4ThreeVector n = (p4 - p2).cross(p3 - p1).unit();
-      const auto small = [](G4double a) { return std::fabs(a) < DBL_EPSILON ? 0 : a; };
-      const G4ThreeVector m = G4ThreeVector(small(n.x()), small(n.y()), small(n.z())).unit();
+      const auto rounded = [](G4double a) { return std::fabs(a) < DBL_EPSILON ? 0 : a; };
+      const G4ThreeVector m = G4ThreeVector(rounded(n.x()), rounded(n.y()), rounded(n.z())).unit();
       q[i][0] = m.x();
       q[i][1] = m.y();
       q[i][2] = m.z();
