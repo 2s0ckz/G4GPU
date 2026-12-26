@@ -32,7 +32,8 @@ class G4ParticleDefinition {
       if (name == p.name) { of_ = &p; }
     }
   }
-  G4ParticleDefinition(const G4String& name, G4int z, G4int a) : name_(name), type_(g4gpu::ParticleType::kGenericIon), z_(z), a_(a), ion_za_(g4gpu::ion_za_of(z, a)) {}
+  G4ParticleDefinition(const G4String& name, G4int z, G4int a) : name_(name), type_(g4gpu::ParticleType::kGenericIon), z_(z), a_(a), ion_za_(g4gpu::ion_za_of(z, a)),
+        ion_mass_(g4gpu::data::get_nuclear_mass(a, z) * MeV) {}
   G4ParticleDefinition(const G4ParticleDefinition&) = delete;  // two particles are the same if their pointers are
   G4ParticleDefinition& operator=(const G4ParticleDefinition&) = delete;
   G4bool operator==(const G4ParticleDefinition& o) const { return this == &o; }
@@ -40,7 +41,7 @@ class G4ParticleDefinition {
 
   const G4String& GetParticleName() const { return name_; }
   G4double GetPDGMass() const {
-    if (ion_za_ != 0) { return g4gpu::data::get_nuclear_mass(a_, z_) * MeV; }
+    if (ion_za_ != 0) { return ion_mass_; }
     return of_->mass;
   }
   G4double GetPDGCharge() const {
@@ -91,6 +92,7 @@ class G4ParticleDefinition {
   G4int z_ = 0;
   G4int a_ = 0;
   unsigned short ion_za_ = 0;
+  G4double ion_mass_ = 0;  // kept, because the run asks for it twice an event, and the tables' search took 20 ns each time
 };
 
 class G4ParticleTable {
