@@ -374,7 +374,7 @@ ion-inelastic chain (RISK V232). In the sweep of 700 rows the ten alpha beams fr
 **Doses in this trapezoid, port against Geant4 11.1.1**, with the faults of 11.1.1 switched back on in the port (`G4GPU_LOSS_TABLES=11.1.1`, `G4GPU_NEUTRONS=11.1.1`) and new seeds on both sides. K- and
 antiprotons of 100 MeV in water agree with Geant4 11.1.1 within 1 sigma, -0.04 ± 0.20% and -0.03 ± 0.23%, measured with this version. The other rows were measured with the version of
 2026-12-24 (RISK V1042, V1069, V1073); six beams of its were run again with this one, and all six agree with it within 2 sigma (photons of 6 and 30 MeV in lead, mu- of 100 MeV in bone, pi-, K- and antiprotons of 100 MeV in water).
-<!-- PLACE dose: K- and antiproton depth curves, pi-, protons 150 MeV in slabs -->
+The dose of both in depth, where they stop and before and behind it, agrees too: no region of a 300 mm block is off by more than 0.3%, with errors of 0.1 to 0.4% (V1248).
 
 | beam | material | port against Geant4 |
 |---|---|--:|
@@ -393,24 +393,45 @@ antiprotons of 100 MeV in water agree with Geant4 11.1.1 within 1 sigma, -0.04 �
 
 ### Throughput
 
-**In short.** One Titan V against one i9-10850K, example B1, event loop on both sides, version f7a4888: every one of the 214 beams that were also run on one core is faster on the card, 2.1 times at least. Against
+**In short.** One Titan V against one i9-10850K, example B1, event loop on both sides, version f7a4888 (this version's rates are in the first table below): every one of the 214 beams that were also run on one core is faster on the card, 2.1 times at least. Against
 Geant4 11.1.1 with ten threads, one a core, photons, electrons and muons are faster in every row (3.9 to 18 times in the table below), protons up to 1 GeV in water and bone 1.8 to 6 times. **Many hadron and ion beams are slower than those ten threads:** 298 of 700 rows,
 most of all in lead (47 of 70 rows, 0.27 times at the worst), at 1 GeV per nucleon and above, and stopping pi-, K-, antiprotons and antineutrons, which came to 0.4 to 0.5 times.
 
-**What later work changed.** This version has not been timed on a quiet machine yet. What we have was measured beside compiles or on single beams, and says how the table below has to be read:
-<!-- PLACE speed: B1 6 MeV photons 2M; photons 6 and 30 MeV in lead; p, pi-, K-, pbar 100 MeV water; C12, Fe56. Each: events/s of the event loop | Geant4 11.1.1, 10 threads, i9-10850K | Titan V -->
+**This version, timed on a quiet machine** (2026-12-26, two runs of each beam that differ by 1.2% at most, one run of Fe56 at 1 GeV/n; Titan V at 1335 MHz and 38 to 53 °C, never throttled; as it ships, all repairs on).
+The run sizes are those at which the older version was fastest; pi- and K- were slower with twice as many events there, so other sizes give other rates. Geant4's rates are ten threads on the i9-10850K: for lead from the same hour, for
+the others from the sweep below (November). Events per second:
 
-| beam in B1, 100 MeV, water | version f7a4888, events/s | this version, events/s, beside compiles | Geant4 11.1.1, ten threads |
-|---|--:|--:|--:|
-| pi- | 7,440 | 16,600 | 14,713 |
-| antiproton | 5,557 | 11,400 | 10,622 |
-| K- | 3,880 | 7,060 | 8,696: **still slower than Geant4** |
+| beam in B1 | events a run | version f7a4888, its best rate | this version | Geant4 11.1.1, ten threads | card against ten threads |
+|---|--:|--:|--:|--:|--:|
+| photons 6 MeV, B1 as it ships | 32,000,000 | | 2,750,000 | | |
+| photons 6 MeV, lead | 32,000,000 | | 2,220,000 | 178,000 | 12.5 |
+| photons 30 MeV, lead | 16,000,000 | | 788,000 | 87,400 | 9.0 |
+| photons 1 GeV, bone | 8,000,000 | 464,500 | 451,600 | 57,200 | 7.9 |
+| e- 1 GeV, bone | 1,000,000 | 171,100 | 162,900 | 27,400 | 5.9 |
+| mu- 1 GeV, bone | 4,000,000 | 299,400 | **799,500** | 76,800 | 10.4 |
+| p 100 MeV, water | 3,200,000 | 373,900 | 432,700 | 110,300 | 3.9 |
+| p 1 GeV, bone | 800,000 | 56,600 | 43,400: slower than before | 31,000 | 1.4 |
+| n 1 GeV, bone | 800,000 | 27,600 | 48,900 | 34,500 | 1.4 |
+| pi- 100 MeV, water | 800,000 | 7,440 | 17,100 | 14,700 | 1.17 |
+| pi+ 1 GeV, bone | 800,000 | 24,300 | 35,900 | 27,900 | 1.29 |
+| K- 100 MeV, water | 400,000 | 3,880 | 6,900 | 8,700 | **0.79** |
+| K+ 1 GeV, bone | 800,000 | 34,600 | 42,000 | 38,400 | 1.09 |
+| antiproton 100 MeV, water | 400,000 | 5,560 | 11,300 | 10,600 | 1.06 |
+| antiproton 1 GeV, bone | 800,000 | 9,130 | 10,900 | 19,400 | **0.56** |
+| deuteron 1 GeV/n, bone | 400,000 | 13,000 | 14,600 | 18,400 | **0.80** |
+| alpha 100 MeV/n, water | 800,000 | 79,700 | 68,900: slower than before | 54,200 | 1.27 |
+| alpha 1 GeV/n, bone | 400,000 | 9,410 | 8,750: slower than before | 10,200 | **0.85** |
+| C12 300 MeV/n, water | 200,000 | 11,500 | 9,990: slower than before | 6,340 | 1.58 |
+| C12 1 GeV/n, bone | 100,000 | 2,440 | 2,890 | 2,920 | 0.99 |
+| Fe56 300 MeV/n, water | 100,000 | 4,530 | 3,780: slower than before | 2,200 | 1.72 |
+| Fe56 1 GeV/n, bone | 50,000 | 539 | 548 | 330 | 1.66 |
 
-- *Protons and neutrons, large runs:* the event loop of a million neutrons of 100 MeV in water took 5.6 s instead of 7.9, of a million protons of 150 MeV 4.2 s instead of 6.0 (RISK V1023).
+- **Slower than ten threads of Geant4** in this table: antiprotons, deuterons and alphas of 1 GeV per nucleon, and K- that stop. Hadrons and ions in lead were not timed again; take them as slower where the sweep says so.
+- *Slower than f7a4888:* p of 1 GeV by 23%, Fe56 and C12 of 300 MeV/n by 17 and 13%, alpha of 100 MeV/n by 14% and of 1 GeV/n by 7%, e- and photons of 1 GeV by 5 and 3%. The two versions were not timed on the same day. The causes are not separated yet.
+- *Photons in lead against the version of 2026-12-24,* in turn on the same machine: 30 MeV take 11% longer (18.3 s and 18.3 s, now 20.3 s and 20.3 s). At 6 MeV it is not decided: 15.0 s and 13.1 s before, 14.5 s and 14.3 s now.
+- *Protons and neutrons, large runs* (one run each, beside compiles): the event loop of a million neutrons of 100 MeV in water took 5.6 s instead of 7.9, of a million protons of 150 MeV 4.2 s instead of 6.0 (RISK V1023).
 - *pi+ of 20 and 30 MeV* are 1.8 and 2.2 times faster (V1008); *K+ of 3 MeV*, three million in water, take 3.8 s in the kernel of their reactions instead of 37 (V1183).
-- *Electrons and positrons are slower than in the versions before:* a step takes 19 to 23% longer. About half of it is most likely the call of the function that gives the distance to the nearest surface, which a coming version tries to avoid; the other half came with the new layout of the tracks and is not explained yet. A step of a photon costs what it did, but photon beams make electrons:
-  photons of 6 MeV in lead should lose about 5%, in water less. These numbers are times of single kernels at a fixed clock.
-- *Hadrons and ions of 1 GeV per nucleon and more, and hadrons in lead:* not timed again; one pair of p of 1 GeV in lead and one of Fe56 of 1 GeV/n showed no gain. Take them as slower than ten threads of Geant4 where the table says so.
+- *Electrons and positrons are slower than in the versions before:* a step takes 19 to 23% longer. About half of it is most likely the call of the function that gives the distance to the nearest surface, which a coming version tries to avoid; the other half came with the new layout of the tracks and is not explained yet. A step of a photon costs what it did, but photon beams make electrons. These numbers are times of single kernels at a fixed clock.
 
 Speeds are those of the whole event loop, primaries and scores included ("event loop" in the output). The line "time" may not be compared between versions: up to the version of 2026-12-24 it began after all primaries of the run had been made, since then they are made inside it.
 
@@ -459,7 +480,7 @@ packages that answered it (P43-P46, V342-V357).
 | GCR nuclei, low end | C12 10 MeV/n (water, at the face) | 1,772,220 | 109,103 | 241,611 | 16.2 | 7.3 |
 
 The electron's 1 GeV rate is at 1,000,000 events: that version could not run more than ~1.6M of them at once (V336), this one can. The muon's rate is 0.62x what P27 measured (480,533):
-that version integrated the pair-production cross section on every step above 850 MeV. Since the version of 2026-12-24 it is read from Geant4's table (V1041), so muons should be faster than this row; not measured. Geant4's box is 7.9x one core on Fe56 and only
+that version integrated the pair-production cross section on every step above 850 MeV. Since the version of 2026-12-24 it is read from Geant4's table (V1041), and mu- of 1 GeV in bone make 799,500 events/s (table above), 1.7x what P27 measured. Geant4's box is 7.9x one core on Fe56 and only
 1.6x one core on a 1 MeV photon, where its event dispatch costs as much as the event. "Gun at the
 face" is tier 4's `/B1/gun/z 39.999 mm`, 1 um upstream of the trapezoid.
 
