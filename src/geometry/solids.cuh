@@ -761,7 +761,9 @@ __host__ __device__ inline real_t generic_dist(const SolidStore<real_t>& st,
       if (mid <= lo || mid >= hi) { break; }
       if (inside(st, s, p + mid * d, band)) { lo = mid; } else { hi = mid; }
     }
-    if (sizeof(real_t) == 4 || band > kSurfTolerance<real_t>() || !inside(st, s, p + (hi + real_t(1e-7)) * d, band + kClear<real_t>())) { return hi; }
+    if (sizeof(real_t) == 4 || band > kSurfTolerance<real_t>()) { return hi; }
+    // No way at all where the push gets on by more than that digit: then it is out in ten steps at most, as Geant4 is (V1271).
+    if (hi > real_t(0) ? !inside(st, s, p + (hi + real_t(1e-7)) * d, band + kClear<real_t>()) : !inside(st, s, p + kProbe<real_t>() * d, band + real_t(10) * kClear<real_t>())) { return hi; }
   }
 }
 
