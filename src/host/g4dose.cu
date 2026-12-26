@@ -67,6 +67,64 @@ using namespace g4gpu;
 
 namespace {
 
+// The names of what a step can say of itself, for -verify-step-hook: null for a number that is none of the enum's. No default, and C4062 an error, so that the next process or
+// status that has no name here stops the compiler and not a run: the lists that stood here ended at 12 of 32 processes.
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(error : 4062)
+#endif
+const char* NameOf(ProcessId p) {
+  switch (p) {
+    case ProcessId::fNotDefined: return "none";
+    case ProcessId::fTransportation: return "transport";
+    case ProcessId::fCompton: return "compton";
+    case ProcessId::fPhotoelectric: return "photoelectric";
+    case ProcessId::fGammaConversion: return "conversion";
+    case ProcessId::fRayleigh: return "rayleigh";
+    case ProcessId::fIonisation: return "ionisation";
+    case ProcessId::fBremsstrahlung: return "brems";
+    case ProcessId::fAnnihilation: return "annihilation";
+    case ProcessId::fMultipleScattering: return "msc";
+    case ProcessId::fNuclearStopping: return "nuclearstopping";
+    case ProcessId::fBelowTrackingCut: return "belowcut";
+    case ProcessId::fHadronElastic: return "elastic";
+    case ProcessId::fHadronInelastic: return "inelastic";
+    case ProcessId::fNeutronCapture: return "capture";
+    case ProcessId::fPhotoNuclear: return "photonuclear";
+    case ProcessId::fElectroNuclear: return "electronuclear";
+    case ProcessId::fMuonNuclear: return "muonnuclear";
+    case ProcessId::fDecay: return "decay";
+    case ProcessId::fRadioactiveDecay: return "radioactivedecay";
+    case ProcessId::fCoulombScattering: return "coulomb";
+    case ProcessId::fPairProdByCharged: return "pairprod";
+    case ProcessId::fAnnihilationToMuMu: return "annihilationtomumu";
+    case ProcessId::fAnnihilationToHadrons: return "annihilationtohadrons";
+    case ProcessId::fCerenkov: return "cerenkov";
+    case ProcessId::fScintillation: return "scintillation";
+    case ProcessId::fTransitionRadiation: return "transitionradiation";
+    case ProcessId::fSynchrotronRadiation: return "synchrotron";
+    case ProcessId::fAtomicDeexcitation: return "atomicdeexcitation";
+    case ProcessId::fUserDefined: return "userdefined";
+    case ProcessId::fNeutronKiller: return "neutronkiller";
+    case ProcessId::fHadronAtRest: return "atrest";
+  }
+  return nullptr;
+}
+const char* NameOf(StepStatus s) {
+  switch (s) {
+    case StepStatus::fUndefined: return "undefined";
+    case StepStatus::fGeomBoundary: return "geomboundary";
+    case StepStatus::fWorldBoundary: return "worldboundary";
+    case StepStatus::fPostStepDoItProc: return "poststep";
+    case StepStatus::fAlongStepDoItProc: return "alongstep";
+    case StepStatus::fAtRestDoItProc: return "atrest";
+  }
+  return nullptr;
+}
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+
 struct Switch {
   const char* name;
   bool ProcessFlags::*field;
@@ -518,17 +576,10 @@ bool VerifyStepHook(const std::string& scene_name, int n_events, unsigned int se
   // property of B1, and pinning it here would make this test fail for the wrong reason the
   // first time the geometry or the beam changed.
   {
-    const char* kProc[] = {"none",    "transport", "compton", "photoelectric", "conversion",
-                           "rayleigh", "ionisation", "brems",  "annihilation",  "msc",
-                           "nuclearstopping", "belowcut"};
-    const char* kStat[] = {"undefined", "geomboundary", "worldboundary",
-                           "poststep",  "alongstep",    "5",    "atrest"};  // no step has 5: a track status (docs/RISK.md V1075)
-    const int kNProc = static_cast<int>(sizeof kProc / sizeof kProc[0]);
-    const int kNStat = static_cast<int>(sizeof kStat / sizeof kStat[0]);
-    std::vector<long long> proc_n(kNProc, 0), stat_n(kNStat, 0);
+    std::map<int, long long> proc_n, stat_n;
     int undefined_proc = 0, undefined_stat = 0, out_of_range = 0, no_material = 0;
     for (const Rec& r : rec) {
-      if (r.process < 0 || r.process >= kNProc || r.status < 0 || r.status >= kNStat || r.status == 5) {
+      if (NameOf(static_cast<ProcessId>(r.process)) == nullptr || NameOf(static_cast<StepStatus>(r.status)) == nullptr) {
         ++out_of_range;
         continue;
       }
@@ -539,13 +590,9 @@ bool VerifyStepHook(const std::string& scene_name, int n_events, unsigned int se
       if (r.material < 0) { ++no_material; }
     }
     std::printf("  processes: ");
-    for (int i = 0; i < kNProc; ++i) {
-      if (proc_n[i] > 0) { std::printf("%s %lld  ", kProc[i], proc_n[i]); }
-    }
+    for (const auto& n : proc_n) { std::printf("%s %lld  ", NameOf(static_cast<ProcessId>(n.first)), n.second); }
     std::printf("\n  status:    ");
-    for (int i = 0; i < kNStat; ++i) {
-      if (stat_n[i] > 0) { std::printf("%s %lld  ", kStat[i], stat_n[i]); }
-    }
+    for (const auto& n : stat_n) { std::printf("%s %lld  ", NameOf(static_cast<StepStatus>(n.first)), n.second); }
     std::printf("\n");
     if (out_of_range != 0) {
       std::printf("  FAIL: %d steps carried a status or process outside the enum.\n",
