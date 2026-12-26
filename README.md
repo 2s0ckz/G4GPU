@@ -111,6 +111,12 @@ commit f7a4888 this was not so: seeds that differ only in their low bits ran the
 another order, and the second number was ignored. A single run and its error bar were not affected;
 an average over such seeds was, because its error bar came out too small (RISK V363, V1122).
 
+**Known fault: a very large run of heavy ions can print a dose that is far too low**, in this version and those before it; found on 2026-12-26.
+200,000 iron nuclei of 10 GeV per nucleon in the aluminium of example B1 gave 135.0 pGy a primary with a printed error of 0.2%, where 100,000 gave 297.8 and Geant4 11.1.1 gives 300.0: the engine gave up
+4.8 million particles that were still flying after 20,000 rounds. The B1 example prints `WARNING: ... tracks abandoned at the iteration limit` below the dose; **a program with a `RunAction` of its own is told nothing**, and the exit code is 0.
+Read `GetLastRunStats().abandoned` after every run: if it is not 0, dose is missing, and the run has to be repeated in smaller pieces with different seeds. (The numbers were measured on the version before this one; the code in question is
+the same here.) In a comparison of 111 beams with Geant4, protons to iron, no other run gave up a particle. A coming version ends such a run with an error.
+
 **Known fault: the dose in Gy of voxel phantoms and of volumes with daughters**, in this version and all before it; found on 2026-12-25, repaired in a coming version.
 The deposited energy is right, but it is divided by a wrong mass. For a voxel phantom with several materials the dose is wrong by the mean density of its cells over
 the density of the volume's own material: **several hundred times too large if that was left as air**, which is what an imported phantom starts with. For a volume with
