@@ -372,7 +372,7 @@ ships, where they read -41% and -37%. The 840 MeV alpha stayed at -0.85% (3.2 σ
 ion-inelastic chain (RISK V232). In the sweep of 700 rows the ten alpha beams from 100 MeV to 10 GeV per nucleon in water and bone all agree within 1.3 σ.
 
 **Doses in this trapezoid, port against Geant4 11.1.1**, with the faults of 11.1.1 switched back on in the port (`G4GPU_LOSS_TABLES=11.1.1`, `G4GPU_NEUTRONS=11.1.1`) and new seeds on both sides. K- and
-antiprotons of 100 MeV in water agree with Geant4 11.1.1 within 1 sigma, -0.09 ± 0.27% and -0.33 ± 0.33%, measured with this version. The other rows were measured with the version of
+antiprotons of 100 MeV in water agree with Geant4 11.1.1 within 1 sigma, -0.04 ± 0.20% and -0.03 ± 0.23%, measured with this version. The other rows were measured with the version of
 2026-12-24 (RISK V1042, V1069, V1073); six beams of its were run again with this one, and all six agree with it within 2 sigma (photons of 6 and 30 MeV in lead, mu- of 100 MeV in bone, pi-, K- and antiprotons of 100 MeV in water).
 <!-- PLACE dose: K- and antiproton depth curves, pi-, protons 150 MeV in slabs -->
 
@@ -384,8 +384,8 @@ antiprotons of 100 MeV in water agree with Geant4 11.1.1 within 1 sigma, -0.09 �
 | mu- 100 MeV | bone | +0.06 ± 0.04% |
 | mu- 300 MeV | lead | -0.03 ± 0.03% |
 | pi+ 300 MeV | bone | -0.18 ± 0.11% |
-| K- 100 MeV | water | -0.09 ± 0.27% |
-| antiproton 100 MeV | water | -0.33 ± 0.33% |
+| K- 100 MeV | water | -0.04 ± 0.20% |
+| antiproton 100 MeV | water | -0.03 ± 0.23% |
 | deuteron 100 MeV/n, gun at the face | water, bone | +0.06 ± 0.06%, +0.08 ± 0.06% |
 | triton 100 MeV/n | water, bone | +0.15 ± 0.13%, +0.13 ± 0.13% |
 | triton 100 MeV/n, gun at the face | water | -0.01 ± 0.07% |
