@@ -341,6 +341,7 @@ back, every run they concern prints which form it used, and the gate compares wi
   How this was checked: 68,900 single steps against Geant4 with the same finer tables, and single particles of 16 beams against the integral of their stopping power, 0.03 mm off at most.
   On the card: 100,000 protons of 150 MeV into slabs of water, nuclear reactions off, two seeds. With the repair the dose ends at the same depth in slabs of 1 and of 2 mm, to 0.01 mm; with `G4GPU_STEP_RANGE=11.1.1` it ends
   0.70 mm deeper in slabs of 1 mm and 0.99 mm deeper in slabs of 2 mm (errors 0.01). The dose has fallen to 80% at 158.41 mm; the integral of the stopping power, which is the length of the path, gives 158.48.
+  Protons of 150 MeV end in slabs of 0.5, 1 and 2 mm of water where they do in Geant4 11.1.1 with the same repair, within 0.006 mm (80% depth: +0.004 ± 0.006, -0.001 ± 0.004, +0.003 ± 0.003 mm).
 
 - *Half spheres*, a `G4Sphere` with a theta edge at exactly 90 degrees, in all versions of Geant4 to 11.5.0 and here until this version. A third of the particles that come to the flat face from outside do not see it and pass as if the
   solid were not there. Which ones hangs on the last digit of a number, so a parallel beam can miss the solid as a whole: in Geant4 a half ball of water in vacuum got 0% of its dose from a parallel beam 50 mm above it, and 60 to 65%
