@@ -285,6 +285,18 @@ bool operator<(const Track& a, const Track& b) {
   return a.event != b.event ? a.event < b.event : a.key != b.key ? a.key < b.key : a.ekin < b.ekin;
 }
 
+// Ones into every byte of the card's stack, before each launch. A flag that the unit reads and never wrote is then true, where it was what the last kernel happened to leave: nvcc 12.9
+// left out the first zeros of a refusal, and two units passed here because the stack held zeros (docs/RISK.md V1292). A million threads, so that every thread the card can hold has its turn.
+__global__ void poison_stack(int at, int* sink) {
+  volatile unsigned a[4096];  // more than any unit's frame
+  for (int i = 0; i < 4096; ++i) { a[i] = ~0u; }
+  if (a[at] == 0) { *sink = 1; }
+}
+void poison(int* sink) {
+  poison_stack<<<4096, 256>>>(7, sink);
+  G4GPU_CUDA_CHECK(cudaDeviceSynchronize());
+}
+
 struct Card {
   Scene<real_t> scene{};
   had::HadronicWiring<real_t> wiring{};
@@ -339,6 +351,7 @@ struct Card {
   template <Bucket kB>
   void launch_emx(int base) {
     int n = kSlots;
+    poison(idx + kN);
     G4GPU_CUDA_CHECK(cudaMemcpy(idx + kN, &n, sizeof n, cudaMemcpyHostToDevice));
     host::run_emextra_drain<real_t, kB><<<kSlots / 32, 32>>>(scene, items + base, idx + kN, kSlots, out, kN, nullptr, nullptr, wiring, pool.d_pool,
                                                              vis::TrajectoryBuffer{}, nullptr, SecondaryArena{}, EmitterBooks{}, StepTap<double>{});
@@ -346,6 +359,7 @@ struct Card {
   }
   template <Bucket kB>
   void launch(const int* index, int n, int base, int width) {
+    poison(idx + kN);
     host::run_interaction<real_t, kB><<<width / 32 + (width % 32 != 0), 32>>>(
         scene, items, index, n, base, out, kN, nullptr, nullptr, wiring, pool.d_pool, vis::TrajectoryBuffer{}, nullptr,
         SecondaryArena{}, EmitterBooks{}, StepTap<double>{});
@@ -504,6 +518,7 @@ void replay_list(Card& c) {
     c.clear();
     c.launch<Bucket::kBertini>(c.idx, kN, 0, kSlots);
     if (pass == 1) {
+      poison(c.idx + kN);
       listed = host::bertini_rounds_drain(c.scene, c.items, c.out, kN, nullptr, nullptr, c.wiring, c.pool.d_pool, kSlots, vis::TrajectoryBuffer{}, nullptr,
                                           SecondaryArena{}, EmitterBooks{}, StepTap<double>{}, st);
       G4GPU_CUDA_CHECK(cudaDeviceSynchronize());
@@ -538,6 +553,7 @@ void replay_flat(const char* name, Card& c) {
       std::_Exit(7);
     }).detach();
   }
+  poison(c.idx + kN);
   const double t0 = seconds();
   const auto drain = ion ? host::flat_ion_drain : host::flat_binary_drain;
   const int back = drain(fp, c.scene, c.items, c.idx, kN, 0, c.out, kN, nullptr, nullptr, c.wiring, c.pool.d_pool, kSlots, vis::TrajectoryBuffer{},
