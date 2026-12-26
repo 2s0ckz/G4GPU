@@ -28487,3 +28487,18 @@ looked at from round 300 on; a window given up in round 40, and in round 20 with
 exit code 3, eight named tracks and no dose. Given up in round 504 of 505 one track of 0.033 MeV is left: named, and the run goes on. The whole test takes 49 s. Protons and carbon of 290 MeV per nucleon with 8, 4 and 2.5 places an
 event have the same steps and the same dose. Six engines with one rule taken out each (made from 3d38ae8a) all fail: the bound of rounds put back; no exit; nothing said and nothing weighed; the round's number not set; the events never seeded forgotten; no word that the run goes on.
 The path for the seats' ended tracks compiles and was not run: nothing in the test makes the seats end a track.
+
+**V1094's run in small**, for the loop itself and not for V1023, whose limit is switched off here: 2,000 Fe56 of 10 GeV/n in aluminium with P58's seeds, all seeded at once, 30 places an event as his 200,000 had.
+
+| pool | rounds | steps made | steps put off | dose |
+|--:|--:|--:|--:|--:|
+| 800,000 places | 7,528 | 38,254,899 | 7,218,751 | 612.695 nGy |
+| 60,000 places | **35,393** | 38,254,899 | 1,058,581,811 | 612.695 nGy |
+| as a user gets it | 7,249 | 38,254,899 | 0 | 612.695 nGy |
+
+At round 20,000, where the old loop ended the window, 44,214 tracks were alive and 95.3% of all steps had been put off; the run said so in one line and went on. It took 87 s for the 20 s of the wide pool.
+With V1023 alone the 200,000 events finished on ba91 in 28,081 rounds and 749 refills (P58). The same run with this loop is still to come.
+
+**Two checks of the test were changed after its first run.** (a) It asked for a proton among the named tracks; the first eight of the pool can be anything. (b) It asked that deposited and named energy together be the beam within 2%, and they were 2.2% short:
+3% of this beam never becomes dose, it leaves the block or goes into nuclei. Now the named energy must cover what the dose lacks against a full run and may not be more than the beam had left, which is the stricter statement.
+**Open:** a test in which the seats end a track, on the host's stand-in, comes with the next version.
