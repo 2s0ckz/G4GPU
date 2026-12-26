@@ -28604,4 +28604,4 @@ identical deposits give another sum in 2,586 events, by 4.4e-16 at most. Many tr
 **The test now** compares event by event: the deposits within 1e-13, a thousand times the rounding of a sum, **and exactly the same number of steps and of reactions**, so that another history does not pass. With `-wrong` one event of 20,000 is changed by
 1e-12 of itself, and the test fails. Passed on the card with the units of the trial (host code of b03711f9).
 
-**Beside it:** `RunStats::interactions` counts from the start of an engine, or from the last time its pools were made or given back, and not from the start of the run. A program that prints it after a second run prints both. Not changed here.
+**Beside it:** `RunStats::interactions` counts from the start of an engine and not from the start of the run, as `interaction_chunks` and `max_queued_per_launch` do. A program that prints it after a second run prints both. Repaired in the version after this one (V1297).
