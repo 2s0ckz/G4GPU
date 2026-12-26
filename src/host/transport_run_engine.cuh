@@ -1027,6 +1027,11 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     flat_stack_reserved_() = false;
 
     n_volumes_ = static_cast<int>(scene.volumes.size());
+    if (const int i = scene.lost_table(); i >= 0) {
+      std::printf("FATAL: volume %d (%s) has daughters or slices that FlatScene::daughter and ::slices do not hold (docs/RISK.md V1270)\n", i,
+                  static_cast<std::size_t>(i) < scene.names.size() ? scene.names[static_cast<std::size_t>(i)].c_str() : "?");
+      seats::leave(2);
+    }
     h_mats_.assign(&scene.materials[0], &scene.materials[0] + scene.materials.count);
     for (std::size_t m = 0; m < h_mats_.size(); ++m) {
       if (!(h_mats_[m].range_cut_electron >= real_t(0) && h_mats_[m].range_cut_proton >= real_t(0))) {
