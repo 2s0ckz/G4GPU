@@ -28145,17 +28145,16 @@ scored there with the primary's weight and says IsFirstStepInVolume; only its st
 in 1e9 went a wrong way, in three hollow solids and the polyhedra; it is the same now.
 
 **The dose**, isotropic sources exactly on the face, MeV a primary in compact bone in water (`ref/starts/wall.inc`; Geant4 11.1.1 in `g4_wall.cc`, the port in `scene_wall.cu`, on the Titan V
-with the engine before this change):
+with the engine before this change and with this version's, 2 million electrons or 5 million photons each):
 
-| source | Geant4 11.1.1 | the port before | |
-|---|---|---|---|
-| side of B1's full cone, e- 3 MeV | 1.2497 +- 0.0010 | 2.1447 +- 0.0009 | +72% |
-| the same, photon 1 MeV | 0.08170 +- 0.00009 | 0.20948 +- 0.00015 | +156% |
-| inner wall of a full tube, 5 mm thick, photon 1 MeV | 0.04122 +- 0.00007 | 0.05552 +- 0.00008 | +34.7 +- 0.3% |
-| the same, e- 3 MeV | 2.1320 +- 0.0008 | 2.1338 +- 0.0008 | +0.08 +- 0.05% |
+| source | Geant4 11.1.1 | the port before | | now | |
+|---|---|---|---|---|---|
+| side of B1's full cone, e- 3 MeV | 1.2497 +- 0.0010 | 2.1447 +- 0.0009 | +72% | 1.2518 +- 0.0010 | +0.17 +- 0.11% |
+| the same, photon 1 MeV | 0.08170 +- 0.00009 | 0.20948 +- 0.00015 | +156% | 0.08175 +- 0.00010 | +0.06 +- 0.16% |
+| inner wall of a full tube, 5 mm thick, photon 1 MeV | 0.04122 +- 0.00007 | 0.05552 +- 0.00008 | +34.7 +- 0.3% | 0.04130 +- 0.00007 | +0.2 +- 0.2% |
+| the same, e- 3 MeV | 2.1320 +- 0.0008 | 2.1338 +- 0.0008 | +0.08 +- 0.05% | 2.1328 +- 0.0008 | +0.04 +- 0.05% |
 
-Of the starts on that tube 14% went wrong. An electron takes one short step in the wrong medium and is then set right; a photon takes the whole hole as wall. **Not run:** the port's side with the
-change, which waits for the engine of this version.
+Of the starts on that tube 14% went wrong. An electron takes one short step in the wrong medium and is then set right; a photon takes the whole hole as wall.
 
 **Checked** (`tests/test_start_on_face.cu`, `ref/starts`: 200 starts for each of 21 solids at two places, held to Geant4's way within 1e-3 mm). Without `start_volume` 22 of the 42 rows
 fail, without the change of `generic_dist` 7.
