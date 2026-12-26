@@ -28503,3 +28503,46 @@ but for the antiprotons, because the stack happened to hold zeros there.
   innocent place is listed there with its reason. It cannot see a nested struct that lost all its flags; the first tool does.
 - `test_unit_replay` writes ones into the stack of a million threads before each launch, so that a flag nobody wrote is true and not what happened to be there. On the Titan V, the 1150 units before and after: at rest 2,048 of 8,192 reactions
   with another charge or baryon number and 0, FTFP 8,190 and 0, photonuclear 5,120 and 0. Without the ones the test had seen 326 of the at-rest unit's and none of the other two.
+
+### V1033: a run that was cut short at 20,000 rounds had half the dose and an error of 0.2% (V1094); now the loop has no bound of rounds, and a run that gives more than 1e-5 of its beam up has no dose (P49, 2026-12-26)
+
+**The fault** is V1094's, found by P58: Fe56 of 10 GeV/n in aluminium, 200,000 events, 135.0 pGy for 298. Nothing was wrong with the 4,845,801 tracks that were left behind. The pool was full, 19 of 20 steps were put off, and the
+two-copy loop ended the window in its 20,000th round after the last seeding, whatever its tracks had done by then. The engine counted them and printed nothing; the exit code was 0.
+
+**Now** (`host/progress.hh`, `host/abandoned_tracks.hh`, the loop in `transport_run_engine.cuh`):
+- **No bound of rounds.** From about the 20,000th round after the last seeding on the host looks at the live tracks, after 1,000 rounds, 2,000, 4,000 and so on, at last every 20,000. The window is given up only if no track that is
+  left has got anywhere since the look before, by the seats' rule (V1032): its energy is the same to the last bit, and it is no farther off than 2e-7 mm a step. Tracks whose steps were put off, or that took 100 steps or fewer, decide
+  nothing. If for 20,000 rounds there is nothing but such tracks and tracks that stand, those that stand hold up the others, and the window is given up too. While reactions wait nothing is decided.
+- **The user is told**: one line when the 20,000th round is passed, then after 1, 2, 4 minutes and so on, at least every half hour: rounds, live tracks, events not yet seeded, share of the steps put off.
+- **What is given up is weighed against the beam, by the engine**, whatever user actions a program has. Eight tracks are named with place and direction in all digits. The weight is what a track can still give: its kinetic energy, twice the
+  mass for an antiparticle, the mass for a meson or a muon, for a hyperon what it has above a nucleon, all times the track's weight. Events that were never seeded count whole. Above 1e-5 of the beam's energy the run ends with exit code 3, as for tracks dropped for want of room;
+  `AllowDroppedTracks(true)` allows it here too. Below, one line says so and the run goes on.
+- "max iterations per batch" is set for a window that is given up as well. It was 0 in V1094's run.
+- The seats' ended tracks are weighed the same way, with their kinetic energy only: their ledger has no kinds.
+
+**What it costs.** Two comparisons a round. A look reads 44 bytes a live track, 260 MB for the largest pool, a few dozen times in a million rounds, and only behind the 20,000th. The host holds two looks for that time.
+**The round's number is an int**: 2,147,483,647 rounds are 25 days at 1 ms a round. The engine's own counters of rounds are 64 bits wide, and no track carries the number.
+
+
+**The test**, `test_rounds`: twelve checks of the rule on made-up tracks, on the host; then protons of 150 MeV in water, five short runs of the engine, each a process of its own: a wide pool; a pool in which most steps are put off,
+looked at from round 300 on; a window given up in round 40, and in round 20 with `AllowDroppedTracks` while 15,000 events wait for their seeding; one given up in the last round but one. `G4GPU_TEST_ROUNDS` and `G4GPU_TEST_GIVE_UP` are for this test only.
+
+**Run on the Titan V, 26 December** (engine a47c36c0, test cb4c9c12, the trial's units). The small pool put off 14,341,250 steps of 15,154,803 and took 1,178 rounds for 505; dose and steps are those of the wide pool. The refused run ends with
+exit code 3, eight named tracks and no dose. Given up in round 504 of 505 one track of 0.033 MeV is left: named, and the run goes on. The whole test takes 49 s. Protons and carbon of 290 MeV per nucleon with 8, 4 and 2.5 places an
+event have the same steps and the same dose. Six engines with one rule taken out each (made from 3d38ae8a) all fail: the bound of rounds put back; no exit; nothing said and nothing weighed; the round's number not set; the events never seeded forgotten; no word that the run goes on.
+The path for the seats' ended tracks compiles and was not run: nothing in the test makes the seats end a track.
+
+**V1094's run in small**, for the loop itself and not for V1023, whose limit is switched off here: 2,000 Fe56 of 10 GeV/n in aluminium with P58's seeds, all seeded at once, 30 places an event as his 200,000 had.
+
+| pool | rounds | steps made | steps put off | dose |
+|--:|--:|--:|--:|--:|
+| 800,000 places | 7,528 | 38,254,899 | 7,218,751 | 612.695 nGy |
+| 60,000 places | **35,393** | 38,254,899 | 1,058,581,811 | 612.695 nGy |
+| as a user gets it | 7,249 | 38,254,899 | 0 | 612.695 nGy |
+
+At round 20,000, where the old loop ended the window, 44,214 tracks were alive and 95.3% of all steps had been put off; the run said so in one line and went on. It took 87 s for the 20 s of the wide pool.
+With V1023 alone the 200,000 events finished on ba91 in 28,081 rounds and 749 refills (P58). The same run with this loop is still to come.
+
+**Two checks of the test were changed after its first run.** (a) It asked for a proton among the named tracks; the first eight of the pool can be anything. (b) It asked that deposited and named energy together be the beam within 2%, and they were 2.2% short:
+3% of this beam never becomes dose, it leaves the block or goes into nuclei. Now the named energy must cover what the dose lacks against a full run and may not be more than the beam had left, which is the stricter statement.
+**Open:** a test in which the seats end a track, on the host's stand-in, comes with the next version.
