@@ -32,6 +32,7 @@ $apart = @{ "g4gpu::deex::StepLease" = "counts the holders of a buffer on the ho
 $hidden = @{
   "g4gpu::data::RowsKey" = "rows"  # an argument of a constructor on the host
   "g4gpu::g4io::LineBuf" = "_Gcount _Gfirst _Gnext _IGcount _IGfirst _IGnext _IPcount _IPfirst _IPnext _Pcount _Pfirst _Plocale _Pnext"  # a stream of the host
+  "g4gpu::g4::SmartVoxels" = "mother_ out_"  # references of the one who cuts the slices, on the host; the tables it writes are compared
   "g4gpu::seats::SeatLoop" = "o_ t_"  # the seats' loop on the host
   "g4gpu::seats::SeatService" = "table_"  # the seats' service on the host
 }
