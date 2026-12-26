@@ -494,7 +494,14 @@ most of all in lead (47 of 70 rows, 0.27 times at the worst), at 1 GeV per nucle
 | p 1 GeV, bone | 800,000 | 43,400 | @ba92 | @ba92 | @ba92 |
 | C12 300 MeV/n, water | 200,000 | 9,990 | @ba92 | @ba92 | @ba92 |
 
-What 100 volumes in one mother cost against 10, the same beam: @ba92 (photons), @ba92 (electrons).
+What volumes beside the beam cost: ten blocks of bone in the beam, the others a quarter of a metre beside it in the same box of water, which has no other division. 1,000,000 particles, two runs that agree within 1.2%:
+
+| event loop | 10 volumes in the box | 30 | 100 | 300 |
+|---|--:|--:|--:|--:|
+| photons 1 MeV | 0.33 s | 1.08 times as long | 1.44 times | 2.6 times |
+| p 150 MeV | 5.8 s | 1.03 times | 1.10 times | 1.27 times |
+
+A voxel phantom, a `G4VoxelGrid`, does not search among its cells one by one.
 
 **The version of 2026-12-26, timed the same way** (2026-12-26, two runs of each beam that differ by 1.2% at most, one run of Fe56 at 1 GeV/n; Titan V at 1335 MHz and 38 to 53 °C, never throttled; as it ships, all repairs on).
 The run sizes are those at which the older version was fastest; pi- and K- were slower with twice as many events there, so other sizes give other rates. Geant4's rates are ten threads on the i9-10850K: for lead from the same hour, for
