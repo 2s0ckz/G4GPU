@@ -27830,3 +27830,20 @@ makes an empty or odd solid of it. Such a program does not run in Geant4 either;
 **The half sphere:** its flat face is a cone of 90 degrees, whose tangent is 1.6e16. Both roots fall together, and rounding decides whether there is one. From inside the way out is found. Geant4's G4Sphere has the same trouble at the same place.
 
 **`test_geometry_api`**, `put_right`: six solids as asked for and as meant, 2,000 rays each and the volume. As it was, all six fail.
+
+### V1277: a nucleus heavier than the geometry's heaviest element had no levels
+
+K- at rest in lead on the card made 25.55 products (51,232 captures), Geant4 11.5.0's threads and the same sources on the host 24.72 +- 0.05. The reaction kernel was right: a replay of 1,024 captures in the
+1150 build and of 8,192 in the 1110 build gave the host's own particles. What it was handed was not: **the engine loaded the nuclear levels of the elements up to the heaviest one in the geometry**, as
+`G4ExcitationHandler::SetParameters` asks `UploadNuclearLevelData` to. In Geant4 that is a preload; `G4NuclearLevelData::GetLevelManager` reads a missing nuclide the first time it is asked for, and reactions ask above
+the heaviest element: bismuth from K- or protons on lead, polonium from alphas, radium from carbon; cobalt from protons on iron. Such a nucleus paid its last energy out as photons of the continuum, more of them and
+softer. Elements up to 20 were always loaded, so water, air and plastics hardly knew it.
+
+On the host, 5,000 captures of K- in lead each, 1150 build, levels loaded below Z = 82, 83 (as it was), 84: 27.40, 25.51 +- 0.11, 24.69 +- 0.11 products; photons below 10 keV 1.07, 0.32, 0.035 a capture. At rest pi-, Sigma-
+and antiprotons in lead never get there: 3,000 each, not one other product.
+
+**Now every nuclide is loaded, always**, and the caller cannot choose. That is 3,108 files: 1.9 s in one thread, where water had taken 0.18 s. They are read by up to 16 threads, element by element, and put together in order:
+0.19 s for all, 0.03 s for what water took (20 logical processors, other programs running), and the table is the same to the last byte as the one thread's, for seven upper ends. On the card 9.5 MB instead of 0.9 in water and 8.9 with lead.
+
+**Why no test saw it:** test_unit_replay loads the whole table itself, on both sides; so do the tests of the capture. Only a table that the engine loaded shows it. **`test_step_replay_host`** has that one, from a geometry
+whose heaviest element is lead, and asks for lead 208, bismuth 209, polonium 210 and radium 226.

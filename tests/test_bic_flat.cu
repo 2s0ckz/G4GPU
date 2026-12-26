@@ -1146,7 +1146,7 @@ int main(int argc, char** argv) {
   const deex::FermiPool host_fp = fps.view();
   // The device's, for the flat path: the transport's own pool builder.
   static data::LevelTableStorage dstorage;
-  host::LevelTableOwner lown = host::upload_level_data(dstorage, data::kLevelZMax, false);
+  host::LevelTableOwner lown = host::upload_level_data(dstorage, false);
   had::ftf_slot_request() = 1;
   constexpr int kSlots = 512;
   had::InteractionPoolOwner<real_t> pown =

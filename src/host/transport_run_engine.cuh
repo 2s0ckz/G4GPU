@@ -1120,14 +1120,8 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     // (`G4ExcitationHandler::SetParameters` at initialisation, whether a neutron arrives or
     // not).
     if (load_level_data_) {
-      // `Zmax + 1`, which is the convention G4ExcitationHandler::SetParameters applies -
-      // `UploadNuclearLevelData(Zmax+1)` - and `read_all_level_data`'s strict `Z < mZ` is why
-      // the element with the largest Z in the geometry is loaded only because of the +1.
-      int zmax = 20;
-      for (int z : zs) {
-        if (z > zmax) { zmax = z; }
-      }
-      level_tables_ = upload_level_data(level_storage_, zmax + 1);
+      // Every element, not those of the geometry: a reaction leaves nuclei heavier than its target (docs/RISK.md V1277).
+      level_tables_ = upload_level_data(level_storage_);
     }
 
     // The hadron range table. Built here rather than on demand because a run that will carry

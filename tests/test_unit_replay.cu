@@ -538,7 +538,7 @@ int main(int argc, char** argv) {
   static data::LevelTableStorage lts;
   host::LevelTableOwner levels;
   if (card) {
-    levels = host::upload_level_data(lts, data::kLevelZMax, false);
+    levels = host::upload_level_data(lts, false);
   } else {
     data::read_all_level_data(lts, host::g4photon_evaporation_dir(), data::kLevelZMax, [](int z, int a) { return deex::shell_correction(a, z); },
                               [](int z, int a) { return deex::level_manager_level_density(z, a); });

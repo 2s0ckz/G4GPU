@@ -859,6 +859,12 @@ int main(int argc, char** argv) {
   auto a = std::make_unique<Args>(get<Args>(snap));
   const std::vector<Block> base = get_blocks(snap);
   map_blocks(base);
+  // The engine loaded this table itself, for a geometry whose heaviest element is lead. A reaction leaves heavier nuclei than its target, and Geant4 reads their
+  // levels when they are asked for: bismuth, polonium, radium (docs/RISK.md V1277).
+  for (const auto& [z, nucleus] : {std::pair{82, 208}, {83, 209}, {84, 210}, {88, 226}}) {
+    if (data::find_manager(a->had.level_data, z, nucleus) < 0) { std::printf("FAIL: the engine has no levels of the nucleus Z=%d A=%d\n", z, nucleus); return 1; }
+  }
+  std::printf("  ok   the engine has the levels of nuclei above the heaviest element of the geometry, %d in all\n", a->had.level_data.n_managers);
   if (from.empty()) { put(res, kMagic); } else if (get<std::uint64_t>(res) != kMagic) { std::printf("FAIL: no results\n"); return 2; }
   int failed = 0, compared = 0;
   for (int k; (k = get<int>(snap)) >= 0;) {

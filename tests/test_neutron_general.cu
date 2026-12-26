@@ -579,7 +579,7 @@ int main() {
 
   // P3's level scheme, on the device and in host memory, for the capture cascade.
   data::LevelTableStorage storage;
-  auto lown = host::upload_level_data(storage, data::kLevelZMax, /*verbose=*/true);
+  auto lown = host::upload_level_data(storage, /*verbose=*/true);
   if (lown.view.managers == nullptr) {
     fail("the level table did not upload - G4LEVELGAMMADATA could not be resolved");
     std::printf("\nFAILED (%d failures)\n", g_fails);

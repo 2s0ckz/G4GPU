@@ -463,7 +463,7 @@ int main(int argc, char** argv) {
   deex::build_fermi_pool(fps, host_lt);
   const deex::FermiPool host_fp = fps.view();
   static data::LevelTableStorage dstorage;
-  host::LevelTableOwner lown = host::upload_level_data(dstorage, data::kLevelZMax, false);
+  host::LevelTableOwner lown = host::upload_level_data(dstorage, false);
   had::ftf_slot_request() = 1;
   had::InteractionPoolOwner<double> pown =
       had::build_interaction_pool<double>(1, dstorage.view(), false);

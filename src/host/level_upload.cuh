@@ -17,7 +17,7 @@
 // promised for the day it happened and is also what Geant4 does:
 // `G4ExcitationHandler::SetParameters` calls
 // `G4NuclearLevelData::UploadNuclearLevelData(Zmax+1)` at initialisation whether a neutron ever
-// arrives or not.
+// arrives or not - and reads what lies above Zmax when it is asked for.
 //
 // The cost is real and is why the setter survives: `read_all_level_data` opens **3110 files**
 // over the AMIN/AMAX window, one per nuclide, and a B1 run's whole transport is 750 ms. So
@@ -54,14 +54,16 @@ struct LevelTableOwner {
 /// Reads PhotonEvaporation5.7 and uploads it. Returns an owner whose `view` is
 /// device-dereferenceable, or one with a null view when the dataset cannot be found.
 ///
-/// @param zmax passed straight to `read_all_level_data`, which loads `Z < min(zmax, ZMAX)` -
-///        so `G4ExcitationHandler::SetParameters`' `Zmax + 1` convention is the caller's to
-///        apply, as it is in Geant4. `data::kLevelZMax` loads the whole table.
+/// EVERY nuclide, whatever the geometry holds. Until 2026-12-25 the engine passed the heaviest element + 1 here,
+/// as `G4ExcitationHandler::SetParameters` does to `UploadNuclearLevelData`. But there it is only a preload:
+/// `G4NuclearLevelData::GetLevelManager` reads a missing nuclide when it is first asked for, and a reaction does ask above
+/// the heaviest element: a proton on lead leaves bismuth, K- captured in lead does. Here such a nucleus got no
+/// levels and paid its last energy out as photons of the continuum (docs/RISK.md V1277). So nobody can choose.
+///
 /// @param storage where the host copy lives while it is uploaded. Kept by the caller because
 ///        a host-side comparison (which is what a device test is) needs it afterwards; pass a
 ///        local one to throw it away.
-inline LevelTableOwner upload_level_data(data::LevelTableStorage& storage, int zmax,
-                                          bool verbose = true) {
+inline LevelTableOwner upload_level_data(data::LevelTableStorage& storage, bool verbose = true) {
   LevelTableOwner own;
   const std::string& dir = g4photon_evaporation_dir();
   if (dir.empty()) {
@@ -74,7 +76,7 @@ inline LevelTableOwner upload_level_data(data::LevelTableStorage& storage, int z
   // The two cached numbers of the G4LevelManager constructor, as callbacks so that
   // data/level_data.cuh stays free of the physics headers that depend on it.
   data::read_all_level_data(
-      storage, dir, zmax,
+      storage, dir, data::kLevelZMax,
       [](int Z, int A) { return deex::shell_correction(A, Z); },
       [](int Z, int A) {
         return deex::level_manager_level_density(Z, A);

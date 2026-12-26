@@ -37,10 +37,13 @@
 #ifndef G4GPU_DATA_LEVEL_DATA_CUH
 #define G4GPU_DATA_LEVEL_DATA_CUH
 
+#include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "core/units.cuh"
@@ -134,8 +137,8 @@ __host__ __device__ inline float compiled_max_level_energy_f(int Z, int A) {
 }
 
 /// The manager for (Z, A), or -1. Unlike Geant4 this cannot read a file on demand: the table
-/// is built once, by upload_level_data(), for the whole AMIN/AMAX window - which is what
-/// G4ExcitationHandler::SetParameters does anyway through UploadNuclearLevelData(Zmax+1).
+/// is built once, by upload_level_data(), for the whole AMIN/AMAX window, every Z:
+/// UploadNuclearLevelData(Zmax+1) is only Geant4's preload (docs/RISK.md V1277).
 __host__ __device__ inline int find_manager(const LevelTable& t, int Z, int A) {
   const int i = level_flat_index(Z, A);
   if (i < 0 || t.z_a_index == nullptr) { return -1; }
@@ -515,8 +518,8 @@ inline int read_level_manager(LevelTableStorage& st, const std::string& dir, int
 }
 
 /// G4NuclearLevelData::UploadNuclearLevelData - reads every nuclide in the AMIN/AMAX window
-/// for Z = 1 .. zmax-1, which is what G4ExcitationHandler::SetParameters asks for with
-/// `Zmax + 1` where Zmax is the largest Z in the geometry (floored at 20).
+/// for Z = 1 .. zmax-1. `kLevelZMax` for the engine: what G4ExcitationHandler::SetParameters asks for, the largest Z in the
+/// geometry + 1, is Geant4's preload only; GetLevelManager reads the rest on demand (docs/RISK.md V1277).
 ///
 /// Note the strict `Z < mZ`: the element with the largest Z in the geometry is loaded only
 /// because SetParameters passes Zmax + 1. Reproduced, since the pool of fragments Fermi
@@ -530,16 +533,38 @@ inline void read_all_level_data(LevelTableStorage& st, const std::string& dir, i
                                 ShellFn shell_corr_fn, LdFn ld_fn) {
   st.z_a_index.assign(kLevelMaxEntries, -1);
   const int mz = (zmax > kLevelZMax) ? kLevelZMax : zmax;
-  for (int Z = 1; Z < mz; ++Z) {
-    const int amin = level_min_a(Z), amax = level_max_a(Z);
-    if (amax <= 0) { continue; }
-    for (int A = amin; A <= amax; ++A) {
-      const int m = read_level_manager(st, dir, Z, A, shell_corr_fn(Z, A), ld_fn(Z, A));
-      if (m >= 0) {
-        const int fi = level_flat_index(Z, A);
-        if (fi >= 0) { st.z_a_index[fi] = m; }
-      }
+  if (mz <= 1) { return; }
+  // 3,108 files, 2 s in one thread and 0.2 s for the elements up to calcium, which was all that a run in water read until every element was
+  // loaded (docs/RISK.md V1277). So each element is read by itself, by as many threads as there are, and they are put together in order:
+  // the table is the same to the last byte whoever read what.
+  std::vector<LevelTableStorage> part(static_cast<std::size_t>(mz));
+  std::atomic<int> next{1};
+  const auto read = [&] {
+    for (int Z; (Z = next++) < mz;) {
+      const int amin = level_min_a(Z), amax = level_max_a(Z);
+      if (amax <= 0) { continue; }
+      for (int A = amin; A <= amax; ++A) { read_level_manager(part[static_cast<std::size_t>(Z)], dir, Z, A, shell_corr_fn(Z, A), ld_fn(Z, A)); }
     }
+  };
+  std::vector<std::thread> helpers;
+  const int n_helpers = std::min(16, static_cast<int>(std::thread::hardware_concurrency())) - 1;
+  for (int i = 0; i < n_helpers; ++i) { helpers.emplace_back(read); }
+  read();
+  for (std::thread& t : helpers) { t.join(); }
+  for (const LevelTableStorage& p : part) {
+    const int levels = static_cast<int>(st.levels.size()), transitions = static_cast<int>(st.transitions.size());
+    for (LevelManagerEntry m : p.managers) {
+      m.level_offset += levels;
+      const int fi = level_flat_index(m.z, m.a);
+      if (fi >= 0) { st.z_a_index[fi] = static_cast<int>(st.managers.size()); }
+      st.managers.push_back(m);
+    }
+    for (NuclearLevel l : p.levels) {
+      l.trans_offset += transitions;
+      st.levels.push_back(l);
+    }
+    st.transitions.insert(st.transitions.end(), p.transitions.begin(), p.transitions.end());
+    st.notes.insert(st.notes.end(), p.notes.begin(), p.notes.end());
   }
 }
 
