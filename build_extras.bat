@@ -169,8 +169,8 @@ rem Six host-only tests at a time, the kernel-launching ones one at a time on th
 rem tail of any failing test's output printed - the loop this replaced ran them one by one into nul.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\build_tests.ps1" -Root "%~dp0." ^
   -Plain "%TESTS_HOST%" -Gpu "%TESTS_RUN_GPU%" -Mode run -Jobs 6 || exit /b 1
-rem Two of them can be told to spoil one number, and must then say so: a comparison that passes with it compares nothing (docs/RISK.md V1004, V1007).
-for %%T in (test_seat_scores test_seat_service) do (
+rem Three of them can be told to spoil one number, and must then say so: a comparison that passes with it compares nothing (docs/RISK.md V1004, V1007).
+for %%T in (test_seat_scores test_seat_service test_custom_hook) do (
   call :must_fail %%T || exit /b 1
 )
 if "%MODE%"=="test" exit /b 0

@@ -270,6 +270,6 @@ int main(int argc, char** argv) {
   }
   cudaFree(d_ends);
 
-  std::printf("\n%s (%d failures)\n", fails ? "FAILED" : "PASSED", fails);
+  std::printf("\ntest_custom_hook: %s (%d failures)\n", fails ? "FAILED" : "PASSED", fails);
   return fails ? 1 : 0;
 }
