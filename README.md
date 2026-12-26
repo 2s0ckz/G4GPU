@@ -70,7 +70,7 @@ tables](#physics) below say exactly what is there and what is not.
 | **Electron shower**, 100k e− of 1 GeV in 4 m of water, R80 | 1,079.26 mm | 1,081.70 mm | **+2.44 mm** |
 | energy contained in the phantom | 97.6448% | 97.8498% | +0.21% |
 
-**New in this version (@ba92 date), in short.** Details are below or under the number in [docs/RISK.md](docs/RISK.md).
+**New in this version (2026-12-26, evening), in short.** Details are below or under the number in [docs/RISK.md](docs/RISK.md).
 
 *Doses that change. Run a result again if it is one of these:*
 - a source exactly on a face of a solid: the solid could get 1.3 to 2.6 times its dose (V1271)
@@ -87,7 +87,7 @@ tables](#physics) below say exactly what is there and what is not.
 - hadron beams on nuclei of more than 64 nucleons run 1.0 to 1.6 times as fast on a card of 12 GB (V1025); cards of 5 to 8 GB gain too (V1028)
 - a primary takes 64 ns on the processor instead of 109, one of carbon 38 instead of 133, measured beside other programs (V1246).
 - a run of a hadron beam begins about 0.3 s earlier (V1026)
-- slower: carbon on lead on a card of 6 GB, by 12% (V1028)
+- slower: carbon on lead on a card of 6 GB, by 12% (V1028); photons of 6 and 30 MeV in lead, by about 10% against the version of 2026-12-24, cause not known
 
 *Compiling:* the engine has one more unit, which needs 7 GB of memory. A build that finds less than 8 GB free leaves it out and says so (V1031).
 
