@@ -170,10 +170,14 @@ mass that was used, divided by the right one. The volume was estimated with rand
 Thin or small solids can be worse than these examples. Never concerned: `G4Box`, `G4Trd`, `G4Tubs`, `G4Cons`, `G4Sphere`, `G4Orb`, `G4Torus`, `G4Ellipsoid`, `G4Paraboloid`, imported meshes and the cells of a grid. Now the volumes of plain solids
 are exact, and those of booleans are sampled in the box round them, to about 0.05% where the solid fills half of that box and less precisely where it fills little of it.
 
+**A tapered `G4Trd` as the second solid of a `G4UnionSolid`, `G4SubtractionSolid` or `G4IntersectionSolid` was not seen by a third of the particles** (6,491 of 20,000 rays) from 2026-09-05 until this version (repaired here, RISK V1269). A tapered hole in
+a plate was filled for them, a tapered piece joined to a body was missing. Run such a result again. A `G4Trd` by itself, as the first solid or without a slope, and all other solids were right.
+
 **Known faults of this version**, all of them older than it. The next version is to repair the first four:
 
 - *A source exactly on a face of a solid with a hollow or a cut:* some particles go a wrong way at first. Of an isotropic source on the face it is 32 to 33% on a full `G4Cons`, 11% on an imported mesh, 3% on a box with a hole, and 0.6 to 4.6% on a hollow or cut
-  `G4Tubs`, `G4Cons`, `G4Sphere`, `G4Torus`, `G4Polycone` and on `G4Polyhedra`. Box, `G4Trd`, full `G4Tubs`, `G4Orb`, `G4Para`, `G4Ellipsoid` and `G4EllipticalTube` are right. Until then, start the particles 1e-6 mm or a little more off the face.
+  `G4Tubs`, `G4Cons`, `G4Sphere`, `G4Torus`, `G4Polycone` and on `G4Polyhedra`, 14% on the inner wall of a full `G4Tubs`. **The dose can be far off:** with the source on the side of B1's cone, the cone got 1.7 times too much from electrons of
+  3 MeV and 2.6 times too much from photons of 1 MeV; on the wall of the tube electrons of 3 MeV gave the right dose within 0.1%, photons are being measured. Box, `G4Trd`, full `G4Tubs`, `G4Orb`, `G4Para`, `G4Ellipsoid` and `G4EllipticalTube` are right. Until then, start the particles 1e-6 mm or a little more off the face.
 - *Protons, muons, pions and ions stop too deep where steps are short*, as in Geant4 itself, 11.1.1 and 11.5.0, whose tables of the energy loss are too coarse for it: 150 MeV protons in water by 0.3 mm in one box and by 1.0 mm in cells of 2 mm, 230 MeV by 0.7 and 1.4 mm.
   This version copies it. The next one repairs it by default, with a switch back to 11.1.1.
 - *A copy or parameterised volume that is not a voxel phantom* (`G4PVParameterised` in a mother without a regular structure): electrons there keep a little more sideways displacement than in Geant4. In thin discs with 3 MeV electrons
