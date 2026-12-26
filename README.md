@@ -170,8 +170,9 @@ mass that was used, divided by the right one. The volume was estimated with rand
 Thin or small solids can be worse than these examples. Never concerned: `G4Box`, `G4Trd`, `G4Tubs`, `G4Cons`, `G4Sphere`, `G4Orb`, `G4Torus`, `G4Ellipsoid`, `G4Paraboloid`, imported meshes and the cells of a grid. Now the volumes of plain solids
 are exact, and those of booleans are sampled in the box round them, to about 0.05% where the solid fills half of that box and less precisely where it fills little of it.
 
-**A tapered `G4Trd` as the second solid of a `G4UnionSolid`, `G4SubtractionSolid` or `G4IntersectionSolid` was not seen by a third of the particles** (6,491 of 20,000 rays) from 2026-09-05 until this version (repaired here, RISK V1269). A tapered hole in
-a plate was filled for them, a tapered piece joined to a body was missing. Run such a result again. A `G4Trd` by itself, as the first solid or without a slope, and all other solids were right.
+**A tapered `G4Trd` as the second solid of a `G4UnionSolid`, `G4SubtractionSolid` or `G4IntersectionSolid` was invisible to particles that reached it through its -x or -y side**, from 2026-09-05 until this version (repaired here, RISK V1269).
+A beam from +x met it as it should, the same beam from -x passed as if it were not there; over random directions a third of the rays missed it. A tapered hole in a plate was filled for them, a tapered piece joined to a body was missing. Run such
+a result again. A `G4Trd` by itself, as the first solid, or with two ends of the same size was right, and so were all other solids.
 
 **Known faults of this version**, all of them older than it. The next version is to repair the first four:
 
