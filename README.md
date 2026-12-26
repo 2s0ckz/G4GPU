@@ -174,6 +174,9 @@ are exact, and those of booleans are sampled in the box round them, to about 0.0
 A beam from +x met it as it should, the same beam from -x passed as if it were not there; over random directions a third of the rays missed it. A tapered hole in a plate was filled for them, a tapered piece joined to a body was missing. Run such
 a result again. A `G4Trd` by itself, as the first solid, or with two ends of the same size was right, and so were all other solids.
 
+**A `G4Polycone` or `G4Polyhedra` whose z planes are listed from above (z falling) was not there for the particles in every version before this one**, and nothing said so (repaired here, RISK V1272). Geant4 takes the list in either order. Run a
+result again if your geometry has one. Planes that go up and down again, which Geant4 takes in some cases, are refused by name now.
+
 **Known faults of this version**, all of them older than it. The next version is to repair the first four:
 
 - *A source exactly on a face of a solid with a hollow or a cut:* some particles go a wrong way at first. Of an isotropic source on the face it is 32 to 33% on a full `G4Cons`, 11% on an imported mesh, 3% on a box with a hole, and 0.6 to 4.6% on a hollow or cut
