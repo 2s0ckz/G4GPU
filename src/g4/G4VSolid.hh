@@ -232,6 +232,10 @@ class G4VSolid {
   }
 
  protected:
+  /// The constructors of Geant4's solids end the program ("GeomSolids0002") for a length, a radius or an angle that makes no solid. Here such a thing was built, empty or odd, and the run went
+  /// on without a word (docs/RISK.md V1275). @p takes: does Geant4 take it? Written so that a NaN is refused.
+  static G4String AsGeant4(G4bool takes, const char* what) { return takes ? G4String() : G4String(what) + ", as Geant4 does not take it either (docs/RISK.md V1275)"; }
+  static constexpr G4double kThin = 2e-9 * mm;  ///< 2 kCarTolerance
   void Changed() { ++version_; }
   void EndIfRefused() const {
     if (const G4String why = Refusal(); !why.empty()) {

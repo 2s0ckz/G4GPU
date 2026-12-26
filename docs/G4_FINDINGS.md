@@ -1,6 +1,6 @@
 # Faults found in Geant4 itself
 
-What this port found in Geant4 while matching it. The port reproduces each one but number 25, because the standard is Geant4
+What this port found in Geant4 while matching it. The port reproduces each one but numbers 25 and 30, because the standard is Geant4
 as it is. One entry a fault: versions, class and line, what happens, size, how to see it with Geant4 alone.
 The reproducers are `ref/findings/findings.cc`, built with CMake against any Geant4 install. "Run" means that
 the program was run on that version; "read" that only its source was compared.
@@ -15,6 +15,7 @@ the program was run on that version; "read" that only its source was compared.
 | 27 | `G4VEnergyLossProcess`, `G4LossTableBuilder` | 11.1.1 and 11.5.0 run, 11.4.2 read | protons in cells of 1 to 3 mm stop 0.2 to 0.8 mm deeper than in one box, and there up to 0.7 mm too deep |
 | 28 | `G4PhantomParameterisation` | 11.1.1 and 11.5.0 run, 11.4.2 read | cells below 1.41 mm: tracks stand still ten steps at a wall, and some runs do not end |
 | 29 | `G4VEnergyLossProcess`, `G4EmTableUtil` | 11.1.1 and 11.5.0 run | too few delta rays just above their threshold; protons of 230 MeV stop 0.2 mm too deep for it |
+| 30 | `G4Sphere` | 11.1.1 and 11.5.0 run | a half sphere: a third of what comes at its flat face goes through it, of a parallel beam all or nothing |
 
 ## 1. A forced decay of an unbound residual rebuilds its momentum
 
@@ -315,3 +316,31 @@ Beams show it: 0.08(2), 0.17(3) and 0.18(4) mm in one block at 150, 200 and 230 
 *What a user can do.* `/process/em/binsPerDecade 50` before `/run/initialize`: 0.001 mm is left. With `StepRangePhysics` of no. 27 beside it; alone it leaves 0.2 to 0.4 mm of no. 27 in cells of 2 mm. No process has a setter for this table.
 
 The port has 50 points for this table by default, with no. 27 and under the same switch (docs/RISK.md V1245).
+
+## 30. A half sphere loses a third of what comes at its flat face
+
+`G4Sphere::DistanceToIn(p, v)`, G4Sphere.cc:1176 (11.1.1), :1166 (11.5.0). Known to its authors: above the code stands a list of "Known failure cases", one of them "start/end theta is exactly pi/2". Nothing is said at run time.
+
+`G4Sphere(name, 0, 30*mm, 0, 360*deg, 0, 90*deg)`: the face at 90 degrees is a cone whose tangent is 1.6e16. Its two roots fall together, and rounding decides whether there is one. Rays through the flat face from outside, 20,000 a point:
+35% are missed, at every radius from 0.01 to 29.9 mm, in the upper and the lower half, with and without an inner radius. **For one direction and one distance it is all or nothing**, for the rounding depends on z alone: straight on from 50, 100 or 200 mm
+every ray is lost, from 1, 10, 30, 70 or 500 mm none. In through the round side and out through the flat one nothing is lost. An edge off by 1e-6 rad is met always, by 1e-8 rad 14% are lost, by 1e-9 rad 35%.
+
+The tracking does not catch it. Energy in a half ball of water, 30 mm, QBBC, as a share of the same program with `G4Ellipsoid(name, 30*mm, 30*mm, 30*mm, 0, 30*mm)`:
+
+| beam on the flat face, from 50 mm | world | Geant4 11.1.1 | Geant4 11.5.0 |
+|---|---|--:|--:|
+| photons 6 MeV, straight on | vacuum | **0.0%** | **0.0%** |
+| the same **from 70 mm** | air | 99.9 +- 4.9% | - |
+| photons 6 MeV, directions up to 60 degrees | vacuum | 60.4 +- 2.3% | 62.3 +- 2.4% |
+| the same | air | 66.2 +- 2.5% | 65.2 +- 2.5% |
+| photons 6 MeV, straight on; up to 60 degrees | water | 86.1 +- 3.5%; 87.5 +- 3.4% | - |
+| protons 100 MeV, straight on | vacuum | **0.0%** | **0.0%** |
+| the same | air | 63.0 +- 1.4% | 62.4 +- 1.3% |
+| protons 100 MeV, up to 60 degrees | vacuum | 64.7 +- 1.1% | 65.0 +- 1.2% |
+| protons 150 MeV, straight on; up to 60 degrees | water | 71.8 +- 1.4%; 68.4 +- 1.7% | - |
+
+One seed a row, 20,000 to 40,000 photons or 2,000 to 4,000 protons: a row of 0 or 100% needs no more, every ray of such a beam has the same z. In vacuum the beam from 50 mm gives nothing and the one from 70 mm everything (1,000 geantinos each).
+
+*What a user can do.* `G4Ellipsoid` with equal axes, where no ray is missed (it has no inner radius), or 90 degrees less 1e-6 rad, which moves the face by 0.03 um at 30 mm.
+
+The port meets every ray by default (docs/RISK.md V1274); `G4GPU_HALF_SPHERES=11.1.1` brings the fault back.

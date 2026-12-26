@@ -1,6 +1,7 @@
 // What a run says about itself at its end (docs/RISK.md V1058): the loss tables it used, and the names of the particles it has no species for.
 //
 //   1. the loss tables' line comes for exactly the species whose tables or rates differ between the two choices
+//   3. half spheres are named where the scene has one, and with the choice they were made with (docs/RISK.md V1274)
 //   2. every particle of the running QBBC without a species here has a name of its own among the refusals
 //      (ref/oracle/settings_11.1.1.txt, the PDG codes from decay_applicable.csv)
 #include <cmath>
@@ -45,6 +46,21 @@ std::string printed(F f) {
 int main() {
   static data::Material<real_t> mats[data::kNumMaterials];
   data::build_b1_materials<real_t>(mats);
+
+  // 3
+  {
+    const auto sphere = [](double start, double delta, double released) {
+      geom::Solid<real_t> s{};
+      s.type = geom::SolidType::kSphere;
+      s.p[1] = 30; s.p[3] = 6.283185307179586; s.p[4] = start; s.p[5] = delta; s.p[6] = released;
+      return s;
+    };
+    const double right = 1.5707963267948966;
+    const auto says = [&](const std::vector<geom::Solid<real_t>>& v) { return printed([&](std::FILE* t) { host::print_half_spheres(v, t); }); };
+    check(says({sphere(0, 2 * right, 0), sphere(0.3, 1.0, 0)}).empty(), "a full sphere and one cut elsewhere are no half spheres");
+    check(says({sphere(0, right, 0), sphere(right, right, 0), sphere(0, 1.0, 0)}).find("2 G4Sphere with a theta edge at 90 degrees, met by every particle") != std::string::npos, "two half spheres");
+    check(says({sphere(0.2, right - 0.2, 1)}).find("a third of the particles through its flat face: Geant4's fault, not the same particles") != std::string::npos, "one as in 11.1.1");
+  }
 
   // 1: against the tables themselves, not against the function's own rule
   data::HostTable<em::HadronRangeTable<real_t>> old_t(data::kNumMaterials), new_t(data::kNumMaterials);

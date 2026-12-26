@@ -1002,6 +1002,7 @@ void TransportEngine<real_t, StepHook>::Upload(const g4::FlatScene& scene, int b
     // not of the interaction kernels', which ptxas sizes exactly and which this driver simply
     // raises the limit for at launch if nothing else has. Both measured, with two probes of
     // thirty lines each, in docs/RISK.md V196.
+    print_half_spheres(scene.pool.solids);
     {
       // Before anything is shared out: the free memory read below is then what the stack has left, and the batch follows it.
       const int levels = boolean_levels(scene.pool.solids);
