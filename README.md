@@ -257,6 +257,10 @@ only, a `G4Sphere` that begins at exactly 180 degrees of theta, in which there i
 
 - *`GetLastRunStats()` of a second run* has the nuclear reactions of all runs so far in `interactions` and `interaction_chunks`, and the largest of them in `max_queued_per_launch`. Its other numbers are the last run's alone. Take the difference until
   the next version, which repairs it (RISK V1298).
+- *Thick shields:* no particle flies farther than 22.9 mean free paths between two interactions, because a random number here has 32 bits; Geant4 has no such limit. The part of a beam that passes a shield without an interaction is off by up to
+  0.1% at 16 mean free paths, 0.8% at 18 and 6% at 20. It matters where splitting or weights make so small a part visible. Without them the statistics hide it below some 100 billion photons. For photons, a shield built of several slabs
+  is right, because they draw a new length behind each face; for neutrons that does not help. Calculated, not measured (RISK V1300).
+- *Layers thinner than a micrometre:* behind each face a charged particle goes 1e-7 mm without losing energy, so the loss in a layer of 100 nm is 0.1% too small, of 10 nm 1%, of 1 nm 10%. Read in the code, not measured (RISK V1301).
 - *Volumes that overlap*, which is an error in the geometry in Geant4 too, do not limit each other's multiple scattering any more. The overlap check of the builder names them.
 
 **Chains of boolean solids, and some G4Polyhedra, were wrong in every version before that of 2026-12-26.** What is beyond the limits is refused by name before the run now (RISK V1260 to V1262). Run a result
