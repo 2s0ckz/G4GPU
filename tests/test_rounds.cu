@@ -3,7 +3,8 @@
 //     a run with all the room there is. With a bound of rounds, 300 or 20,000, it left most of its tracks behind and printed a dose.
 //   - a window that is given up: the run says how many tracks and how much energy, and has no dose (exit code 3), without any help from a user action.
 //   - given up in its last rounds, when next to nothing is left: said as well, and the run goes on.
-// A child process a case, because the engine ends the process.
+//   - protons and carbon at three sizes of the pool have the same dose.
+// A child process a case, because the engine ends the process. Alone: `rule`, the first part; `loop`, all but the last.
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -11,6 +12,7 @@
 #include <vector>
 
 #include "g4/G4Element.hh"
+#include "g4/G4IonTable.hh"
 #include "g4/G4NistManager.hh"
 #include "g4/G4RunManager.hh"
 #include "g4/G4SDManager.hh"
@@ -69,6 +71,7 @@ void Rule() {
 }
 
 // ---- the engine
+bool carbon = false;  // of 290 MeV per nucleon, instead of the protons
 class Block : public G4VUserDetectorConstruction {
  public:
   G4VPhysicalVolume* Construct() override {
@@ -93,8 +96,13 @@ class Gun : public G4VUserPrimaryGeneratorAction {
   void GeneratePrimaries(G4Event* e) override {
     gun_.SetParticleMomentumDirection(G4ThreeVector(0, 0, 1));
     gun_.SetParticlePosition(G4ThreeVector(0, 0, -550));
-    gun_.SetParticleDefinition(G4ParticleTable::GetParticleTable()->FindParticle("proton"));
-    gun_.SetParticleEnergy(150 * MeV);
+    if (carbon) {
+      gun_.SetParticleDefinition(G4IonTable::GetIonTable()->GetIon(6, 12, 0.0));
+      gun_.SetParticleEnergy(290 * 12 * MeV);
+    } else {
+      gun_.SetParticleDefinition(G4ParticleTable::GetParticleTable()->FindParticle("proton"));
+      gun_.SetParticleEnergy(150 * MeV);
+    }
     gun_.GeneratePrimaryVertex(e);
   }
 
@@ -102,7 +110,7 @@ class Gun : public G4VUserPrimaryGeneratorAction {
   G4ParticleGun gun_{1};
 };
 
-constexpr int kEvents = 20000;
+constexpr int kEvents = 20000, kCarbons = 2000;
 /// The child: one run, and what a program of a user's would know of it.
 int Child(double live, bool allowed) {
   auto* rm = new G4RunManager;
@@ -113,7 +121,7 @@ int Child(double live, bool allowed) {
   rm->Initialize();
   rm->GetEngine().AllowDroppedTracks(allowed);
   std::vector<double> sum, sum_sq;
-  const host::RunStats st = rm->RunEvents(kEvents, sum, sum_sq);
+  const host::RunStats st = rm->RunEvents(carbon ? kCarbons : kEvents, sum, sum_sq);
   std::printf("\nRESULT %.17g steps %lld put_off %lld rounds %d given_up %lld mev %.17g pool %d\n", sum.at(0), st.track_steps, st.throttled, st.max_iterations,
               st.abandoned, st.abandoned_energy, rm->GetEngine().batch());
   return 0;
@@ -142,12 +150,31 @@ Said Run(const char* self, const char* settings, const char* args) {
   return s;
 }
 
+/// The gate compares a photon beam at 8, 4 and 2.5 places an event; here protons and carbon with their reactions. Doses are sums in the order of the card's threads,
+/// so their last bits are free: 1e-9 is far below a printed digit, and one reaction that went another way is 1e-5 and more.
+void SizesOfThePool(const char* self) {
+  for (const char* beam : {"", " carbon"}) {
+    std::printf("\n%s at three sizes of the pool\n", *beam ? "2,000 carbon of 290 MeV per nucleon" : "20,000 protons of 150 MeV");
+    Said s[3];
+    const char* places[3] = {"8", "4", "2.5"};
+    for (int i = 0; i < 3; ++i) { s[i] = Run(self, "set G4GPU_BATCH=20000&&", (std::string("child ") + places[i] + beam).c_str()); }
+    bool same = true;
+    for (int i = 0; i < 3; ++i) { same = same && s[i].exit == 0 && s[i].given_up == 0 && s[i].dose > 0 && s[i].steps == s[0].steps && std::fabs(s[i].dose / s[0].dose - 1) < 1e-9; }
+    Check(same, "the same steps and the same dose");
+    Check(s[2].put_off > s[0].put_off, "though the smaller pool puts off more of them");
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc > 2 && std::string(argv[1]) == "child") { return Child(std::atof(argv[2]), argc > 3); }
+  if (argc > 2 && std::string(argv[1]) == "child") {
+    const std::string third = argc > 3 ? argv[3] : "";
+    carbon = third == "carbon";
+    return Child(std::atof(argv[2]), third == "allowed");
+  }
   Rule();
-  if (argc > 1) { return g_fails ? 1 : 0; }
+  if (argc > 1 && std::string(argv[1]) == "rule") { return g_fails ? 1 : 0; }
   const double beam = 150.0 * kEvents;
   const auto name = [](const Said& s, const char* what) { return s.text.find(what) != std::string::npos; };
   std::printf("\n%d protons of 150 MeV in water\n", kEvents);
@@ -169,6 +196,7 @@ int main(int argc, char** argv) {
   Check(taken.given_up > 5000 && std::fabs((taken.dose + taken.mev) / beam - 1) < 0.02, "and the energy that is missing is the energy that was named");
   const Said late = Run(argv[0], ("set G4GPU_TEST_GIVE_UP=" + std::to_string(wide.rounds - 1) + "&&").c_str(), "child 0");
   Check(late.exit == 0 && late.given_up > 0 && name(late, "so the run goes on"), "what is left in the last round but one is less than 1e-5 of the beam: named, and the run goes on");
+  if (argc < 2) { SizesOfThePool(argv[0]); }
   std::printf("%s (%d failures)\n", g_fails ? "FAILED" : "PASSED", g_fails);
   return g_fails ? 1 : 0;
 }
