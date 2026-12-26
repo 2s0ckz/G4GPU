@@ -72,6 +72,8 @@ struct SolidScene {
     g4gpu::geom::Geometry<double> g{flat.volumes.data(), static_cast<int>(flat.volumes.size()), flat.world};
     g.store = flat.pool.store();
     g.voxels = flat.pool.voxel_store();
+    g.daughter = flat.daughter.data();
+    g.slices = flat.slices.view();
     return g;
   }
   /// Where a step along @p dir begins. -1 if it has no length and that place is not of @p material: scattering at a face turned the track back. Geant4 has given
